@@ -54,11 +54,18 @@ export default {
         }
       },
       borderRadius: {
-        bar: 'var(--r-bar, 16px)',
-        pop: 'var(--r-pop, 14px)',
+        bar: 'var(--r-bar, 17px)',
+        shell: 'var(--r-shell, 18px)',
+        pop: 'var(--r-pop, var(--r-shell, 18px))',
+        sheet: 'var(--r-sheet, 12px)',
         card: 'var(--r-card, 12px)',
-        tile: 'var(--r-tile, 10px)',
-        chip: 'var(--r-chip, 8px)'
+        menu: 'var(--r-menu, var(--r-card, 12px))',
+        control: 'var(--r-control, 8px)',
+        tile: 'var(--r-tile, var(--r-control, 8px))',
+        chip: 'var(--r-chip, var(--r-control, 8px))',
+        inner: 'var(--r-inner, 6px)',
+        badge: 'var(--r-badge, 4px)',
+        pill: 'var(--r-pill, 9999px)'
       },
       boxShadow: {
         bar: 'var(--bar-shadow)',

@@ -8,6 +8,7 @@ import { forwardRef, useCallback, useEffect, useImperativeHandle, useMemo, useRe
 import GsapPresence from '@/components/GsapPresence'
 import Icon from '@/components/Icon'
 import MotionSwitch from '@/components/MotionSwitch'
+import UiButton from '@/components/UiButton'
 import { INSTANT_TRANSITION } from '@/lib/motionPresets'
 import {
   fetchOrcaAccountsSnapshot,
@@ -442,16 +443,17 @@ export const OrcaWechatPanel = forwardRef<OrcaWechatPanelHandle>(function OrcaWe
           {orcaSaving || orcaSyncNote ? (
             <span className="save-mode text-xs text-ink-3 font-normal">{orcaSaving ? '同步中…' : orcaSyncNote}</span>
           ) : null}
-          <button
-            type="button"
-            className={`btn btn-sm agy-refresh-btn min-h-[26px] py-1 px-2 inline-flex items-center justify-center gap-1 shrink-0 text-sm font-medium text-ink border border-line-strong rounded-chip bg-surface-2 cursor-pointer hover:enabled:bg-[var(--hover)]${(orcaBusy || orcaLoading) && !reducedMotion ? ' is-spinning' : ''}`}
+          <UiButton
+            variant="secondary"
+            size="sm"
+            className={`agy-refresh-btn${(orcaBusy || orcaLoading) && !reducedMotion ? ' is-spinning' : ''}`}
             disabled={orcaBusy || orcaLoading}
             aria-label="刷新 Orca 账号额度"
             onClick={() => void onRefreshOrcaAccounts()}
           >
             <Icon name="refresh" size={12} />
             <span>{orcaBusy || orcaLoading ? '刷新中' : '刷新'}</span>
-          </button>
+          </UiButton>
         </div>
       </div>
 
@@ -477,15 +479,16 @@ export const OrcaWechatPanel = forwardRef<OrcaWechatPanelHandle>(function OrcaWe
           >
             <span className="agy-refresh-status-text min-w-0 flex-1 truncate">{agyStatusText}</span>
             {agyShowRetry ? (
-              <button
-                type="button"
-                className="agy-retry-btn flex-none"
+              <UiButton
+                variant="secondary"
+                size="sm"
+                className="flex-none"
                 disabled={orcaBusy || orcaLoading}
                 aria-label="重试刷新 Orca 账号额度"
                 onClick={() => void onRefreshOrcaAccounts()}
               >
                 重试
-              </button>
+              </UiButton>
             ) : null}
           </div>
         ) : null}
@@ -597,9 +600,9 @@ export const OrcaWechatPanel = forwardRef<OrcaWechatPanelHandle>(function OrcaWe
           </div>
           <div className="flex items-center gap-2">
             {wechatAttention ? (
-              <button
-                type="button"
-                className="btn btn-sm min-h-[26px] py-1 px-2 inline-flex items-center justify-center gap-1 shrink-0 text-ink text-xs font-medium border border-line-strong rounded-chip bg-surface-2 cursor-pointer hover:enabled:bg-[var(--hover)]"
+              <UiButton
+                variant="secondary"
+                size="md"
                 onClick={() =>
                   void invokeHost('clear_wechat_attention').catch((error) =>
                     pushToast(String(error), 'error')
@@ -607,7 +610,7 @@ export const OrcaWechatPanel = forwardRef<OrcaWechatPanelHandle>(function OrcaWe
                 }
               >
                 清除
-              </button>
+              </UiButton>
             ) : null}
             <MotionSwitch
               checked={wechatEnabled}

@@ -3,6 +3,7 @@
  */
 import { useEffect, useState, type CSSProperties } from 'react'
 import SegmentedControl, { type SegmentedOption } from '@/components/SegmentedControl'
+import UiButton from '@/components/UiButton'
 import {
   THEME_PARAM_REGISTRY,
   buildAdvancedGradientCss,
@@ -88,7 +89,7 @@ export function ColorHexControl({ value, label, presets, onChange }: ColorHexCon
           )
         })}
       <label
-        className="inline-flex items-center gap-1.5 pl-1 pr-1.5 py-0.5 rounded-chip border border-line bg-[var(--well-bg)] cursor-pointer"
+        className="inline-flex items-center gap-1.5 pl-1 pr-1.5 py-0.5 rounded-control border border-line bg-[var(--well-bg)] cursor-pointer"
         title={label}
       >
         <input
@@ -234,29 +235,25 @@ export function AutoColorRow({
     <div className="set-row relative min-h-[38px] py-1.5 flex items-center justify-between gap-2 flex-wrap">
       <span className="set-label text-sm font-medium text-ink whitespace-nowrap">{label}</span>
       <div className="flex items-center gap-1.5 flex-wrap justify-end">
-        <button
-          type="button"
+        <UiButton
+          variant="secondary"
+          size="sm"
+          active={isAuto}
+          aria-pressed={isAuto}
           onClick={() => onChange('auto')}
-          className={`px-2 py-0.5 rounded-chip border text-xs cursor-pointer transition-colors ${
-            isAuto
-              ? 'border-[var(--accent)] bg-[var(--accent-weak)] text-ink font-semibold'
-              : 'border-line bg-[var(--well-bg)] text-ink-2 hover:bg-[var(--hover)]'
-          }`}
         >
           自动
-        </button>
+        </UiButton>
         {allowTransparent && (
-          <button
-            type="button"
+          <UiButton
+            variant="secondary"
+            size="sm"
+            active={isTransparent}
+            aria-pressed={isTransparent}
             onClick={() => onChange('transparent')}
-            className={`px-2 py-0.5 rounded-chip border text-xs cursor-pointer transition-colors ${
-              isTransparent
-                ? 'border-[var(--accent)] bg-[var(--accent-weak)] text-ink font-semibold'
-                : 'border-line bg-[var(--well-bg)] text-ink-2 hover:bg-[var(--hover)]'
-            }`}
           >
             透明
-          </button>
+          </UiButton>
         )}
         <ColorHexControl
           value={isAuto || isTransparent ? fallbackHex : value}
@@ -369,7 +366,7 @@ export function GradientEditor({ idPrefix, spec, onChange }: GradientEditorProps
   return (
     <div className="flex flex-col gap-1.5 py-1.5">
       <div
-        className="h-7 w-full rounded-tile border border-line"
+        className="h-7 w-full rounded-control border border-line"
         style={{ background: buildAdvancedGradientCss(spec) }}
         aria-label="高级渐变预览"
       />
@@ -431,36 +428,37 @@ export function GradientEditor({ idPrefix, spec, onChange }: GradientEditorProps
       <div className="flex flex-col gap-1.5 pt-1">
         <div className="flex items-center justify-between">
           <span className="text-xs text-ink-2">色标（{spec.stops.length}/6）</span>
-          <button
-            type="button"
+          <UiButton
+            variant="secondary"
+            size="sm"
             disabled={spec.stops.length >= 6}
             onClick={addStop}
-            className="text-xs px-2 py-0.5 rounded-chip border border-line bg-[var(--well-bg)] text-ink-2 hover:text-ink hover:bg-[var(--hover)] cursor-pointer disabled:opacity-40"
           >
             添加色标
-          </button>
+          </UiButton>
         </div>
         {spec.stops.map((stop, idx) => (
           <div
             key={`${idPrefix}-stop-${idx}`}
-            className="p-1.5 rounded-chip border border-line bg-[var(--well-bg)] flex flex-col gap-1"
+            className="p-1.5 rounded-control border border-line bg-[var(--well-bg)] flex flex-col gap-1"
           >
             <div className="flex items-center justify-between gap-2">
-              <span className="text-xs font-mono text-ink-3">#{idx + 1}</span>
+              <span className="text-xs font-mono text-ink-3 tabular-nums">#{idx + 1}</span>
               <ColorHexControl
                 value={stop.color}
                 label={`色标 ${idx + 1}`}
                 onChange={(color) => updateStop(idx, { color })}
               />
               {spec.stops.length > 2 && (
-                <button
-                  type="button"
+                <UiButton
+                  variant="ghost"
+                  size="sm"
+                  iconOnly
                   aria-label={`移除色标 ${idx + 1}`}
                   onClick={() => removeStop(idx)}
-                  className="text-xs px-1.5 py-0.5 rounded border border-line text-ink-3 hover:text-[var(--danger-text)] cursor-pointer"
                 >
                   ×
-                </button>
+                </UiButton>
               )}
             </div>
             <div className="grid grid-cols-2 gap-2">
@@ -529,19 +527,19 @@ export function ShadowLayerEditor({ idPrefix, layers, onChange }: ShadowLayerEdi
     <div className="flex flex-col gap-1.5 py-1.5">
       <div className="flex items-center justify-between">
         <span className="text-xs text-ink-2">阴影层（{layers.length}/3）</span>
-        <button
-          type="button"
+        <UiButton
+          variant="secondary"
+          size="sm"
           disabled={layers.length >= 3}
           onClick={addLayer}
-          className="text-xs px-2 py-0.5 rounded-chip border border-line bg-[var(--well-bg)] text-ink-2 hover:text-ink hover:bg-[var(--hover)] cursor-pointer disabled:opacity-40"
         >
           新增层
-        </button>
+        </UiButton>
       </div>
       {layers.map((layer, idx) => (
         <div
           key={`${idPrefix}-sh-${idx}`}
-          className="p-2 rounded-chip border border-line bg-[var(--well-bg)] flex flex-col gap-1"
+          className="p-2 rounded-control border border-line bg-[var(--well-bg)] flex flex-col gap-1"
         >
           <div className="flex items-center justify-between gap-2">
             <label className="inline-flex items-center gap-1.5 text-xs text-ink">
@@ -565,41 +563,42 @@ export function ShadowLayerEditor({ idPrefix, layers, onChange }: ShadowLayerEdi
               label={`阴影层 ${idx + 1} 颜色`}
               onChange={(color) => updateLayer(idx, { color })}
             />
-            <button
-              type="button"
+            <UiButton
+              variant="ghost"
+              size="sm"
+              iconOnly
               aria-label={`删除阴影层 ${idx + 1}`}
               onClick={() => removeLayer(idx)}
-              className="text-xs px-1.5 py-0.5 rounded border border-line text-ink-3 hover:text-[var(--danger-text)] cursor-pointer"
             >
               ×
-            </button>
+            </UiButton>
           </div>
           <div className="grid grid-cols-2 gap-x-3 gap-y-1">
             <label className="flex items-center gap-1 text-[11px] text-ink-3">
               <span className="w-5">X</span>
               <input type="range" min={-24} max={24} value={layer.x} className="flex-1 min-w-0" onChange={(e) => updateLayer(idx, { x: Number(e.target.value) })} />
-              <span className="font-mono w-7 text-right">{layer.x}</span>
+              <span className="font-mono w-7 text-right tabular-nums">{layer.x}</span>
             </label>
             <label className="flex items-center gap-1 text-[11px] text-ink-3">
               <span className="w-5">Y</span>
               <input type="range" min={-24} max={48} value={layer.y} className="flex-1 min-w-0" onChange={(e) => updateLayer(idx, { y: Number(e.target.value) })} />
-              <span className="font-mono w-7 text-right">{layer.y}</span>
+              <span className="font-mono w-7 text-right tabular-nums">{layer.y}</span>
             </label>
             <label className="flex items-center gap-1 text-[11px] text-ink-3">
               <span className="w-5">糊</span>
               <input type="range" min={0} max={80} value={layer.blur} className="flex-1 min-w-0" onChange={(e) => updateLayer(idx, { blur: Number(e.target.value) })} />
-              <span className="font-mono w-7 text-right">{layer.blur}</span>
+              <span className="font-mono w-7 text-right tabular-nums">{layer.blur}</span>
             </label>
             <label className="flex items-center gap-1 text-[11px] text-ink-3">
               <span className="w-5">扩</span>
               <input type="range" min={-12} max={24} value={layer.spread} className="flex-1 min-w-0" onChange={(e) => updateLayer(idx, { spread: Number(e.target.value) })} />
-              <span className="font-mono w-7 text-right">{layer.spread}</span>
+              <span className="font-mono w-7 text-right tabular-nums">{layer.spread}</span>
             </label>
           </div>
           <label className="flex items-center gap-1.5 text-[11px] text-ink-3">
             <span>透明</span>
             <input type="range" min={0} max={100} value={layer.opacity} className="flex-1 min-w-0" onChange={(e) => updateLayer(idx, { opacity: Number(e.target.value) })} />
-            <span className="font-mono w-8 text-right">{layer.opacity}%</span>
+            <span className="font-mono w-8 text-right tabular-nums">{layer.opacity}%</span>
           </label>
         </div>
       ))}

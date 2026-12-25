@@ -14,6 +14,8 @@ import type { FormEvent } from 'react'
 import Icon from '@/components/Icon'
 import MotionSwitch from '@/components/MotionSwitch'
 import ThemedSelect, { type SelectOption } from '@/components/ThemedSelect'
+import { UiButton } from '@/components/UiButton'
+import { GlassLens } from '@/components/liquid-glass'
 import { invokeHost } from '@/lib/desktop/desktop'
 import { setIslandPageStatus } from '@/features/island/pageStatus'
 import { useEscapeLayer } from '@/lib/escapeLayers'
@@ -202,6 +204,8 @@ export function FlClashRoutingPanel({ active = true }: FlClashRoutingPanelProps)
   const [busyKeys, setBusyKeys] = useState<Set<string>>(() => new Set())
   const reqSeqRef = useRef(0)
   const scrollRef = useRef<HTMLDivElement | null>(null)
+  const modeSegRef = useRef<HTMLDivElement | null>(null)
+  const topTabsSegRef = useRef<HTMLDivElement | null>(null)
 
   const [feedback, setFeedbackState] = useState<{
     text: string
@@ -1116,38 +1120,38 @@ export function FlClashRoutingPanel({ active = true }: FlClashRoutingPanelProps)
     [addBusyKey, removeBusyKey, refreshSnapshot, setFeedback]
   )
 
-  const ghostBtn =
-    'routing-ghost-btn lg-glass-chip inline-flex items-center justify-center gap-1 h-6 px-2 rounded-chip text-ink-2 text-[11px] font-medium whitespace-nowrap transition-colors hover:text-ink disabled:opacity-45 disabled:pointer-events-none cursor-pointer'
-  const ctaBtn =
-    'routing-cta-btn inline-flex items-center justify-center gap-1 h-6 px-2.5 rounded-chip bg-accent text-accent-text text-[11px] font-semibold whitespace-nowrap transition-colors hover:bg-accent-hover disabled:opacity-45 disabled:pointer-events-none cursor-pointer'
-  const iconBtn =
-    'routing-icon-btn lg-glass-chip inline-flex items-center justify-center h-6 w-6 flex-none rounded-chip text-ink-2 transition-colors hover:text-ink disabled:opacity-40 disabled:pointer-events-none cursor-pointer'
   const inputCls =
-    'routing-input lg-glass-input w-full h-7 px-2 rounded-chip text-ink text-xs placeholder:text-ink-3 transition-shadow'
+    'routing-input lg-glass-input w-full h-7 px-2 rounded-control text-ink text-xs placeholder:text-ink-3 transition-shadow'
 
   const refreshing = loading || busyKeys.has('refresh-all')
 
   return (
     <section
-      className="routing-panel relative flex flex-1 min-h-0 h-full max-h-[420px] flex-col gap-1.5 min-w-0 overflow-hidden text-ink"
+      className="routing-panel relative flex flex-1 min-h-0 h-full flex-col gap-2 min-w-0 overflow-hidden text-ink"
       aria-label="FlClash 分流管理"
     >
-      {/* 精简双行顶栏：彻底移除顶部独立占行的红/黄告警横幅 */}
-      <div className="routing-sticky-header flex-none flex flex-col gap-1.5">
+      {/* 精简双行顶栏：统一 28px 高度，无独立占行红/黄告警横幅 */}
+      <div className="routing-sticky-header flex-none flex flex-col gap-2">
         {/* 第 1 行：模式切换 + 全局默认出口 + 唯一合并状态小标签 + 刷新 */}
-        <div className="routing-mode-bar lg-glass-card flex h-[30px] flex-none items-center justify-between gap-1.5 rounded-tile px-1.5 min-w-0">
-          <div className="flex min-w-0 flex-1 items-center gap-1.5">
+        <div className="routing-mode-bar dhl-page-toolbar justify-between min-w-0">
+          <div className="flex min-w-0 flex-1 items-center gap-2">
             <div
-              className="routing-mode-seg lg-glass-trough inline-flex flex-none items-center gap-0.5 rounded-[7px] p-0.5"
+              ref={modeSegRef}
+              className="routing-mode-seg seg dhl-seg dhl-seg-md has-thumb relative flex-none inline-flex items-center"
               role="group"
               aria-label="分流模式"
             >
+              <GlassLens
+                containerRef={modeSegRef}
+                activeKey={routingMode}
+                activeSelector=".routing-mode-btn.is-on"
+                radius="var(--r-inner, 6px)"
+                disabled={motionReduced}
+              />
               <button
                 type="button"
-                className={`h-[20px] rounded-[5px] px-1.5 text-[10.5px] whitespace-nowrap transition-colors cursor-pointer ${
-                  routingMode === 'single'
-                    ? 'lg-glass-selected font-semibold text-ink'
-                    : 'font-medium text-ink-2 hover:text-ink'
+                className={`routing-mode-btn seg-item relative z-[1] whitespace-nowrap${
+                  routingMode === 'single' ? ' is-on is-active' : ''
                 }`}
                 disabled={busyKeys.has('mode-switch')}
                 aria-pressed={routingMode === 'single'}
@@ -1157,10 +1161,8 @@ export function FlClashRoutingPanel({ active = true }: FlClashRoutingPanelProps)
               </button>
               <button
                 type="button"
-                className={`h-[20px] rounded-[5px] px-1.5 text-[10.5px] whitespace-nowrap transition-colors cursor-pointer ${
-                  routingMode === 'multi'
-                    ? 'lg-glass-selected font-semibold text-ink'
-                    : 'font-medium text-ink-2 hover:text-ink'
+                className={`routing-mode-btn seg-item relative z-[1] whitespace-nowrap${
+                  routingMode === 'multi' ? ' is-on is-active' : ''
                 }`}
                 disabled={busyKeys.has('mode-switch')}
                 aria-pressed={routingMode === 'multi'}
@@ -1194,8 +1196,8 @@ export function FlClashRoutingPanel({ active = true }: FlClashRoutingPanelProps)
               <ThemedSelect
                 value={effectivePrimaryGroup}
                 options={primarySelectOptions}
-                size="xs"
-                className="min-w-[76px] max-w-[136px] !h-[22px] !min-h-0"
+                size="sm"
+                className="min-w-[76px] max-w-[136px]"
                 disabled={busyKeys.has('mode-switch') || primarySelectOptions.length === 0}
                 placeholder="选择主订阅"
                 ariaLabel="选择主订阅"
@@ -1211,17 +1213,17 @@ export function FlClashRoutingPanel({ active = true }: FlClashRoutingPanelProps)
             )}
 
             {defaultQuotaText && !statusPill ? (
-              <span className="hidden flex-none truncate rounded bg-[var(--glass-chip-bg)] px-1.5 py-0.5 font-mono text-[10px] tabular-nums text-ink-3 sm:inline">
+              <span className="hidden flex-none truncate rounded-badge bg-[var(--glass-chip-bg)] px-1.5 py-0.5 font-mono text-[10px] tabular-nums text-ink-3 sm:inline">
                 {defaultQuotaText}
               </span>
             ) : null}
           </div>
 
-          <div className="flex flex-none items-center gap-1">
+          <div className="flex flex-none items-center gap-1.5">
             {statusPill ? (
               <button
                 type="button"
-                className={`routing-status-pill is-${statusPill.severity} inline-flex h-[22px] flex-none items-center gap-1 rounded-full px-2 text-[10.5px] font-semibold whitespace-nowrap transition-opacity hover:opacity-90 cursor-pointer`}
+                className={`routing-status-pill is-${statusPill.severity} inline-flex h-6 flex-none items-center gap-1 rounded-full px-2 text-[10.5px] font-semibold whitespace-nowrap transition-opacity hover:opacity-90 cursor-pointer`}
                 aria-expanded={statusPopoverOpen}
                 aria-label={`查看分流状态提醒：${statusPill.label}`}
                 onClick={() => {
@@ -1238,39 +1240,47 @@ export function FlClashRoutingPanel({ active = true }: FlClashRoutingPanelProps)
                 <span>{statusPill.label}</span>
               </button>
             ) : null}
-            <button
-              type="button"
-              className={iconBtn}
+            <UiButton
+              variant="secondary"
+              size="md"
+              iconOnly
+              className="routing-icon-btn"
               disabled={refreshing}
               aria-label="刷新节点池与连接"
               onClick={() => void refreshAll()}
             >
               <Icon
                 name="refresh"
-                size={12}
+                size={14}
                 stroke={1.85}
                 className={refreshing ? (motionReduced ? '' : 'routing-spin') : ''}
               />
-            </button>
+            </UiButton>
           </div>
         </div>
 
         {/* 第 2 行：4 视图精简标签栏 + 右侧当前视图轻切换 */}
-        <div className="routing-tabs-row flex items-center justify-between gap-2 min-w-0">
+        <div className="routing-tabs-row dhl-page-toolbar justify-between min-w-0">
           <div
-            className="routing-tabs lg-glass-trough inline-flex flex-none items-center gap-0.5 p-0.5 rounded-tile"
+            ref={topTabsSegRef}
+            className="routing-tabs seg dhl-seg dhl-seg-md has-thumb relative flex-none inline-flex items-center"
             role="tablist"
             aria-label="分流视图"
           >
+            <GlassLens
+              containerRef={topTabsSegRef}
+              activeKey={topTab}
+              activeSelector=".routing-tab.is-on"
+              radius="var(--r-inner, 6px)"
+              disabled={motionReduced}
+            />
             {topTabs.map((tab) => (
               <button
                 key={tab.value}
                 type="button"
                 role="tab"
-                className={`routing-tab inline-flex h-[22px] items-center gap-1 px-2 rounded-chip border border-transparent text-[11.5px] whitespace-nowrap transition-colors cursor-pointer ${
-                  topTab === tab.value
-                    ? 'is-on lg-glass-selected text-ink font-semibold'
-                    : 'text-ink-2 font-medium hover:bg-[var(--hover)] hover:text-ink'
+                className={`routing-tab seg-item relative z-[1] gap-1 whitespace-nowrap${
+                  topTab === tab.value ? ' is-on is-active' : ''
                 }`}
                 data-tab={tab.value}
                 aria-selected={topTab === tab.value}
@@ -1288,116 +1298,111 @@ export function FlClashRoutingPanel({ active = true }: FlClashRoutingPanelProps)
 
           {topTab === 'quick' ? (
             <div className="inline-flex flex-none items-center gap-1">
-              <button
-                type="button"
-                className={`h-[22px] px-2 rounded-full text-[11px] font-medium whitespace-nowrap cursor-pointer transition-colors ${
-                  quickSection === 'sites'
-                    ? 'lg-chip-active font-semibold'
-                    : 'lg-glass-chip text-ink-2 hover:text-ink'
-                }`}
+              <UiButton
+                variant="secondary"
+                size="sm"
+                pill
+                active={quickSection === 'sites'}
                 onClick={() => setQuickSection('sites')}
               >
                 网站 <span className="font-mono tabular-nums">{browserSites.length}</span>
-              </button>
-              <button
-                type="button"
-                className={`h-[22px] px-2 rounded-full text-[11px] font-medium whitespace-nowrap cursor-pointer transition-colors ${
-                  quickSection === 'apps'
-                    ? 'lg-chip-active font-semibold'
-                    : 'lg-glass-chip text-ink-2 hover:text-ink'
-                }`}
+              </UiButton>
+              <UiButton
+                variant="secondary"
+                size="sm"
+                pill
+                active={quickSection === 'apps'}
                 onClick={() => setQuickSection('apps')}
               >
                 应用 <span className="font-mono tabular-nums">{otherApps.length}</span>
-              </button>
+              </UiButton>
             </div>
           ) : topTab === 'rules' ? (
             <div className="inline-flex flex-none items-center gap-1">
-              <button
-                type="button"
-                className={`h-[22px] px-2 rounded-full text-[11px] font-medium whitespace-nowrap cursor-pointer transition-colors ${
-                  rulesKind === 'domains'
-                    ? 'lg-chip-active font-semibold'
-                    : 'lg-glass-chip text-ink-2 hover:text-ink'
-                }`}
+              <UiButton
+                variant="secondary"
+                size="sm"
+                pill
+                active={rulesKind === 'domains'}
                 onClick={() => setRulesKind('domains')}
               >
                 域名 <span className="font-mono tabular-nums">{snapshot.config.domainRules.length}</span>
-              </button>
-              <button
-                type="button"
-                className={`h-[22px] px-2 rounded-full text-[11px] font-medium whitespace-nowrap cursor-pointer transition-colors ${
-                  rulesKind === 'apps'
-                    ? 'lg-chip-active font-semibold'
-                    : 'lg-glass-chip text-ink-2 hover:text-ink'
-                }`}
+              </UiButton>
+              <UiButton
+                variant="secondary"
+                size="sm"
+                pill
+                active={rulesKind === 'apps'}
                 onClick={() => setRulesKind('apps')}
               >
                 应用 <span className="font-mono tabular-nums">{snapshot.config.appRules.length}</span>
-              </button>
+              </UiButton>
             </div>
           ) : topTab === 'pools' ? (
-            <button
-              type="button"
-              className={ghostBtn}
+            <UiButton
+              variant="secondary"
+              size="md"
+              leadingIcon={<Icon name="sliders" size={12} />}
               onClick={() => {
                 setScriptDrawerOpen(false)
                 setStatusPopoverOpen(true)
               }}
             >
-              <Icon name="sliders" size={11} />
               <span>总控配置</span>
-            </button>
+            </UiButton>
           ) : (
             <div className="inline-flex flex-none items-center gap-1">
-              <button
-                type="button"
-                className={`inline-flex h-[22px] items-center gap-1 rounded-chip px-2 text-[10.5px] font-medium cursor-pointer transition-colors ${
-                  traffic.recording
-                    ? 'bg-warning-weak text-warning border border-warning/30'
-                    : 'bg-accent text-accent-text border border-transparent hover:bg-accent-hover'
-                }`}
+              <UiButton
+                variant={traffic.recording ? 'secondary' : 'primary'}
+                size="sm"
+                className={traffic.recording ? '!bg-warning-weak !text-warning !border-warning/30' : ''}
+                leadingIcon={<Icon name={traffic.recording ? 'pause' : 'play'} size={10} />}
                 disabled={busyKeys.has('traffic-rec')}
                 onClick={() => void toggleTrafficRecording()}
               >
-                <Icon name={traffic.recording ? 'pause' : 'play'} size={10} />
                 <span>{traffic.recording ? '暂停' : '统计'}</span>
-              </button>
-              <button
-                type="button"
-                className={iconBtn}
+              </UiButton>
+              <UiButton
+                variant="ghost"
+                size="sm"
+                iconOnly
+                className="routing-icon-btn"
                 disabled={busyKeys.has('traffic-reset') || traffic.sampleCount === 0}
                 aria-label="清空累计流量"
                 onClick={() => void resetTrafficStats()}
               >
-                <Icon name="trash" size={11} />
-              </button>
-              <button
-                type="button"
-                className={iconBtn}
+                <Icon name="trash" size={12} />
+              </UiButton>
+              <UiButton
+                variant="ghost"
+                size="sm"
+                iconOnly
+                className="routing-icon-btn"
                 disabled={busyKeys.has('traffic-copy')}
                 aria-label="复制流量优化报告"
                 onClick={() => void exportTrafficReport(false, true)}
               >
-                <Icon name="copy" size={11} />
-              </button>
-              <button
-                type="button"
-                className={iconBtn}
+                <Icon name="copy" size={12} />
+              </UiButton>
+              <UiButton
+                variant="ghost"
+                size="sm"
+                iconOnly
+                className="routing-icon-btn"
                 disabled={busyKeys.has('traffic-export')}
                 aria-label="导出流量优化报告"
                 onClick={() => void exportTrafficReport(true, false)}
               >
-                <Icon name="download" size={11} />
-              </button>
+                <Icon name="download" size={12} />
+              </UiButton>
             </div>
           )}
         </div>
 
         {/* 规则视图单行筛选与添加条 */}
         {topTab === 'rules' ? (
-          <div className="routing-toolbar flex items-center gap-1.5">
-            <div className="routing-search-box lg-glass-input flex-1 min-w-0 inline-flex items-center gap-1.5 h-[26px] px-2 rounded-tile text-ink-2">
+          <div className="routing-toolbar flex items-center gap-2">
+            <div className="routing-search-box lg-glass-input flex-1 min-w-0 inline-flex items-center gap-1.5 h-7 px-2 rounded-control text-ink-2">
               <Icon name="search" size={12} />
               <input
                 value={ruleQuery}
@@ -1408,14 +1413,14 @@ export function FlClashRoutingPanel({ active = true }: FlClashRoutingPanelProps)
                 aria-label="筛选规则"
               />
             </div>
-            <button
-              type="button"
-              className={ghostBtn}
+            <UiButton
+              variant="secondary"
+              size="md"
+              leadingIcon={<Icon name="plus" size={12} />}
               onClick={rulesKind === 'domains' ? openNewDomainForm : openNewAppForm}
             >
-              <Icon name="plus" size={11} />
               <span>添加</span>
-            </button>
+            </UiButton>
           </div>
         ) : null}
       </div>
@@ -1423,7 +1428,7 @@ export function FlClashRoutingPanel({ active = true }: FlClashRoutingPanelProps)
       {/* 面板内合并状态与总控配置浮层 */}
       {statusPopoverOpen ? (
         <div
-          className="routing-status-popover absolute inset-x-0 top-[34px] z-30 flex max-h-[346px] flex-col gap-2 overflow-y-auto scroll-y rounded-card p-2.5"
+          className="routing-status-popover absolute inset-x-0 top-[34px] z-30 flex max-h-[346px] flex-col gap-2 overflow-y-auto scroll-y rounded-card p-3"
           role="dialog"
           aria-label="分流状态与总控配置"
         >
@@ -1431,13 +1436,13 @@ export function FlClashRoutingPanel({ active = true }: FlClashRoutingPanelProps)
             <span className="text-xs font-semibold text-ink">
               {statusPill ? `状态提醒（${statusPill.count}）` : '运行正常 · 总控配置'}
             </span>
-            <button
-              type="button"
-              className={ghostBtn}
+            <UiButton
+              variant="secondary"
+              size="sm"
               onClick={() => setStatusPopoverOpen(false)}
             >
               关闭
-            </button>
+            </UiButton>
           </div>
 
           {statusPill?.issues.length ? (
@@ -1453,7 +1458,7 @@ export function FlClashRoutingPanel({ active = true }: FlClashRoutingPanelProps)
                 return (
                   <div
                     key={issue.id}
-                    className="lg-glass-card flex flex-col gap-1.5 rounded-tile p-2"
+                    className="lg-glass-card flex flex-col gap-1.5 rounded-control p-2.5"
                   >
                     <div className="flex items-start justify-between gap-2 min-w-0">
                       <div className="flex min-w-0 flex-1 flex-col gap-0.5">
@@ -1476,69 +1481,71 @@ export function FlClashRoutingPanel({ active = true }: FlClashRoutingPanelProps)
                       </div>
 
                       {issue.kind === 'disconnected' ? (
-                        <button
-                          type="button"
-                          className={ghostBtn}
+                        <UiButton
+                          variant="secondary"
+                          size="sm"
                           disabled={loading}
                           onClick={() => void refreshSnapshot(false)}
                         >
                           重试
-                        </button>
+                        </UiButton>
                       ) : issue.kind === 'unmanaged' ? (
                         <div className="flex flex-none items-center gap-1">
                           {snapshot.activeProfileHasScript ? (
-                            <button
-                              type="button"
-                              className={ctaBtn}
+                            <UiButton
+                              variant="primary"
+                              size="sm"
+                              className="routing-cta-btn"
                               disabled={scriptBusy}
                               onClick={() => void installUniversalScript()}
                             >
                               升级脚本
-                            </button>
+                            </UiButton>
                           ) : null}
-                          <button
-                            type="button"
-                            className={ghostBtn}
+                          <UiButton
+                            variant="secondary"
+                            size="sm"
                             disabled={busyKeys.has('copy-script')}
                             onClick={() => void copyUniversalScript()}
                           >
                             复制脚本
-                          </button>
+                          </UiButton>
                         </div>
                       ) : issue.kind === 'request_error' ? (
                         <div className="flex flex-none items-center gap-1">
-                          <button
-                            type="button"
-                            className={ghostBtn}
+                          <UiButton
+                            variant="secondary"
+                            size="sm"
                             onClick={() => setExpandedErrorsInPopover((prev) => !prev)}
                           >
                             {expandedErrorsInPopover ? '收起' : '明细'}
-                          </button>
+                          </UiButton>
                           {effectivePrimaryGroup ? (
-                            <button
-                              type="button"
-                              className={ghostBtn}
+                            <UiButton
+                              variant="secondary"
+                              size="sm"
                               disabled={busyKeys.has('delay-test')}
                               onClick={() => void testCurrentGroupDelay()}
                             >
                               测速
-                            </button>
+                            </UiButton>
                           ) : null}
-                          <button
-                            type="button"
-                            className={ghostBtn}
+                          <UiButton
+                            variant="secondary"
+                            size="sm"
                             disabled={busyKeys.has('clear-err')}
                             onClick={() => void clearRequestErrors()}
                           >
                             清除
-                          </button>
+                          </UiButton>
                         </div>
                       ) : (
                         <div className="flex flex-none items-center gap-1">
                           {alert?.code === 'profile_missing' && alert.target ? (
-                            <button
-                              type="button"
-                              className={ctaBtn}
+                            <UiButton
+                              variant="primary"
+                              size="sm"
+                              className="routing-cta-btn"
                               disabled={busyKeys.has('migrate')}
                               onClick={() => {
                                 const best = pickBestHealthyOutlet(profiles, alert.target)
@@ -1554,11 +1561,12 @@ export function FlClashRoutingPanel({ active = true }: FlClashRoutingPanelProps)
                               }}
                             >
                               迁移
-                            </button>
+                            </UiButton>
                           ) : alert?.code === 'node_missing' && alert.target ? (
-                            <button
-                              type="button"
-                              className={ctaBtn}
+                            <UiButton
+                              variant="primary"
+                              size="sm"
+                              className="routing-cta-btn"
                               disabled={busyKeys.has('migrate')}
                               onClick={() => {
                                 const [pid, nodeName] = alert.target!.split('::')
@@ -1577,20 +1585,22 @@ export function FlClashRoutingPanel({ active = true }: FlClashRoutingPanelProps)
                               }}
                             >
                               重选
-                            </button>
+                            </UiButton>
                           ) : alert?.canMigrate && alert.target && migrationTarget ? (
-                            <button
-                              type="button"
-                              className={ctaBtn}
+                            <UiButton
+                              variant="primary"
+                              size="sm"
+                              className="routing-cta-btn"
                               disabled={busyKeys.has('migrate')}
                               onClick={() => void migrateTargetRules(alert.target!, migrationTarget)}
                             >
                               迁移
-                            </button>
+                            </UiButton>
                           ) : alert?.canMigrate && alert.target && profiles.length > 0 ? (
-                            <button
-                              type="button"
-                              className={ctaBtn}
+                            <UiButton
+                              variant="primary"
+                              size="sm"
+                              className="routing-cta-btn"
                               disabled={busyKeys.has('migrate')}
                               onClick={() => {
                                 const best = pickBestHealthyOutlet(profiles, alert.target)
@@ -1606,12 +1616,12 @@ export function FlClashRoutingPanel({ active = true }: FlClashRoutingPanelProps)
                               }}
                             >
                               迁移
-                            </button>
+                            </UiButton>
                           ) : null}
                           {alert?.target && alert.code !== 'node_missing' && alert.code !== 'slot_overflow' ? (
-                            <button
-                              type="button"
-                              className={ghostBtn}
+                            <UiButton
+                              variant="secondary"
+                              size="sm"
                               disabled={busyKeys.has(`mute:${alert.target}`)}
                               onClick={() =>
                                 void toggleProfileMuted({
@@ -1624,7 +1634,7 @@ export function FlClashRoutingPanel({ active = true }: FlClashRoutingPanelProps)
                               }
                             >
                               免打扰
-                            </button>
+                            </UiButton>
                           ) : null}
                         </div>
                       )}
@@ -1633,7 +1643,7 @@ export function FlClashRoutingPanel({ active = true }: FlClashRoutingPanelProps)
                     {issue.kind === 'request_error' &&
                     expandedErrorsInPopover &&
                     (health?.recentErrors?.length ?? 0) > 0 ? (
-                      <div className="flex max-h-[96px] flex-col gap-0.5 overflow-y-auto scroll-y rounded-chip bg-[var(--glass-chip-bg)] p-1.5 font-mono text-[10px]">
+                      <div className="flex max-h-[96px] flex-col gap-0.5 overflow-y-auto scroll-y rounded-inner bg-[var(--glass-chip-bg)] p-1.5 font-mono text-[10px]">
                         {health!.recentErrors.map((errItem) => (
                           <div key={errItem.id} className="flex items-center gap-1.5 min-w-0">
                             <span className="flex-none text-ink-3 tabular-nums">
@@ -1661,58 +1671,59 @@ export function FlClashRoutingPanel({ active = true }: FlClashRoutingPanelProps)
           ) : null}
 
           {/* 固定总控配置与脚本管理 */}
-          <div className="lg-glass-card flex flex-col gap-1.5 rounded-tile p-2">
+          <div className="lg-glass-card flex flex-col gap-1.5 rounded-control p-2.5">
             <div className="text-[11px] font-semibold text-ink">固定总控配置</div>
             <p className="m-0 text-[10.5px] leading-snug text-ink-3">
               在 FlClash 导入该配置并绑定通用脚本，以后增删订阅无需切配置也不会掉接管。
             </p>
             {snapshot.hubConfigPath ? (
-              <div className="truncate rounded bg-[var(--glass-chip-bg)] px-1.5 py-1 font-mono text-[10px] text-ink-2">
+              <div className="truncate rounded-inner bg-[var(--glass-chip-bg)] px-2 py-1 font-mono text-[10px] text-ink-2">
                 {snapshot.hubConfigPath}
               </div>
             ) : null}
-            <div className="flex flex-wrap items-center gap-1">
-              <button
-                type="button"
-                className={ctaBtn}
+            <div className="flex flex-wrap items-center gap-1.5">
+              <UiButton
+                variant="primary"
+                size="sm"
+                className="routing-cta-btn"
                 disabled={busyKeys.has('hub-dir')}
                 onClick={() => void openHubConfigDir()}
               >
                 打开总控目录
-              </button>
-              <button
-                type="button"
-                className={ghostBtn}
+              </UiButton>
+              <UiButton
+                variant="secondary"
+                size="sm"
                 disabled={busyKeys.has('hub-copy')}
                 onClick={() => void copyHubConfigYaml()}
               >
                 复制总控配置
-              </button>
-              <button
-                type="button"
-                className={ghostBtn}
+              </UiButton>
+              <UiButton
+                variant="secondary"
+                size="sm"
                 disabled={busyKeys.has('copy-script')}
                 onClick={() => void copyUniversalScript()}
               >
                 复制通用脚本
-              </button>
+              </UiButton>
               {snapshot.connected && snapshot.hookMounted ? (
-                <button
-                  type="button"
-                  className={ghostBtn}
+                <UiButton
+                  variant="secondary"
+                  size="sm"
                   disabled={busyKeys.has('reload-all')}
                   onClick={() => void reloadAllProviders()}
                 >
                   重载规则
-                </button>
+                </UiButton>
               ) : null}
-              <button
-                type="button"
-                className={ghostBtn}
+              <UiButton
+                variant="secondary"
+                size="sm"
                 onClick={() => void openScriptDrawer()}
               >
                 脚本导入
-              </button>
+              </UiButton>
             </div>
           </div>
         </div>
@@ -1720,43 +1731,43 @@ export function FlClashRoutingPanel({ active = true }: FlClashRoutingPanelProps)
 
       {/* 脚本导入抽屉浮层 */}
       {scriptDrawerOpen ? (
-        <div className="routing-script-drawer absolute inset-x-0 top-[34px] bottom-0 z-30 flex flex-col gap-2 overflow-y-auto scroll-y rounded-card p-2.5">
+        <div className="routing-script-drawer absolute inset-x-0 top-[34px] bottom-0 z-30 flex flex-col gap-2 overflow-y-auto scroll-y rounded-card p-3">
           <div className="flex items-center justify-between gap-2">
             <span className="text-xs font-semibold text-ink">脚本导入与接管</span>
-            <button
-              type="button"
-              className={ghostBtn}
+            <UiButton
+              variant="secondary"
+              size="sm"
               onClick={() => setScriptDrawerOpen(false)}
             >
               关闭
-            </button>
+            </UiButton>
           </div>
           {scriptBusy && !scriptPreview ? (
             <p className="m-0 text-xs text-ink-2">解析中…</p>
           ) : scriptError ? (
-            <div className="flex items-center justify-between gap-2 rounded-chip border border-danger/25 bg-danger-weak px-2.5 py-1.5 text-xs text-danger">
+            <div className="flex items-center justify-between gap-2 rounded-control border border-danger/25 bg-danger-weak px-3 py-1.5 text-xs text-danger">
               <span className="min-w-0 break-words">{scriptError}</span>
-              <button type="button" className={ghostBtn} onClick={() => void loadScriptPreview()}>
+              <UiButton variant="secondary" size="sm" onClick={() => void loadScriptPreview()}>
                 重试
-              </button>
+              </UiButton>
             </div>
           ) : scriptPreview ? (
             <>
-              <div className="flex items-center justify-between text-xs text-ink-2">
+              <div className="flex items-center justify-between text-xs text-ink-2 tabular-nums">
                 <span>
                   {scriptPreview.domainRules.length} 域名 · {scriptPreview.appRules.length} 应用
                 </span>
                 {scriptPreview.backupExists ? (
-                  <span className="rounded bg-[var(--glass-chip-bg)] px-1.5 py-0.5 font-mono text-[10px]">
+                  <span className="rounded-badge bg-[var(--glass-chip-bg)] px-1.5 py-0.5 font-mono text-[10px]">
                     .dhl.bak
                   </span>
                 ) : null}
               </div>
               {scriptPreview.corrections.length ? (
-                <div className="flex max-h-24 flex-col gap-1 overflow-y-auto scroll-y rounded-tile bg-[var(--glass-chip-bg)] p-2 text-[10.5px]">
+                <div className="flex max-h-24 flex-col gap-1 overflow-y-auto scroll-y rounded-inner bg-[var(--glass-chip-bg)] p-2 text-[10.5px]">
                   {scriptPreview.corrections.map((item) => (
                     <div key={item.original} className="flex items-start gap-1.5">
-                      <span className="flex-none rounded bg-warning-weak px-1 py-px text-[10px] font-semibold text-warning">
+                      <span className="flex-none rounded-badge bg-warning-weak px-1 py-px text-[10px] font-semibold text-warning">
                         纠偏
                       </span>
                       <span className="min-w-0 break-all font-mono text-ink-2">
@@ -1767,39 +1778,40 @@ export function FlClashRoutingPanel({ active = true }: FlClashRoutingPanelProps)
                 </div>
               ) : null}
               <div className="flex flex-wrap items-center gap-1.5">
-                <button
-                  type="button"
-                  className={ctaBtn}
+                <UiButton
+                  variant="primary"
+                  size="sm"
+                  className="routing-cta-btn"
                   disabled={scriptBusy}
                   onClick={() => void installUniversalScript()}
                 >
                   升级通用脚本
-                </button>
-                <button
-                  type="button"
-                  className={ghostBtn}
+                </UiButton>
+                <UiButton
+                  variant="secondary"
+                  size="sm"
                   disabled={busyKeys.has('copy-script')}
                   onClick={() => void copyUniversalScript()}
                 >
                   复制通用脚本
-                </button>
-                <button
-                  type="button"
-                  className={ghostBtn}
+                </UiButton>
+                <UiButton
+                  variant="secondary"
+                  size="sm"
                   disabled={scriptBusy}
                   onClick={() => void applyScriptHook()}
                 >
                   {scriptPreview.alreadyHooked ? '重新同步规则' : '导入并写入'}
-                </button>
+                </UiButton>
                 {scriptPreview.backupExists ? (
-                  <button
-                    type="button"
-                    className={ghostBtn}
+                  <UiButton
+                    variant="secondary"
+                    size="sm"
                     disabled={scriptBusy}
                     onClick={() => void restoreScriptBackup()}
                   >
                     还原备份
-                  </button>
+                  </UiButton>
                 ) : null}
               </div>
             </>
@@ -1890,7 +1902,7 @@ export function FlClashRoutingPanel({ active = true }: FlClashRoutingPanelProps)
                     return (
                       <div
                         key={item.domain}
-                        className={`lg-glass-card flex h-[38px] items-center justify-between gap-1.5 rounded-tile px-2 py-1 transition-colors hover:bg-[var(--glass-chip-hover-bg)]${
+                        className={`lg-glass-card flex h-[38px] items-center justify-between gap-1.5 rounded-control px-2.5 py-1 transition-colors hover:bg-[var(--glass-chip-hover-bg)]${
                           busyKeys.has(`dom:${item.domain}`)
                             ? ' opacity-60 pointer-events-none'
                             : ''
@@ -1941,18 +1953,18 @@ export function FlClashRoutingPanel({ active = true }: FlClashRoutingPanelProps)
                   return (
                     <div
                       key={item.processName}
-                      className={`lg-glass-card flex flex-col rounded-tile transition-colors${
+                      className={`lg-glass-card flex flex-col rounded-card transition-colors${
                         busyKeys.has(`app:${item.processName}`)
                           ? ' opacity-60 pointer-events-none'
                           : ''
                       }`}
                     >
-                      <div className="flex h-[32px] items-center justify-between gap-1.5 px-2 min-w-0">
+                      <div className="flex h-[32px] items-center justify-between gap-1.5 px-3 min-w-0">
                         <div className="flex min-w-0 flex-1 items-center gap-1">
                           {item.domains.length ? (
                             <button
                               type="button"
-                              className={`routing-fold-btn flex-none inline-flex h-5 w-5 items-center justify-center rounded text-ink-2 hover:bg-[var(--hover)] hover:text-ink cursor-pointer${
+                              className={`routing-fold-btn flex-none inline-flex h-5 w-5 items-center justify-center rounded-badge text-ink-2 hover:bg-[var(--hover)] hover:text-ink cursor-pointer${
                                 isOpen ? ' is-open' : ''
                               }`}
                               aria-expanded={isOpen}
@@ -1972,14 +1984,14 @@ export function FlClashRoutingPanel({ active = true }: FlClashRoutingPanelProps)
                             {item.processName}
                           </span>
                           {item.isRecentForeground ? (
-                            <span className="flex-none rounded bg-[var(--glass-chip-bg)] px-1 py-px text-[9.5px] font-semibold text-ink">
+                            <span className="flex-none rounded-badge bg-[var(--glass-chip-bg)] px-1 py-px text-[9.5px] font-semibold text-ink">
                               当前
                             </span>
                           ) : null}
                           {item.domains.length ? (
                             <button
                               type="button"
-                              className="flex-none rounded bg-[var(--glass-chip-bg)] px-1 py-px font-mono text-[9.5px] tabular-nums text-ink-3 hover:text-ink cursor-pointer"
+                              className="flex-none rounded-badge bg-[var(--glass-chip-bg)] px-1 py-px font-mono text-[9.5px] tabular-nums text-ink-3 hover:text-ink cursor-pointer"
                               onClick={() =>
                                 setExpandedAppName((prev) =>
                                   prev === item.processName ? null : item.processName
@@ -2022,7 +2034,7 @@ export function FlClashRoutingPanel({ active = true }: FlClashRoutingPanelProps)
                               value={activeTarget}
                               options={targetSelectOptions}
                               size="xs"
-                              className="min-w-[74px] max-w-[116px] !h-[22px] !min-h-0"
+                              className="min-w-[74px] max-w-[116px]"
                               disabled={busyKeys.has(`app:${item.processName}`)}
                               ariaLabel={`选择 ${item.processName} 出口`}
                               onChange={(val) => {
@@ -2033,7 +2045,7 @@ export function FlClashRoutingPanel({ active = true }: FlClashRoutingPanelProps)
                           )}
                           <button
                             type="button"
-                            className={`inline-flex h-[22px] items-center rounded-full border px-1.5 text-[10px] font-medium whitespace-nowrap cursor-pointer transition-colors ${
+                            className={`inline-flex h-6 items-center rounded-full border px-2 text-[10px] font-medium whitespace-nowrap cursor-pointer transition-colors ${
                               isDirect
                                 ? 'border-success/35 bg-success-weak text-success font-semibold'
                                 : 'lg-glass-chip text-ink-2 hover:text-success'
@@ -2049,7 +2061,7 @@ export function FlClashRoutingPanel({ active = true }: FlClashRoutingPanelProps)
                       </div>
 
                       {isOpen && item.domains.length ? (
-                        <div className="routing-app-domains flex flex-col gap-0.5 border-t border-line/60 bg-[var(--glass-chip-bg)]/50 py-1 pl-5 pr-2">
+                        <div className="routing-app-domains flex flex-col gap-0.5 border-t border-line/60 bg-[var(--glass-chip-bg)]/50 py-1 pl-6 pr-3">
                           {item.domains.map((sub) => {
                             const subOutlet =
                               sub.configuredOutlet ??
@@ -2061,7 +2073,7 @@ export function FlClashRoutingPanel({ active = true }: FlClashRoutingPanelProps)
                             return (
                               <div
                                 key={sub.domain}
-                                className="flex h-[26px] items-center justify-between gap-2 min-w-0"
+                                className="flex h-7 items-center justify-between gap-2 min-w-0"
                               >
                                 <span className="min-w-0 flex-1 truncate font-mono text-[10.5px] text-ink">
                                   {sub.domain}
@@ -2100,7 +2112,7 @@ export function FlClashRoutingPanel({ active = true }: FlClashRoutingPanelProps)
                                     value={subTarget}
                                     options={targetSelectOptions}
                                     size="xs"
-                                    className="min-w-[68px] max-w-[104px] !h-[20px] !min-h-0"
+                                    className="min-w-[68px] max-w-[104px]"
                                     disabled={subBusy}
                                     ariaLabel={`切换 ${sub.domain} 出口`}
                                     onChange={(val) => {
@@ -2128,19 +2140,20 @@ export function FlClashRoutingPanel({ active = true }: FlClashRoutingPanelProps)
               <>
                 {domainFormOpen ? (
                   <form
-                    className="lg-glass-card flex flex-col gap-1.5 rounded-tile p-2"
+                    className="lg-glass-card flex flex-col gap-1.5 rounded-card p-3"
                     onSubmit={(e) => void submitDomainForm(e)}
                   >
                     <div className="flex flex-wrap items-center gap-1">
                       {snapshot.presets.map((preset) => (
-                        <button
+                        <UiButton
                           key={preset.id}
-                          type="button"
-                          className="lg-glass-chip rounded-chip px-1.5 py-0.5 text-[10px] text-ink-2 hover:text-ink cursor-pointer"
+                          variant="secondary"
+                          size="sm"
+                          pill
                           onClick={() => applyPresetToDraft(preset)}
                         >
                           {preset.label}
-                        </button>
+                        </UiButton>
                       ))}
                     </div>
                     <div className="grid grid-cols-2 gap-1.5">
@@ -2229,16 +2242,22 @@ export function FlClashRoutingPanel({ active = true }: FlClashRoutingPanelProps)
                       aria-label="关联域名列表"
                     />
                     <div className="flex items-center gap-1.5">
-                      <button type="submit" className={ctaBtn} disabled={hasBusyPrefix('save-dom:')}>
+                      <UiButton
+                        type="submit"
+                        variant="primary"
+                        size="sm"
+                        className="routing-cta-btn"
+                        disabled={hasBusyPrefix('save-dom:')}
+                      >
                         {hasBusyPrefix('save-dom:') ? '保存中…' : '保存'}
-                      </button>
-                      <button
-                        type="button"
-                        className={ghostBtn}
+                      </UiButton>
+                      <UiButton
+                        variant="secondary"
+                        size="sm"
                         onClick={() => setDomainFormOpen(false)}
                       >
                         取消
-                      </button>
+                      </UiButton>
                     </div>
                   </form>
                 ) : null}
@@ -2259,11 +2278,11 @@ export function FlClashRoutingPanel({ active = true }: FlClashRoutingPanelProps)
                       return (
                         <div
                           key={rule.id}
-                          className={`routing-rule-item lg-glass-card rounded-tile transition-colors${
+                          className={`routing-rule-item lg-glass-card rounded-control transition-colors${
                             !rule.enabled ? ' opacity-55' : ''
                           }`}
                         >
-                          <div className="flex h-[32px] items-center justify-between gap-1.5 px-2 min-w-0">
+                          <div className="flex h-[32px] items-center justify-between gap-1.5 px-3 min-w-0">
                             <button
                               type="button"
                               className="routing-rule-info flex min-w-0 flex-1 items-center gap-1.5 border-0 bg-transparent p-0 text-left cursor-pointer"
@@ -2282,7 +2301,7 @@ export function FlClashRoutingPanel({ active = true }: FlClashRoutingPanelProps)
                                 }}
                                 aria-hidden="true"
                               />
-                              <span className="flex-none rounded bg-[var(--glass-chip-bg)] px-1 py-px font-mono text-[9.5px] text-ink-3">
+                              <span className="flex-none rounded-badge bg-[var(--glass-chip-bg)] px-1 py-px font-mono text-[9.5px] text-ink-3">
                                 {isExact ? '精确' : '后缀'}
                               </span>
                               <strong className="min-w-0 flex-1 truncate text-[11.5px] font-medium text-ink">
@@ -2299,11 +2318,11 @@ export function FlClashRoutingPanel({ active = true }: FlClashRoutingPanelProps)
                               {st.kind === 'profile_missing' ||
                               st.kind === 'profile_error' ||
                               isLegacyMissing ? (
-                                <span className="flex-none rounded bg-danger-weak px-1 py-px text-[9.5px] font-semibold text-danger">
+                                <span className="flex-none rounded-badge bg-danger-weak px-1 py-px text-[9.5px] font-semibold text-danger">
                                   {st.label || '失效'}
                                 </span>
                               ) : st.kind === 'node_missing' ? (
-                                <span className="flex-none rounded bg-warning-weak px-1 py-px text-[9.5px] font-semibold text-warning">
+                                <span className="flex-none rounded-badge bg-warning-weak px-1 py-px text-[9.5px] font-semibold text-warning">
                                   {st.label}
                                 </span>
                               ) : null}
@@ -2337,7 +2356,7 @@ export function FlClashRoutingPanel({ active = true }: FlClashRoutingPanelProps)
                                   value={rule.target}
                                   options={targetSelectOptions}
                                   size="xs"
-                                  className="min-w-[72px] max-w-[100px] !h-[22px] !min-h-0"
+                                  className="min-w-[72px] max-w-[100px]"
                                   disabled={rowBusy}
                                   ariaLabel={`修改 ${rule.pattern} 出口`}
                                   onChange={(val) =>
@@ -2354,32 +2373,36 @@ export function FlClashRoutingPanel({ active = true }: FlClashRoutingPanelProps)
                                   void saveDomainRule({ ...rule, enabled: !rule.enabled })
                                 }
                               />
-                              <button
-                                type="button"
-                                className={iconBtn}
+                              <UiButton
+                                variant="ghost"
+                                size="sm"
+                                iconOnly
+                                className="routing-icon-btn"
                                 disabled={rowBusy}
                                 aria-label={`编辑 ${rule.pattern}`}
                                 onClick={() => editDomainRule(rule)}
                               >
-                                <Icon name="edit" size={11} />
-                              </button>
-                              <button
-                                type="button"
-                                className={`${iconBtn} hover:bg-danger-weak hover:text-danger`}
+                                <Icon name="edit" size={12} />
+                              </UiButton>
+                              <UiButton
+                                variant="ghost"
+                                size="sm"
+                                iconOnly
+                                className="routing-icon-btn hover:!bg-danger-weak hover:!text-danger"
                                 disabled={rowBusy}
                                 aria-label={`删除 ${rule.pattern}`}
                                 onClick={() => void removeDomainRule(rule)}
                               >
-                                <Icon name="trash" size={11} />
-                              </button>
+                                <Icon name="trash" size={12} />
+                              </UiButton>
                             </div>
                           </div>
                           {expandedDomainId === rule.id && rule.extraDomains.length ? (
-                            <div className="flex flex-wrap gap-1 border-t border-line/60 px-2 py-1">
+                            <div className="flex flex-wrap gap-1 border-t border-line/60 px-3 py-1.5">
                               {rule.extraDomains.map((extra) => (
                                 <span
                                   key={extra}
-                                  className="rounded bg-[var(--glass-chip-bg)] px-1.5 py-0.5 font-mono text-[10px] text-ink-2"
+                                  className="rounded-badge bg-[var(--glass-chip-bg)] px-1.5 py-0.5 font-mono text-[10px] text-ink-2"
                                 >
                                   {extra}
                                 </span>
@@ -2400,22 +2423,23 @@ export function FlClashRoutingPanel({ active = true }: FlClashRoutingPanelProps)
               <>
                 {appFormOpen ? (
                   <form
-                    className="lg-glass-card flex flex-col gap-1.5 rounded-tile p-2"
+                    className="lg-glass-card flex flex-col gap-1.5 rounded-card p-3"
                     onSubmit={(e) => void submitAppForm(e)}
                   >
                     {selectableActiveProcesses.length ? (
                       <div className="flex flex-wrap items-center gap-1">
                         {selectableActiveProcesses.map((proc) => (
-                          <button
+                          <UiButton
                             key={proc.processName}
-                            type="button"
-                            className="lg-glass-chip rounded-chip px-1.5 py-0.5 text-[10px] text-ink-2 hover:text-ink cursor-pointer"
+                            variant="secondary"
+                            size="sm"
+                            pill
                             onClick={() =>
                               setAppDraft((prev) => ({ ...prev, processName: proc.processName }))
                             }
                           >
                             {proc.processName}
-                          </button>
+                          </UiButton>
                         ))}
                       </div>
                     ) : null}
@@ -2479,16 +2503,22 @@ export function FlClashRoutingPanel({ active = true }: FlClashRoutingPanelProps)
                       aria-label="应用备注"
                     />
                     <div className="flex items-center gap-1.5">
-                      <button type="submit" className={ctaBtn} disabled={hasBusyPrefix('save-app:')}>
+                      <UiButton
+                        type="submit"
+                        variant="primary"
+                        size="sm"
+                        className="routing-cta-btn"
+                        disabled={hasBusyPrefix('save-app:')}
+                      >
                         {hasBusyPrefix('save-app:') ? '保存中…' : '保存'}
-                      </button>
-                      <button
-                        type="button"
-                        className={ghostBtn}
+                      </UiButton>
+                      <UiButton
+                        variant="secondary"
+                        size="sm"
                         onClick={() => setAppFormOpen(false)}
                       >
                         取消
-                      </button>
+                      </UiButton>
                     </div>
                   </form>
                 ) : null}
@@ -2503,7 +2533,7 @@ export function FlClashRoutingPanel({ active = true }: FlClashRoutingPanelProps)
                       return (
                         <div
                           key={rule.id}
-                          className={`routing-rule-item lg-glass-card flex h-[32px] items-center justify-between gap-1.5 rounded-tile px-2 transition-colors${
+                          className={`routing-rule-item lg-glass-card flex h-[32px] items-center justify-between gap-1.5 rounded-control px-3 transition-colors${
                             !rule.enabled ? ' opacity-55' : ''
                           }`}
                         >
@@ -2515,7 +2545,7 @@ export function FlClashRoutingPanel({ active = true }: FlClashRoutingPanelProps)
                               }}
                               aria-hidden="true"
                             />
-                            <span className="flex-none rounded bg-[var(--glass-chip-bg)] px-1 py-px font-mono text-[9.5px] text-ink-3">
+                            <span className="flex-none rounded-badge bg-[var(--glass-chip-bg)] px-1 py-px font-mono text-[9.5px] text-ink-3">
                               进程
                             </span>
                             <strong className="min-w-0 flex-1 truncate text-[11.5px] font-medium text-ink">
@@ -2529,7 +2559,7 @@ export function FlClashRoutingPanel({ active = true }: FlClashRoutingPanelProps)
                           </div>
                           <div className="flex flex-none items-center gap-1">
                             {st.kind === 'profile_missing' || st.kind === 'profile_error' ? (
-                              <span className="flex-none rounded bg-danger-weak px-1 py-px text-[9.5px] font-semibold text-danger">
+                              <span className="flex-none rounded-badge bg-danger-weak px-1 py-px text-[9.5px] font-semibold text-danger">
                                 {st.label}
                               </span>
                             ) : null}
@@ -2563,7 +2593,7 @@ export function FlClashRoutingPanel({ active = true }: FlClashRoutingPanelProps)
                                 value={rule.target}
                                 options={targetSelectOptions}
                                 size="xs"
-                                className="min-w-[72px] max-w-[100px] !h-[22px] !min-h-0"
+                                className="min-w-[72px] max-w-[100px]"
                                 disabled={rowBusy}
                                 ariaLabel={`修改 ${rule.processName} 出口`}
                                 onChange={(val) =>
@@ -2580,15 +2610,17 @@ export function FlClashRoutingPanel({ active = true }: FlClashRoutingPanelProps)
                                 void saveAppRule({ ...rule, enabled: !rule.enabled })
                               }
                             />
-                            <button
-                              type="button"
-                              className={`${iconBtn} hover:bg-danger-weak hover:text-danger`}
+                            <UiButton
+                              variant="ghost"
+                              size="sm"
+                              iconOnly
+                              className="routing-icon-btn hover:!bg-danger-weak hover:!text-danger"
                               disabled={rowBusy}
                               aria-label={`删除 ${rule.processName}`}
                               onClick={() => void removeAppRule(rule)}
                             >
-                              <Icon name="trash" size={11} />
-                            </button>
+                              <Icon name="trash" size={12} />
+                            </UiButton>
                           </div>
                         </div>
                       )
@@ -2624,7 +2656,7 @@ export function FlClashRoutingPanel({ active = true }: FlClashRoutingPanelProps)
                   return (
                     <div
                       key={prof.profileId}
-                      className={`lg-glass-card flex items-center justify-between gap-2 rounded-tile px-2.5 py-1.5${
+                      className={`lg-glass-card flex items-center justify-between gap-2 rounded-card px-3 py-2${
                         isMuted ? ' opacity-75' : ''
                       }`}
                     >
@@ -2635,12 +2667,12 @@ export function FlClashRoutingPanel({ active = true }: FlClashRoutingPanelProps)
                             {prof.label || prof.prefix}
                           </strong>
                           {prof.isActive ? (
-                            <span className="flex-none rounded bg-[var(--glass-chip-bg)] px-1 py-px text-[9.5px] text-ink-2">
+                            <span className="flex-none rounded-badge bg-[var(--glass-chip-bg)] px-1 py-px text-[9.5px] text-ink-2">
                               当前
                             </span>
                           ) : null}
                           <span
-                            className={`flex-none rounded px-1 py-px text-[9.5px] font-medium ${
+                            className={`flex-none rounded-badge px-1 py-px text-[9.5px] font-medium ${
                               prof.hasUniversalHook
                                 ? 'bg-success-weak text-success'
                                 : 'bg-warning-weak text-warning'
@@ -2649,7 +2681,7 @@ export function FlClashRoutingPanel({ active = true }: FlClashRoutingPanelProps)
                             {prof.hasUniversalHook ? '已接管' : '未接管'}
                           </span>
                           {isMuted ? (
-                            <span className="flex-none rounded bg-[var(--glass-chip-bg)] px-1 py-px text-[9.5px] text-ink-3">
+                            <span className="flex-none rounded-badge bg-[var(--glass-chip-bg)] px-1 py-px text-[9.5px] text-ink-3">
                               免打扰
                             </span>
                           ) : null}
@@ -2662,9 +2694,10 @@ export function FlClashRoutingPanel({ active = true }: FlClashRoutingPanelProps)
                       </div>
 
                       <div className="flex flex-none items-center gap-1">
-                        <button
-                          type="button"
-                          className={`${ghostBtn} ${isMuted ? '!text-ink lg-glass-selected' : ''}`}
+                        <UiButton
+                          variant="secondary"
+                          size="sm"
+                          active={isMuted}
                           disabled={muteBusy}
                           aria-pressed={isMuted}
                           onClick={() =>
@@ -2676,10 +2709,11 @@ export function FlClashRoutingPanel({ active = true }: FlClashRoutingPanelProps)
                           }
                         >
                           {isMuted ? '恢复提醒' : '免打扰'}
-                        </button>
-                        <button
-                          type="button"
-                          className={isDef ? ctaBtn : ghostBtn}
+                        </UiButton>
+                        <UiButton
+                          variant={isDef ? 'primary' : 'secondary'}
+                          size="sm"
+                          className={isDef ? 'routing-cta-btn' : ''}
                           disabled={busyKeys.has('mode-switch') || isDef}
                           onClick={() =>
                             void setDefaultOutlet({
@@ -2690,7 +2724,7 @@ export function FlClashRoutingPanel({ active = true }: FlClashRoutingPanelProps)
                           }
                         >
                           {isDef ? '默认' : '设为默认'}
-                        </button>
+                        </UiButton>
                       </div>
                     </div>
                   )
@@ -2703,7 +2737,7 @@ export function FlClashRoutingPanel({ active = true }: FlClashRoutingPanelProps)
             )}
 
             {slotAssignments.length > 0 ? (
-              <div className="lg-glass-card flex flex-col gap-1 rounded-tile p-2">
+              <div className="lg-glass-card flex flex-col gap-1 rounded-card p-3">
                 <div className="flex items-center justify-between text-[10.5px] font-medium text-ink-2">
                   <span>活跃出口槽位</span>
                   <span className="font-mono tabular-nums">
@@ -2721,7 +2755,7 @@ export function FlClashRoutingPanel({ active = true }: FlClashRoutingPanelProps)
                         {formatOutletShortLabel(slot.outlet, profiles)}
                       </span>
                       <span
-                        className={`flex-none rounded px-1 py-px font-mono text-[9.5px] tabular-nums ${
+                        className={`flex-none rounded-badge px-1 py-px font-mono text-[9.5px] tabular-nums ${
                           slot.fallbackUsed
                             ? 'bg-warning-weak text-warning'
                             : 'bg-[var(--glass-chip-bg)] text-ink-2'
@@ -2750,7 +2784,7 @@ export function FlClashRoutingPanel({ active = true }: FlClashRoutingPanelProps)
       {/* 面板内底部轻量反馈条（不弹出独立 Toast 遮挡灵动岛） */}
       {feedback ? (
         <div
-          className={`routing-feedback is-${feedback.tone} pointer-events-none absolute left-2 right-2 bottom-2 z-30 flex items-center px-2.5 py-1 rounded-chip text-[11px] font-medium shadow-[var(--pop-shadow)]`}
+          className={`routing-feedback is-${feedback.tone} pointer-events-none absolute left-2 right-2 bottom-2 z-30 flex items-center px-3 py-1.5 rounded-control text-[11px] font-medium shadow-[var(--pop-shadow)]`}
           role="status"
         >
           <span className="min-w-0 truncate">{feedback.text}</span>

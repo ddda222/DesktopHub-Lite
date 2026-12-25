@@ -37,7 +37,7 @@
 .island {
   --content-gutter: 18px;
   position: absolute; top: var(--surface-inset); left: -320px; right: -320px; margin-inline: auto;
-  transform-origin: 50% 0; overflow: hidden; border-radius: 24px; color: var(--text); contain: layout;
+  transform-origin: 50% 0; overflow: hidden; border-radius: var(--r-bar, 17px); color: var(--text); contain: layout;
 }
 .island.solid-surface { background: transparent; isolation: isolate; }
 .island.shape-floating.variant-standard {
@@ -50,7 +50,7 @@
   transform: translate3d(var(--living-shift-x, 0px), 0, 0) scale(var(--living-scale-x, 1), var(--living-scale-y, 1));
   will-change: transform;
 }
-.island.expanded { border-radius: var(--glass-radius-panel, 20px); display: flex; flex-direction: column; }
+.island.expanded { border-radius: var(--r-shell, 18px); display: flex; flex-direction: column; }
 .island.expanded > .island-top-shell { flex: none; }
 .island.expanded > .island-body-shell { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; }
 .island.expanded > .island-body-shell > .expanded-content { flex: 1 1 auto; min-height: 0; max-height: 100%; }

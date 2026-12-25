@@ -3,6 +3,7 @@
  */
 import { useRef, useState, type ChangeEvent } from 'react'
 import SegmentedControl, { type SegmentedOption } from '@/components/SegmentedControl'
+import UiButton from '@/components/UiButton'
 import {
   THEME_ZONE_IDS,
   THEME_ZONE_LABELS,
@@ -171,22 +172,23 @@ export function ThemeZonesSection({
                     : '未单独指定图片（回落全局）'}
                 </span>
                 <div className="flex items-center gap-1.5">
-                  <button
-                    type="button"
+                  <UiButton
+                    variant="secondary"
+                    size="sm"
+                    loading={uploading}
                     disabled={uploading}
                     onClick={() => fileRef.current?.click()}
-                    className="text-xs px-2 py-0.5 rounded-chip border border-line bg-[var(--well-bg)] text-ink-2 hover:text-ink hover:bg-[var(--hover)] cursor-pointer disabled:opacity-45"
                   >
                     {uploading ? '处理中…' : '上传图片'}
-                  </button>
+                  </UiButton>
                   {zoneSpec.assetId && (
-                    <button
-                      type="button"
+                    <UiButton
+                      variant="danger"
+                      size="sm"
                       onClick={() => patchZone({ assetId: '' }, true)}
-                      className="text-xs px-2 py-0.5 rounded-chip border border-line bg-[var(--danger-weak)] text-[var(--danger-text)] cursor-pointer"
                     >
                       清空
-                    </button>
+                    </UiButton>
                   )}
                 </div>
               </div>
@@ -199,7 +201,7 @@ export function ThemeZonesSection({
                         key={asset.id}
                         type="button"
                         onClick={() => patchZone({ assetId: asset.id }, true)}
-                        className={`relative h-9 w-14 rounded overflow-hidden border cursor-pointer ${
+                        className={`relative h-9 w-14 rounded-inner overflow-hidden border cursor-pointer ${
                           selected ? 'border-[var(--accent)] ring-1 ring-[var(--accent)]' : 'border-line'
                         }`}
                         title={`${asset.id} · ${formatBytes(asset.bytes)}`}

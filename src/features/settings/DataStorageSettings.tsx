@@ -1,5 +1,6 @@
 import { forwardRef, useCallback, useEffect, useImperativeHandle, useMemo, useRef, useState } from 'react'
 import GsapPresence from '@/components/GsapPresence'
+import UiButton from '@/components/UiButton'
 import { INSTANT_TRANSITION } from '@/lib/motionPresets'
 import { invokeHost } from '@/lib/desktop/desktop'
 import { useActiveMotionPreset, useHubStore } from '@/store'
@@ -523,23 +524,18 @@ const DataStorageSettings = forwardRef<DataStorageSettingsHandle, DataStorageSet
         </h4>
 
         {status && (
-          <div className="storage-card lg-glass-card p-3 rounded-tile">
+          <div className="storage-card lg-glass-card p-3 rounded-card">
             <div className="storage-head flex items-end justify-between gap-3 flex-wrap">
               <div className="storage-path-group flex-1 min-w-[180px] flex flex-col gap-1">
                 <span className="field-label text-sm font-medium text-ink-2 break-words">当前数据目录</span>
-                <code className="data-path-box block p-2 rounded-tile border border-line bg-surface-2 font-mono text-sm text-ink break-words">{status.currentDir}</code>
+                <code className="data-path-box block p-2 rounded-control border border-line bg-surface-2 font-mono text-sm text-ink break-words">{status.currentDir}</code>
               </div>
-              <button
-                className="btn min-h-[30px] py-1 px-3 inline-flex items-center justify-center gap-1 shrink-0 text-ink text-sm font-medium border border-line-strong rounded-tile bg-surface-2 shadow-none cursor-pointer transition-[background,border-color,color,transform] duration-[var(--dur-fast)] ease-[var(--ease)] hover:enabled:bg-[var(--hover)] hover:enabled:border-line-strong active:enabled:scale-[0.98]"
-                type="button"
-                disabled={Boolean(busy)}
-                onClick={() => void openCurrentDir()}
-              >
+              <UiButton variant="secondary" size="md" disabled={Boolean(busy)} onClick={() => void openCurrentDir()}>
                 打开目录
-              </button>
+              </UiButton>
             </div>
 
-            <p className="summary-line mt-2 py-1 px-2 rounded-tile bg-[var(--glass-chip-bg)] text-sm leading-[1.6] text-ink-2 tabular-nums" aria-label="当前数据统计">
+            <p className="summary-line mt-2 py-1 px-2 rounded-control bg-[var(--glass-chip-bg)] text-sm leading-[1.6] text-ink-2 tabular-nums" aria-label="当前数据统计">
               应用 <b>{status.currentSummary.appCount}</b> · 剪贴板{' '}
               <b>{status.currentSummary.clipCount}</b>（图 {status.currentSummary.clipImageCount}
               ）· 短语 <b>{status.currentSummary.snippetCount}</b> · 邮箱{' '}
@@ -549,7 +545,7 @@ const DataStorageSettings = forwardRef<DataStorageSettingsHandle, DataStorageSet
             </p>
 
             {status.autoMigratedFrom ? (
-              <div className="auto-migrated-banner lg-glass-card mt-3 p-3 rounded-tile block" role="status">
+              <div className="auto-migrated-banner lg-glass-card mt-3 p-3 rounded-card block" role="status">
                 <strong>
                   本次启动已自动迁入旧版数据（共 {status.autoMigratedFiles ?? 0} 个文件）
                 </strong>
@@ -558,7 +554,7 @@ const DataStorageSettings = forwardRef<DataStorageSettingsHandle, DataStorageSet
                 </p>
               </div>
             ) : showEmptyCandidateBanner && bestCandidate ? (
-              <div className="upgrade-banner lg-glass-card mt-3 p-3 rounded-tile flex items-center justify-between gap-3 flex-wrap" role="region" aria-label="旧版数据搬入建议">
+              <div className="upgrade-banner lg-glass-card mt-3 p-3 rounded-card flex items-center justify-between gap-3 flex-wrap" role="region" aria-label="旧版数据搬入建议">
                 <div className="upgrade-text flex-1 min-w-[180px]">
                   <strong>本机发现旧版数据</strong>
                   <p className="hint my-1 text-sm text-ink-3 leading-[1.5] break-words">
@@ -566,38 +562,39 @@ const DataStorageSettings = forwardRef<DataStorageSettingsHandle, DataStorageSet
                     {bestCandidate.summary.clipCount}
                   </p>
                 </div>
-                <button
-                  className="btn btn-primary min-h-[30px] py-1 px-3 inline-flex items-center justify-center gap-1 shrink-0 text-ink text-sm font-medium border border-line-strong rounded-tile bg-surface-2 shadow-none cursor-pointer transition-[background,border-color,color,transform] duration-[var(--dur-fast)] ease-[var(--ease)] hover:enabled:bg-[var(--hover)] hover:enabled:border-line-strong active:enabled:scale-[0.98] !text-accent-text !bg-accent !border-transparent !font-semibold hover:enabled:!bg-accent-hover disabled:!opacity-100 disabled:!bg-[var(--glass-chip-bg)] disabled:!text-ink-3 disabled:!border-line-strong"
-                  type="button"
+                <UiButton
+                  variant="primary"
+                  size="md"
                   disabled={Boolean(busy) || hasPendingRestart}
                   onClick={() => void previewImportFrom(bestCandidate.path)}
                 >
                   预览并搬入
-                </button>
+                </UiButton>
               </div>
             ) : showLegacyUpgradeBanner ? (
-              <div className="upgrade-banner lg-glass-card mt-3 p-3 rounded-tile flex items-center justify-between gap-3 flex-wrap" role="region" aria-label="迁移建议">
+              <div className="upgrade-banner lg-glass-card mt-3 p-3 rounded-card flex items-center justify-between gap-3 flex-wrap" role="region" aria-label="迁移建议">
                 <div className="upgrade-text flex-1 min-w-[180px]">
                   <strong>当前为旧版随包目录</strong>
                   <p className="hint my-1 text-sm text-ink-3 leading-[1.5] break-words">
                     建议迁至 <code>{status.defaultSharedDir}</code>
                   </p>
                 </div>
-                <button
-                  className="btn btn-primary min-h-[30px] py-1 px-3 inline-flex items-center justify-center gap-1 shrink-0 text-ink text-sm font-medium border border-line-strong rounded-tile bg-surface-2 shadow-none cursor-pointer transition-[background,border-color,color,transform] duration-[var(--dur-fast)] ease-[var(--ease)] hover:enabled:bg-[var(--hover)] hover:enabled:border-line-strong active:enabled:scale-[0.98] !text-accent-text !bg-accent !border-transparent !font-semibold hover:enabled:!bg-accent-hover disabled:!opacity-100 disabled:!bg-[var(--glass-chip-bg)] disabled:!text-ink-3 disabled:!border-line-strong"
-                  type="button"
+                <UiButton
+                  variant="primary"
+                  size="md"
                   disabled={Boolean(busy) || hasPendingRestart}
                   onClick={() => void previewSwitchTo(status.defaultSharedDir)}
                 >
                   迁移到 {status.defaultSharedDir}
-                </button>
+                </UiButton>
               </div>
             ) : null}
 
             <div className="actions storage-actions flex flex-wrap items-center gap-2 mt-3">
-              <button
-                className="btn min-h-[30px] py-1 px-3 inline-flex items-center justify-center gap-1 shrink-0 text-ink text-sm font-medium border border-line-strong rounded-tile bg-surface-2 shadow-none cursor-pointer transition-[background,border-color,color,transform] duration-[var(--dur-fast)] ease-[var(--ease)] hover:enabled:bg-[var(--hover)] hover:enabled:border-line-strong active:enabled:scale-[0.98]"
-                type="button"
+              <UiButton
+                variant="secondary"
+                size="md"
+                loading={busy === 'pick-switch'}
                 disabled={
                   Boolean(busy) ||
                   hasPendingRestart ||
@@ -607,23 +604,25 @@ const DataStorageSettings = forwardRef<DataStorageSettingsHandle, DataStorageSet
                 onClick={() => void startPickSwitch()}
               >
                 {busy === 'pick-switch' ? '正在扫描…' : '更改数据目录…'}
-              </button>
-              <button
-                className="btn min-h-[30px] py-1 px-3 inline-flex items-center justify-center gap-1 shrink-0 text-ink text-sm font-medium border border-line-strong rounded-tile bg-surface-2 shadow-none cursor-pointer transition-[background,border-color,color,transform] duration-[var(--dur-fast)] ease-[var(--ease)] hover:enabled:bg-[var(--hover)] hover:enabled:border-line-strong active:enabled:scale-[0.98]"
-                type="button"
+              </UiButton>
+              <UiButton
+                variant="secondary"
+                size="md"
+                loading={busy === 'pick-import'}
                 disabled={Boolean(busy) || hasPendingRestart}
                 onClick={() => void startPickImport()}
               >
                 {busy === 'pick-import' ? '正在扫描…' : '从旧版本导入数据…'}
-              </button>
-              <button
-                className="btn min-h-[30px] py-1 px-3 inline-flex items-center justify-center gap-1 shrink-0 text-ink text-sm font-medium border border-line-strong rounded-tile bg-surface-2 shadow-none cursor-pointer transition-[background,border-color,color,transform] duration-[var(--dur-fast)] ease-[var(--ease)] hover:enabled:bg-[var(--hover)] hover:enabled:border-line-strong active:enabled:scale-[0.98]"
-                type="button"
+              </UiButton>
+              <UiButton
+                variant="secondary"
+                size="md"
+                loading={loading}
                 disabled={Boolean(busy) || loading}
                 onClick={() => void loadStatus()}
               >
                 {loading ? '扫描中…' : '重新扫描旧目录'}
-              </button>
+              </UiButton>
             </div>
 
             {status.mode === 'isolated' ? (
@@ -650,7 +649,7 @@ const DataStorageSettings = forwardRef<DataStorageSettingsHandle, DataStorageSet
           {switchPreview && (
             <div
               ref={previewBoxRef}
-              className="migration-preview lg-glass-card mt-3 p-4 rounded-tile min-w-0 break-words"
+              className="migration-preview lg-glass-card mt-3 p-4 rounded-card min-w-0 break-words"
               role="region"
               aria-label="切换数据目录预览"
             >
@@ -660,7 +659,7 @@ const DataStorageSettings = forwardRef<DataStorageSettingsHandle, DataStorageSet
               <p className="hint my-1 text-sm text-ink-3 leading-[1.5] break-words">
                 目标目录：<code>{switchPreview.targetDir}</code>
               </p>
-              <p className="summary-line mt-2 py-1 px-2 rounded-tile bg-[var(--glass-chip-bg)] text-sm leading-[1.6] text-ink-2 tabular-nums">
+              <p className="summary-line mt-2 py-1 px-2 rounded-control bg-[var(--glass-chip-bg)] text-sm leading-[1.6] text-ink-2 tabular-nums">
                 当前目录：应用 <b>{switchPreview.currentSummary.appCount}</b> · 剪贴板{' '}
                 <b>{switchPreview.currentSummary.clipCount}</b> · 短语{' '}
                 <b>{switchPreview.currentSummary.snippetCount}</b>
@@ -686,18 +685,20 @@ const DataStorageSettings = forwardRef<DataStorageSettingsHandle, DataStorageSet
               {blocked && !switchHasCorruption && <p className="hint my-1 text-sm text-ink-3 leading-[1.5] break-words">有未保存草稿，重启后丢弃</p>}
               <div className="actions flex flex-wrap items-center gap-2">
                 {switchPreview.targetHasData && (
-                  <button
-                    className="btn btn-primary min-h-[30px] py-1 px-3 inline-flex items-center justify-center gap-1 shrink-0 text-ink text-sm font-medium border border-line-strong rounded-tile bg-surface-2 shadow-none cursor-pointer transition-[background,border-color,color,transform] duration-[var(--dur-fast)] ease-[var(--ease)] hover:enabled:bg-[var(--hover)] hover:enabled:border-line-strong active:enabled:scale-[0.98] !text-accent-text !bg-accent !border-transparent !font-semibold hover:enabled:!bg-accent-hover disabled:!opacity-100 disabled:!bg-[var(--glass-chip-bg)] disabled:!text-ink-3 disabled:!border-line-strong"
-                    type="button"
+                  <UiButton
+                    variant="primary"
+                    size="md"
+                    loading={busy === 'apply'}
                     disabled={Boolean(busy) || switchPreview.targetSummary.corruptedFiles.length > 0}
                     onClick={() => void confirmSwitch('use_existing')}
                   >
                     {busy === 'apply' ? '处理中…' : '直接使用目标已有数据（不覆盖）'}
-                  </button>
+                  </UiButton>
                 )}
-                <button
-                  className={`btn min-h-[30px] py-1 px-3 inline-flex items-center justify-center gap-1 shrink-0 text-sm border rounded-tile cursor-pointer transition-[background,border-color,color] duration-[var(--dur-fast)] ease-[var(--ease)] ${!switchPreview.targetHasData ? 'btn-primary bg-accent text-accent-text border-transparent font-semibold hover:enabled:bg-accent-hover' : 'font-medium text-ink border-line-strong bg-surface-2 hover:enabled:bg-[var(--hover)]'}`}
-                  type="button"
+                <UiButton
+                  variant={!switchPreview.targetHasData ? 'primary' : 'secondary'}
+                  size="md"
+                  loading={busy === 'apply'}
                   disabled={Boolean(busy) || switchHasCorruption}
                   onClick={() => void confirmSwitch('copy_current')}
                 >
@@ -706,15 +707,10 @@ const DataStorageSettings = forwardRef<DataStorageSettingsHandle, DataStorageSet
                     : switchPreview.targetHasData
                       ? '备份目标后，用当前数据覆盖'
                       : '复制当前数据并切换'}
-                </button>
-                <button
-                  className="btn min-h-[30px] py-1 px-3 inline-flex items-center justify-center gap-1 shrink-0 text-ink text-sm font-medium border border-line-strong rounded-tile bg-surface-2 shadow-none cursor-pointer transition-[background,border-color,color,transform] duration-[var(--dur-fast)] ease-[var(--ease)] hover:enabled:bg-[var(--hover)] hover:enabled:border-line-strong active:enabled:scale-[0.98]"
-                  type="button"
-                  disabled={Boolean(busy)}
-                  onClick={clearPreviews}
-                >
+                </UiButton>
+                <UiButton variant="secondary" size="md" disabled={Boolean(busy)} onClick={clearPreviews}>
                   取消
-                </button>
+                </UiButton>
               </div>
             </div>
           )}
@@ -731,7 +727,7 @@ const DataStorageSettings = forwardRef<DataStorageSettingsHandle, DataStorageSet
           {importPreview && (
             <div
               ref={previewBoxRef}
-              className="migration-preview lg-glass-card mt-3 p-4 rounded-tile min-w-0 break-words"
+              className="migration-preview lg-glass-card mt-3 p-4 rounded-card min-w-0 break-words"
               role="region"
               aria-label="旧版数据导入预览"
             >
@@ -741,7 +737,7 @@ const DataStorageSettings = forwardRef<DataStorageSettingsHandle, DataStorageSet
               <p className="hint my-1 text-sm text-ink-3 leading-[1.5] break-words">
                 来源目录：<code>{importPreview.sourceDir}</code>
               </p>
-              <p className="summary-line mt-2 py-1 px-2 rounded-tile bg-[var(--glass-chip-bg)] text-sm leading-[1.6] text-ink-2 tabular-nums">
+              <p className="summary-line mt-2 py-1 px-2 rounded-control bg-[var(--glass-chip-bg)] text-sm leading-[1.6] text-ink-2 tabular-nums">
                 应用 <b>{importPreview.sourceSummary.appCount}</b>（分类{' '}
                 {importPreview.sourceSummary.categoryCount}）· 剪贴板{' '}
                 <b>{importPreview.sourceSummary.clipCount}</b>（图{' '}
@@ -767,22 +763,18 @@ const DataStorageSettings = forwardRef<DataStorageSettingsHandle, DataStorageSet
               )}
               {blocked && !importHasCorruption && <p className="hint my-1 text-sm text-ink-3 leading-[1.5] break-words">有未保存草稿，重启后丢弃</p>}
               <div className="actions flex flex-wrap items-center gap-2">
-                <button
-                  className="btn btn-primary min-h-[30px] py-1 px-3 inline-flex items-center justify-center gap-1 shrink-0 text-ink text-sm font-medium border border-line-strong rounded-tile bg-surface-2 shadow-none cursor-pointer transition-[background,border-color,color,transform] duration-[var(--dur-fast)] ease-[var(--ease)] hover:enabled:bg-[var(--hover)] hover:enabled:border-line-strong active:enabled:scale-[0.98] !text-accent-text !bg-accent !border-transparent !font-semibold hover:enabled:!bg-accent-hover disabled:!opacity-100 disabled:!bg-[var(--glass-chip-bg)] disabled:!text-ink-3 disabled:!border-line-strong"
-                  type="button"
+                <UiButton
+                  variant="primary"
+                  size="md"
+                  loading={busy === 'apply'}
                   disabled={Boolean(busy) || importHasCorruption}
                   onClick={() => void confirmImport()}
                 >
                   {busy === 'apply' ? '正在备份并导入…' : '备份当前并导入全部数据'}
-                </button>
-                <button
-                  className="btn min-h-[30px] py-1 px-3 inline-flex items-center justify-center gap-1 shrink-0 text-ink text-sm font-medium border border-line-strong rounded-tile bg-surface-2 shadow-none cursor-pointer transition-[background,border-color,color,transform] duration-[var(--dur-fast)] ease-[var(--ease)] hover:enabled:bg-[var(--hover)] hover:enabled:border-line-strong active:enabled:scale-[0.98]"
-                  type="button"
-                  disabled={Boolean(busy)}
-                  onClick={clearPreviews}
-                >
+                </UiButton>
+                <UiButton variant="secondary" size="md" disabled={Boolean(busy)} onClick={clearPreviews}>
                   取消
-                </button>
+                </UiButton>
               </div>
             </div>
           )}
@@ -790,7 +782,7 @@ const DataStorageSettings = forwardRef<DataStorageSettingsHandle, DataStorageSet
 
         {/* 完成迁移后的重启引导 */}
         {hasPendingRestart && (
-          <div className="restart-banner lg-glass-card mt-3 p-3 rounded-tile flex items-center justify-between gap-3 flex-wrap" role="status" aria-live="polite">
+          <div className="restart-banner lg-glass-card mt-3 p-3 rounded-card flex items-center justify-between gap-3 flex-wrap" role="status" aria-live="polite">
             <div className="restart-copy flex-1 min-w-[200px]">
               <strong>{restartInfo?.message || '已完成变更，请重启生效'}</strong>
               {restartInfo?.backupDir && (
@@ -799,14 +791,15 @@ const DataStorageSettings = forwardRef<DataStorageSettingsHandle, DataStorageSet
                 </p>
               )}
             </div>
-            <button
-              className="btn btn-primary min-h-[30px] py-1 px-3 inline-flex items-center justify-center gap-1 shrink-0 text-ink text-sm font-medium border border-line-strong rounded-tile bg-surface-2 shadow-none cursor-pointer transition-[background,border-color,color,transform] duration-[var(--dur-fast)] ease-[var(--ease)] hover:enabled:bg-[var(--hover)] hover:enabled:border-line-strong active:enabled:scale-[0.98] !text-accent-text !bg-accent !border-transparent !font-semibold hover:enabled:!bg-accent-hover disabled:!opacity-100 disabled:!bg-[var(--glass-chip-bg)] disabled:!text-ink-3 disabled:!border-line-strong"
-              type="button"
+            <UiButton
+              variant="primary"
+              size="md"
+              loading={busy === 'restart'}
               disabled={busy === 'restart'}
               onClick={() => void restartNow()}
             >
               {busy === 'restart' ? '正在重启…' : '立即重启以应用新数据'}
-            </button>
+            </UiButton>
           </div>
         )}
 
@@ -815,7 +808,7 @@ const DataStorageSettings = forwardRef<DataStorageSettingsHandle, DataStorageSet
             <p className="field-label text-sm font-medium text-ink-2 break-words">发现的历史目录</p>
             <ul className="candidate-list list-none mt-2 p-0 flex flex-col gap-2">
               {status.candidates.map((item) => (
-                <li key={item.path} className="candidate-item lg-glass-card p-3 rounded-tile flex items-center justify-between gap-3 flex-wrap">
+                <li key={item.path} className="candidate-item lg-glass-card p-3 rounded-card flex items-center justify-between gap-3 flex-wrap">
                   <div className="candidate-meta flex-1 min-w-[200px]">
                     <div className="candidate-title flex items-center flex-wrap gap-2 mb-1 text-base">
                       <strong>{item.label}</strong>
@@ -823,25 +816,25 @@ const DataStorageSettings = forwardRef<DataStorageSettingsHandle, DataStorageSet
                         {item.summary.totalFiles} 个文件 · {formatBytes(item.summary.totalBytes)}
                       </span>
                     </div>
-                    <code className="candidate-path block p-2 rounded-tile border border-line bg-surface-2 font-mono text-sm text-ink break-words">{item.path}</code>
-                    <p className="hint candidate-counts my-1 text-sm text-ink-3 leading-[1.5] break-words mt-1">
+                    <code className="candidate-path block p-2 rounded-control border border-line bg-surface-2 font-mono text-sm text-ink break-words">{item.path}</code>
+                    <p className="hint candidate-counts my-1 text-sm text-ink-3 leading-[1.5] break-words mt-1 tabular-nums">
                       应用 {item.summary.appCount} · 剪贴板 {item.summary.clipCount}（图{' '}
                       {item.summary.clipImageCount}）· 短语 {item.summary.snippetCount} · 邮箱{' '}
                       {item.summary.mailAccountCount}
                     </p>
                   </div>
                   <div className="actions candidate-actions flex flex-wrap items-center gap-2">
-                    <button
-                      className="btn min-h-[30px] py-1 px-3 inline-flex items-center justify-center gap-1 shrink-0 text-ink text-sm font-medium border border-line-strong rounded-tile bg-surface-2 shadow-none cursor-pointer transition-[background,border-color,color,transform] duration-[var(--dur-fast)] ease-[var(--ease)] hover:enabled:bg-[var(--hover)] hover:enabled:border-line-strong active:enabled:scale-[0.98]"
-                      type="button"
+                    <UiButton
+                      variant="secondary"
+                      size="md"
                       disabled={Boolean(busy) || hasPendingRestart}
                       onClick={() => void previewImportFrom(item.path)}
                     >
                       预览并导入
-                    </button>
-                    <button
-                      className="btn min-h-[30px] py-1 px-3 inline-flex items-center justify-center gap-1 shrink-0 text-ink text-sm font-medium border border-line-strong rounded-tile bg-surface-2 shadow-none cursor-pointer transition-[background,border-color,color,transform] duration-[var(--dur-fast)] ease-[var(--ease)] hover:enabled:bg-[var(--hover)] hover:enabled:border-line-strong active:enabled:scale-[0.98]"
-                      type="button"
+                    </UiButton>
+                    <UiButton
+                      variant="secondary"
+                      size="md"
                       disabled={
                         Boolean(busy) ||
                         hasPendingRestart ||
@@ -851,38 +844,35 @@ const DataStorageSettings = forwardRef<DataStorageSettingsHandle, DataStorageSet
                       onClick={() => void previewSwitchTo(item.path)}
                     >
                       切换到此目录
-                    </button>
-                    <button
-                      className="btn btn-danger min-h-[30px] py-1 px-3 inline-flex items-center justify-center gap-1 shrink-0 text-ink text-sm font-medium border border-line-strong rounded-tile bg-surface-2 shadow-none cursor-pointer transition-[background,border-color,color,transform] duration-[var(--dur-fast)] ease-[var(--ease)] hover:enabled:bg-[var(--hover)] hover:enabled:border-line-strong active:enabled:scale-[0.98] !text-danger hover:enabled:!bg-danger-weak hover:enabled:!border-transparent hover:enabled:!text-danger"
-                      type="button"
+                    </UiButton>
+                    <UiButton
+                      variant="danger"
+                      size="md"
                       disabled={Boolean(busy) || hasPendingRestart}
                       onClick={() =>
                         setConfirmDeleteOldPath((cur) => (cur === item.path ? null : item.path))
                       }
                     >
                       删除旧配置
-                    </button>
+                    </UiButton>
                   </div>
                   {confirmDeleteOldPath === item.path && (
-                    <div className="candidate-confirm basis-full flex-1 flex items-center justify-between flex-wrap gap-2 p-2 rounded-tile bg-danger-weak border border-danger text-sm text-danger" role="alert">
+                    <div className="candidate-confirm basis-full flex-1 flex items-center justify-between flex-wrap gap-2 p-2 rounded-control bg-danger-weak border border-danger text-sm text-danger" role="alert">
                       <span>删除旧配置且不可恢复？</span>
                       <div className="actions flex flex-wrap items-center gap-2">
-                        <button
-                          className="btn btn-danger is-confirming min-h-[30px] py-1 px-3 inline-flex items-center justify-center gap-1 shrink-0 text-ink text-sm font-medium border border-line-strong rounded-tile bg-surface-2 shadow-none cursor-pointer transition-[background,border-color,color,transform] duration-[var(--dur-fast)] ease-[var(--ease)] hover:enabled:bg-[var(--hover)] hover:enabled:border-line-strong active:enabled:scale-[0.98] !text-danger hover:enabled:!bg-danger-weak hover:enabled:!border-transparent hover:enabled:!text-danger"
-                          type="button"
+                        <UiButton
+                          variant="danger"
+                          size="md"
+                          className="is-confirming"
+                          loading={busy === 'delete'}
                           disabled={Boolean(busy)}
                           onClick={() => void confirmDeleteOldDir(item.path)}
                         >
                           {busy === 'delete' ? '正在清理…' : '确认删除'}
-                        </button>
-                        <button
-                          className="btn min-h-[30px] py-1 px-3 inline-flex items-center justify-center gap-1 shrink-0 text-ink text-sm font-medium border border-line-strong rounded-tile bg-surface-2 shadow-none cursor-pointer transition-[background,border-color,color,transform] duration-[var(--dur-fast)] ease-[var(--ease)] hover:enabled:bg-[var(--hover)] hover:enabled:border-line-strong active:enabled:scale-[0.98]"
-                          type="button"
-                          disabled={Boolean(busy)}
-                          onClick={() => setConfirmDeleteOldPath(null)}
-                        >
+                        </UiButton>
+                        <UiButton variant="secondary" size="md" disabled={Boolean(busy)} onClick={() => setConfirmDeleteOldPath(null)}>
                           取消
-                        </button>
+                        </UiButton>
                       </div>
                     </div>
                   )}
@@ -895,11 +885,11 @@ const DataStorageSettings = forwardRef<DataStorageSettingsHandle, DataStorageSet
         {status && status.backups.length > 0 && (
           <div className="candidate-block mt-3">
             <div className="backup-head flex items-center justify-between gap-2 flex-wrap">
-              <p className="field-label text-sm font-medium text-ink-2 break-words">历史配置与迁移备份（{status.backups.length}）</p>
+              <p className="field-label text-sm font-medium text-ink-2 break-words tabular-nums">历史配置与迁移备份（{status.backups.length}）</p>
               {!confirmClearAllBackups ? (
-                <button
-                  className="btn btn-quiet-danger min-h-[30px] py-1 px-3 inline-flex items-center justify-center gap-1 shrink-0 text-ink text-sm font-medium border border-line-strong rounded-tile bg-surface-2 shadow-none cursor-pointer transition-[background,border-color,color,transform] duration-[var(--dur-fast)] ease-[var(--ease)] hover:enabled:bg-[var(--hover)] hover:enabled:border-line-strong active:enabled:scale-[0.98] !text-danger"
-                  type="button"
+                <UiButton
+                  variant="danger"
+                  size="md"
                   disabled={Boolean(busy)}
                   onClick={() => {
                     setConfirmClearAllBackups(true)
@@ -907,31 +897,28 @@ const DataStorageSettings = forwardRef<DataStorageSettingsHandle, DataStorageSet
                   }}
                 >
                   清空全部备份
-                </button>
+                </UiButton>
               ) : (
                 <div className="actions flex flex-wrap items-center gap-2" role="alert">
-                  <button
-                    className="btn btn-danger is-confirming min-h-[30px] py-1 px-3 inline-flex items-center justify-center gap-1 shrink-0 text-ink text-sm font-medium border border-line-strong rounded-tile bg-surface-2 shadow-none cursor-pointer transition-[background,border-color,color,transform] duration-[var(--dur-fast)] ease-[var(--ease)] hover:enabled:bg-[var(--hover)] hover:enabled:border-line-strong active:enabled:scale-[0.98] !text-danger hover:enabled:!bg-danger-weak hover:enabled:!border-transparent hover:enabled:!text-danger"
-                    type="button"
+                  <UiButton
+                    variant="danger"
+                    size="md"
+                    className="is-confirming"
+                    loading={busy === 'delete'}
                     disabled={Boolean(busy)}
                     onClick={() => void confirmClearBackups()}
                   >
                     {busy === 'delete' ? '清空中…' : '确认清空全部'}
-                  </button>
-                  <button
-                    className="btn min-h-[30px] py-1 px-3 inline-flex items-center justify-center gap-1 shrink-0 text-ink text-sm font-medium border border-line-strong rounded-tile bg-surface-2 shadow-none cursor-pointer transition-[background,border-color,color,transform] duration-[var(--dur-fast)] ease-[var(--ease)] hover:enabled:bg-[var(--hover)] hover:enabled:border-line-strong active:enabled:scale-[0.98]"
-                    type="button"
-                    disabled={Boolean(busy)}
-                    onClick={() => setConfirmClearAllBackups(false)}
-                  >
+                  </UiButton>
+                  <UiButton variant="secondary" size="md" disabled={Boolean(busy)} onClick={() => setConfirmClearAllBackups(false)}>
                     取消
-                  </button>
+                  </UiButton>
                 </div>
               )}
             </div>
             <ul className="candidate-list list-none mt-2 p-0 flex flex-col gap-2">
               {status.backups.map((bak) => (
-                <li key={bak.path} className="candidate-item lg-glass-card p-3 rounded-tile flex items-center justify-between gap-3 flex-wrap">
+                <li key={bak.path} className="candidate-item lg-glass-card p-3 rounded-card flex items-center justify-between gap-3 flex-wrap">
                   <div className="candidate-meta flex-1 min-w-[200px]">
                     <div className="candidate-title flex items-center flex-wrap gap-2 mb-1 text-base">
                       <strong>{bak.name}</strong>
@@ -940,15 +927,15 @@ const DataStorageSettings = forwardRef<DataStorageSettingsHandle, DataStorageSet
                         {bak.totalFiles} 个文件 · {formatBytes(bak.totalBytes)}
                       </span>
                     </div>
-                    <p className="hint candidate-counts my-1 text-sm text-ink-3 leading-[1.5] break-words mt-1">
+                    <p className="hint candidate-counts my-1 text-sm text-ink-3 leading-[1.5] break-words mt-1 tabular-nums">
                       备份时间：{formatBackupTime(bak.modifiedMs)} · <code>{bak.path}</code>
                     </p>
                   </div>
                   <div className="actions candidate-actions flex flex-wrap items-center gap-2">
                     {confirmDeleteBackupPath !== bak.path ? (
-                      <button
-                        className="btn btn-danger min-h-[30px] py-1 px-3 inline-flex items-center justify-center gap-1 shrink-0 text-ink text-sm font-medium border border-line-strong rounded-tile bg-surface-2 shadow-none cursor-pointer transition-[background,border-color,color,transform] duration-[var(--dur-fast)] ease-[var(--ease)] hover:enabled:bg-[var(--hover)] hover:enabled:border-line-strong active:enabled:scale-[0.98] !text-danger hover:enabled:!bg-danger-weak hover:enabled:!border-transparent hover:enabled:!text-danger"
-                        type="button"
+                      <UiButton
+                        variant="danger"
+                        size="md"
                         disabled={Boolean(busy)}
                         onClick={() => {
                           setConfirmDeleteBackupPath(bak.path)
@@ -956,25 +943,22 @@ const DataStorageSettings = forwardRef<DataStorageSettingsHandle, DataStorageSet
                         }}
                       >
                         删除
-                      </button>
+                      </UiButton>
                     ) : (
                       <>
-                        <button
-                          className="btn btn-danger is-confirming min-h-[30px] py-1 px-3 inline-flex items-center justify-center gap-1 shrink-0 text-ink text-sm font-medium border border-line-strong rounded-tile bg-surface-2 shadow-none cursor-pointer transition-[background,border-color,color,transform] duration-[var(--dur-fast)] ease-[var(--ease)] hover:enabled:bg-[var(--hover)] hover:enabled:border-line-strong active:enabled:scale-[0.98] !text-danger hover:enabled:!bg-danger-weak hover:enabled:!border-transparent hover:enabled:!text-danger"
-                          type="button"
+                        <UiButton
+                          variant="danger"
+                          size="md"
+                          className="is-confirming"
+                          loading={busy === 'delete'}
                           disabled={Boolean(busy)}
                           onClick={() => void confirmDeleteBackup(bak.path)}
                         >
                           {busy === 'delete' ? '删除中…' : '确认删除'}
-                        </button>
-                        <button
-                          className="btn min-h-[30px] py-1 px-3 inline-flex items-center justify-center gap-1 shrink-0 text-ink text-sm font-medium border border-line-strong rounded-tile bg-surface-2 shadow-none cursor-pointer transition-[background,border-color,color,transform] duration-[var(--dur-fast)] ease-[var(--ease)] hover:enabled:bg-[var(--hover)] hover:enabled:border-line-strong active:enabled:scale-[0.98]"
-                          type="button"
-                          disabled={Boolean(busy)}
-                          onClick={() => setConfirmDeleteBackupPath(null)}
-                        >
+                        </UiButton>
+                        <UiButton variant="secondary" size="md" disabled={Boolean(busy)} onClick={() => setConfirmDeleteBackupPath(null)}>
                           取消
-                        </button>
+                        </UiButton>
                       </>
                     )}
                   </div>

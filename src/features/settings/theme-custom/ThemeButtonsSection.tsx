@@ -3,6 +3,7 @@
  */
 import { useState } from 'react'
 import SegmentedControl, { type SegmentedOption } from '@/components/SegmentedControl'
+import UiButton from '@/components/UiButton'
 import {
   THEME_BUTTON_KINDS,
   THEME_BUTTON_KIND_LABELS,
@@ -127,9 +128,9 @@ export function ThemeButtonsSection({ vars, v3, onUpdateV3 }: ThemeButtonsSectio
               onChange={setState}
             />
           </div>
-          <div className="flex items-center justify-center py-2.5 rounded-chip border border-line bg-[var(--well-bg)]">
+          <div className="flex items-center justify-center py-2.5 rounded-control border border-line bg-[var(--well-bg)]">
             <span
-              className="px-4 py-1.5 text-xs font-semibold transition-all"
+              className="px-4 py-1.5 text-xs font-semibold transition-[background-color,border-color,color,box-shadow,border-radius] duration-150"
               style={{
                 background: `var(--btn-${kind}-${state}-bg)`,
                 color: `var(--btn-${kind}-${state}-fg)`,
@@ -192,18 +193,16 @@ export function ThemeButtonsSection({ vars, v3, onUpdateV3 }: ThemeButtonsSectio
             {SHADOW_PRESETS.map((p) => {
               const active = spec.shadow.preset === p.value
               return (
-                <button
+                <UiButton
                   key={p.value}
-                  type="button"
+                  variant="secondary"
+                  size="sm"
+                  active={active}
+                  aria-pressed={active}
                   onClick={() => patchShadow({ preset: p.value })}
-                  className={`px-2 py-1 rounded-chip border text-xs cursor-pointer transition-colors ${
-                    active
-                      ? 'border-[var(--accent)] bg-[var(--accent-weak)] text-ink font-semibold'
-                      : 'border-line bg-[var(--well-bg)] text-ink-2 hover:bg-[var(--hover)]'
-                  }`}
                 >
                   {p.label}
-                </button>
+                </UiButton>
               )
             })}
           </div>

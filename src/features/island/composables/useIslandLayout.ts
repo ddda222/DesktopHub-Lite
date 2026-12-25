@@ -512,7 +512,7 @@ export function useIslandLayout(options: UseIslandLayoutOptions) {
     const base = options.expanded
       ? ui.theme === 'lumina' && isFloating
         ? 26
-        : 14
+        : 18
       : options.tucked
         ? 5
         : 24
@@ -712,7 +712,7 @@ export function useIslandLayout(options: UseIslandLayoutOptions) {
       '--capsule-logical-height': `${compactHeights[variant]}px`,
       '--ear-left': `${topEarMetrics.earLeft}px`,
       '--ear-right': `${topEarMetrics.earRight}px`,
-      '--lumina-sheet-radius': `${isNotch ? Math.max(10, Math.round(topEarMetrics.bottomCorner - 8)) : Math.max(10, Math.round(cornerRadius - 8))}px`,
+      '--lumina-sheet-radius': `${isNotch ? Math.max(6, Math.round(topEarMetrics.bottomCorner - 8)) : Math.max(6, Math.round(cornerRadius - 8))}px`,
       '--wing-pad-left': `${wingCompensation.padLeftPx}px`,
       '--wing-pad-right': `${wingCompensation.padRightPx}px`,
       '--page-index': Math.max(

@@ -17,6 +17,8 @@ import type {
 } from 'react'
 import { createPortal } from 'react-dom'
 import Icon from '@/components/Icon'
+import { ThemedSelect } from '@/components/ThemedSelect'
+import { UiButton } from '@/components/UiButton'
 import { LiquidSurface } from '@/components/liquid-glass'
 import { invokeHost } from '@/lib/desktop/desktop'
 import { useEscapeLayer } from '@/lib/escapeLayers'
@@ -1315,25 +1317,14 @@ const StickyNotesView = forwardRef<StickyNotesViewHandle, StickyNotesViewProps>(
       }
     }, [])
 
+    void readerTheme
     const workspaceClass = [
       'sticky-workspace relative flex flex-col w-full h-full min-h-0 min-w-0 text-ink',
-      standalone ? 'is-standalone p-3 bg-surface' : '',
-      embedded ? 'is-embedded' : '',
-      readerTheme === 'light' ? 'reader-light' : ''
+      standalone ? 'is-standalone p-3 bg-transparent' : '',
+      embedded ? 'is-embedded' : ''
     ]
       .filter(Boolean)
       .join(' ')
-
-    const smBtn =
-      'sm-btn lg-glass-chip inline-flex items-center justify-center gap-1 h-6 px-2.5 rounded-chip text-ink-2 text-xs font-medium whitespace-nowrap transition-colors hover:bg-[var(--hover)] hover:text-ink disabled:opacity-45 disabled:pointer-events-none'
-    const smBtnPrimary =
-      'sm-btn is-primary inline-flex items-center justify-center gap-1 h-6 px-2.5 rounded-chip border border-accent bg-accent text-accent-text text-xs font-semibold whitespace-nowrap transition-colors hover:bg-accent-hover disabled:opacity-45 disabled:pointer-events-none'
-    const smBtnDanger =
-      'sm-btn is-danger inline-flex items-center justify-center gap-1 h-6 px-2.5 rounded-chip border border-danger/30 bg-danger-weak text-danger text-xs font-semibold whitespace-nowrap transition-colors hover:bg-[var(--danger-solid)] hover:text-[var(--danger-solid-text)] disabled:opacity-45 disabled:pointer-events-none'
-    const ghostIconBtn =
-      'ghost-icon-btn inline-flex items-center justify-center w-6 h-6 rounded-chip bg-transparent text-ink-2 transition-colors hover:bg-[var(--hover)] hover:text-ink disabled:opacity-40 disabled:pointer-events-none'
-    const tinyIconBtn =
-      'tiny-icon-btn inline-flex items-center justify-center w-6 h-6 rounded-chip bg-transparent text-ink-2 transition-colors hover:bg-[var(--hover)] hover:text-ink'
 
     return (
       <section ref={workspaceRef} className={workspaceClass} aria-label="周期汇报便利贴">
@@ -1355,17 +1346,17 @@ const StickyNotesView = forwardRef<StickyNotesViewHandle, StickyNotesViewProps>(
                 </span>
               </div>
               <div className="locked-ops flex-none inline-flex items-center gap-1.5">
-                <button
-                  type="button"
-                  className={smBtnPrimary}
+                <UiButton
+                  variant="primary"
+                  size="sm"
+                  leadingIcon={<Icon name="copy" size={11} />}
                   onClick={() => void copyItemsAsReport(lockedArchive.items, '已复制历史归档要点')}
                 >
-                  <Icon name="copy" size={11} />
                   复制
-                </button>
-                <button type="button" className={smBtn} onClick={() => setLockedArchiveId(null)}>
+                </UiButton>
+                <UiButton variant="secondary" size="sm" onClick={() => setLockedArchiveId(null)}>
                   切回当前期
-                </button>
+                </UiButton>
               </div>
             </div>
 
@@ -1390,7 +1381,7 @@ const StickyNotesView = forwardRef<StickyNotesViewHandle, StickyNotesViewProps>(
                       {(item.done || ts) && (
                         <span className="history-item-meta tnum flex-none inline-flex items-center gap-1 text-2xs text-ink-2 tabular-nums">
                           {item.done && (
-                            <span className="history-status-pill px-1.5 py-0.5 rounded bg-success-weak text-success text-2xs font-medium">
+                            <span className="history-status-pill px-1.5 py-0.5 rounded-badge bg-success-weak text-success text-2xs font-medium">
                               已完成
                             </span>
                           )}
@@ -1447,7 +1438,7 @@ const StickyNotesView = forwardRef<StickyNotesViewHandle, StickyNotesViewProps>(
                           key={cat.id}
                           type="button"
                           role="tab"
-                          className={`cat-tab inline-flex items-center gap-1 h-6 px-2 rounded-chip text-xs max-w-full transition-colors ${
+                          className={`cat-tab inline-flex items-center gap-1 h-6 px-2 rounded-control text-xs max-w-full transition-colors ${
                             active
                               ? 'is-active lg-glass-selected text-ink font-semibold'
                               : 'lg-glass-chip text-ink-2 font-medium hover:text-ink'
@@ -1478,7 +1469,7 @@ const StickyNotesView = forwardRef<StickyNotesViewHandle, StickyNotesViewProps>(
                           ref={addCategoryInputRef}
                           value={newCategoryName}
                           onChange={(e) => setNewCategoryName(e.target.value)}
-                          className="sticky-cat-input lg-glass-input w-full h-6 px-2 rounded-chip text-ink text-xs placeholder:text-ink-2"
+                          className="sticky-cat-input lg-glass-input w-full h-6 px-2 rounded-control text-ink text-xs placeholder:text-ink-2"
                           type="text"
                           maxLength={30}
                           placeholder="类别名"
@@ -1493,16 +1484,17 @@ const StickyNotesView = forwardRef<StickyNotesViewHandle, StickyNotesViewProps>(
                         />
                       </form>
                     ) : (
-                      <button
-                        type="button"
-                        className="ghost-icon-btn cat-add-btn inline-flex items-center gap-1 h-6 px-2 rounded-chip border border-dashed border-line-strong text-ink-2 text-xs font-medium transition-colors hover:border-accent hover:text-accent-ink"
+                      <UiButton
+                        variant="ghost"
+                        size="sm"
+                        className="cat-add-btn border-dashed !border-line-strong hover:!border-accent hover:!text-accent-ink"
+                        leadingIcon={<Icon name="plus" size={12} />}
                         title="新建自定义便签类别"
                         aria-label="新建便签类别"
                         onClick={startAddCategory}
                       >
-                        <Icon name="plus" size={12} />
                         <span className="cat-add-text">新建类别</span>
-                      </button>
+                      </UiButton>
                     )}
                   </div>
                 </div>
@@ -1516,7 +1508,7 @@ const StickyNotesView = forwardRef<StickyNotesViewHandle, StickyNotesViewProps>(
                     <button
                       type="button"
                       role="tab"
-                      className={`seg-tab relative flex items-center justify-between h-7 px-2.5 rounded-chip text-xs transition-colors ${
+                      className={`seg-tab relative flex items-center justify-between h-7 px-2.5 rounded-control text-xs transition-colors ${
                         viewTab === 'current'
                           ? 'is-active lg-glass-selected text-ink font-semibold'
                           : 'text-ink-2 font-medium hover:bg-[var(--hover)] hover:text-ink'
@@ -1529,7 +1521,7 @@ const StickyNotesView = forwardRef<StickyNotesViewHandle, StickyNotesViewProps>(
                     <button
                       type="button"
                       role="tab"
-                      className={`seg-tab relative flex items-center justify-between h-7 px-2.5 rounded-chip text-xs transition-colors ${
+                      className={`seg-tab relative flex items-center justify-between h-7 px-2.5 rounded-control text-xs transition-colors ${
                         viewTab === 'history'
                           ? 'is-active lg-glass-selected text-ink font-semibold'
                           : 'text-ink-2 font-medium hover:bg-[var(--hover)] hover:text-ink'
@@ -1548,7 +1540,7 @@ const StickyNotesView = forwardRef<StickyNotesViewHandle, StickyNotesViewProps>(
                 )}
 
                 {activeCategory && cycleStatus && (
-                  <LiquidSurface flat variant="card" className="rail-card flex-none mt-auto flex flex-col gap-1.5 p-2 rounded-tile">
+                  <LiquidSurface flat variant="card" className="rail-card flex-none mt-auto flex flex-col gap-1.5 p-2 rounded-card">
                     <div className="meta-info flex items-center gap-1.5 min-w-0 text-xs text-ink-2">
                       <span className="meta-text tnum truncate tabular-nums" title={compactCycleLine}>{shortRangeLabel}</span>
                       {cycleStatus.isOverdue && (
@@ -1562,47 +1554,55 @@ const StickyNotesView = forwardRef<StickyNotesViewHandle, StickyNotesViewProps>(
                     <div className="meta-actions rail-inline flex items-center gap-1">
                       {viewTab === 'current' && (
                         <>
-                          <button
-                            type="button"
-                            className={`${ghostIconBtn}${copiedNotice ? ' is-ok bg-success-weak text-success' : ''}`}
+                          <UiButton
+                            variant="ghost"
+                            size="sm"
+                            iconOnly
+                            active={copiedNotice}
+                            className={copiedNotice ? '!bg-success-weak !text-success' : ''}
                             disabled={!hasNonEmptyItems}
                             title="整理为 1. 2. 3. 格式复制到剪贴板"
                             aria-label="复制汇报要点"
                             onClick={() => void copyItemsAsReport(activeCategory.items)}
                           >
                             <Icon name={copiedNotice ? 'check' : 'copy'} size={14} />
-                          </button>
-                          <button
-                            type="button"
-                            className={ghostIconBtn}
+                          </UiButton>
+                          <UiButton
+                            variant="ghost"
+                            size="sm"
+                            iconOnly
                             disabled={!hasNonEmptyItems}
                             title="将本期要点存入历史记录并开启下一周期"
                             aria-label="归档本期"
                             onClick={openArchivePrompt}
                           >
                             <Icon name="bookmark" size={14} />
-                          </button>
+                          </UiButton>
                         </>
                       )}
-                      <button
-                        type="button"
-                        className={`${ghostIconBtn}${showCycleEditor ? ' is-active lg-glass-selected text-ink font-semibold' : ''}`}
+                      <UiButton
+                        variant="ghost"
+                        size="sm"
+                        iconOnly
+                        active={showCycleEditor}
                         title="周期与类别设置"
                         aria-label="周期与类别设置"
                         onClick={() => setShowCycleEditor((v) => !v)}
                       >
                         <Icon name="settings" size={14} />
-                      </button>
+                      </UiButton>
                       {!standalone && (
-                        <button
-                          type="button"
-                          className={`${ghostIconBtn} pin-action-btn ml-auto`}
+                        <UiButton
+                          variant="ghost"
+                          size="sm"
+                          iconOnly
+                          className="pin-action-btn ml-auto"
                           title="将当前类别以独立无边框窗口钉在屏幕上（支持会议/录屏隐身）"
                           aria-label="钉到屏幕"
                           onClick={() => void handlePinCurrent()}
                         >
                           <Icon name="pin" size={14} />
-                        </button>
+                        </UiButton>
                       )}
                     </div>
                   </LiquidSurface>
@@ -1658,7 +1658,7 @@ const StickyNotesView = forwardRef<StickyNotesViewHandle, StickyNotesViewProps>(
                           ref={addCategoryInputRef}
                           value={newCategoryName}
                           onChange={(e) => setNewCategoryName(e.target.value)}
-                          className="sticky-cat-input lg-glass-input w-24 h-6 px-2 rounded-chip text-ink text-xs placeholder:text-ink-2"
+                          className="sticky-cat-input lg-glass-input w-24 h-6 px-2 rounded-control text-ink text-xs placeholder:text-ink-2"
                           type="text"
                           maxLength={30}
                           placeholder="类别名"
@@ -1673,32 +1673,32 @@ const StickyNotesView = forwardRef<StickyNotesViewHandle, StickyNotesViewProps>(
                         />
                       </form>
                     ) : (
-                      <button
-                        type="button"
-                        className={`${ghostIconBtn} cat-add-btn flex-none`}
+                      <UiButton
+                        variant="ghost"
+                        size="sm"
+                        iconOnly
+                        className="cat-add-btn flex-none"
                         title="新建自定义便签类别"
                         aria-label="新建便签类别"
                         onClick={startAddCategory}
                       >
                         <Icon name="plus" size={13} />
-                      </button>
+                      </UiButton>
                     )}
                   </div>
 
                   <div className="head-controls flex-none inline-flex items-center gap-1.5">
                     {activeCategory && (
                       <div
-                        className="view-seg lg-glass-trough inline-flex items-center gap-0.5 p-0.5 rounded-chip"
+                        className="view-seg seg dhl-seg dhl-seg-sm inline-flex items-center"
                         role="tablist"
                         aria-label="便签视图"
                       >
                         <button
                           type="button"
                           role="tab"
-                          className={`seg-tab h-5 px-2 rounded text-2xs transition-colors ${
-                            viewTab === 'current'
-                              ? 'is-active lg-glass-selected text-ink font-semibold'
-                              : 'text-ink-2 hover:text-ink'
+                          className={`seg-tab seg-item${
+                            viewTab === 'current' ? ' is-on is-active lg-glass-selected' : ''
                           }`}
                           aria-selected={viewTab === 'current'}
                           onClick={() => switchViewTab('current')}
@@ -1708,10 +1708,8 @@ const StickyNotesView = forwardRef<StickyNotesViewHandle, StickyNotesViewProps>(
                         <button
                           type="button"
                           role="tab"
-                          className={`seg-tab inline-flex items-center gap-1 h-5 px-2 rounded text-2xs transition-colors ${
-                            viewTab === 'history'
-                              ? 'is-active lg-glass-selected text-ink font-semibold'
-                              : 'text-ink-2 hover:text-ink'
+                          className={`seg-tab seg-item gap-1${
+                            viewTab === 'history' ? ' is-on is-active lg-glass-selected' : ''
                           }`}
                           aria-selected={viewTab === 'history'}
                           onClick={() => switchViewTab('history')}
@@ -1728,25 +1726,27 @@ const StickyNotesView = forwardRef<StickyNotesViewHandle, StickyNotesViewProps>(
 
                     {!standalone && (
                       <>
-                        <button
-                          type="button"
-                          className="pin-action-btn lg-glass-chip inline-flex h-[24px] flex-none items-center gap-1 rounded-chip px-2 text-[11px] font-medium leading-none text-ink whitespace-nowrap transition-colors hover:bg-[var(--glass-chip-hover-bg)] cursor-pointer"
+                        <UiButton
+                          variant="secondary"
+                          size="sm"
+                          className="pin-action-btn"
+                          leadingIcon={<Icon name="pin" size={12} />}
                           title="将当前类别以独立无边框窗口钉在屏幕上（支持会议/录屏隐身）"
                           aria-label="贴到桌面"
                           onClick={() => void handlePinCurrent()}
                         >
-                          <Icon name="pin" size={12} />
                           <span>贴到桌面</span>
-                        </button>
-                        <button
-                          type="button"
-                          className={ghostIconBtn}
+                        </UiButton>
+                        <UiButton
+                          variant="ghost"
+                          size="sm"
+                          iconOnly
                           title="返回功能面板"
                           aria-label="关闭便签视图"
                           onClick={() => onClose?.()}
                         >
                           <Icon name="close" size={13} />
-                        </button>
+                        </UiButton>
                       </>
                     )}
                   </div>
@@ -1768,37 +1768,43 @@ const StickyNotesView = forwardRef<StickyNotesViewHandle, StickyNotesViewProps>(
                     <div className="meta-actions flex-none inline-flex items-center gap-0.5">
                       {viewTab === 'current' && (
                         <>
-                          <button
-                            type="button"
-                            className={`${ghostIconBtn}${copiedNotice ? ' is-ok bg-success-weak text-success' : ''}`}
+                          <UiButton
+                            variant="ghost"
+                            size="sm"
+                            iconOnly
+                            active={copiedNotice}
+                            className={copiedNotice ? '!bg-success-weak !text-success' : ''}
                             disabled={!hasNonEmptyItems}
                             title="整理为 1. 2. 3. 格式复制到剪贴板"
                             aria-label="复制汇报要点"
                             onClick={() => void copyItemsAsReport(activeCategory.items)}
                           >
                             <Icon name={copiedNotice ? 'check' : 'copy'} size={14} />
-                          </button>
-                          <button
-                            type="button"
-                            className={ghostIconBtn}
+                          </UiButton>
+                          <UiButton
+                            variant="ghost"
+                            size="sm"
+                            iconOnly
                             disabled={!hasNonEmptyItems}
                             title="将本期要点存入历史记录并开启下一周期"
                             aria-label="归档本期"
                             onClick={openArchivePrompt}
                           >
                             <Icon name="bookmark" size={14} />
-                          </button>
+                          </UiButton>
                         </>
                       )}
-                      <button
-                        type="button"
-                        className={`${ghostIconBtn}${showCycleEditor ? ' is-active lg-glass-selected text-ink font-semibold' : ''}`}
+                      <UiButton
+                        variant="ghost"
+                        size="sm"
+                        iconOnly
+                        active={showCycleEditor}
                         title="周期与类别设置"
                         aria-label="周期与类别设置"
                         onClick={() => setShowCycleEditor((v) => !v)}
                       >
                         <Icon name="settings" size={14} />
-                      </button>
+                      </UiButton>
                     </div>
                   </div>
                 )}
@@ -1808,12 +1814,12 @@ const StickyNotesView = forwardRef<StickyNotesViewHandle, StickyNotesViewProps>(
             <div className={`wb-main relative flex-1 h-full min-h-0 min-w-0 overflow-hidden flex flex-col gap-2${embedded ? ' pl-3' : ''}`}>
               {/* 类别重命名内联输入 */}
               {renamingCategoryId && activeCategory && (
-                <div className="inline-bar flex-none flex items-center gap-1.5 p-1.5 rounded-tile bg-[var(--glass-chip-bg)] border border-line">
+                <div className="inline-bar flex-none flex items-center gap-1.5 p-1.5 rounded-control bg-[var(--glass-chip-bg)] border border-line">
                   <input
                     ref={renameCategoryInputRef}
                     value={renameDraft}
                     onChange={(e) => setRenameDraft(e.target.value)}
-                    className="sticky-rename-input lg-glass-input flex-1 min-w-0 h-6 px-2 rounded-chip text-ink text-xs"
+                    className="sticky-rename-input lg-glass-input flex-1 min-w-0 h-6 px-2 rounded-control text-ink text-xs"
                     type="text"
                     maxLength={30}
                     placeholder="类别名称"
@@ -1826,23 +1832,23 @@ const StickyNotesView = forwardRef<StickyNotesViewHandle, StickyNotesViewProps>(
                       }
                     }}
                   />
-                  <button type="button" className={smBtnPrimary} onClick={commitRenameCategory}>
+                  <UiButton variant="primary" size="sm" onClick={commitRenameCategory}>
                     确定
-                  </button>
-                  <button
-                    type="button"
-                    className={smBtn}
+                  </UiButton>
+                  <UiButton
+                    variant="secondary"
+                    size="sm"
                     onClick={() => setRenamingCategoryId(null)}
                   >
                     取消
-                  </button>
+                  </UiButton>
                 </div>
               )}
 
               {/* 超期归档轻提示 */}
               {cycleStatus?.isOverdue && (
                 <div
-                  className="overdue-bar flex-none flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-chip bg-warning-weak border border-warning/25 text-xs text-warning"
+                  className="overdue-bar flex-none flex items-center justify-between gap-2 px-3 py-1.5 rounded-control bg-warning-weak border border-warning/25 text-xs text-warning"
                   role="status"
                 >
                   <span className="truncate">本期已过截止（{cycleStatus.deadlineLabel}）</span>
@@ -1858,40 +1864,44 @@ const StickyNotesView = forwardRef<StickyNotesViewHandle, StickyNotesViewProps>(
 
               {/* 折叠式周期规则 & 类别管理区 */}
               {showCycleEditor && activeCategory && (
-                <div className="cycle-editor scroll-y flex-none max-h-[55%] overflow-y-auto flex flex-col gap-2 p-2.5 rounded-card bg-[var(--glass-chip-bg)] border border-line text-xs">
+                <div className="cycle-editor scroll-y flex-none max-h-[55%] overflow-y-auto flex flex-col gap-2 p-3 rounded-card bg-[var(--glass-chip-bg)] border border-line text-xs">
                   <div className="cycle-row flex items-center justify-between gap-2">
                     <span className="field-label flex-none text-xs font-medium text-ink-2">类别</span>
                     <div className="cat-manage-ops inline-flex items-center gap-1.5">
-                      <button type="button" className={smBtn} onClick={startRenameCategory}>
-                        <Icon name="edit" size={11} />
+                      <UiButton
+                        variant="secondary"
+                        size="sm"
+                        leadingIcon={<Icon name="edit" size={11} />}
+                        onClick={startRenameCategory}
+                      >
                         重命名
-                      </button>
+                      </UiButton>
                       {store.categories.length > 1 &&
                         (!confirmDeleteCategory ? (
-                          <button
-                            type="button"
-                            className={smBtnDanger}
+                          <UiButton
+                            variant="danger"
+                            size="sm"
+                            leadingIcon={<Icon name="trash" size={11} />}
                             onClick={() => setConfirmDeleteCategory(true)}
                           >
-                            <Icon name="trash" size={11} />
                             删除类别
-                          </button>
+                          </UiButton>
                         ) : (
                           <>
-                            <button
-                              type="button"
-                              className={smBtnDanger}
+                            <UiButton
+                              variant="danger"
+                              size="sm"
                               onClick={removeActiveCategory}
                             >
                               确认删除
-                            </button>
-                            <button
-                              type="button"
-                              className={smBtn}
+                            </UiButton>
+                            <UiButton
+                              variant="secondary"
+                              size="sm"
                               onClick={() => setConfirmDeleteCategory(false)}
                             >
                               取消
-                            </button>
+                            </UiButton>
                           </>
                         ))}
                     </div>
@@ -1899,15 +1909,15 @@ const StickyNotesView = forwardRef<StickyNotesViewHandle, StickyNotesViewProps>(
 
                   <div className="cycle-row flex items-center justify-between gap-2">
                     <span className="field-label flex-none text-xs font-medium text-ink-2">周期</span>
-                    <div className="mode-pills inline-flex items-center gap-1 flex-wrap">
+                    <div className="mode-pills seg dhl-seg dhl-seg-sm seg-wrap inline-flex items-center">
                       {CYCLE_MODE_OPTIONS.map((opt) => (
                         <button
                           key={opt.value}
                           type="button"
-                          className={`mode-pill h-6 px-2 rounded-chip border-0 text-xs transition-colors ${
+                          className={`mode-pill seg-item${
                             activeCategory.cycle.mode === opt.value
-                              ? 'is-active bg-accent text-accent-text font-semibold'
-                              : 'lg-glass-chip text-ink-2 hover:text-ink'
+                              ? ' is-on is-active lg-glass-selected'
+                              : ''
                           }`}
                           onClick={() => onCycleModeChange(opt.value)}
                         >
@@ -1924,22 +1934,21 @@ const StickyNotesView = forwardRef<StickyNotesViewHandle, StickyNotesViewProps>(
                       </span>
                       <div className="deadline-inputs inline-flex items-center gap-1.5">
                         {activeCategory.cycle.mode !== 'daily' && (
-                          <select
-                            value={activeCategory.cycle.archiveWeekday}
-                            className="mini-select lg-glass-input h-6 px-1.5 rounded-chip text-ink text-xs"
-                            aria-label="归档截止星期"
-                            onChange={(e) => onArchiveWeekdayChange(Number(e.target.value))}
-                          >
-                            {WEEKDAY_OPTIONS.map((w) => (
-                              <option key={w.value} value={w.value}>
-                                每{w.short}
-                              </option>
-                            ))}
-                          </select>
+                          <ThemedSelect
+                            size="xs"
+                            className="w-[76px]"
+                            value={String(activeCategory.cycle.archiveWeekday)}
+                            ariaLabel="归档截止星期"
+                            options={WEEKDAY_OPTIONS.map((w) => ({
+                              value: String(w.value),
+                              label: `每${w.short}`
+                            }))}
+                            onChange={(val) => onArchiveWeekdayChange(Number(val))}
+                          />
                         )}
                         <input
                           value={activeCategory.cycle.archiveTime}
-                          className="mini-time tnum lg-glass-input h-6 px-1.5 rounded-chip text-ink text-xs font-mono tabular-nums"
+                          className="mini-time tnum lg-glass-input h-6 px-1.5 rounded-control text-ink text-xs font-mono tabular-nums"
                           type="time"
                           aria-label="归档截止时间"
                           onChange={(e) => onArchiveTimeChange(e.target.value)}
@@ -1955,12 +1964,12 @@ const StickyNotesView = forwardRef<StickyNotesViewHandle, StickyNotesViewProps>(
                         {activeCategory.cycle.milestones.map((ms) => (
                           <span
                             key={ms.id}
-                            className="ms-chip tnum inline-flex items-center gap-1 px-2 py-0.5 rounded-chip bg-[var(--glass-chip-bg)] border border-[var(--glass-chip-border)] text-2xs text-ink-2 tabular-nums"
+                            className="ms-chip tnum inline-flex items-center gap-1 px-2 py-0.5 rounded-pill bg-[var(--glass-chip-bg)] border border-[var(--glass-chip-border)] text-2xs text-ink-2 tabular-nums"
                           >
                             {weekdayShort(ms.weekday)} {ms.time} {ms.label}
                             <button
                               type="button"
-                              className="ms-del inline-flex items-center justify-center w-3.5 h-3.5 rounded hover:bg-danger-weak hover:text-danger"
+                              className="ms-del inline-flex items-center justify-center w-3.5 h-3.5 rounded-badge hover:bg-danger-weak hover:text-danger"
                               aria-label="删除节点"
                               onClick={() => removeMilestone(ms.id)}
                             >
@@ -1969,37 +1978,36 @@ const StickyNotesView = forwardRef<StickyNotesViewHandle, StickyNotesViewProps>(
                           </span>
                         ))}
                       </div>
-                      <form className="ms-add-row flex items-center gap-1" onSubmit={addMilestone}>
-                        <select
-                          value={newMsWeekday}
-                          className="mini-select lg-glass-input h-6 px-1.5 rounded-chip text-ink text-xs"
-                          aria-label="节点星期"
-                          onChange={(e) => setNewMsWeekday(Number(e.target.value))}
-                        >
-                          {WEEKDAY_OPTIONS.map((w) => (
-                            <option key={w.value} value={w.value}>
-                              {w.short}
-                            </option>
-                          ))}
-                        </select>
+                      <form className="ms-add-row flex items-center gap-1.5" onSubmit={addMilestone}>
+                        <ThemedSelect
+                          size="xs"
+                          className="w-[64px] flex-none"
+                          value={String(newMsWeekday)}
+                          ariaLabel="节点星期"
+                          options={WEEKDAY_OPTIONS.map((w) => ({
+                            value: String(w.value),
+                            label: w.short
+                          }))}
+                          onChange={(val) => setNewMsWeekday(Number(val))}
+                        />
                         <input
                           value={newMsTime}
                           onChange={(e) => setNewMsTime(e.target.value)}
-                          className="mini-time tnum lg-glass-input h-6 px-1.5 rounded-chip text-ink text-xs font-mono tabular-nums"
+                          className="mini-time tnum lg-glass-input h-6 px-1.5 rounded-control text-ink text-xs font-mono tabular-nums"
                           type="time"
                           aria-label="节点时间"
                         />
                         <input
                           value={newMsLabel}
                           onChange={(e) => setNewMsLabel(e.target.value)}
-                          className="mini-input lg-glass-input flex-1 min-w-0 h-6 px-2 rounded-chip text-ink text-xs placeholder:text-ink-2"
+                          className="mini-input lg-glass-input flex-1 min-w-0 h-6 px-2 rounded-control text-ink text-xs placeholder:text-ink-2"
                           type="text"
                           maxLength={12}
                           placeholder="节点名称"
                         />
-                        <button type="submit" className={smBtn}>
+                        <UiButton type="submit" variant="secondary" size="sm">
                           添加
-                        </button>
+                        </UiButton>
                       </form>
                     </div>
                   )}
@@ -2008,11 +2016,11 @@ const StickyNotesView = forwardRef<StickyNotesViewHandle, StickyNotesViewProps>(
 
               {/* 内联归档确认条 */}
               {showArchiveBar && viewTab === 'current' && (
-                <div className="archive-bar lg-glass-card flex-none flex flex-col gap-2 p-2.5 rounded-card">
+                <div className="archive-bar lg-glass-card flex-none flex flex-col gap-2 p-3 rounded-card">
                   <input
                     value={archiveTitleDraft}
                     onChange={(e) => setArchiveTitleDraft(e.target.value)}
-                    className="archive-title-input lg-glass-input w-full h-7 px-2.5 rounded-chip text-ink text-xs placeholder:text-ink-2"
+                    className="archive-title-input lg-glass-input w-full h-7 px-2.5 rounded-control text-ink text-xs placeholder:text-ink-2"
                     type="text"
                     maxLength={60}
                     placeholder="归档标题"
@@ -2034,21 +2042,21 @@ const StickyNotesView = forwardRef<StickyNotesViewHandle, StickyNotesViewProps>(
                       <span>保留未完成项到下期</span>
                     </label>
                     <div className="archive-bar-btns inline-flex items-center gap-1.5">
-                      <button
-                        type="button"
-                        className={smBtnPrimary}
-                        disabled={archiving}
+                      <UiButton
+                        variant="primary"
+                        size="sm"
+                        loading={archiving}
                         onClick={() => void confirmArchiveNow()}
                       >
                         {archiving ? '归档中…' : '确认归档'}
-                      </button>
-                      <button
-                        type="button"
-                        className={smBtn}
+                      </UiButton>
+                      <UiButton
+                        variant="secondary"
+                        size="sm"
                         onClick={() => setShowArchiveBar(false)}
                       >
                         取消
-                      </button>
+                      </UiButton>
                     </div>
                   </div>
                 </div>
@@ -2057,7 +2065,7 @@ const StickyNotesView = forwardRef<StickyNotesViewHandle, StickyNotesViewProps>(
               {/* 内联状态 / 错误提示条 */}
               {(syncError || inlineBanner) && (
                 <div
-                  className={`banner-strip flex-none px-2.5 py-1.5 rounded-chip text-xs font-medium ${
+                  className={`banner-strip flex-none px-3 py-1.5 rounded-control text-xs font-medium ${
                     syncError
                       ? 'is-error bg-danger-weak text-danger border border-danger/25'
                       : 'bg-success-weak text-success border border-success/25'
@@ -2087,7 +2095,7 @@ const StickyNotesView = forwardRef<StickyNotesViewHandle, StickyNotesViewProps>(
                         {displayedItems.map((item, localIdx) => {
                           const idx = displayedItemOffset + localIdx
                           const rowClass = [
-                            'note-row group relative flex flex-col rounded-tile border border-[var(--line)] bg-[var(--glass-surface-bg)] py-1 px-1.5 transition-colors hover:bg-[var(--hover)]',
+                            'note-row group relative flex flex-col rounded-control border border-[var(--line)] bg-[var(--glass-surface-bg)] py-1 px-2 transition-colors hover:bg-[var(--hover)]',
                             item.done ? 'is-done opacity-75' : '',
                             draggingItemIdx === idx ? 'is-dragging opacity-45 bg-[var(--glass-chip-bg)]' : '',
                             dragOverIdx === idx && dragInsertPos === 'before'
@@ -2124,7 +2132,7 @@ const StickyNotesView = forwardRef<StickyNotesViewHandle, StickyNotesViewProps>(
                                   role="checkbox"
                                   aria-checked={item.done}
                                   aria-label={`标记第 ${idx + 1} 条完成`}
-                                  className="item-check flex-none inline-flex h-4 w-4 items-center justify-center rounded-[5px] border transition-colors cursor-pointer"
+                                  className="item-check flex-none inline-flex h-4 w-4 items-center justify-center rounded-badge border transition-colors cursor-pointer"
                                   style={
                                     item.done
                                       ? {
@@ -2145,7 +2153,7 @@ const StickyNotesView = forwardRef<StickyNotesViewHandle, StickyNotesViewProps>(
                                   ref={(el) => bindItemRef(item.id, el)}
                                   value={item.text}
                                   rows={1}
-                                  className={`item-input flex-1 min-w-0 py-0.5 px-1.5 rounded-chip border border-transparent bg-transparent resize-none text-[12.5px] leading-[1.42] placeholder:text-ink-3 overflow-hidden focus:bg-[var(--well-bg)] focus:border-[var(--line-strong)] ${
+                                  className={`item-input flex-1 min-w-0 py-0.5 px-1.5 rounded-inner border border-transparent bg-transparent resize-none text-[12.5px] leading-[1.42] placeholder:text-ink-3 overflow-hidden focus:bg-[var(--well-bg)] focus:border-[var(--line-strong)] ${
                                     item.done ? 'line-through text-ink-3' : 'text-ink'
                                   }`}
                                   placeholder="输入待办条目…"
@@ -2178,11 +2186,14 @@ const StickyNotesView = forwardRef<StickyNotesViewHandle, StickyNotesViewProps>(
                                     有备注
                                   </span>
                                 ) : null}
-                                <button
-                                  type="button"
-                                  className={`row-more-btn flex-none inline-flex items-center justify-center w-5 h-5 rounded-chip text-ink-3 transition-[opacity,background-color,color] duration-150 hover:bg-[var(--hover)] hover:text-ink focus-visible:opacity-100 ${
+                                <UiButton
+                                  variant="ghost"
+                                  size="sm"
+                                  iconOnly
+                                  active={rowMenu?.itemId === item.id}
+                                  className={`row-more-btn flex-none ${
                                     rowMenu?.itemId === item.id
-                                      ? 'is-open opacity-100 bg-[var(--hover)] text-ink'
+                                      ? 'is-open opacity-100'
                                       : 'opacity-45 group-hover:opacity-100 group-focus-within:opacity-100'
                                   }`}
                                   aria-label="更多操作"
@@ -2190,8 +2201,8 @@ const StickyNotesView = forwardRef<StickyNotesViewHandle, StickyNotesViewProps>(
                                   aria-expanded={rowMenu?.itemId === item.id}
                                   onClick={(e) => toggleRowMoreMenu(e, idx, item)}
                                 >
-                                  <Icon name="more" size={12} />
-                                </button>
+                                  <Icon name="more" size={13} />
+                                </UiButton>
                               </div>
 
                               {(openNoteItemIds.has(item.id) || Boolean(item.note)) && (
@@ -2200,7 +2211,7 @@ const StickyNotesView = forwardRef<StickyNotesViewHandle, StickyNotesViewProps>(
                                     ref={(el) => bindRemarkRef(item.id, el)}
                                     value={item.note}
                                     rows={1}
-                                    className="remark-input lg-glass-input w-full py-0.5 px-2 rounded-chip text-xs leading-relaxed text-ink-2 placeholder:text-ink-2 resize-none overflow-hidden"
+                                    className="remark-input lg-glass-input w-full py-0.5 px-2 rounded-control text-xs leading-relaxed text-ink-2 placeholder:text-ink-2 resize-none overflow-hidden"
                                     aria-label="便签备注"
                                     placeholder="添加备注…"
                                     onChange={(e) => onItemNoteInput(item.id, e)}
@@ -2215,7 +2226,7 @@ const StickyNotesView = forwardRef<StickyNotesViewHandle, StickyNotesViewProps>(
                     )}
                   </div>
                   <form
-                    className="addrow lg-glass-input flex-none flex items-center gap-2 px-2 py-1.5 rounded-tile text-ink-2"
+                    className="addrow lg-glass-input flex-none flex items-center gap-2 px-3 py-1.5 rounded-control text-ink-2"
                     onSubmit={commitQuickAdd}
                   >
                     <Icon name="plus" size={13} />
@@ -2234,7 +2245,7 @@ const StickyNotesView = forwardRef<StickyNotesViewHandle, StickyNotesViewProps>(
               ) : activeCategory && viewTab === 'history' ? (
                 <div className="history-stage flex-1 min-h-0 flex flex-col gap-2 overflow-hidden">
                   {activeCategory.archives.length > 0 && (
-                    <label className="history-search lg-glass-input flex-none inline-flex items-center gap-1.5 h-7 px-2.5 rounded-tile text-ink-2 transition-shadow">
+                    <label className="history-search lg-glass-input flex-none inline-flex items-center gap-1.5 h-7 px-3 rounded-control text-ink-2 transition-shadow">
                       <Icon name="search" size={12} />
                       <input
                         value={historyQuery}
@@ -2286,50 +2297,57 @@ const StickyNotesView = forwardRef<StickyNotesViewHandle, StickyNotesViewProps>(
                               className="archive-ops flex-none ml-auto flex flex-wrap justify-end items-center gap-1"
                               onClick={(e) => e.stopPropagation()}
                             >
-                              <button
-                                type="button"
-                                className={tinyIconBtn}
+                              <UiButton
+                                variant="ghost"
+                                size="sm"
+                                iconOnly
                                 title="复制该期要点"
+                                aria-label="复制该期要点"
                                 onClick={() =>
                                   void copyItemsAsReport(arc.items, `已复制「${arc.title}」`)
                                 }
                               >
-                                <Icon name="copy" size={11} />
-                              </button>
-                              <button
-                                type="button"
-                                className={tinyIconBtn}
+                                <Icon name="copy" size={12} />
+                              </UiButton>
+                              <UiButton
+                                variant="ghost"
+                                size="sm"
+                                iconOnly
                                 title="在独立便利贴窗口中打开"
+                                aria-label="在独立便利贴窗口中打开"
                                 onClick={() => void handlePinArchive(arc.id)}
                               >
-                                <Icon name="pin" size={11} />
-                              </button>
+                                <Icon name="pin" size={12} />
+                              </UiButton>
                               {confirmDeleteArchiveId === arc.id ? (
                                 <>
-                                  <button
-                                    type="button"
-                                    className={smBtnDanger}
+                                  <UiButton
+                                    variant="danger"
+                                    size="sm"
                                     onClick={() => void handleDeleteArchive(arc.id)}
                                   >
                                     删除
-                                  </button>
-                                  <button
-                                    type="button"
-                                    className={smBtn}
+                                  </UiButton>
+                                  <UiButton
+                                    variant="secondary"
+                                    size="sm"
                                     onClick={() => setConfirmDeleteArchiveId(null)}
                                   >
                                     取消
-                                  </button>
+                                  </UiButton>
                                 </>
                               ) : (
-                                <button
-                                  type="button"
-                                  className={`${tinyIconBtn} is-danger hover:bg-danger-weak hover:text-danger`}
+                                <UiButton
+                                  variant="ghost"
+                                  size="sm"
+                                  iconOnly
+                                  className="hover:!bg-danger-weak hover:!text-danger"
                                   title="删除该条归档"
+                                  aria-label="删除该条归档"
                                   onClick={() => setConfirmDeleteArchiveId(arc.id)}
                                 >
-                                  <Icon name="trash" size={11} />
-                                </button>
+                                  <Icon name="trash" size={12} />
+                                </UiButton>
                               )}
                             </div>
                           </div>
@@ -2359,7 +2377,7 @@ const StickyNotesView = forwardRef<StickyNotesViewHandle, StickyNotesViewProps>(
                                       {(item.done || ts) && (
                                         <span className="history-item-meta tnum flex-none max-w-[55%] flex-wrap justify-end inline-flex items-center gap-1 text-2xs text-ink-2 tabular-nums">
                                           {item.done && (
-                                            <span className="history-status-pill px-1 py-0.5 rounded bg-success-weak text-success text-2xs font-medium">
+                                            <span className="history-status-pill px-1 py-0.5 rounded-badge bg-success-weak text-success text-2xs font-medium">
                                               已完成
                                             </span>
                                           )}
@@ -2407,7 +2425,7 @@ const StickyNotesView = forwardRef<StickyNotesViewHandle, StickyNotesViewProps>(
                   <div
                     ref={rowMenuRef}
                     data-island-floating-menu="true"
-                    className="row-ctx-menu fixed z-[140] min-w-[132px] p-1 rounded-pop bg-[var(--pop-bg)] border border-line shadow-[var(--pop-shadow)] flex flex-col gap-0.5"
+                    className="row-ctx-menu fixed z-[140] min-w-[132px] p-1 rounded-menu bg-[var(--pop-bg)] border border-line shadow-[var(--pop-shadow)] flex flex-col gap-0.5"
                     role="menu"
                     aria-label="便签条目操作菜单"
                     style={{
@@ -2424,7 +2442,7 @@ const StickyNotesView = forwardRef<StickyNotesViewHandle, StickyNotesViewProps>(
                     <button
                       type="button"
                       role="menuitem"
-                      className="row-ctx-item flex items-center gap-2 w-full px-2 py-1.5 rounded-chip text-left text-xs text-ink transition-colors hover:bg-[var(--hover)]"
+                      className="row-ctx-item flex items-center gap-2 w-full px-2 py-1.5 rounded-control text-left text-xs text-ink transition-colors hover:bg-[var(--hover)]"
                       onClick={handleMenuToggleRemark}
                     >
                       <Icon name="edit" size={12} />
@@ -2433,7 +2451,7 @@ const StickyNotesView = forwardRef<StickyNotesViewHandle, StickyNotesViewProps>(
                     <button
                       type="button"
                       role="menuitem"
-                      className="row-ctx-item flex items-center gap-2 w-full px-2 py-1.5 rounded-chip text-left text-xs text-ink transition-colors hover:bg-[var(--hover)] disabled:opacity-40 disabled:pointer-events-none"
+                      className="row-ctx-item flex items-center gap-2 w-full px-2 py-1.5 rounded-control text-left text-xs text-ink transition-colors hover:bg-[var(--hover)] disabled:opacity-40 disabled:pointer-events-none"
                       disabled={activeRowMenuIndex <= 0}
                       onClick={() => handleMenuMove(-1)}
                     >
@@ -2445,7 +2463,7 @@ const StickyNotesView = forwardRef<StickyNotesViewHandle, StickyNotesViewProps>(
                     <button
                       type="button"
                       role="menuitem"
-                      className="row-ctx-item flex items-center gap-2 w-full px-2 py-1.5 rounded-chip text-left text-xs text-ink transition-colors hover:bg-[var(--hover)] disabled:opacity-40 disabled:pointer-events-none"
+                      className="row-ctx-item flex items-center gap-2 w-full px-2 py-1.5 rounded-control text-left text-xs text-ink transition-colors hover:bg-[var(--hover)] disabled:opacity-40 disabled:pointer-events-none"
                       disabled={
                         activeRowMenuIndex < 0 ||
                         activeRowMenuIndex >= activeCategory.items.length - 1
@@ -2461,7 +2479,7 @@ const StickyNotesView = forwardRef<StickyNotesViewHandle, StickyNotesViewProps>(
                     <button
                       type="button"
                       role="menuitem"
-                      className={`row-ctx-item is-danger flex items-center gap-2 w-full px-2 py-1.5 rounded-chip text-left text-xs transition-colors ${
+                      className={`row-ctx-item is-danger flex items-center gap-2 w-full px-2 py-1.5 rounded-control text-left text-xs transition-colors ${
                         confirmMenuDelete
                           ? 'bg-danger-weak text-danger font-semibold'
                           : 'text-danger hover:bg-danger-weak'

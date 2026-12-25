@@ -5,7 +5,6 @@ import {
   useMemo,
   useRef,
   useState,
-  type ButtonHTMLAttributes,
   type ChangeEvent,
   type CSSProperties,
   type KeyboardEvent as ReactKeyboardEvent,
@@ -17,15 +16,15 @@ import Icon from '@/components/Icon'
 import OverflowChipBar from '@/components/OverflowChipBar'
 import { PagedStrip, useContainerPageSize, usePagedItems } from '@/components/PagedStrip'
 import ThemedSelect from '@/components/ThemedSelect'
+import UiButton from '@/components/UiButton'
+import { GlassLens } from '@/components/liquid-glass'
 import {
-  animateFlipFromState,
   captureFlipSnapshot,
   Flip,
   gsap,
-  playFlipSnapshot,
-  useGsapPress
+  playFlipSnapshot
 } from '@/lib/gsapMotion'
-import { INSTANT_TRANSITION, type GsapPose } from '@/lib/motionPresets'
+import { INSTANT_TRANSITION } from '@/lib/motionPresets'
 import { invokeHost } from '@/lib/desktop/desktop'
 import { clipSummary, relativeTime } from '@/lib/format'
 import type {
@@ -74,20 +73,6 @@ import './clipboard.css'
 
 export interface ClipboardPopoverProps {
   onReadingExplanation?: (active: boolean) => void
-}
-
-interface PressButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
-  pressPose?: GsapPose
-}
-
-function PressButton({ pressPose, children, ...rest }: PressButtonProps) {
-  const ref = useRef<HTMLButtonElement | null>(null)
-  useGsapPress(ref, rest.disabled ? undefined : pressPose)
-  return (
-    <button ref={ref} {...rest}>
-      {children}
-    </button>
-  )
 }
 
 const CLIP_PAGE_SIZE = 4
@@ -209,7 +194,6 @@ export function ClipboardPopover({ onReadingExplanation }: ClipboardPopoverProps
   const explanationButtonRef = useRef<HTMLButtonElement | null>(null)
   const followUpHeadingRef = useRef<HTMLHeadingElement | null>(null)
 
-  const modeFlipStateRef = useRef<Flip.FlipState | null>(null)
   const clipFlipStateRef = useRef<Flip.FlipState | null>(null)
   const snippetFlipStateRef = useRef<Flip.FlipState | null>(null)
   const copiedBadgeTimerRef = useRef<number | null>(null)
@@ -331,17 +315,6 @@ export function ClipboardPopover({ onReadingExplanation }: ClipboardPopoverProps
     if (!isHistoryView || (panel && panel !== 'clipboard')) return
     void ensureClipThumbnails(pagedClips)
   }, [pagedClips, isHistoryView, panel])
-
-  // 模式切换滑块 Flip 动画
-  useLayoutEffect(() => {
-    const prevState = modeFlipStateRef.current
-    modeFlipStateRef.current = null
-    if (!prevState || reducedMotion) return
-    const next = modeBarRef.current?.querySelector<HTMLElement>('.mode-tab.is-active')
-    if (next) {
-      animateFlipFromState(prevState, [next], motionPreset.pill, reducedMotion)
-    }
-  }, [isHistoryView, reducedMotion, motionPreset.pill])
 
   // 列表顺序/筛选变化 Flip 动画
   const pagedClipKey = useMemo(() => pagedClips.map((item) => item.id).join('|'), [pagedClips])
@@ -797,10 +770,6 @@ export function ClipboardPopover({ onReadingExplanation }: ClipboardPopoverProps
   const switchView = useCallback(
     (view: 'history' | 'snippets') => {
       if (useHubStore.getState().ui.clipboardView === view) return
-      const prevPill = modeBarRef.current?.querySelector<HTMLElement>('.mode-tab.is-active')
-      if (prevPill && !reducedMotion) {
-        modeFlipStateRef.current = Flip.getState(prevPill)
-      }
       stopSelecting()
       setSnippetDeletePrompt(null)
       setEditingSnippet(null)
@@ -809,7 +778,7 @@ export function ClipboardPopover({ onReadingExplanation }: ClipboardPopoverProps
       setClipboardView(view)
       requestAnimationFrame(() => searchRef.current?.focus())
     },
-    [reducedMotion, stopSelecting, clearCredentialEditorSecrets, stopPreviewClock]
+    [stopSelecting, clearCredentialEditorSecrets, stopPreviewClock]
   )
 
   const switchDraftKind = useCallback((nextKind: SnippetKind) => {
@@ -1384,62 +1353,40 @@ export function ClipboardPopover({ onReadingExplanation }: ClipboardPopoverProps
     )
   }, [paused, clips.length])
 
-  const pressPose = reducedMotion ? undefined : motionPreset.buttonTap
   const presenceInitial = reducedMotion ? false : { opacity: 0, y: -4 }
   const presenceAnimate = { opacity: 1, y: 0 }
   const presenceExit = reducedMotion ? { opacity: 0 } : { opacity: 0, y: -4 }
   const presenceTransition = reducedMotion ? INSTANT_TRANSITION : motionPreset.popTransition
 
   const showingList = !detailClip && !editingSnippet
-  const chipCls = (active = false) =>
-    [
-      'inline-flex items-center justify-center shrink-0 h-[26px] px-2.5 rounded-chip text-xs font-medium whitespace-nowrap transition-colors duration-[var(--dur-fast)] cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed',
-      active
-        ? 'lg-chip-active'
-        : 'lg-glass-chip text-ink-2 hover:text-ink hover:bg-[var(--glass-hover-bg)]'
-    ].join(' ')
-  const btnGhostCls = (danger = false) =>
-    [
-      'inline-flex items-center justify-center gap-1 h-[28px] px-2.5 rounded-chip text-xs font-medium whitespace-nowrap transition-colors duration-[var(--dur-fast)] cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed',
-      danger
-        ? 'bg-transparent text-danger border border-line hover:bg-danger-weak hover:border-danger/30'
-        : 'bg-transparent text-ink-2 border border-line hover:bg-[var(--hover)] hover:text-ink'
-    ].join(' ')
-  const btnPrimaryCls =
-    'inline-flex items-center justify-center gap-1 h-[28px] px-3 rounded-chip text-xs font-medium whitespace-nowrap bg-accent text-accent-text border border-transparent transition-colors duration-[var(--dur-fast)] cursor-pointer hover:bg-accent-hover disabled:opacity-45 disabled:cursor-not-allowed'
-  const iconBtnCls = (opts?: { danger?: boolean; pinned?: boolean }) =>
-    [
-      'inline-flex items-center justify-center w-[26px] h-[26px] rounded-[7px] border-0 transition-colors duration-[var(--dur-fast)] cursor-pointer disabled:opacity-35 disabled:cursor-not-allowed',
-      opts?.danger
-        ? 'bg-transparent text-ink-3 hover:bg-danger-weak hover:text-danger'
-        : opts?.pinned
-          ? 'lg-glass-selected text-ink font-semibold'
-          : 'bg-transparent text-ink-3 hover:bg-[var(--hover)] hover:text-ink'
-    ].join(' ')
   const inputWellCls =
-    'lg-glass-input w-full h-[32px] px-2.5 rounded-chip text-sm text-ink placeholder:text-ink-3 outline-none transition-colors duration-[var(--dur-fast)]'
+    'lg-glass-input w-full h-7 px-2.5 rounded-control text-xs text-ink placeholder:text-ink-3 outline-none transition-colors duration-[var(--dur-fast)]'
 
   return (
     <div
-      className="pop clipboard-pop relative flex w-full max-w-[600px] min-w-0 max-h-[min(560px,calc(100vh-110px))] flex-col gap-2 overflow-hidden p-3 text-ink"
+      className="pop clipboard-pop relative flex flex-1 h-full min-h-0 w-full min-w-0 flex-col gap-2 overflow-hidden p-0 text-ink"
       role="dialog"
       aria-label={isHistoryView ? '剪贴板历史' : '常用短语'}
       onKeyDown={onKeydown}
     >
-      {/* 顶部模式切换 + 搜索与主动作单行工具栏（详情与短语编辑态隐藏） */}
+      {/* 顶部模式切换 + 搜索与主动作单行工具栏（统一 28px 高；详情与短语编辑态隐藏） */}
       {showingList && (
-        <div className="flex flex-none items-center gap-2 min-w-0">
+        <div className="dhl-page-toolbar flex flex-none items-center gap-2 min-w-0">
           <div
             ref={modeBarRef}
-            className="lg-glass-trough relative inline-flex flex-none items-center gap-0.5 h-[30px] rounded-tile p-0.5"
+            className="seg dhl-seg dhl-seg-md has-thumb relative flex-none"
             role="tablist"
             aria-label="剪贴板功能切换"
           >
+            <GlassLens
+              containerRef={modeBarRef}
+              activeKey={clipboardView}
+              activeSelector=".mode-tab.is-on"
+              radius="var(--r-inner, 6px)"
+              disabled={reducedMotion}
+            />
             <button
-              className={[
-                'mode-tab relative inline-flex h-[26px] items-center gap-1 px-2 bg-transparent border-0 rounded-chip text-xs font-medium whitespace-nowrap transition-colors duration-[var(--dur-fast)] cursor-pointer',
-                isHistoryView ? 'is-active lg-glass-selected text-ink font-semibold' : 'text-ink-2 hover:bg-[var(--hover)] hover:text-ink'
-              ].join(' ')}
+              className={`mode-tab seg-item gap-1${isHistoryView ? ' is-on is-active' : ''}`}
               type="button"
               role="tab"
               aria-selected={isHistoryView}
@@ -1447,15 +1394,12 @@ export function ClipboardPopover({ onReadingExplanation }: ClipboardPopoverProps
             >
               <Icon className="shrink-0" name="clipboard" size={13} />
               <span>历史</span>
-              <span className="inline-flex items-center justify-center min-w-[16px] h-[15px] px-1 rounded-chip bg-[var(--capsule-chip-bg)] text-[10px] font-medium tabular-nums text-ink-3">
+              <span className="inline-flex items-center justify-center min-w-[16px] h-[15px] px-1 rounded-pill bg-[var(--capsule-chip-bg)] text-[10px] font-medium tabular-nums text-ink-3">
                 {clips.length}
               </span>
             </button>
             <button
-              className={[
-                'mode-tab relative inline-flex h-[26px] items-center gap-1 px-2 bg-transparent border-0 rounded-chip text-xs font-medium whitespace-nowrap transition-colors duration-[var(--dur-fast)] cursor-pointer',
-                !isHistoryView ? 'is-active lg-glass-selected text-ink font-semibold' : 'text-ink-2 hover:bg-[var(--hover)] hover:text-ink'
-              ].join(' ')}
+              className={`mode-tab seg-item gap-1${!isHistoryView ? ' is-on is-active' : ''}`}
               type="button"
               role="tab"
               aria-selected={!isHistoryView}
@@ -1463,13 +1407,13 @@ export function ClipboardPopover({ onReadingExplanation }: ClipboardPopoverProps
             >
               <Icon className="shrink-0" name="bookmark" size={13} />
               <span>短语</span>
-              <span className="inline-flex items-center justify-center min-w-[16px] h-[15px] px-1 rounded-chip bg-[var(--capsule-chip-bg)] text-[10px] font-medium tabular-nums text-ink-3">
+              <span className="inline-flex items-center justify-center min-w-[16px] h-[15px] px-1 rounded-pill bg-[var(--capsule-chip-bg)] text-[10px] font-medium tabular-nums text-ink-3">
                 {snippets.length}
               </span>
             </button>
           </div>
-          <div className="min-w-0 flex-1 lg-glass-trough flex items-center gap-[5px] h-[30px] pl-[9px] pr-1 rounded-chip focus-within:shadow-[var(--glass-focus-ring)]">
-            <Icon className="shrink-0 text-ink-3" name="search" size={14} />
+          <div className="min-w-0 flex-1 lg-glass-trough flex items-center gap-1.5 h-7 pl-2.5 pr-1 rounded-control focus-within:shadow-[var(--glass-focus-ring)]">
+            <Icon className="shrink-0 text-ink-3" name="search" size={13} />
             <input
               ref={searchRef}
               className="min-w-0 flex-1 bg-transparent border-0 text-xs text-ink placeholder:text-ink-3 outline-none"
@@ -1485,18 +1429,18 @@ export function ClipboardPopover({ onReadingExplanation }: ClipboardPopoverProps
             />
             {(isHistoryView ? query : snippetQuery) && (
               <button
-                className="inline-flex items-center justify-center shrink-0 w-[20px] h-[20px] rounded-[6px] bg-transparent border-0 text-ink-3 hover:bg-[var(--hover)] hover:text-ink cursor-pointer"
+                className="inline-flex items-center justify-center shrink-0 w-5 h-5 rounded-inner bg-transparent border-0 text-ink-3 hover:bg-[var(--hover)] hover:text-ink cursor-pointer"
                 type="button"
                 aria-label="清除搜索"
                 onClick={onClear}
               >
-                <Icon name="close" size={13} />
+                <Icon name="close" size={12} />
               </button>
             )}
             {isHistoryView && (
               <button
                 className={[
-                  'inline-flex items-center justify-center shrink-0 w-[22px] h-[22px] rounded-[6px] border-0 transition-colors duration-[var(--dur-fast)] cursor-pointer',
+                  'inline-flex items-center justify-center shrink-0 w-5 h-5 rounded-inner border-0 transition-colors duration-[var(--dur-fast)] cursor-pointer',
                   paused
                     ? 'bg-warning-weak text-warning'
                     : 'bg-transparent text-ink-3 hover:bg-[var(--hover)] hover:text-ink'
@@ -1506,21 +1450,21 @@ export function ClipboardPopover({ onReadingExplanation }: ClipboardPopoverProps
                 aria-label={paused ? '已暂停记录，点击恢复' : '暂停记录剪贴板'}
                 onClick={onTogglePause}
               >
-                <Icon name={paused ? 'play' : 'pause'} size={14} />
+                <Icon name={paused ? 'play' : 'pause'} size={13} />
               </button>
             )}
           </div>
 
           {!isHistoryView && (
-            <button
-              className="inline-flex flex-none items-center justify-center gap-1 h-[30px] px-2.5 rounded-chip bg-accent text-accent-text border border-transparent text-xs font-medium whitespace-nowrap transition-colors duration-[var(--dur-fast)] hover:bg-accent-hover cursor-pointer"
-              type="button"
+            <UiButton
+              variant="primary"
+              size="md"
               aria-label="新建常用短语"
+              leadingIcon={<Icon name="plus" size={14} />}
               onClick={openCreateSnippet}
             >
-              <Icon name="plus" size={14} />
               <span>新建</span>
-            </button>
+            </UiButton>
           )}
         </div>
       )}
@@ -1537,9 +1481,11 @@ export function ClipboardPopover({ onReadingExplanation }: ClipboardPopoverProps
                 items={groupFilters.map((g) => ({ id: g, label: g }))}
                 trailing={
                   <div className="flex shrink-0 items-center gap-1">
-                    <button
-                      className={chipCls(favoritesOnly)}
-                      type="button"
+                    <UiButton
+                      variant="secondary"
+                      size="sm"
+                      pill
+                      active={favoritesOnly}
                       aria-pressed={favoritesOnly}
                       onClick={() =>
                         useHubStore.setState((prev) => ({
@@ -1548,21 +1494,18 @@ export function ClipboardPopover({ onReadingExplanation }: ClipboardPopoverProps
                       }
                     >
                       收藏
-                    </button>
-                    <button
-                      className={[
-                        'inline-flex items-center justify-center shrink-0 w-[26px] h-[26px] rounded-chip border transition-colors duration-[var(--dur-fast)] cursor-pointer',
-                        selecting
-                          ? 'lg-glass-selected text-ink'
-                          : 'bg-transparent text-ink-3 border-line hover:bg-[var(--hover)] hover:text-ink'
-                      ].join(' ')}
-                      type="button"
+                    </UiButton>
+                    <UiButton
+                      variant="secondary"
+                      size="sm"
+                      iconOnly
+                      active={selecting}
                       aria-pressed={selecting}
                       aria-label={selecting ? '退出批量管理' : '批量管理'}
                       onClick={() => (selecting ? stopSelecting() : setSelecting(true))}
                     >
-                      <Icon name="more" size={16} />
-                    </button>
+                      <Icon name="more" size={14} />
+                    </UiButton>
                   </div>
                 }
               />
@@ -1578,27 +1521,27 @@ export function ClipboardPopover({ onReadingExplanation }: ClipboardPopoverProps
             {!detailClip && selecting && (
               <div
                 key="selection-actions"
-                className="col-span-full flex flex-none flex-wrap items-center gap-1.5 px-2.5 py-2 rounded-card lg-glass-card text-xs text-ink-2"
+                className="col-span-full flex flex-none flex-wrap items-center gap-1.5 px-3 py-2 rounded-card lg-glass-card text-xs text-ink-2"
                 role="group"
                 aria-label="批量选择操作"
               >
-                <button className={chipCls()} type="button" onClick={selectCurrentPage}>
-                  全选已加载（{pagedClips.length}）
-                </button>
-                <button className={chipCls()} type="button" onClick={selectVisible}>
-                  全选筛选（{filteredClips.length}）
-                </button>
-                <button className={chipCls()} type="button" onClick={stopSelecting}>
+                <UiButton variant="secondary" size="sm" onClick={selectCurrentPage}>
+                  <span className="tabular-nums">全选已加载（{pagedClips.length}）</span>
+                </UiButton>
+                <UiButton variant="secondary" size="sm" onClick={selectVisible}>
+                  <span className="tabular-nums">全选筛选（{filteredClips.length}）</span>
+                </UiButton>
+                <UiButton variant="secondary" size="sm" onClick={stopSelecting}>
                   取消选择
-                </button>
-                <button
-                  className={btnGhostCls(true)}
-                  type="button"
+                </UiButton>
+                <UiButton
+                  variant="danger"
+                  size="sm"
                   disabled={!selectedIds.size}
                   onClick={() => prepareDeletion([...selectedIds])}
                 >
-                  删除已选（{selectedIds.size}）
-                </button>
+                  <span className="tabular-nums">删除已选（{selectedIds.size}）</span>
+                </UiButton>
               </div>
             )}
           </GsapPresence>
@@ -1612,39 +1555,39 @@ export function ClipboardPopover({ onReadingExplanation }: ClipboardPopoverProps
             {deletePrompt && (
               <div
                 key="delete-prompt"
-                className="col-span-full flex flex-none flex-wrap items-center gap-2 px-2.5 py-2 rounded-card bg-danger-weak border border-danger/25 text-xs text-ink"
+                className="col-span-full flex flex-none flex-wrap items-center gap-2 px-3 py-2 rounded-card bg-danger-weak border border-danger/25 text-xs text-ink"
                 role="alert"
               >
-                <span className="flex-1 min-w-[140px]">
+                <span className="flex-1 min-w-[140px] tabular-nums">
                   删除 {deletePrompt.ids.length} 条记录
                   {deletePrompt.favorites > 0 && (
                     <span className="text-danger">（含 {deletePrompt.favorites} 条收藏）</span>
                   )}
                   ？
                 </span>
-                <button
-                  className={btnGhostCls(true)}
-                  type="button"
+                <UiButton
+                  variant="danger"
+                  size="sm"
                   disabled={deleting}
                   onClick={() => void confirmDeletion()}
                 >
                   确认删除
-                </button>
-                <button
-                  className={chipCls()}
-                  type="button"
+                </UiButton>
+                <UiButton
+                  variant="secondary"
+                  size="sm"
                   disabled={deleting}
                   onClick={() => setDeletePrompt(null)}
                 >
                   取消
-                </button>
+                </UiButton>
               </div>
             )}
           </GsapPresence>
 
           {detailClip && explanation ? (
-            <section className="flex flex-1 min-h-0 flex-col gap-2.5" aria-label="AI 解读">
-              <div className="flex items-center justify-between gap-2 pb-2 border-b border-line">
+            <section className="flex flex-1 min-h-0 flex-col gap-2" aria-label="AI 解读">
+              <div className="dhl-page-toolbar flex items-center justify-between gap-2 pb-2 border-b border-line">
                 <h3
                   ref={explanationHeadingRef}
                   className="m-0 text-sm font-semibold text-ink outline-none"
@@ -1652,14 +1595,14 @@ export function ClipboardPopover({ onReadingExplanation }: ClipboardPopoverProps
                 >
                   AI 解读
                 </h3>
-                <button
-                  className="inline-flex items-center gap-1 h-[26px] px-2 rounded-chip bg-transparent border border-line text-xs font-medium text-ink-2 hover:bg-[var(--hover)] hover:text-ink cursor-pointer"
-                  type="button"
+                <UiButton
+                  variant="secondary"
+                  size="sm"
+                  leadingIcon={<Icon name="back" size={13} />}
                   onClick={returnToOriginal}
                 >
-                  <Icon name="back" size={14} />
                   返回原文
-                </button>
+                </UiButton>
               </div>
               <div
                 className="scroll-y flex-1 min-h-[160px] max-h-[340px] overflow-y-auto p-3 rounded-card bg-[var(--glass-chip-bg)] border border-line shadow-[var(--well-shadow)] flex flex-col gap-3 text-sm leading-relaxed text-ink outline-none focus-visible:shadow-[var(--glass-focus-ring)]"
@@ -1699,21 +1642,21 @@ export function ClipboardPopover({ onReadingExplanation }: ClipboardPopoverProps
                 {explanation.error && (
                   <div className="flex flex-wrap items-center gap-1.5">
                     {!explanation.result && (
-                      <button
-                        className={chipCls()}
-                        type="button"
+                      <UiButton
+                        variant="secondary"
+                        size="sm"
                         onClick={() => void submitExplanation()}
                       >
                         重试
-                      </button>
+                      </UiButton>
                     )}
-                    <button
-                      className={chipCls()}
-                      type="button"
+                    <UiButton
+                      variant="secondary"
+                      size="sm"
                       onClick={() => openSettings('translation')}
                     >
                       打开模型设置
-                    </button>
+                    </UiButton>
                   </div>
                 )}
               </div>
@@ -1726,34 +1669,35 @@ export function ClipboardPopover({ onReadingExplanation }: ClipboardPopoverProps
                   }}
                 >
                   <input
-                    className={`${inputWellCls} flex-1`}
+                    className={`${inputWellCls} flex-1 min-w-0`}
                     value={explanation.draft}
                     aria-label="针对这段内容追问"
                     placeholder="针对这段内容追问一句"
                     disabled={explanation.busy}
                     onChange={(e) => setExplanationDraft(e.target.value)}
                   />
-                  <button
-                    className={btnPrimaryCls}
+                  <UiButton
+                    variant="primary"
+                    size="md"
                     type="submit"
                     disabled={explanation.busy || !explanation.draft.trim()}
                   >
                     发送追问
-                  </button>
+                  </UiButton>
                 </form>
               )}
             </section>
           ) : detailClip ? (
-            <section className="flex flex-1 min-h-0 flex-col gap-2.5" aria-label="记录详情">
-              <div className="flex items-center justify-between gap-2 pb-2 border-b border-line">
-                <button
-                  className="inline-flex items-center gap-1 h-[26px] px-2 rounded-chip bg-transparent border border-line text-xs font-medium text-ink-2 hover:bg-[var(--hover)] hover:text-ink cursor-pointer"
-                  type="button"
+            <section className="flex flex-1 min-h-0 flex-col gap-2" aria-label="记录详情">
+              <div className="dhl-page-toolbar flex items-center justify-between gap-2 pb-2 border-b border-line">
+                <UiButton
+                  variant="secondary"
+                  size="sm"
+                  leadingIcon={<Icon name="back" size={13} />}
                   onClick={() => void leaveDetail()}
                 >
-                  <Icon name="back" size={14} />
                   <span>返回列表</span>
-                </button>
+                </UiButton>
                 <span className="text-xs text-ink-3 tabular-nums">
                   {detailClip.group} · {relativeTime(detailClip.copiedAt)}
                 </span>
@@ -1765,33 +1709,37 @@ export function ClipboardPopover({ onReadingExplanation }: ClipboardPopoverProps
                   aria-label="开发预览选项"
                 >
                   <div className="inline-flex items-center gap-1" role="group" aria-label="文本预览方式">
-                    <button
-                      className={chipCls(!formattedView)}
-                      type="button"
+                    <UiButton
+                      variant="secondary"
+                      size="sm"
+                      pill
+                      active={!formattedView}
                       aria-pressed={!formattedView}
                       onClick={showOriginal}
                     >
                       原文
-                    </button>
-                    <button
-                      className={chipCls(formattedView)}
-                      type="button"
+                    </UiButton>
+                    <UiButton
+                      variant="secondary"
+                      size="sm"
+                      pill
+                      active={formattedView}
                       aria-pressed={formattedView}
                       onClick={showFormattedJson}
                     >
                       JSON 格式化
-                    </button>
+                    </UiButton>
                   </div>
-                  <button
+                  <UiButton
                     ref={explanationButtonRef}
-                    className={chipCls()}
-                    type="button"
+                    variant="secondary"
+                    size="sm"
                     disabled={!detailClip.text?.trim()}
                     title="用已配置的模型解读这段文字"
                     onClick={() => explainClip(detailClip)}
                   >
                     AI 解读
-                  </button>
+                  </UiButton>
                   <label className="inline-flex items-center gap-1 cursor-pointer select-none">
                     <input
                       className="accent-[var(--accent)]"
@@ -1823,8 +1771,8 @@ export function ClipboardPopover({ onReadingExplanation }: ClipboardPopoverProps
                   'scroll-y flex-1 min-h-[140px] max-h-[260px] rounded-card bg-[var(--glass-chip-bg)] border border-line shadow-[var(--well-shadow)] outline-none',
                   detailClip.kind === 'text'
                     ? !wrapLines
-                      ? 'overflow-auto p-2.5 font-mono text-xs leading-relaxed text-ink'
-                      : 'overflow-y-auto overflow-x-hidden p-2.5 font-mono text-xs leading-relaxed text-ink'
+                      ? 'overflow-auto p-3 font-mono text-xs leading-relaxed text-ink'
+                      : 'overflow-y-auto overflow-x-hidden p-3 font-mono text-xs leading-relaxed text-ink'
                     : 'overflow-y-auto p-3 flex items-center justify-center'
                 ].join(' ')}
                 tabIndex={detailClip.kind === 'text' ? 0 : undefined}
@@ -1838,7 +1786,7 @@ export function ClipboardPopover({ onReadingExplanation }: ClipboardPopoverProps
                     </div>
                   ) : (
                     <img
-                      className="max-w-full max-h-[230px] rounded-[8px] object-contain"
+                      className="max-w-full max-h-[230px] rounded-control object-contain"
                       src={detailClip.imageUrl}
                       alt={`剪贴板图片 ${detailClip.width ?? 0} × ${detailClip.height ?? 0}`}
                     />
@@ -1884,7 +1832,7 @@ export function ClipboardPopover({ onReadingExplanation }: ClipboardPopoverProps
 
               <div className="flex items-center gap-1.5">
                 <input
-                  className={`${inputWellCls} flex-1`}
+                  className={`${inputWellCls} flex-1 min-w-0`}
                   value={noteDraft}
                   maxLength={200}
                   aria-label="剪贴板备注"
@@ -1893,23 +1841,24 @@ export function ClipboardPopover({ onReadingExplanation }: ClipboardPopoverProps
                   onKeyDown={(e) => handleNoteKeydown(e, detailClip)}
                   onBlur={() => void autoSaveNoteIfDirty(detailClip)}
                 />
-                <button
-                  className={chipCls()}
-                  type="button"
+                <UiButton
+                  variant="secondary"
+                  size="md"
                   disabled={savingNote || noteDraft.trim() === (detailClip.note ?? '')}
                   onClick={() => void saveNote(detailClip)}
                 >
                   保存备注
-                </button>
-                <button
-                  className={chipCls(Boolean(detailClip.favorite))}
-                  type="button"
+                </UiButton>
+                <UiButton
+                  variant="secondary"
+                  size="md"
+                  active={Boolean(detailClip.favorite)}
                   disabled={savingNote}
                   aria-pressed={Boolean(detailClip.favorite)}
                   onClick={() => void saveNote(detailClip, !detailClip.favorite)}
                 >
                   {detailClip.favorite ? '取消收藏' : '收藏'}
-                </button>
+                </UiButton>
               </div>
 
               <div className="flex flex-wrap items-center gap-1.5 pt-2 border-t border-line">
@@ -1921,92 +1870,92 @@ export function ClipboardPopover({ onReadingExplanation }: ClipboardPopoverProps
                   ariaLabel="记录分组"
                   onChange={(val) => void assignClipGroup(detailClip.id, String(val))}
                 />
-                <button
-                  className={btnGhostCls(true)}
-                  type="button"
+                <UiButton
+                  variant="danger"
+                  size="md"
                   onClick={() => onDelete(detailClip)}
                 >
                   删除
-                </button>
+                </UiButton>
                 <span className="flex-1" />
                 {detailClip.kind === 'image' && (
                   <>
-                    <button
-                      className={btnGhostCls()}
-                      type="button"
+                    <UiButton
+                      variant="secondary"
+                      size="md"
                       disabled={isImageBroken(detailClip)}
                       onClick={() => void runClipboardOcr(detailClip.id)}
                     >
                       识别文字
-                    </button>
-                    <button
-                      className={btnGhostCls()}
-                      type="button"
+                    </UiButton>
+                    <UiButton
+                      variant="secondary"
+                      size="md"
                       disabled={isImageBroken(detailClip)}
                       onClick={() => void pinImage(detailClip.id)}
                     >
                       贴图
-                    </button>
-                    <button
-                      className={btnGhostCls()}
-                      type="button"
+                    </UiButton>
+                    <UiButton
+                      variant="secondary"
+                      size="md"
                       disabled={isImageBroken(detailClip)}
                       onClick={() => void previewImage(detailClip.id)}
                     >
                       预览 / 钉图
-                    </button>
+                    </UiButton>
                   </>
                 )}
                 {detailClip.kind === 'text' && (
                   <>
-                    <button
-                      className={btnGhostCls()}
-                      type="button"
+                    <UiButton
+                      variant="secondary"
+                      size="md"
                       disabled={savingClipSnippetId === detailClip.id}
                       onClick={() => void onSaveAsSnippet(detailClip)}
                     >
                       存为短语
-                    </button>
-                    <button
-                      className={btnGhostCls()}
-                      type="button"
+                    </UiButton>
+                    <UiButton
+                      variant="secondary"
+                      size="md"
                       onClick={() => onTranslate(detailClip)}
                     >
                       翻译这条
-                    </button>
+                    </UiButton>
                     {formattedView && formattedText !== null && (
-                      <button className={btnGhostCls()} type="button" onClick={onCopyFormatted}>
+                      <UiButton variant="secondary" size="md" onClick={onCopyFormatted}>
                         复制格式化结果
-                      </button>
+                      </UiButton>
                     )}
                   </>
                 )}
-                <button
-                  className={btnPrimaryCls}
-                  type="button"
+                <UiButton
+                  variant="primary"
+                  size="md"
                   disabled={isImageBroken(detailClip)}
                   onClick={() => onCopy(detailClip)}
                 >
                   {detailClip.kind === 'text' ? '复制原文' : '复制'}
-                </button>
+                </UiButton>
               </div>
             </section>
           ) : (
             <>
               {paused && (
                 <div
-                  className="col-span-full flex flex-none items-center gap-2 px-2.5 py-1.5 rounded-card bg-warning-weak border border-warning/30 text-xs text-ink"
+                  className="col-span-full flex flex-none items-center gap-2 px-3 py-1.5 rounded-card bg-warning-weak border border-warning/30 text-xs text-ink"
                   role="status"
                 >
                   <Icon className="shrink-0 text-warning" name="pause" size={13} />
                   <span className="flex-1">已暂停记录</span>
-                  <button
-                    className="px-2 py-0.5 rounded-chip bg-surface border border-line text-xs font-medium text-ink hover:bg-[var(--hover)] cursor-pointer"
-                    type="button"
+                  <UiButton
+                    variant="secondary"
+                    size="sm"
                     onClick={onTogglePause}
                   >
                     恢复记录
-                  </button>
+                  </UiButton>
                 </div>
               )}
 
@@ -2034,7 +1983,7 @@ export function ClipboardPopover({ onReadingExplanation }: ClipboardPopoverProps
                         <div
                           key={clip.id}
                           className={[
-                            'row shrink-0 group flex w-full items-center gap-2 h-[44px] py-1.5 px-2.5 rounded-tile border transition-colors duration-[var(--dur-fast)]',
+                            'row shrink-0 group flex w-full items-center gap-2 h-[44px] py-1.5 px-3 rounded-control border transition-colors duration-[var(--dur-fast)]',
                             isActive
                               ? 'is-active border-[var(--glass-selected-border)] bg-[var(--glass-selected-bg)] shadow-[var(--glass-selected-shadow)]'
                               : 'border-[var(--glass-surface-border)] bg-[var(--glass-surface-bg)] shadow-[var(--glass-surface-shadow)] hover:bg-[var(--hover)]'
@@ -2066,7 +2015,7 @@ export function ClipboardPopover({ onReadingExplanation }: ClipboardPopoverProps
                             }}
                           >
                             <span
-                              className="clip-badge inline-flex w-[42px] flex-none items-center justify-center rounded-[5px] border px-1.5 py-[2px] font-mono text-[9px] font-bold uppercase leading-none"
+                              className="clip-badge inline-flex w-[42px] flex-none items-center justify-center rounded-badge border px-1.5 py-[2px] font-mono text-[9px] font-bold uppercase leading-none"
                               style={{ background: badge.background, color: badge.color, borderColor: badge.borderColor }}
                             >
                               {badge.tag}
@@ -2104,9 +2053,10 @@ export function ClipboardPopover({ onReadingExplanation }: ClipboardPopoverProps
                           </button>
                           {!selecting && (
                             <div className="clip-row-actions flex flex-none items-center gap-0.5">
-                              <button
-                                className={iconBtnCls()}
-                                type="button"
+                              <UiButton
+                                variant="ghost"
+                                size="sm"
+                                iconOnly
                                 title="详情"
                                 aria-label="查看详情"
                                 onClick={(e) => {
@@ -2115,10 +2065,12 @@ export function ClipboardPopover({ onReadingExplanation }: ClipboardPopoverProps
                                 }}
                               >
                                 <Icon name="eye" size={13} />
-                              </button>
-                              <button
-                                className={iconBtnCls({ pinned: Boolean(clip.favorite) })}
-                                type="button"
+                              </UiButton>
+                              <UiButton
+                                variant="ghost"
+                                size="sm"
+                                iconOnly
+                                active={Boolean(clip.favorite)}
                                 title={clip.favorite ? '取消收藏' : '收藏'}
                                 aria-label={clip.favorite ? '取消收藏' : '收藏记录'}
                                 onClick={(e) => {
@@ -2127,11 +2079,12 @@ export function ClipboardPopover({ onReadingExplanation }: ClipboardPopoverProps
                                 }}
                               >
                                 <Icon name="bookmark" size={13} />
-                              </button>
+                              </UiButton>
                               {clip.kind === 'text' && (
-                                <button
-                                  className={iconBtnCls()}
-                                  type="button"
+                                <UiButton
+                                  variant="ghost"
+                                  size="sm"
+                                  iconOnly
                                   title="AI 解读"
                                   aria-label="AI 解读"
                                   disabled={!clip.text?.trim()}
@@ -2141,12 +2094,13 @@ export function ClipboardPopover({ onReadingExplanation }: ClipboardPopoverProps
                                   }}
                                 >
                                   <Icon name="sparkles" size={13} />
-                                </button>
+                                </UiButton>
                               )}
                               {clip.kind === 'image' && (
-                                <button
-                                  className={iconBtnCls()}
-                                  type="button"
+                                <UiButton
+                                  variant="ghost"
+                                  size="sm"
+                                  iconOnly
                                   title="贴图到屏幕最前"
                                   aria-label="贴图到屏幕最前"
                                   disabled={isImageBroken(clip)}
@@ -2156,11 +2110,13 @@ export function ClipboardPopover({ onReadingExplanation }: ClipboardPopoverProps
                                   }}
                                 >
                                   <Icon name="pin" size={13} />
-                                </button>
+                                </UiButton>
                               )}
-                              <button
-                                className={iconBtnCls({ danger: true })}
-                                type="button"
+                              <UiButton
+                                variant="ghost"
+                                size="sm"
+                                iconOnly
+                                className="hover:!bg-danger-weak hover:!text-danger"
                                 title="删除记录"
                                 aria-label="删除记录"
                                 onClick={(e) => {
@@ -2169,7 +2125,7 @@ export function ClipboardPopover({ onReadingExplanation }: ClipboardPopoverProps
                                 }}
                               >
                                 <Icon name="trash" size={13} />
-                              </button>
+                              </UiButton>
                             </div>
                           )}
                         </div>
@@ -2197,16 +2153,16 @@ export function ClipboardPopover({ onReadingExplanation }: ClipboardPopoverProps
         </>
       ) : editingSnippet ? (
         /* ==================== 分支二：新建 / 编辑常用短语 ==================== */
-        <section className="flex flex-1 min-h-0 flex-col gap-2.5" aria-label="编辑常用短语">
-          <div className="flex items-center justify-between gap-2 pb-2 border-b border-line">
-            <button
-              className="inline-flex items-center gap-1 h-[26px] px-2 rounded-chip bg-transparent border border-line text-xs font-medium text-ink-2 hover:bg-[var(--hover)] hover:text-ink cursor-pointer"
-              type="button"
+        <section className="flex flex-1 min-h-0 flex-col gap-2" aria-label="编辑常用短语">
+          <div className="dhl-page-toolbar flex items-center justify-between gap-2 pb-2 border-b border-line">
+            <UiButton
+              variant="secondary"
+              size="sm"
+              leadingIcon={<Icon name="back" size={13} />}
               onClick={cancelEditSnippet}
             >
-              <Icon name="back" size={14} />
               <span>返回常用短语</span>
-            </button>
+            </UiButton>
             <span className="text-xs font-medium text-ink-3">
               {editingSnippet.id
                 ? isEditingCredential
@@ -2222,17 +2178,12 @@ export function ClipboardPopover({ onReadingExplanation }: ClipboardPopoverProps
             <div className="flex items-center justify-between gap-2">
               <span className="text-xs font-medium text-ink-2">类型</span>
               <div
-                className="lg-glass-trough inline-flex items-center gap-1 p-0.5 rounded-chip"
+                className="seg dhl-seg dhl-seg-sm"
                 role="radiogroup"
                 aria-label="短语类型"
               >
                 <button
-                  className={[
-                    'inline-flex items-center gap-1 h-[24px] px-2.5 rounded-chip text-xs font-medium border-0 transition-colors duration-[var(--dur-fast)] cursor-pointer',
-                    !isEditingCredential
-                      ? 'lg-glass-selected text-ink font-semibold'
-                      : 'bg-transparent text-ink-3 hover:text-ink-2'
-                  ].join(' ')}
+                  className={`seg-item gap-1${!isEditingCredential ? ' is-on is-active' : ''}`}
                   type="button"
                   role="radio"
                   aria-checked={!isEditingCredential}
@@ -2241,12 +2192,7 @@ export function ClipboardPopover({ onReadingExplanation }: ClipboardPopoverProps
                   普通短语
                 </button>
                 <button
-                  className={[
-                    'inline-flex items-center gap-1 h-[24px] px-2.5 rounded-chip text-xs font-medium border-0 transition-colors duration-[var(--dur-fast)] cursor-pointer',
-                    isEditingCredential
-                      ? 'lg-glass-selected text-ink font-semibold'
-                      : 'bg-transparent text-ink-3 hover:text-ink-2'
-                  ].join(' ')}
+                  className={`seg-item gap-1${isEditingCredential ? ' is-on is-active' : ''}`}
                   type="button"
                   role="radio"
                   aria-checked={isEditingCredential}
@@ -2308,35 +2254,35 @@ export function ClipboardPopover({ onReadingExplanation }: ClipboardPopoverProps
                         }
                       }}
                     />
-                    <button
-                      className={chipCls()}
-                      type="button"
+                    <UiButton
+                      variant="secondary"
+                      size="sm"
                       onClick={() => {
                         setCustomGroupMode(true)
                         setCustomGroupName('')
                       }}
                     >
                       + 新分组
-                    </button>
+                    </UiButton>
                   </>
                 ) : (
                   <>
                     <input
                       value={customGroupName}
-                      className="lg-glass-input w-[130px] h-[28px] px-2 rounded-chip text-xs text-ink placeholder:text-ink-3"
+                      className="lg-glass-input w-[130px] h-7 px-2 rounded-control text-xs text-ink placeholder:text-ink-3"
                       type="text"
                       maxLength={40}
                       placeholder="输入新分组名"
                       aria-label="新分组名称"
                       onChange={(e) => setCustomGroupName(e.target.value)}
                     />
-                    <button
-                      className={chipCls()}
-                      type="button"
+                    <UiButton
+                      variant="secondary"
+                      size="sm"
                       onClick={() => setCustomGroupMode(false)}
                     >
                       选已有
-                    </button>
+                    </UiButton>
                   </>
                 )}
               </div>
@@ -2417,16 +2363,18 @@ export function ClipboardPopover({ onReadingExplanation }: ClipboardPopoverProps
                         }
                       }}
                     />
-                    <button
-                      className="absolute right-1 inline-flex items-center justify-center w-[26px] h-[26px] rounded-[6px] bg-transparent border-0 text-ink-3 hover:bg-[var(--hover)] hover:text-ink cursor-pointer"
-                      type="button"
+                    <UiButton
+                      variant="ghost"
+                      size="sm"
+                      iconOnly
+                      className="absolute right-0.5"
                       aria-pressed={showDraftPassword}
                       aria-label={showDraftPassword ? '隐藏密码' : '显示密码'}
                       title={showDraftPassword ? '隐藏密码' : '显示密码'}
                       onClick={() => setShowDraftPassword((prev) => !prev)}
                     >
                       <Icon name={showDraftPassword ? 'eye-off' : 'eye'} size={14} />
-                    </button>
+                    </UiButton>
                   </div>
                   {draftPasswordError && (
                     <p className="m-0 text-xs text-danger" role="status">
@@ -2458,15 +2406,16 @@ export function ClipboardPopover({ onReadingExplanation }: ClipboardPopoverProps
                 <div className="flex flex-wrap items-center gap-1" role="group" aria-label="插入动态占位符">
                   <span className="text-xs text-ink-3 mr-0.5">插入变量：</span>
                   {variablePresets.map((preset) => (
-                    <button
+                    <UiButton
                       key={preset.token}
-                      className="inline-flex items-center h-[22px] px-2 rounded-chip lg-glass-chip text-[11px] font-medium text-ink-2 hover:text-ink cursor-pointer"
-                      type="button"
+                      variant="secondary"
+                      size="sm"
+                      pill
                       title={preset.title}
                       onClick={() => insertVariable(preset.token)}
                     >
                       + {preset.label}
-                    </button>
+                    </UiButton>
                   ))}
                 </div>
 
@@ -2506,56 +2455,57 @@ export function ClipboardPopover({ onReadingExplanation }: ClipboardPopoverProps
           <div className="flex flex-wrap items-center gap-1.5 pt-2 border-t border-line">
             {editingOriginal && (
               <>
-                <button
-                  className={btnGhostCls(true)}
-                  type="button"
+                <UiButton
+                  variant="danger"
+                  size="md"
                   disabled={deletingSnippet}
                   onClick={() => void performDeleteSnippet(editingOriginal.id)}
                 >
                   删除
-                </button>
+                </UiButton>
                 {canMoveSnippet(editingOriginal, -1) && (
-                  <button
-                    className={btnGhostCls()}
-                    type="button"
+                  <UiButton
+                    variant="secondary"
+                    size="md"
                     onClick={() => void moveSnippetOrder(editingOriginal, -1)}
                   >
                     上移
-                  </button>
+                  </UiButton>
                 )}
                 {canMoveSnippet(editingOriginal, 1) && (
-                  <button
-                    className={btnGhostCls()}
-                    type="button"
+                  <UiButton
+                    variant="secondary"
+                    size="md"
                     onClick={() => void moveSnippetOrder(editingOriginal, 1)}
                   >
                     下移
-                  </button>
+                  </UiButton>
                 )}
                 {!isEditingCredential && hasSnippetVariables(editingOriginal.content) && (
-                  <button
-                    className={btnGhostCls()}
-                    type="button"
+                  <UiButton
+                    variant="secondary"
+                    size="md"
                     title="不展开变量，复制原始模板花括号"
                     onClick={() => void onCopySnippet(editingOriginal, true)}
                   >
                     原样复制
-                  </button>
+                  </UiButton>
                 )}
               </>
             )}
             <span className="flex-1" />
-            <button className={btnGhostCls()} type="button" onClick={cancelEditSnippet}>
+            <UiButton variant="secondary" size="md" onClick={cancelEditSnippet}>
               取消
-            </button>
-            <button
-              className={btnPrimaryCls}
-              type="button"
+            </UiButton>
+            <UiButton
+              variant="primary"
+              size="md"
+              loading={savingSnippet}
               disabled={!canSubmitSnippet}
               onClick={() => void submitSnippet()}
             >
               {savingSnippet ? '保存中…' : isEditingCredential ? '保存账密' : '保存短语'}
-            </button>
+            </UiButton>
           </div>
         </section>
       ) : (
@@ -2569,9 +2519,11 @@ export function ClipboardPopover({ onReadingExplanation }: ClipboardPopoverProps
               items={snippetGroupFilters.map((g) => ({ id: g, label: g }))}
               trailing={
                 <div className="shrink-0 flex items-center" role="group" aria-label="置顶筛选">
-                  <button
-                    className={chipCls(snippetPinnedOnly)}
-                    type="button"
+                  <UiButton
+                    variant="secondary"
+                    size="sm"
+                    pill
+                    active={snippetPinnedOnly}
                     aria-pressed={snippetPinnedOnly}
                     onClick={() =>
                       useHubStore.setState((prev) => ({
@@ -2584,7 +2536,7 @@ export function ClipboardPopover({ onReadingExplanation }: ClipboardPopoverProps
                     }
                   >
                     只看置顶
-                  </button>
+                  </UiButton>
                 </div>
               }
             />
@@ -2592,28 +2544,28 @@ export function ClipboardPopover({ onReadingExplanation }: ClipboardPopoverProps
 
           {snippetDeletePrompt && (
             <div
-              className="col-span-full flex flex-none flex-wrap items-center gap-2 px-2.5 py-2 rounded-card bg-danger-weak border border-danger/25 text-xs text-ink"
+              className="col-span-full flex flex-none flex-wrap items-center gap-2 px-3 py-2 rounded-card bg-danger-weak border border-danger/25 text-xs text-ink"
               role="alert"
             >
               <span className="flex-1 min-w-[140px]">
                 删除置顶短语「{snippetDeletePrompt.title}」？
               </span>
-              <button
-                className={btnGhostCls(true)}
-                type="button"
+              <UiButton
+                variant="danger"
+                size="sm"
                 disabled={deletingSnippet}
                 onClick={() => void performDeleteSnippet(snippetDeletePrompt.id)}
               >
                 确认删除
-              </button>
-              <button
-                className={chipCls()}
-                type="button"
+              </UiButton>
+              <UiButton
+                variant="secondary"
+                size="sm"
                 disabled={deletingSnippet}
                 onClick={() => setSnippetDeletePrompt(null)}
               >
                 取消
-              </button>
+              </UiButton>
             </div>
           )}
 
@@ -2624,7 +2576,7 @@ export function ClipboardPopover({ onReadingExplanation }: ClipboardPopoverProps
             >
               <div
                 ref={snippetListRef}
-                className="clip-list min-h-0 flex-1 overflow-hidden flex flex-col gap-0.5"
+                className="clip-list min-h-0 flex-1 overflow-hidden flex flex-col gap-1"
                 role="group"
                 aria-label="常用短语列表"
               >
@@ -2638,7 +2590,7 @@ export function ClipboardPopover({ onReadingExplanation }: ClipboardPopoverProps
                   <div
                     key={snippet.id}
                     className={[
-                      'group shrink-0 flex items-center gap-2 min-h-[44px] py-[7px] px-2 rounded-chip border transition-colors duration-[var(--dur-fast)]',
+                      'group shrink-0 flex items-center gap-2 min-h-[44px] py-[7px] px-3 rounded-chip border transition-colors duration-[var(--dur-fast)]',
                       isActive ? 'is-active lg-glass-selected' : 'border-transparent hover:bg-[var(--hover)]'
                     ].join(' ')}
                     data-index={index}
@@ -2662,13 +2614,13 @@ export function ClipboardPopover({ onReadingExplanation }: ClipboardPopoverProps
                       >
                         <div
                           className={[
-                            'lg-glass-chip inline-flex items-center justify-center shrink-0 w-[26px] h-[26px] rounded-[7px]',
+                            'lg-glass-chip inline-flex items-center justify-center shrink-0 w-6 h-6 rounded-inner',
                             isCred || snippet.pinned ? 'text-ink' : 'text-ink-2'
                           ].join(' ')}
                         >
                           <Icon
                             name={isCred ? 'key' : snippet.pinned ? 'pin' : 'bookmark'}
-                            size={15}
+                            size={14}
                           />
                         </div>
 
@@ -2676,11 +2628,11 @@ export function ClipboardPopover({ onReadingExplanation }: ClipboardPopoverProps
                           <div className="flex items-center gap-1.5 min-w-0 text-sm font-medium text-ink">
                             <span className="truncate">{snippet.title}</span>
                             {isCred ? (
-                              <span className="shrink-0 px-1.5 py-[1px] rounded-chip bg-accent-weak text-accent-ink text-[10px] font-medium">
+                              <span className="shrink-0 px-1.5 py-[1px] rounded-badge bg-accent-weak text-accent-ink text-[10px] font-medium">
                                 账密
                               </span>
                             ) : hasSnippetVariables(snippet.content) ? (
-                              <span className="shrink-0 px-1.5 py-[1px] rounded-chip lg-glass-chip text-ink-2 text-[10px] font-medium">
+                              <span className="shrink-0 px-1.5 py-[1px] rounded-badge lg-glass-chip text-ink-2 text-[10px] font-medium">
                                 动态
                               </span>
                             ) : null}
@@ -2706,15 +2658,11 @@ export function ClipboardPopover({ onReadingExplanation }: ClipboardPopoverProps
                       </button>
 
                       {isCred && (
-                        <div className="flex flex-wrap items-center gap-1.5 pl-[34px]">
-                          <button
-                            className={[
-                              'inline-flex items-center gap-1 h-[22px] px-2 rounded-chip border text-[11px] font-medium whitespace-nowrap transition-[background-color,border-color,color,transform] duration-[140ms] ease-[var(--ease-out)] active:scale-[0.97] cursor-pointer',
-                              accountCopied
-                                ? 'border-success/35 bg-success-weak text-success'
-                                : 'bg-transparent text-ink-2 border-line hover:bg-[var(--hover)] hover:text-ink'
-                            ].join(' ')}
-                            type="button"
+                        <div className="flex flex-wrap items-center gap-1.5 pl-8">
+                          <UiButton
+                            variant="secondary"
+                            size="sm"
+                            className={accountCopied ? '!border-success/35 !bg-success-weak !text-success' : ''}
                             aria-label={accountCopied ? `已复制账号：${snippet.title}` : `复制账号：${snippet.title}`}
                             onClick={() => void onCopySnippet(snippet, false, 'account')}
                           >
@@ -2731,15 +2679,11 @@ export function ClipboardPopover({ onReadingExplanation }: ClipboardPopoverProps
                               />
                             </span>
                             <span>复制账号</span>
-                          </button>
-                          <button
-                            className={[
-                              'inline-flex items-center gap-1 h-[22px] px-2 rounded-chip border text-[11px] font-medium whitespace-nowrap transition-[background-color,border-color,color,transform] duration-[140ms] ease-[var(--ease-out)] active:scale-[0.97] cursor-pointer',
-                              passwordCopied
-                                ? 'border-success/35 bg-success-weak text-success'
-                                : 'bg-transparent text-ink-2 border-line hover:bg-[var(--hover)] hover:text-ink'
-                            ].join(' ')}
-                            type="button"
+                          </UiButton>
+                          <UiButton
+                            variant="secondary"
+                            size="sm"
+                            className={passwordCopied ? '!border-success/35 !bg-success-weak !text-success' : ''}
                             title="复制密码（不记入剪贴板历史）"
                             aria-label={passwordCopied ? `已复制密码：${snippet.title}` : `复制密码：${snippet.title}`}
                             onClick={() => void onCopySnippet(snippet, false, 'password')}
@@ -2757,7 +2701,7 @@ export function ClipboardPopover({ onReadingExplanation }: ClipboardPopoverProps
                               />
                             </span>
                             <span>复制密码</span>
-                          </button>
+                          </UiButton>
                         </div>
                       )}
                     </div>
@@ -2768,10 +2712,11 @@ export function ClipboardPopover({ onReadingExplanation }: ClipboardPopoverProps
                         isActive ? 'opacity-100' : 'opacity-70 group-hover:opacity-100'
                       ].join(' ')}
                     >
-                      <PressButton
-                        pressPose={pressPose}
-                        className={iconBtnCls({ pinned: snippet.pinned })}
-                        type="button"
+                      <UiButton
+                        variant="ghost"
+                        size="sm"
+                        iconOnly
+                        active={snippet.pinned}
                         title={snippet.pinned ? '取消置顶' : '置顶短语'}
                         aria-label={`${snippet.pinned ? '取消置顶' : '置顶'}：${snippet.title}`}
                         onClick={(e) => {
@@ -2780,12 +2725,13 @@ export function ClipboardPopover({ onReadingExplanation }: ClipboardPopoverProps
                         }}
                       >
                         <span className="pin-icon-wrap inline-flex items-center justify-center">
-                          <Icon name="pin" size={14} />
+                          <Icon name="pin" size={13} />
                         </span>
-                      </PressButton>
-                      <button
-                        className={iconBtnCls()}
-                        type="button"
+                      </UiButton>
+                      <UiButton
+                        variant="ghost"
+                        size="sm"
+                        iconOnly
                         title="编辑短语"
                         aria-label={`编辑短语：${snippet.title}`}
                         onClick={(e) => {
@@ -2793,11 +2739,13 @@ export function ClipboardPopover({ onReadingExplanation }: ClipboardPopoverProps
                           openEditSnippet(snippet)
                         }}
                       >
-                        <Icon name="edit" size={14} />
-                      </button>
-                      <button
-                        className={iconBtnCls({ danger: true })}
-                        type="button"
+                        <Icon name="edit" size={13} />
+                      </UiButton>
+                      <UiButton
+                        variant="ghost"
+                        size="sm"
+                        iconOnly
+                        className="hover:!bg-danger-weak hover:!text-danger"
                         title="删除短语"
                         aria-label={`删除短语：${snippet.title}`}
                         onClick={(e) => {
@@ -2805,8 +2753,8 @@ export function ClipboardPopover({ onReadingExplanation }: ClipboardPopoverProps
                           onRequestDeleteSnippet(snippet)
                         }}
                       >
-                        <Icon name="trash" size={14} />
-                      </button>
+                        <Icon name="trash" size={13} />
+                      </UiButton>
                     </div>
                   </div>
                 )
@@ -2840,13 +2788,14 @@ export function ClipboardPopover({ onReadingExplanation }: ClipboardPopoverProps
                   : '还没有常用短语'}
               </p>
               {(!snippets.length || snippetGroup === '账密') && (
-                <button
-                  className={`${btnPrimaryCls} mt-1.5`}
-                  type="button"
+                <UiButton
+                  variant="primary"
+                  size="md"
+                  className="mt-1.5"
                   onClick={openCreateSnippet}
                 >
                   {snippetGroup === '账密' ? '新建第一条账密' : '新建第一条短语'}
-                </button>
+                </UiButton>
               )}
             </div>
           )}

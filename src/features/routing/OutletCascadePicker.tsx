@@ -9,6 +9,7 @@
  */
 import { useEffect, useMemo, useState } from 'react'
 import Icon from '@/components/Icon'
+import { UiButton } from '@/components/UiButton'
 import { useEscapeLayer } from '@/lib/escapeLayers'
 import {
   filterProfileNodes,
@@ -74,7 +75,7 @@ export function OutletTriggerButton({
     <button
       type="button"
       className={`outlet-trigger inline-flex flex-none items-center gap-1.5 rounded-full border font-medium whitespace-nowrap transition-opacity hover:opacity-90 disabled:opacity-45 disabled:pointer-events-none cursor-pointer ${
-        compact ? 'h-[22px] px-2 text-[10.5px]' : 'h-[24px] px-2.5 text-[11px]'
+        compact ? 'h-6 px-2 text-[10.5px]' : 'h-6 px-2.5 text-[11px]'
       } ${maxWidthClass} ${toneClass}`}
       disabled={disabled}
       aria-label={ariaLabel}
@@ -144,25 +145,26 @@ export function OutletCascadeSheet({
   if (!open) return null
 
   const quickBtnBase =
-    'inline-flex h-[24px] items-center justify-center gap-1 rounded-chip border px-2.5 text-[11px] font-medium whitespace-nowrap transition-colors cursor-pointer'
+    'inline-flex h-6 items-center justify-center gap-1 rounded-control border px-2.5 text-[11px] font-medium whitespace-nowrap transition-colors cursor-pointer'
 
   return (
     <div
-      className="routing-outlet-sheet absolute inset-0 z-40 flex flex-col gap-2 rounded-card p-2.5 overflow-hidden"
+      className="routing-outlet-sheet absolute inset-0 z-40 flex flex-col gap-2 rounded-card p-3 overflow-hidden"
       role="dialog"
       aria-modal="true"
       aria-label={title}
     >
       <div className="flex flex-none items-center justify-between gap-2">
         <span className="min-w-0 truncate text-xs font-semibold text-ink">{title}</span>
-        <button
-          type="button"
-          className="lg-glass-chip inline-flex h-6 w-6 flex-none items-center justify-center rounded-chip text-ink-2 hover:text-ink cursor-pointer"
+        <UiButton
+          variant="ghost"
+          size="sm"
+          iconOnly
           aria-label="关闭出口选择器"
           onClick={onClose}
         >
           <Icon name="close" size={12} />
-        </button>
+        </UiButton>
       </div>
 
       {allowDirect || allowDefault || allowReject ? (
@@ -239,7 +241,7 @@ export function OutletCascadeSheet({
                 <button
                   key={prof.profileId}
                   type="button"
-                  className={`flex flex-col gap-0.5 rounded-tile border px-2 py-1.5 text-left transition-colors cursor-pointer ${
+                  className={`flex flex-col gap-0.5 rounded-control border px-3 py-1.5 text-left transition-colors cursor-pointer ${
                     isSelected
                       ? 'lg-glass-selected text-ink'
                       : 'border-transparent bg-transparent text-ink-2 hover:bg-[var(--hover)] hover:text-ink'
@@ -255,7 +257,7 @@ export function OutletCascadeSheet({
                       {prof.label || prof.prefix}
                     </span>
                     {prof.isActive ? (
-                      <span className="flex-none rounded bg-[var(--glass-chip-bg)] px-1 py-px text-[9px] text-ink-2">
+                      <span className="flex-none rounded-badge bg-[var(--glass-chip-bg)] px-1 py-px text-[9px] text-ink-2">
                         当前
                       </span>
                     ) : null}
@@ -277,7 +279,7 @@ export function OutletCascadeSheet({
               <>
                 <button
                   type="button"
-                  className={`flex flex-none items-center justify-between gap-2 rounded-tile border px-2.5 py-1.5 text-left transition-colors cursor-pointer ${
+                  className={`flex flex-none items-center justify-between gap-2 rounded-control border px-3 py-1.5 text-left transition-colors cursor-pointer ${
                     isSameOutlet(current, {
                       kind: 'profile_auto',
                       profileId: selectedProfile.profileId,
@@ -302,7 +304,7 @@ export function OutletCascadeSheet({
                 </button>
 
                 {selectedProfile.nodes.length > 8 ? (
-                  <div className="lg-glass-input flex h-6 flex-none items-center gap-1.5 rounded-chip px-2 text-ink-2">
+                  <div className="lg-glass-input flex h-7 flex-none items-center gap-1.5 rounded-control px-2 text-ink-2">
                     <Icon name="search" size={11} />
                     <input
                       type="search"
@@ -336,7 +338,7 @@ export function OutletCascadeSheet({
                         <button
                           key={node.kernelName}
                           type="button"
-                          className={`flex items-center justify-between gap-2 rounded-chip border px-2 py-1 text-left transition-colors cursor-pointer ${
+                          className={`flex items-center justify-between gap-2 rounded-inner border px-2.5 py-1 text-left transition-colors cursor-pointer ${
                             activeNode
                               ? 'lg-glass-selected text-ink font-semibold'
                               : 'border-transparent bg-transparent text-ink-2 hover:bg-[var(--hover)] hover:text-ink'
@@ -357,7 +359,7 @@ export function OutletCascadeSheet({
                           </div>
                           <div className="flex flex-none items-center gap-1.5 font-mono text-[9.5px] tabular-nums text-ink-3">
                             {protoTag ? (
-                              <span className="rounded bg-[var(--glass-chip-bg)] px-1 py-px text-[9px] text-ink-2">
+                              <span className="rounded-badge bg-[var(--glass-chip-bg)] px-1 py-px text-[9px] text-ink-2">
                                 {protoTag}
                               </span>
                             ) : null}

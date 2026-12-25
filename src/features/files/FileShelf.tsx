@@ -4,16 +4,15 @@ import {
   useMemo,
   useRef,
   useState,
-  type ButtonHTMLAttributes,
   type KeyboardEvent,
   type PointerEvent as ReactPointerEvent
 } from 'react'
 import GsapPresence from '@/components/GsapPresence'
 import Icon from '@/components/Icon'
 import { PagedStrip, usePagedItems } from '@/components/PagedStrip'
-import { LiquidSurface } from '@/components/liquid-glass'
-import { attachGsapPress } from '@/lib/gsapMotion'
-import { INSTANT_TRANSITION, type GsapPose } from '@/lib/motionPresets'
+import UiButton from '@/components/UiButton'
+import { GlassLens, LiquidSurface } from '@/components/liquid-glass'
+import { INSTANT_TRANSITION } from '@/lib/motionPresets'
 import { invokeHost } from '@/lib/desktop/desktop'
 import { useActiveMotionPreset, useHubStore } from '@/store'
 import { detectPreviewCategory, extractFileExtension } from './filePreviewFormat'
@@ -40,24 +39,6 @@ interface CardMeta {
   thumb: string | null
   size: number | null
   loaded: boolean
-}
-
-interface ShelfPressButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
-  pressPose?: GsapPose
-}
-
-function ShelfPressButton({ pressPose, children, ...rest }: ShelfPressButtonProps) {
-  const ref = useRef<HTMLButtonElement | null>(null)
-  useEffect(() => {
-    const el = ref.current
-    if (!el || !pressPose) return
-    return attachGsapPress(el, pressPose)
-  }, [pressPose])
-  return (
-    <button ref={ref} {...rest}>
-      {children}
-    </button>
-  )
 }
 
 function formatBadgeFor(item: ShelfItem): string {
@@ -90,6 +71,7 @@ export function FileShelf({ dragOver }: FileShelfProps) {
 
   const rootRef = useRef<HTMLElement | null>(null)
   const addButtonRef = useRef<HTMLButtonElement | null>(null)
+  const viewSegRef = useRef<HTMLDivElement | null>(null)
   const draggedRef = useRef(false)
   const pointerRef = useRef<{ id: string; x: number; y: number } | undefined>(undefined)
   const prefetchedIdsRef = useRef<Set<string>>(new Set())
@@ -369,8 +351,6 @@ export function FileShelf({ dragOver }: FileShelfProps) {
     }
   }, [moveDrag, releaseDrag])
 
-  const buttonTap = busy || reducedMotion ? undefined : motionPreset.buttonTap
-
   function badgeTintStyle(_badge: string): { color: string; background: string; border: string } {
     return { color: 'var(--text-2)', background: 'var(--glass-chip-bg)', border: '1px solid var(--line)' }
   }
@@ -388,17 +368,17 @@ export function FileShelf({ dragOver }: FileShelfProps) {
     >
       {error && (
         <p
-          className="shelf-error m-0 px-3 py-2 rounded-chip bg-danger-weak text-danger text-sm font-medium border border-danger/20"
+          className="shelf-error m-0 px-3 py-2 rounded-control bg-danger-weak text-danger text-sm font-medium border border-danger/20"
           role="alert"
         >
           {error}
         </p>
       )}
 
-      <LiquidSurface flat variant="card" className="shelf-tools flex items-center justify-between gap-2 min-w-0 rounded-tile px-2.5 py-1.5 text-sm">
+      <header className="shelf-tools dhl-page-toolbar justify-between gap-2 min-w-0 text-sm">
         <div className="shelf-count-wrap inline-flex items-center gap-1.5 min-w-0">
           <span
-            className={`shelf-count inline-flex items-center gap-1 whitespace-nowrap leading-none min-h-[28px] text-sm ${
+            className={`shelf-count inline-flex items-center gap-1 whitespace-nowrap leading-none h-7 text-sm ${
               dragOver ? 'is-drop font-semibold text-ink' : 'font-medium text-ink-3'
             }`}
           >
@@ -406,7 +386,7 @@ export function FileShelf({ dragOver }: FileShelfProps) {
               '松开，放入中转'
             ) : (
               <>
-                <strong className="shelf-count-num text-[15px] leading-none font-semibold tabular-nums text-ink">
+                <strong className="shelf-count-num text-[14px] leading-none font-semibold tabular-nums text-ink">
                   {entries.length}
                 </strong>
                 <span className="shelf-count-label text-[12px] leading-none font-medium text-ink-2">项暂存</span>
@@ -415,7 +395,7 @@ export function FileShelf({ dragOver }: FileShelfProps) {
           </span>
           {busy && activity && (
             <span
-              className="shelf-activity-pill lg-glass-selected self-center inline-flex items-center gap-1.5 h-5 px-2 rounded-full text-xs font-medium text-ink"
+              className="shelf-activity-pill lg-glass-selected self-center inline-flex items-center gap-1.5 h-5 px-2 rounded-pill text-xs font-medium text-ink"
               role="status"
             >
               <span
@@ -426,19 +406,23 @@ export function FileShelf({ dragOver }: FileShelfProps) {
             </span>
           )}
         </div>
-        <div className="shelf-tools-right inline-flex items-center gap-1.5 flex-none">
+        <div className="shelf-tools-right inline-flex items-center gap-2 flex-none">
           <div
-            className="shelf-view-toggle lg-glass-trough inline-flex items-center gap-0.5 p-0.5 rounded-[9px]"
+            ref={viewSegRef}
+            className="shelf-view-toggle seg dhl-seg dhl-seg-md has-thumb relative"
             role="group"
             aria-label="中转视图切换"
           >
+            <GlassLens
+              containerRef={viewSegRef}
+              activeKey={viewMode}
+              activeSelector=".shelf-view-btn.is-on"
+              radius="var(--r-inner, 6px)"
+              disabled={reducedMotion}
+            />
             <button
               type="button"
-              className={`shelf-view-btn inline-flex items-center gap-1 h-[26px] px-2 rounded-[7px] text-[11.5px] whitespace-nowrap transition-colors ${
-                viewMode === 'stack'
-                  ? 'is-active lg-glass-selected text-ink font-semibold'
-                  : 'bg-transparent text-ink-2 font-medium hover:text-ink'
-              }`}
+              className={`shelf-view-btn seg-item${viewMode === 'stack' ? ' is-on is-active' : ''}`}
               aria-pressed={viewMode === 'stack'}
               onClick={() => setViewMode('stack')}
             >
@@ -446,50 +430,46 @@ export function FileShelf({ dragOver }: FileShelfProps) {
             </button>
             <button
               type="button"
-              className={`shelf-view-btn inline-flex items-center gap-1 h-[26px] px-2 rounded-[7px] text-[11.5px] whitespace-nowrap transition-colors ${
-                viewMode === 'list'
-                  ? 'is-active lg-glass-selected text-ink font-semibold'
-                  : 'bg-transparent text-ink-2 font-medium hover:text-ink'
-              }`}
+              className={`shelf-view-btn seg-item${viewMode === 'list' ? ' is-on is-active' : ''}`}
               aria-pressed={viewMode === 'list'}
               onClick={() => setViewMode('list')}
             >
               列表
             </button>
           </div>
-          <div className="shelf-tool-btns inline-flex items-center gap-0.5" role="group" aria-label="文件暂存操作">
-            <button
+          <div className="shelf-tool-btns inline-flex items-center gap-1" role="group" aria-label="文件暂存操作">
+            <UiButton
               ref={addButtonRef}
-              type="button"
+              variant="secondary"
+              size="md"
               disabled={busy}
-              className="inline-flex items-center gap-1 h-7 px-2 rounded-tile bg-transparent text-ink-2 text-[11.5px] font-medium whitespace-nowrap transition-colors hover:bg-[var(--hover)] hover:text-ink disabled:opacity-45 disabled:pointer-events-none"
               onClick={() => void pick()}
             >
               {busy && activity === '选择文件中' ? '选择文件中…' : '添加文件'}
-            </button>
+            </UiButton>
             {missingIds.length > 0 && (
-              <button
-                type="button"
+              <UiButton
+                variant="danger"
+                size="md"
                 disabled={busy}
-                className="inline-flex items-center gap-1 h-7 px-2 rounded-tile bg-transparent text-danger text-[11.5px] font-medium whitespace-nowrap transition-colors hover:bg-danger-weak disabled:opacity-45 disabled:pointer-events-none"
                 onClick={() => void remove(missingIds)}
               >
                 清理失效 ({missingIds.length})
-              </button>
+              </UiButton>
             )}
             {selected.length > 0 && (
-              <button
-                type="button"
+              <UiButton
+                variant="secondary"
+                size="md"
                 disabled={busy}
-                className="inline-flex items-center gap-1 h-7 px-2 rounded-tile bg-transparent text-ink-2 text-[11.5px] font-medium whitespace-nowrap transition-colors hover:bg-[var(--hover)] hover:text-ink disabled:opacity-45 disabled:pointer-events-none"
                 onClick={() => void remove(selected)}
               >
                 移出所选
-              </button>
+              </UiButton>
             )}
           </div>
         </div>
-      </LiquidSurface>
+      </header>
 
       <GsapPresence
         presentKey={undoCount ? 'shelf-undo' : null}
@@ -501,19 +481,19 @@ export function FileShelf({ dragOver }: FileShelfProps) {
         {undoCount > 0 ? (
           <div
             key="shelf-undo"
-            className="shelf-undo lg-glass-card flex items-center justify-between gap-2.5 px-3 py-2 rounded-card text-sm text-ink-2"
+            className="shelf-undo lg-glass-card flex items-center justify-between gap-2 px-3 py-2 rounded-card text-sm text-ink-2"
           >
-            <span role="status">已移出 {undoCount} 项</span>
-            <ShelfPressButton
-              pressPose={buttonTap}
-              className="undo-button lg-glass-chip inline-flex items-center h-6 px-2.5 rounded-tile text-xs font-semibold text-ink transition-colors disabled:opacity-50"
-              type="button"
+            <span role="status" className="tabular-nums">已移出 {undoCount} 项</span>
+            <UiButton
+              variant="secondary"
+              size="sm"
+              className="undo-button"
               disabled={busy}
               title="撤销上次移出（Ctrl+Z）"
               onClick={() => void undo()}
             >
               撤销
-            </ShelfPressButton>
+            </UiButton>
           </div>
         ) : null}
       </GsapPresence>
@@ -527,7 +507,7 @@ export function FileShelf({ dragOver }: FileShelfProps) {
         </p>
       )}
       {!undoCount && message && (
-        <p className="shelf-message lg-glass-chip m-0 px-2.5 py-1.5 rounded-chip text-ink-2 text-xs" role="status">
+        <p className="shelf-message lg-glass-chip m-0 px-3 py-1.5 rounded-control text-ink-2 text-xs" role="status">
           {message}
         </p>
       )}
@@ -536,11 +516,11 @@ export function FileShelf({ dragOver }: FileShelfProps) {
         <LiquidSurface
           flat
           variant="card"
-          className="shelf-empty flex flex-1 flex-col items-center justify-center text-center min-h-[128px] px-4 py-3.5 gap-1 rounded-card"
+          className="shelf-empty flex flex-1 flex-col items-center justify-center text-center min-h-[128px] px-4 py-3.5 gap-2 rounded-card"
           role="status"
         >
           <span
-            className="empty-guide-icon lg-glass-chip inline-flex items-center justify-center w-8 h-8 mb-0.5 rounded-card text-ink-3"
+            className="empty-guide-icon lg-glass-chip inline-flex items-center justify-center w-8 h-8 rounded-control text-ink-3"
             aria-hidden="true"
           >
             <Icon name="folder" size={20} />
@@ -548,16 +528,16 @@ export function FileShelf({ dragOver }: FileShelfProps) {
           <strong className="empty-guide-title text-base font-semibold text-ink">
             {dragOver ? '松开即可暂存' : '文件中转架为空'}
           </strong>
-          <ShelfPressButton
-            pressPose={buttonTap}
-            type="button"
-            className="empty-guide-cta inline-flex items-center justify-center gap-1.5 h-[30px] mt-1.5 px-3.5 rounded-[9px] bg-accent text-accent-text text-sm font-semibold transition-colors hover:bg-accent-hover disabled:opacity-50 disabled:pointer-events-none"
+          <UiButton
+            variant="primary"
+            size="md"
+            className="empty-guide-cta mt-1"
             disabled={busy}
+            leadingIcon={<Icon name="plus" size={13} />}
             onClick={() => void pick()}
           >
-            <Icon name="plus" size={13} />
             <span>{busy && activity === '选择文件中' ? '选择文件中…' : '选择文件暂存'}</span>
-          </ShelfPressButton>
+          </UiButton>
         </LiquidSurface>
       ) : viewMode === 'stack' ? (
         <div
@@ -592,16 +572,15 @@ export function FileShelf({ dragOver }: FileShelfProps) {
                 <strong className="truncate text-xs font-semibold text-ink">拖入文件暂存</strong>
                 <span className="truncate text-[10.5px] text-ink-3">支持多文件拖拽</span>
               </div>
-              <ShelfPressButton
-                pressPose={buttonTap}
-                type="button"
+              <UiButton
+                variant="secondary"
+                size="sm"
                 disabled={busy}
-                className="inline-flex h-7 flex-none items-center justify-center gap-1 rounded-chip lg-glass-chip px-2.5 text-xs font-medium text-ink transition-colors hover:bg-[var(--glass-chip-hover-bg)] disabled:opacity-50"
+                leadingIcon={<Icon name="plus" size={12} />}
                 onClick={() => void pick()}
               >
-                <Icon name="plus" size={12} />
                 <span>选择文件</span>
-              </ShelfPressButton>
+              </UiButton>
             </div>
 
             {/* 下方全宽自适应卡片网格 */}
@@ -624,7 +603,7 @@ export function FileShelf({ dragOver }: FileShelfProps) {
                   <article
                     key={item.id}
                     role="listitem"
-                    className={`shelf-stack-card group flex h-full min-h-0 flex-col justify-between p-2.5 rounded-card text-ink transition-[box-shadow,background-color,border-color,opacity] duration-150 hover:shadow-[var(--tile-hover-shadow)] ${
+                    className={`shelf-stack-card group flex h-full min-h-0 flex-col justify-between px-3 py-2.5 rounded-card text-ink transition-[box-shadow,background-color,border-color,opacity] duration-150 hover:shadow-[var(--tile-hover-shadow)] ${
                       isSelected ? 'is-selected lg-glass-selected' : 'lg-glass-card'
                     }${!item.available ? ' is-missing opacity-60' : ''}`}
                   >
@@ -650,7 +629,7 @@ export function FileShelf({ dragOver }: FileShelfProps) {
                         onClick={() => preview(item)}
                       >
                         {desc.thumb ? (
-                          <div className="stack-thumb-box lg-glass-chip flex-none w-8 h-8 rounded-chip overflow-hidden">
+                          <div className="stack-thumb-box lg-glass-chip flex-none w-8 h-8 rounded-inner overflow-hidden">
                             <img
                               src={desc.thumb}
                               alt=""
@@ -660,7 +639,7 @@ export function FileShelf({ dragOver }: FileShelfProps) {
                           </div>
                         ) : (
                           <div
-                            className="stack-glyph-box flex-none w-8 h-8 rounded-chip flex items-center justify-center"
+                            className="stack-glyph-box flex-none w-8 h-8 rounded-inner flex items-center justify-center"
                             style={tint}
                           >
                             <span className="font-mono text-[9.5px] font-semibold tracking-[0.03em] uppercase">
@@ -711,36 +690,42 @@ export function FileShelf({ dragOver }: FileShelfProps) {
                           className="stack-card-actions inline-flex flex-none items-center gap-0.5 opacity-65 transition-opacity group-hover:opacity-100 group-focus-within:opacity-100"
                           onClick={(e) => e.stopPropagation()}
                         >
-                          <button
-                            className="stack-act-btn inline-flex items-center justify-center w-5 h-5 rounded-chip text-ink-3 transition-colors hover:bg-[var(--hover)] hover:text-ink disabled:opacity-40"
-                            type="button"
+                          <UiButton
+                            variant="ghost"
+                            size="sm"
+                            iconOnly
+                            className="stack-act-btn"
                             disabled={busy}
                             title="快速预览 (Space)"
                             aria-label={`快速预览 ${item.name}`}
                             onClick={() => preview(item)}
                           >
-                            <Icon name="eye" size={11} />
-                          </button>
-                          <button
-                            className="stack-act-btn inline-flex items-center justify-center w-5 h-5 rounded-chip text-ink-3 transition-colors hover:bg-[var(--hover)] hover:text-ink disabled:opacity-40"
-                            type="button"
+                            <Icon name="eye" size={12} />
+                          </UiButton>
+                          <UiButton
+                            variant="ghost"
+                            size="sm"
+                            iconOnly
+                            className="stack-act-btn"
                             disabled={!item.available || busy}
                             title="打开所在位置"
                             aria-label={`定位 ${item.name}`}
                             onClick={() => void reveal(item)}
                           >
-                            <Icon name="external" size={11} />
-                          </button>
-                          <button
-                            className="stack-act-btn inline-flex items-center justify-center w-5 h-5 rounded-chip text-ink-3 transition-colors hover:bg-danger-weak hover:text-danger disabled:opacity-40"
-                            type="button"
+                            <Icon name="external" size={12} />
+                          </UiButton>
+                          <UiButton
+                            variant="ghost"
+                            size="sm"
+                            iconOnly
+                            className="stack-act-btn hover:!bg-danger-weak hover:!text-danger"
                             disabled={busy}
                             title="移出中转"
                             aria-label={`移出 ${item.name}`}
                             onClick={() => void remove([item.id])}
                           >
-                            <Icon name="close" size={11} />
-                          </button>
+                            <Icon name="close" size={12} />
+                          </UiButton>
                         </div>
                       </div>
                     </div>
@@ -768,9 +753,9 @@ export function FileShelf({ dragOver }: FileShelfProps) {
             return (
               <li
                 key={item.id}
-                className={`shelf-row group flex items-center gap-2.5 py-2 pl-2 pr-2.5 transition-colors ${
+                className={`shelf-row group flex items-center gap-2 py-2 px-3 transition-colors ${
                   isSelected
-                    ? 'is-selected lg-glass-selected rounded-card'
+                    ? 'is-selected lg-glass-selected rounded-control'
                     : 'bg-transparent border-b border-line last:border-b-0 hover:bg-[var(--hover)]'
                 }${!item.available ? ' missing opacity-65' : ''}`}
               >
@@ -813,7 +798,7 @@ export function FileShelf({ dragOver }: FileShelfProps) {
                   }}
                   onClick={() => preview(item)}
                 >
-                  <span className="file-ext-pill lg-glass-chip flex-none inline-flex items-center justify-center w-[34px] h-[34px] px-1 rounded-card text-ink-2 font-mono text-[9px] font-semibold tracking-[0.04em] uppercase">
+                  <span className="file-ext-pill lg-glass-chip flex-none inline-flex items-center justify-center w-[34px] h-[34px] px-1 rounded-inner text-ink-2 font-mono text-[9px] font-semibold tracking-[0.04em] uppercase">
                     {formatBadgeFor(item)}
                   </span>
                   <span className="file-meta flex-1 min-w-0 flex flex-col">
@@ -826,50 +811,58 @@ export function FileShelf({ dragOver }: FileShelfProps) {
                   </span>
                 </button>
                 <div
-                  className={`row-actions flex-none inline-flex items-center gap-0 transition-opacity ${
+                  className={`row-actions flex-none inline-flex items-center gap-0.5 transition-opacity ${
                     isSelected ? 'opacity-100' : 'opacity-55 group-hover:opacity-100 group-focus-within:opacity-100'
                   }`}
                 >
-                  <button
-                    className="row-action inline-flex items-center justify-center w-7 h-7 rounded-tile text-ink-2 transition-colors hover:bg-[var(--hover)] hover:text-ink disabled:opacity-40 disabled:pointer-events-none"
-                    type="button"
+                  <UiButton
+                    variant="ghost"
+                    size="md"
+                    iconOnly
+                    className="row-action"
                     disabled={busy}
                     title="快速预览 (Space)"
                     aria-label={`快速预览 ${item.name}`}
                     onClick={() => preview(item)}
                   >
-                    <Icon name="eye" size={15} />
-                  </button>
-                  <button
-                    className="row-action inline-flex items-center justify-center w-7 h-7 rounded-tile text-ink-2 transition-colors hover:bg-[var(--hover)] hover:text-ink disabled:opacity-40 disabled:pointer-events-none"
-                    type="button"
+                    <Icon name="eye" size={14} />
+                  </UiButton>
+                  <UiButton
+                    variant="ghost"
+                    size="md"
+                    iconOnly
+                    className="row-action"
                     disabled={!item.available || busy}
                     title="在新窗口预览"
                     aria-label={`在新窗口预览 ${item.name}`}
                     onClick={() => preview(item, true)}
                   >
                     <Icon name="window-new" size={14} />
-                  </button>
-                  <button
-                    className="row-action inline-flex items-center justify-center w-7 h-7 rounded-tile text-ink-2 transition-colors hover:bg-[var(--hover)] hover:text-ink disabled:opacity-40 disabled:pointer-events-none"
-                    type="button"
+                  </UiButton>
+                  <UiButton
+                    variant="ghost"
+                    size="md"
+                    iconOnly
+                    className="row-action"
                     disabled={!item.available || busy}
                     title="打开所在位置"
                     aria-label={`定位 ${item.name}`}
                     onClick={() => void reveal(item)}
                   >
-                    <Icon name="external" size={15} />
-                  </button>
-                  <button
-                    className="row-action inline-flex items-center justify-center w-7 h-7 rounded-tile text-ink-2 transition-colors hover:bg-danger-weak hover:text-danger disabled:opacity-40 disabled:pointer-events-none"
-                    type="button"
+                    <Icon name="external" size={14} />
+                  </UiButton>
+                  <UiButton
+                    variant="ghost"
+                    size="md"
+                    iconOnly
+                    className="row-action hover:!bg-danger-weak hover:!text-danger"
                     disabled={busy}
                     title="移出中转"
                     aria-label={`移出 ${item.name}`}
                     onClick={() => void remove([item.id])}
                   >
-                    <Icon name="close" size={15} />
-                  </button>
+                    <Icon name="close" size={14} />
+                  </UiButton>
                 </div>
               </li>
             )

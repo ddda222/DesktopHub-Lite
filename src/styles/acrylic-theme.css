@@ -14,12 +14,7 @@
     'Microsoft YaHei UI', system-ui, sans-serif;
   --font-mono: 'JetBrains Mono', 'Cascadia Mono', 'Consolas', ui-monospace, monospace;
 
-  /* 圆角与节奏 */
-  --r-bar: 17px;
-  --r-pop: 20px;
-  --r-card: 12px;
-  --r-tile: 10px;
-  --r-chip: 10px;
+  /* 动效节奏 */
   --dur-fast: 120ms;
   --dur: 180ms;
   --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
@@ -132,10 +127,6 @@
   --glass-text-2: #cbd5e1;
   --glass-text-3: #94a3b8;
   --glass-focus-ring: 0 0 0 2px rgba(14, 19, 27, 0.8), 0 0 0 3.5px rgba(125, 211, 252, 0.42);
-  --glass-radius-panel: 20px;
-  --glass-radius-card: 12px;
-  --glass-radius-chip: 10px;
-  --glass-radius-tag: 6px;
 
   /* 收起态胶囊微件令牌 */
   --capsule-track: rgba(203, 213, 225, 0.16);
@@ -149,7 +140,6 @@
   --capsule-drop-bg-active: rgba(56, 189, 248, 0.18);
   --capsule-drop-border: rgba(125, 211, 252, 0.42);
   --content-gutter: 16px;
-  --desk-expanded-radius: 20px;
 }
 
 :root[data-theme='acrylic'] :is(.island-hit-area, .pop-root) {
@@ -162,7 +152,7 @@
 }
 
 :root[data-theme='acrylic'] .island-hit-area .island.expanded.shape-floating {
-  border-radius: var(--desk-expanded-radius, 20px);
+  border-radius: var(--desk-expanded-radius, var(--r-shell));
 }
 
 /* 灵动岛展开壳体与收起胶囊：1:1 复刻 .m4-acrylic-shell / .m4-notch-shell */
@@ -351,125 +341,4 @@
   background: rgba(2, 6, 23, 0.28);
   border-color: rgba(203, 213, 225, 0.22);
   color: #f1f5f9;
-}
-
-/* ---------- 用户自定义外观参数实时覆盖（同时兼容极简石墨与冷灰亚克力） ---------- */
-:root[data-theme-custom='1'] .island.shape-floating.variant-standard {
-  background: var(--custom-shell-grad), var(--custom-shell-bg) !important;
-  backdrop-filter: var(--custom-shell-blur) !important;
-  -webkit-backdrop-filter: var(--custom-shell-blur) !important;
-  box-shadow: inset 0 1px 0 var(--custom-shell-highlight),
-    inset 0 0 0 1px var(--custom-shell-border),
-    0 24px 56px rgba(0, 0, 0, 0.46) !important;
-}
-:root[data-theme-custom='1'] .island-hit-area:not(.expanded) .island.shape-floating.variant-standard {
-  box-shadow: inset 0 1px 0 var(--custom-shell-highlight),
-    inset 0 0 0 1px var(--custom-shell-border-collapsed),
-    0 12px 28px rgba(0, 0, 0, 0.36) !important;
-}
-:root[data-theme-custom='1'] .liquid-skin .skin-fill {
-  fill: var(--custom-shell-bg) !important;
-}
-:root[data-theme-custom='1'] .liquid-skin .skin-stroke {
-  stroke: var(--custom-shell-border) !important;
-  stroke-width: 1px;
-}
-:root[data-theme-custom='1'] .island-hit-area:not(.expanded) .liquid-skin .skin-stroke {
-  stroke: var(--custom-shell-border-collapsed) !important;
-  stroke-width: 0.75px;
-}
-:root[data-theme-custom='1'] .pop-shell > .liquid-surface,
-:root[data-theme-custom='1'] .island-ctx-menu {
-  background: var(--custom-shell-pop-grad), var(--custom-shell-pop-bg) !important;
-  backdrop-filter: var(--custom-shell-blur) !important;
-  -webkit-backdrop-filter: var(--custom-shell-blur) !important;
-  border-color: var(--custom-shell-border) !important;
-  box-shadow: inset 0 1px 0 var(--custom-shell-highlight), 0 22px 52px rgba(0, 0, 0, 0.5) !important;
-}
-:root[data-theme-custom='1'] .settings-ui .win > .liquid-surface {
-  background: var(--custom-shell-pop-grad), var(--custom-shell-pop-bg) !important;
-  backdrop-filter: var(--custom-shell-blur) !important;
-  -webkit-backdrop-filter: var(--custom-shell-blur) !important;
-  border-color: var(--custom-shell-border) !important;
-  box-shadow: inset 0 1px 0 var(--custom-shell-highlight), 0 24px 56px rgba(0, 0, 0, 0.5) !important;
-}
-
-/* 图片背景模式：使用隔离伪元素承载图片、暗化遮罩、透明度与独立模糊，避免影响文字与边框清晰度 */
-:root[data-theme-custom='1'][data-theme-custom-bg='image'] .island.shape-floating.variant-standard,
-:root[data-theme-custom='1'][data-theme-custom-bg='image'] .settings-ui .win > .liquid-surface,
-:root[data-theme-custom='1'][data-theme-custom-bg='image'] .pop-shell > .liquid-surface,
-:root[data-theme-custom='1'][data-theme-custom-bg='image'] .island-ctx-menu {
-  background: var(--custom-bg-image-base) !important;
-  isolation: isolate;
-  overflow: hidden;
-}
-:root[data-theme-custom='1'][data-theme-custom-bg='image'] .island.shape-floating.variant-standard::before,
-:root[data-theme-custom='1'][data-theme-custom-bg='image'] .settings-ui .win > .liquid-surface::before,
-:root[data-theme-custom='1'][data-theme-custom-bg='image'] .pop-shell > .liquid-surface::before,
-:root[data-theme-custom='1'][data-theme-custom-bg='image'] .island-ctx-menu::before {
-  content: '';
-  position: absolute;
-  inset: 0;
-  z-index: -1;
-  pointer-events: none;
-  border-radius: inherit;
-  background-image: linear-gradient(
-      rgba(0, 0, 0, var(--custom-bg-image-dim, 0.35)),
-      rgba(0, 0, 0, var(--custom-bg-image-dim, 0.35))
-    ),
-    var(--custom-bg-image-url);
-  background-size: var(--custom-bg-image-fit, cover);
-  background-position: center;
-  background-repeat: no-repeat;
-  opacity: var(--custom-bg-image-opacity, 0.85);
-  filter: var(--custom-bg-image-filter, none);
-  transform: var(--custom-bg-image-scale, none);
-}
-
-/* 全量表面层级覆盖：卡片、凹槽/输入框、胶囊、选中态 */
-:root[data-theme-custom='1'] .lg-glass-card,
-:root[data-theme-custom='1'] .settings-ui .lg-glass-card {
-  background: var(--custom-card-bg) !important;
-  border-color: var(--line) !important;
-  box-shadow: inset 0 1px 0 var(--custom-shell-highlight) !important;
-}
-:root[data-theme-custom='1'] .lg-glass-input,
-:root[data-theme-custom='1'] .lg-glass-trough,
-:root[data-theme-custom='1'] .island .toolbar .mode-nav,
-:root[data-theme-custom='1'] .glass-range-track,
-:root[data-theme-custom='1'] .settings-ui .keycap {
-  background: var(--custom-well-bg) !important;
-  border-color: var(--line) !important;
-}
-:root[data-theme-custom='1'] .lg-glass-chip {
-  background: var(--custom-chip-bg) !important;
-  border-color: var(--line) !important;
-}
-:root[data-theme-custom='1'] button.lg-glass-chip:not(.lg-glass-selected):not(:disabled):hover,
-:root[data-theme-custom='1'] a.lg-glass-chip:not(.lg-glass-selected):hover,
-:root[data-theme-custom='1'] [role='button'].lg-glass-chip:not(.lg-glass-selected):hover,
-:root[data-theme-custom='1'] label.lg-glass-chip:not(.lg-glass-selected):hover {
-  background: var(--custom-chip-hover-bg) !important;
-}
-:root[data-theme-custom='1'] .lg-glass-selected,
-:root[data-theme-custom='1'] .settings-ui .nav-item.is-active {
-  background: var(--custom-selected-bg) !important;
-  border-color: var(--custom-selected-border) !important;
-  box-shadow: inset 0 1px 0 var(--custom-shell-highlight) !important;
-  color: var(--text) !important;
-}
-
-/* 强调色与发光控件 */
-:root[data-theme-custom='1'] .glass-range-thumb {
-  border-color: var(--custom-accent) !important;
-  box-shadow: 0 0 8px var(--custom-accent-ring), 0 2px 6px rgba(0, 0, 0, 0.5) !important;
-}
-:root[data-theme-custom='1'] .motion-switch.is-on {
-  box-shadow: 0 0 10px var(--custom-accent-ring) !important;
-}
-:root[data-theme-custom='1'] .telemetry-readout-wrap .tel-bar-fill {
-  background: linear-gradient(90deg, var(--custom-accent), var(--success)) !important;
-}
-:root[data-theme-custom='1'] .paged-strip button[aria-selected='true'] {
-  background: var(--custom-accent) !important;
 }

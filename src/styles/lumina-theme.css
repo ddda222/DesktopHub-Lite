@@ -78,7 +78,8 @@
   --lumina-shell-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.11), 0 24px 60px rgba(0, 0, 0, 0.42);
   --lumina-shell-blur: none;
   --lumina-outer-shadow: 0 24px 60px rgba(0, 0, 0, 0.42);
-  --lumina-sheet-radius: 18px;
+  --sheet-inset: 8px;
+  --lumina-sheet-radius: var(--r-sheet);
   --lumina-sidebar-bg: rgba(19, 20, 32, 0.48);
   --lumina-head-bg: rgba(22, 23, 36, 0.34);
   --lumina-card-bg: rgba(28, 29, 44, 0.56);
@@ -236,7 +237,7 @@
 /* 内部设置卡片：半透明烟熏亚克力填充（无嵌套 backdrop-filter 避免动态画布重模糊） */
 :root[data-theme='lumina'] .settings-ui .content .lg-glass-card {
   position: relative;
-  border-radius: 14px;
+  border-radius: var(--r-card);
   background: var(--lumina-card-bg);
   border: 1px solid var(--lumina-card-border);
   box-shadow: var(--lumina-card-shadow);
@@ -251,7 +252,7 @@
 
 /* 烟熏磨砂内嵌片层（用于设置调参卡片内的控件区） */
 :root[data-theme='lumina'] .lumina-acrylic-sheet {
-  border-radius: 12px;
+  border-radius: var(--r-card);
   background: var(--lumina-acrylic-bg);
   border: 1px solid var(--lumina-acrylic-border);
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.11);
@@ -358,7 +359,7 @@
 :root[data-theme='lumina'] .island.expanded > .island-body-shell.acrylic-sheet {
   width: auto;
   margin: 0 calc(var(--ear-right, 0px) + 8px) 8px calc(var(--ear-left, 0px) + 8px);
-  border-radius: var(--lumina-sheet-radius, 18px);
+  border-radius: var(--lumina-sheet-radius, var(--r-sheet));
   background: var(--lumina-acrylic-bg);
   border: 1px solid var(--lumina-acrylic-border);
   backdrop-filter: none;
@@ -409,7 +410,7 @@
 :root[data-theme='lumina'] .island .lg-glass-input {
   background: var(--well-bg);
   border: 1px solid var(--well-border);
-  border-radius: 12px;
+  border-radius: var(--r-control);
   box-shadow: none;
 }
 
@@ -485,7 +486,7 @@
 :root[data-theme='lumina'] .island :is(.clip-list > .row, .notif-card, .shelf-row, .app-tile, .sound-channel) {
   position: relative;
   overflow: hidden;
-  border-radius: 13px;
+  border-radius: var(--r-card);
   background: var(--lumina-row-bg);
   border: 1px solid var(--lumina-row-border);
   box-shadow: none;
@@ -542,7 +543,7 @@
 :root[data-theme='lumina'] .island .clipboard-pop .clip-badge {
   background: var(--well-bg) !important;
   border-color: var(--lumina-btn-glass-border) !important;
-  border-radius: 7px;
+  border-radius: var(--r-inner);
   height: 22px;
   font-size: 10px;
   letter-spacing: 0.04em;

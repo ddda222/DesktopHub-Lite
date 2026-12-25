@@ -71,41 +71,42 @@
   color-scheme: dark;
 }
 
-/* 阅读区芯片：浅色纸面胶囊，暗色深色玻璃 + 白胶囊激活，避免亮底暗字或深底深字 */
-.ql-stage:not([data-reader-theme='dark']) .ql-reader-chip {
+/* 阅读区按钮：非自定义主题下的浅色纸面高对比兜底，自定义主题 v3 由 theme-custom.css 原生接管 */
+:root:not([data-theme-custom='1']) .ql-stage:not([data-reader-theme='dark']) .dhl-btn-secondary {
   background: #eceae3;
   border-color: #d6d3c9;
   color: var(--ql-text-2);
   box-shadow: none;
 }
 
-.ql-stage:not([data-reader-theme='dark']) .ql-reader-chip.lg-glass-chip:hover {
+:root:not([data-theme-custom='1']) .ql-stage:not([data-reader-theme='dark']) .dhl-btn-secondary:hover:not(:disabled) {
   background: #e2dfd6;
+  border-color: #c8c4b8;
   color: var(--ql-text);
 }
 
-.ql-stage:not([data-reader-theme='dark']) .ql-reader-chip.is-active {
-  background: #1f2328;
-  border-color: #1f2328;
-  color: #ffffff;
+:root:not([data-theme-custom='1']) .ql-stage:not([data-reader-theme='dark']) .dhl-btn-primary {
+  background: var(--ql-accent);
+  border-color: var(--ql-accent);
+  color: var(--ql-accent-text);
   box-shadow: none;
 }
 
-.ql-stage[data-reader-theme='dark'] .ql-reader-chip {
+:root:not([data-theme-custom='1']) .ql-stage[data-reader-theme='dark'] .dhl-btn-secondary {
   background: rgba(255, 255, 255, 0.08);
   border-color: rgba(255, 255, 255, 0.14);
   color: var(--ql-text-2);
 }
 
-.ql-stage[data-reader-theme='dark'] .ql-reader-chip.lg-glass-chip:hover {
+:root:not([data-theme-custom='1']) .ql-stage[data-reader-theme='dark'] .dhl-btn-secondary:hover:not(:disabled) {
   background: rgba(255, 255, 255, 0.14);
   color: var(--ql-text);
 }
 
-.ql-stage[data-reader-theme='dark'] .ql-reader-chip.is-active {
-  background: rgba(255, 255, 255, 0.92);
-  border-color: rgba(255, 255, 255, 0.92);
-  color: #181a1f;
+:root:not([data-theme-custom='1']) .ql-stage[data-reader-theme='dark'] .dhl-btn-primary {
+  background: var(--ql-accent);
+  border-color: var(--ql-accent);
+  color: var(--ql-accent-text);
   box-shadow: none;
 }
 

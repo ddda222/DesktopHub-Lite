@@ -665,12 +665,20 @@ export const DEFAULT_THEME_CUSTOM_V3: ThemeCustomV3 = createDefaultThemeCustomV3
 /* ---------------- 归一化与安全工具 ---------------- */
 
 function clampNum(value: unknown, min: number, max: number, fallback: number, step = 1): number {
+  if (value === undefined || value === null || value === '') return fallback
   const n = Number(value)
   if (!Number.isFinite(n)) return fallback
   const clamped = Math.min(max, Math.max(min, n))
-  if (step === 1) return Math.round(clamped)
+  if (!Number.isFinite(step) || step <= 0 || step === 1) {
+    return Math.min(max, Math.max(min, Math.round(clamped)))
+  }
+  if (step > 1) {
+    const snapped = Math.round(clamped / step) * step
+    return Math.min(max, Math.max(min, snapped))
+  }
   const inv = Math.round(1 / step)
-  return Math.round(clamped * inv) / inv
+  const snapped = inv > 0 ? Math.round(clamped * inv) / inv : clamped
+  return Math.min(max, Math.max(min, snapped))
 }
 
 function clampAutoNum(

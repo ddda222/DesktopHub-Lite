@@ -6,6 +6,7 @@
  * - 5 项核心参数滑块（Intensity / Hue width / Dot reach / Flow / Text guard）+ 条件显示 Reset
  */
 import { useEffect, useState } from 'react'
+import UiButton from '@/components/UiButton'
 import {
   INNER_LIT_PALETTES,
   INNER_LIT_SURFACES,
@@ -70,27 +71,29 @@ export default function InnerLitSettingsCard({ onTuningInteract }: InnerLitSetti
 
           <div className="flex items-center gap-1.5 shrink-0 flex-wrap">
             {modified && (
-              <button
-                type="button"
-                className="h-[24px] px-2.5 rounded-full border border-line bg-[var(--glass-chip-bg)] text-xs font-medium text-ink cursor-pointer transition-colors hover:bg-[var(--glass-chip-hover-bg)] active:scale-[0.97]"
+              <UiButton
+                variant="secondary"
+                size="sm"
+                pill
                 onClick={() => {
                   resetInnerLitSliders()
                   notifyLock()
                 }}
               >
                 Reset
-              </button>
+              </UiButton>
             )}
-            <button
-              type="button"
-              className="h-[24px] px-2.5 rounded-full border border-line bg-[var(--glass-chip-bg)] text-xs font-medium text-ink cursor-pointer transition-colors hover:bg-[var(--glass-chip-hover-bg)] active:scale-[0.97]"
+            <UiButton
+              variant="secondary"
+              size="sm"
+              pill
               onClick={() => {
                 updateInnerLitConfig({ cornerExp: config.cornerExp > 2.1 ? 2.0 : 2.38 })
                 notifyLock()
               }}
             >
               {config.cornerExp > 2.1 ? '超椭圆 2.38' : '标准圆角'}
-            </button>
+            </UiButton>
           </div>
         </div>
 
@@ -111,7 +114,7 @@ export default function InnerLitSettingsCard({ onTuningInteract }: InnerLitSetti
                       updateInnerLitConfig({ surfaceId: surface.id })
                       notifyLock()
                     }}
-                    className={`flex items-center justify-between gap-1 px-2.5 py-2 rounded-[10px] border text-left cursor-pointer transition-all active:scale-[0.98] ${
+                    className={`flex items-center justify-between gap-1 px-2.5 py-2 rounded-control border text-left cursor-pointer transition-[background-color,border-color,color,transform] duration-[var(--dur-fast)] ease-[var(--ease-out)] active:scale-[0.98] ${
                       active
                         ? 'border-[var(--accent)] bg-[var(--accent-weak)] text-ink font-semibold'
                         : 'border-line bg-[var(--lumina-field-bg)] text-ink-2 hover:bg-[var(--hover)]'
@@ -149,7 +152,7 @@ export default function InnerLitSettingsCard({ onTuningInteract }: InnerLitSetti
                       updateInnerLitConfig({ triggerMode: opt.value })
                       notifyLock()
                     }}
-                    className={`h-[24px] px-2.5 rounded-full text-xs font-medium cursor-pointer transition-all ${
+                    className={`h-[24px] px-2.5 rounded-full text-xs font-medium cursor-pointer transition-[background-color,color] duration-[var(--dur-fast)] ease-[var(--ease-out)] ${
                       active
                         ? 'bg-[var(--accent)] text-[var(--accent-text)] font-semibold'
                         : 'bg-transparent text-ink-2 hover:text-ink'
@@ -177,14 +180,14 @@ export default function InnerLitSettingsCard({ onTuningInteract }: InnerLitSetti
                       updateInnerLitConfig({ paletteId: p.id })
                       notifyLock()
                     }}
-                    className={`flex items-center gap-2 px-2.5 py-1.5 rounded-[10px] border text-left cursor-pointer transition-all active:scale-[0.98] ${
+                    className={`flex items-center gap-2 px-2.5 py-1.5 rounded-control border text-left cursor-pointer transition-[background-color,border-color,color,transform] duration-[var(--dur-fast)] ease-[var(--ease-out)] active:scale-[0.98] ${
                       active
                         ? 'border-[var(--accent)] bg-[var(--accent-weak)] text-ink'
                         : 'border-line bg-[var(--lumina-field-bg)] text-ink-2 hover:bg-[var(--hover)]'
                     }`}
                   >
                     <span
-                      className="w-4 h-4 rounded-[5px] shrink-0"
+                      className="w-4 h-4 rounded-badge shrink-0"
                       style={{
                         background: `linear-gradient(135deg, ${p.hueA} 0%, ${p.hueB} 100%)`,
                         boxShadow: 'inset 0 0 0 1px rgba(255,255,255,0.22)',

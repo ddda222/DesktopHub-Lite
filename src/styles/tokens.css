@@ -23,19 +23,41 @@
   --text-md: 14px;
   --text-lg: 16px;
 
-  /* 间距与圆角 */
-  --space-1: 4px;
-  --space-2: 8px;
-  --space-3: 12px;
-  --space-4: 16px;
-  --space-5: 20px;
-  --space-6: 24px;
+  /* 4px 空间网格与公共结构尺寸 */
+  --sp-1: 4px;
+  --sp-2: 8px;
+  --sp-3: 12px;
+  --sp-4: 16px;
+  --sp-5: 20px;
+  --sp-6: 24px;
+  --space-1: var(--sp-1);
+  --space-2: var(--sp-2);
+  --space-3: var(--sp-3);
+  --space-4: var(--sp-4);
+  --space-5: var(--sp-5);
+  --space-6: var(--sp-6);
+  --bar-ctrl-h: 28px;
+  --subwin-chrome-h: 36px;
 
-  --r-bar: 14px;
-  --r-pop: 20px;
-  --r-card: 12px;
-  --r-tile: 10px;
-  --r-chip: 10px;
+  /* 同心圆角单一事实源（R_内 = max(下限, R_外 - padding)） */
+  --r-bar: 17px;
+  --r-shell: 18px;
+  --r-pop: var(--r-shell);
+  --sheet-inset: 6px;
+  --r-sheet: max(6px, calc(var(--r-shell) - var(--sheet-inset, 6px)));
+  --sheet-radius: var(--r-sheet);
+  --r-card-base: 12px;
+  --r-card: min(var(--r-card-base, 12px), max(6px, calc(var(--r-shell) - 6px)));
+  --r-menu: var(--r-card);
+  --btn-radius-base: 8px;
+  --r-control: min(var(--btn-radius-base, 8px), max(4px, calc(var(--r-card) - 4px)));
+  --btn-radius: var(--r-control);
+  --r-tile: var(--r-control);
+  --r-chip: var(--r-control);
+  --r-inner: max(4px, calc(var(--r-control) - 2px));
+  --r-badge: 4px;
+  --r-pill: 9999px;
+  --desk-expanded-radius: var(--r-shell);
 
   /* 动效曲线与节奏 */
   --dur-fast: 120ms;
@@ -49,6 +71,8 @@
   --worm-lag: 45ms;
   --seg-dur: 260ms;
   --seg-ease: var(--ease-spring-soft);
+  --btn-bw: 1px;
+  --btn-press-scale: 0.97;
   --btn-press-transform: scale(0.97);
   --btn-release-dur: 180ms;
   --panel-enter-y: 4px;
@@ -185,10 +209,17 @@
   --glass-text-2: #a1a1aa;
   --glass-text-3: #71717a;
   --glass-focus-ring: 0 0 0 2px #131316, 0 0 0 3.5px rgba(228, 228, 231, 0.38);
-  --glass-radius-panel: 20px;
-  --glass-radius-card: 12px;
-  --glass-radius-chip: 10px;
-  --glass-radius-tag: 6px;
+  --glass-radius-panel: var(--r-shell);
+  --glass-radius-card: var(--r-card);
+  --glass-radius-chip: var(--r-control);
+  --glass-radius-tag: var(--r-inner);
+  /* 控件语义基线令牌（与自定义主题 v3 一一对齐） */
+  --seg-track: var(--well-bg);
+  --seg-thumb: var(--glass-selected-bg);
+  --seg-thumb-fg: var(--text);
+  --input-bg: var(--well-bg);
+  --input-bd: var(--line);
+  --input-bd-focus: var(--accent);
   /* 收起态胶囊微件统一令牌 */
   --capsule-track: rgba(255, 255, 255, 0.14);
   --capsule-chip-bg: rgba(255, 255, 255, 0.072);
@@ -258,9 +289,7 @@
   --custom-inner-blur: none;
   --custom-highlight-color: #ffffff;
   --custom-top-sheen-alpha: 0.06;
-  --sheet-inset: 0px;
   --sheet-bg: transparent;
-  --sheet-radius: 16px;
 }
 
 :root[data-reduced-motion='1'] *,

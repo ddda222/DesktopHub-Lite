@@ -7,6 +7,7 @@
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import Icon from '@/components/Icon'
+import { UiButton } from '@/components/UiButton'
 import { GlassLens } from '@/components/liquid-glass'
 import { invokeHost, listenHost } from '@/lib/desktop/desktop'
 import { useReducedMotion } from '@/store'
@@ -306,20 +307,20 @@ export default function ExpensesPanel({ active = true }: ExpensesPanelProps) {
   const uncategorizedCount = snapshot.meta.uncategorizedCount
 
   return (
-    <div className="expenses-panel relative flex flex-1 min-h-0 flex-col gap-1.5 overflow-hidden text-ink">
-      {/* 1. 顶部吸顶控制栏：日/周/月分段 + 周期切换 + 同步/AI分类 */}
-      <div className="lg-glass-card flex flex-none items-center justify-between gap-1.5 rounded-tile px-2 py-1.5">
+    <div className="expenses-panel relative flex flex-1 min-h-0 flex-col gap-2 overflow-hidden text-ink">
+      {/* 1. 顶部控制栏：日/周/月分段 + 周期切换 + 同步/AI分类（统一 28px 高） */}
+      <header className="dhl-page-toolbar justify-between gap-2 min-w-0">
         <div
           ref={modeSegRef}
-          className="lg-glass-trough relative inline-flex flex-none items-center gap-0.5 rounded-[7px] p-0.5"
+          className="seg dhl-seg dhl-seg-md has-thumb relative inline-flex flex-none items-center"
           role="tablist"
           aria-label="统计周期"
         >
           <GlassLens
             containerRef={modeSegRef}
             activeKey={mode}
-            activeSelector=".expenses-mode-btn.is-active"
-            radius="5px"
+            activeSelector=".expenses-mode-btn.is-on"
+            radius="var(--r-inner, 6px)"
             disabled={motionReduced}
           />
           {MODE_TABS.map(([tab, label]) => {
@@ -330,10 +331,8 @@ export default function ExpensesPanel({ active = true }: ExpensesPanelProps) {
                 type="button"
                 role="tab"
                 aria-selected={selected}
-                className={`expenses-mode-btn relative z-[1] h-[20px] rounded-[5px] px-2 text-[10.5px] transition-colors ${
-                  selected
-                    ? `is-active font-semibold text-ink${motionReduced ? ' lg-glass-selected' : ''}`
-                    : 'font-medium text-ink-2 hover:text-ink'
+                className={`expenses-mode-btn seg-item relative z-[1] whitespace-nowrap${
+                  selected ? ' is-on is-active' : ''
                 }`}
                 onClick={() => onSwitchMode(tab)}
               >
@@ -345,76 +344,81 @@ export default function ExpensesPanel({ active = true }: ExpensesPanelProps) {
 
         {/* 周期翻页 */}
         <div className="flex min-w-0 items-center gap-0.5">
-          <button
-            type="button"
-            className="inline-flex h-[22px] w-[20px] flex-none items-center justify-center rounded-[6px] text-ink-2 transition-colors hover:bg-[var(--hover)] hover:text-ink"
+          <UiButton
+            variant="ghost"
+            size="sm"
+            iconOnly
             aria-label="上一周期"
             onClick={() => {
               setAnchorDate((prev) => stepAnchorDate(mode, prev, -1))
               setFilterDate(null)
             }}
           >
-            <Icon name="back" size={12} stroke={1.9} />
-          </button>
-          <button
-            type="button"
-            className="max-w-[116px] truncate rounded-[6px] px-1.5 py-0.5 font-mono text-[11px] font-medium text-ink transition-colors hover:bg-[var(--hover)] tabular-nums"
+            <Icon name="back" size={13} stroke={1.9} />
+          </UiButton>
+          <UiButton
+            variant="ghost"
+            size="md"
+            className="max-w-[116px] font-mono tabular-nums"
             onClick={onJumpLatest}
           >
-            {summary.periodLabel}
-          </button>
-          <button
-            type="button"
-            className="inline-flex h-[22px] w-[20px] flex-none items-center justify-center rounded-[6px] text-ink-2 transition-colors hover:bg-[var(--hover)] hover:text-ink"
+            <span className="truncate">{summary.periodLabel}</span>
+          </UiButton>
+          <UiButton
+            variant="ghost"
+            size="sm"
+            iconOnly
             aria-label="下一周期"
             onClick={() => {
               setAnchorDate((prev) => stepAnchorDate(mode, prev, 1))
               setFilterDate(null)
             }}
           >
-            <Icon name="chevron-right" size={12} stroke={1.9} />
-          </button>
+            <Icon name="chevron-right" size={13} stroke={1.9} />
+          </UiButton>
         </div>
 
         {/* 操作按钮组 */}
-        <div className="flex flex-none items-center gap-1">
-          <button
-            type="button"
+        <div className="flex flex-none items-center gap-1.5">
+          <UiButton
+            variant="secondary"
+            size="md"
             disabled={syncing}
-            className="lg-glass-chip inline-flex h-[22px] items-center gap-1 rounded-[7px] px-2 text-[10.5px] font-medium text-ink-2 transition-colors hover:text-ink disabled:opacity-50"
+            leadingIcon={
+              <span className={syncing ? 'expenses-spin-icon inline-flex' : 'inline-flex'}>
+                <Icon name="refresh" size={12} stroke={1.85} />
+              </span>
+            }
             onClick={() => void handleSync(false)}
           >
-            <span className={syncing ? 'expenses-spin-icon inline-flex' : 'inline-flex'}>
-              <Icon name="refresh" size={11} stroke={1.85} />
-            </span>
-            <span>{syncing ? '同步中' : '同步'}</span>
-          </button>
-          <button
-            type="button"
+            <span>{syncing ? '同步中…' : '同步'}</span>
+          </UiButton>
+          <UiButton
+            variant="secondary"
+            size="md"
             disabled={classifying}
-            className="lg-glass-chip inline-flex h-[22px] items-center gap-1 rounded-[7px] px-2 text-[10.5px] font-medium text-ink transition-colors hover:bg-[var(--glass-chip-hover-bg)] disabled:opacity-50"
+            leadingIcon={<Icon name="sparkles" size={12} stroke={1.85} />}
             onClick={() => void handleClassify()}
           >
-            <Icon name="sparkles" size={11} stroke={1.85} />
-            <span>{classifying ? '分类中' : 'AI分类'}</span>
+            <span>{classifying ? '分类中…' : 'AI分类'}</span>
             {!classifying && uncategorizedCount > 0 && (
-              <span className="rounded-[4px] bg-[var(--accent-weak)] px-1 font-mono text-[9.5px] leading-[14px] text-ink tabular-nums">
+              <span className="rounded-badge bg-[var(--accent-weak)] px-1 font-mono text-[9.5px] leading-[14px] text-ink tabular-nums">
                 {uncategorizedCount}
               </span>
             )}
-          </button>
+          </UiButton>
         </div>
-      </div>
+      </header>
 
       {/* 2. KPI 摘要条 */}
-      <div className="lg-glass-card flex flex-none items-center justify-between gap-2 rounded-tile px-2.5 py-1.5">
+      <div className="lg-glass-card flex flex-none items-center justify-between gap-2 rounded-card px-3 py-2">
         <div className="flex min-w-0 items-baseline gap-2 whitespace-nowrap">
           <span className="font-mono text-[15px] font-semibold leading-none tracking-tight text-ink tabular-nums">
             {formatCny(summary.netTotalCents)}
           </span>
           {deltaLabel && (
             <span
-              className={`rounded-[5px] px-1.5 py-0.5 font-mono text-[9.5px] font-medium leading-none tabular-nums ${
+              className={`rounded-badge px-1.5 py-0.5 font-mono text-[9.5px] font-medium leading-none tabular-nums ${
                 summary.deltaPercent !== null && summary.deltaPercent > 0
                   ? 'bg-danger-weak text-[var(--danger-text,var(--danger))]'
                   : summary.deltaPercent !== null && summary.deltaPercent < 0
@@ -437,28 +441,33 @@ export default function ExpensesPanel({ active = true }: ExpensesPanelProps) {
 
         <div className="flex min-w-0 items-center gap-1">
           {filterCategory && (
-            <button
-              type="button"
-              className="inline-flex h-[18px] items-center gap-1 rounded-[5px] bg-[var(--glass-selected-bg)] px-1.5 text-[10px] font-medium text-ink"
+            <UiButton
+              variant="secondary"
+              size="sm"
+              pill
+              active
+              trailingIcon={<Icon name="close" size={10} stroke={2} />}
               onClick={() => setFilterCategory(null)}
             >
               <span>{filterCategory}</span>
-              <Icon name="close" size={9} stroke={2} />
-            </button>
+            </UiButton>
           )}
           {filterDate && (
-            <button
-              type="button"
-              className="inline-flex h-[18px] items-center gap-1 rounded-[5px] bg-[var(--glass-selected-bg)] px-1.5 font-mono text-[10px] font-medium text-ink tabular-nums"
+            <UiButton
+              variant="secondary"
+              size="sm"
+              pill
+              active
+              className="font-mono tabular-nums"
+              trailingIcon={<Icon name="close" size={10} stroke={2} />}
               onClick={() => setFilterDate(null)}
             >
               <span>{formatCompactDateTag(filterDate)}</span>
-              <Icon name="close" size={9} stroke={2} />
-            </button>
+            </UiButton>
           )}
           {feedback && (
             <span
-              className={`expenses-feedback inline-flex h-[18px] max-w-[176px] items-center truncate rounded-[5px] px-1.5 text-[10px] font-medium ${
+              className={`expenses-feedback inline-flex h-[18px] max-w-[176px] items-center truncate rounded-badge px-1.5 text-[10px] font-medium ${
                 feedback.tone === 'err' ? 'is-err' : 'is-ok'
               }`}
             >
@@ -471,7 +480,7 @@ export default function ExpensesPanel({ active = true }: ExpensesPanelProps) {
       {/* 3. 单滚动内容区：双视图 SVG 图表 + 每日明细分组 */}
       <div className="expenses-scroll-area flex flex-1 min-h-0 flex-col gap-1.5 overflow-y-auto scroll-y pr-0.5 pb-1">
         {/* 双视图原生 SVG 统计图表卡片 */}
-        <div className="lg-glass-card flex h-[132px] flex-none items-stretch gap-2.5 rounded-tile p-2">
+        <div className="lg-glass-card flex h-[136px] flex-none items-stretch gap-2.5 rounded-card p-3">
           {/* 左栏：分类占比环形图 + 紧凑联动图例 */}
           <div
             className="flex w-[224px] flex-none items-center gap-2 border-r border-line pr-2"
@@ -558,7 +567,7 @@ export default function ExpensesPanel({ active = true }: ExpensesPanelProps) {
                     <button
                       key={slice.category}
                       type="button"
-                      className={`flex h-[20px] w-full items-center justify-between gap-1 rounded-[5px] px-1 text-left transition-colors ${
+                      className={`flex h-[20px] w-full items-center justify-between gap-1 rounded-inner px-1 text-left transition-colors ${
                         selected
                           ? 'bg-[var(--glass-selected-bg)] text-ink'
                           : 'text-ink-2 hover:bg-[var(--hover)] hover:text-ink'
@@ -630,7 +639,7 @@ export default function ExpensesPanel({ active = true }: ExpensesPanelProps) {
                     onClick={() => onBarClick(bar.date)}
                   >
                     <span
-                      className="expenses-trend-bar w-full max-w-[16px] rounded-t-[3px]"
+                      className="expenses-trend-bar w-full max-w-[16px] rounded-t-sm"
                       style={{
                         height: hPct > 0 ? `${hPct}%` : '2px',
                         background:
@@ -666,7 +675,7 @@ export default function ExpensesPanel({ active = true }: ExpensesPanelProps) {
 
         {/* 每日消费明细分组列表 */}
         {dayGroups.length === 0 ? (
-          <div className="lg-glass-card flex flex-1 min-h-[116px] flex-col items-center justify-center gap-2 rounded-tile px-3 py-4">
+          <div className="lg-glass-card flex flex-1 min-h-[116px] flex-col items-center justify-center gap-2 rounded-card px-3 py-4">
             <span className="text-xs text-ink-2">
               {!loaded
                 ? '加载账单中…'
@@ -675,23 +684,23 @@ export default function ExpensesPanel({ active = true }: ExpensesPanelProps) {
                   : '当前周期或筛选条件下无消费记录'}
             </span>
             {filterCategory || filterDate ? (
-              <button
-                type="button"
-                className="lg-glass-chip rounded-[7px] px-2.5 py-1 text-[10.5px] text-ink"
+              <UiButton
+                variant="secondary"
+                size="sm"
                 onClick={() => {
                   setFilterCategory(null)
                   setFilterDate(null)
                 }}
               >
                 清除筛选
-              </button>
+              </UiButton>
             ) : null}
           </div>
         ) : (
           <div className="flex flex-col gap-1.5">
             {dayGroups.map((group) => (
-              <div key={group.date} className="lg-glass-card rounded-tile px-2 py-1">
-                <div className="flex h-[22px] items-center justify-between gap-2 border-b border-line px-0.5 text-[10.5px]">
+              <div key={group.date} className="lg-glass-card rounded-card px-3 py-1.5">
+                <div className="flex h-[22px] items-center justify-between gap-2 border-b border-line text-[10.5px]">
                   <div className="flex items-center gap-1.5">
                     <span className="font-medium text-ink">{group.dateLabel}</span>
                     <span className="text-[9.5px] text-ink-3 tabular-nums">{group.count}笔</span>
@@ -714,7 +723,7 @@ export default function ExpensesPanel({ active = true }: ExpensesPanelProps) {
                     return (
                       <div
                         key={item.id}
-                        className="group relative flex min-h-[30px] items-center justify-between gap-2 py-1 pl-0.5 pr-0.5 text-[11px]"
+                        className="group relative flex min-h-[30px] items-center justify-between gap-2 py-1 text-[11px]"
                       >
                         <div className="flex min-w-0 flex-1 items-center gap-1.5">
                           <span className="w-[34px] flex-none font-mono text-[9.5px] text-ink-3 tabular-nums">
@@ -724,13 +733,13 @@ export default function ExpensesPanel({ active = true }: ExpensesPanelProps) {
                             {item.merchant}
                           </span>
                           {item.isRefund && (
-                            <span className="flex-none rounded-[4px] bg-success-weak px-1 text-[9px] font-medium leading-[14px] text-success">
+                            <span className="flex-none rounded-badge bg-success-weak px-1 text-[9px] font-medium leading-[14px] text-success">
                               退
                             </span>
                           )}
                           <button
                             type="button"
-                            className={`expenses-cat-trigger inline-flex h-[18px] flex-none items-center gap-1 rounded-[5px] border px-1.5 text-[9.5px] transition-colors ${
+                            className={`expenses-cat-trigger inline-flex h-5 flex-none items-center gap-1 rounded-pill border px-1.5 text-[9.5px] transition-colors ${
                               isUncat
                                 ? 'border-transparent bg-[var(--glass-chip-bg)] text-ink-3 hover:text-ink'
                                 : 'border-[var(--glass-chip-border)] bg-[var(--glass-chip-bg)] text-ink-2 hover:text-ink'
@@ -748,7 +757,7 @@ export default function ExpensesPanel({ active = true }: ExpensesPanelProps) {
 
                         <div className="flex flex-none items-center gap-1.5 whitespace-nowrap">
                           {item.currency !== 'CNY' && (
-                            <span className="rounded-[4px] bg-[var(--glass-chip-bg)] px-1 font-mono text-[9px] leading-[14px] text-ink-3 tabular-nums">
+                            <span className="rounded-badge bg-[var(--glass-chip-bg)] px-1 font-mono text-[9px] leading-[14px] text-ink-3 tabular-nums">
                               {formatOriginalCurrency(item.amountCents, item.currency)}
                             </span>
                           )}
@@ -760,26 +769,28 @@ export default function ExpensesPanel({ active = true }: ExpensesPanelProps) {
                             {item.cnyEstimated ? '≈' : ''}
                             {formatCny(item.cnyCents)}
                           </span>
-                          <button
-                            type="button"
+                          <UiButton
+                            variant="ghost"
+                            size="sm"
+                            iconOnly
                             aria-label="删除此条记录"
-                            className="inline-flex h-[18px] w-[18px] flex-none items-center justify-center rounded-[5px] text-ink-3 opacity-0 transition-opacity hover:bg-danger-weak hover:text-danger group-hover:opacity-100 focus-visible:opacity-100"
+                            className="opacity-0 group-hover:opacity-100 focus-visible:opacity-100 hover:!bg-danger-weak hover:!text-danger"
                             onClick={() => void handleDeleteRecord(item)}
                           >
-                            <Icon name="trash" size={11} stroke={1.8} />
-                          </button>
+                            <Icon name="trash" size={12} stroke={1.8} />
+                          </UiButton>
                         </div>
 
                         {/* 就地紧凑分类选择气泡 */}
                         {isEditing && (
-                          <div className="expenses-cat-popover absolute right-6 top-[calc(100%-2px)] z-[40] grid w-[228px] grid-cols-3 gap-1 rounded-[10px] p-1.5">
+                          <div className="expenses-cat-popover absolute right-6 top-[calc(100%-2px)] z-[40] grid w-[228px] grid-cols-3 gap-1 rounded-menu p-1.5">
                             {categories.map((cat) => {
                               const activeCat = item.category === cat
                               return (
                                 <button
                                   key={cat}
                                   type="button"
-                                  className={`flex h-[22px] items-center justify-center gap-1 rounded-[6px] px-1 text-[10px] transition-colors ${
+                                  className={`flex h-6 items-center justify-center gap-1 rounded-inner px-1 text-[10px] transition-colors ${
                                     activeCat
                                       ? 'bg-[var(--glass-selected-bg)] font-semibold text-ink'
                                       : 'bg-[var(--glass-chip-bg)] text-ink-2 hover:bg-[var(--glass-chip-hover-bg)] hover:text-ink'

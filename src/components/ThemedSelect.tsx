@@ -443,9 +443,9 @@ export function ThemedSelect({
 
   const sizeClass =
     size === 'sm'
-      ? 'w-full min-h-[30px] h-[30px] px-2 gap-2 text-sm'
+      ? 'w-full min-h-[28px] h-7 px-2 gap-2 text-xs'
       : size === 'xs'
-        ? 'w-auto min-h-[24px] h-[26px] px-2 gap-1 text-sm'
+        ? 'w-auto min-h-[24px] h-6 px-2 gap-1 text-xs'
         : 'w-full min-h-[36px] py-1 pr-2 pl-3 gap-2 text-base'
 
   const variantClass =
@@ -467,7 +467,7 @@ export function ThemedSelect({
   const triggerClass = [
     'themed-select-trigger',
     `size-${size}`,
-    'min-w-0 inline-flex items-center justify-between rounded-chip text-ink font-sans text-left cursor-pointer transition-[border-color,background,box-shadow,transform] duration-[var(--dur-fast)] ease-[var(--ease-out)] active:enabled:scale-[0.97] disabled:opacity-55 disabled:cursor-not-allowed',
+    'min-w-0 inline-flex items-center justify-between rounded-control text-ink font-sans text-left cursor-pointer transition-[border-color,background,box-shadow,transform] duration-[var(--dur-fast)] ease-[var(--ease-out)] active:enabled:scale-[0.97] disabled:opacity-55 disabled:cursor-not-allowed',
     sizeClass,
     variantClass,
     className ?? ''
@@ -519,7 +519,7 @@ export function ThemedSelect({
             ref={(el) => {
               menuRef.current = el
             }}
-            className={`themed-select-menu scroll-y size-${size} place-${placement} fixed z-[120] flex flex-col gap-1 p-1 overflow-y-auto overflow-x-hidden bg-[var(--glass-chip-bg)] border border-[var(--glass-chip-border)] rounded-card shadow-[var(--glass-surface-shadow),0_0_0_1px_var(--glass-selected-border)] text-ink font-sans`}
+            className={`themed-select-menu scroll-y size-${size} place-${placement} fixed z-[120] flex flex-col gap-1 p-1 overflow-y-auto overflow-x-hidden bg-[var(--glass-chip-bg)] border border-[var(--glass-chip-border)] rounded-menu shadow-[var(--glass-surface-shadow),0_0_0_1px_var(--glass-selected-border)] text-ink font-sans`}
             role="listbox"
             aria-label={ariaLabel}
             style={{
@@ -542,7 +542,7 @@ export function ThemedSelect({
                   role="option"
                   tabIndex={-1}
                   className={[
-                    'themed-option relative z-[1] w-full flex items-center justify-between gap-2 rounded-[8px] border border-transparent text-left cursor-pointer leading-[1.35] transition-[background,color,border-color,transform] duration-[var(--dur-fast)] ease-[var(--ease-out)] active:enabled:scale-[0.985] disabled:opacity-45 disabled:cursor-not-allowed',
+                    'themed-option relative z-[1] w-full flex items-center justify-between gap-2 rounded-control border border-transparent text-left cursor-pointer leading-[1.35] transition-[background,color,border-color,transform] duration-[var(--dur-fast)] ease-[var(--ease-out)] active:enabled:scale-[0.985] disabled:opacity-45 disabled:cursor-not-allowed',
                     size === 'default' ? 'p-2 text-base' : 'px-2 py-1 text-sm',
                     isSelected
                       ? isHighlighted && !option.disabled

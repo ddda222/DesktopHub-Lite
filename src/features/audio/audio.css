@@ -9,12 +9,16 @@
 }
 
 .audio-mixer .conn-drawer-list::-webkit-scrollbar {
-  width: 4px;
+  width: var(--scrollbar-w, 5px);
 }
 
 .audio-mixer .conn-drawer-list::-webkit-scrollbar-thumb {
   border-radius: 999px;
-  background: color-mix(in srgb, var(--text-3) 36%, transparent);
+  background: var(--scrollbar-thumb, color-mix(in srgb, var(--text-3) 36%, transparent));
+}
+
+.audio-mixer .conn-drawer-list::-webkit-scrollbar-thumb:hover {
+  background: var(--scrollbar-thumb-hover, color-mix(in srgb, var(--text-3) 56%, transparent));
 }
 
 .audio-mixer .conn-list-row {
@@ -33,53 +37,7 @@
   border-color: var(--line-strong);
 }
 
-.audio-mixer .conn-action-btn {
-  border: 1px solid transparent;
-  cursor: pointer;
-  transition: background-color var(--dur-fast) var(--ease), border-color var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease), transform var(--dur-fast) var(--ease-out);
-}
-
-.audio-mixer .conn-action-btn.is-primary {
-  background: var(--accent);
-  border-color: var(--accent);
-  color: var(--accent-text);
-}
-
-.audio-mixer .conn-action-btn.is-primary:hover:not(:disabled) {
-  background: var(--accent-hover);
-}
-
-.audio-mixer .conn-action-btn.is-subtle {
-  background: var(--fill-2);
-  border-color: var(--line);
-  color: var(--text);
-}
-
-.audio-mixer .conn-action-btn.is-subtle:hover:not(:disabled) {
-  background: var(--hover);
-  border-color: var(--line-strong);
-}
-
-.audio-mixer .conn-action-btn.is-ghost {
-  background: transparent;
-  border-color: var(--line-strong);
-  color: var(--text-2);
-}
-
-.audio-mixer .conn-action-btn.is-ghost:hover:not(:disabled) {
-  background: var(--hover);
-  color: var(--text);
-}
-
-.audio-mixer .conn-action-btn:active:not(:disabled) {
-  transform: scale(0.97);
-}
-
-.audio-mixer .conn-action-btn:disabled {
-  opacity: 0.48;
-  cursor: not-allowed;
-}
-
+/* 第二段紧凑图标按钮与主音量静音按钮（基础样式由 UiButton 接管） */
 @keyframes conn-refresh-spin {
   to {
     transform: rotate(360deg);
@@ -207,40 +165,8 @@
   transform: scale(0.97);
 }
 
-/* 第二段紧凑图标按钮与主音量静音按钮 */
-.audio-mixer .mixer-icon-btn,
-.audio-mixer .master-mute-btn {
-  border: 0;
-  background: transparent;
-  color: var(--text-2);
-  cursor: pointer;
-  transition: background-color var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease), transform var(--dur-fast) var(--ease-out);
-}
-
-.audio-mixer .mixer-icon-btn:hover:not(:disabled),
-.audio-mixer .master-mute-btn:hover:not(:disabled) {
-  background: var(--hover);
-  color: var(--text);
-}
-
-.audio-mixer .mixer-icon-btn:active:not(:disabled),
-.audio-mixer .master-mute-btn:active:not(:disabled) {
-  transform: scale(0.97);
-}
-
-.audio-mixer .mixer-icon-btn.is-active {
-  background: var(--active);
-  color: var(--text);
-}
-
 .audio-mixer .master-mute-btn.is-muted {
   color: var(--text-3);
-}
-
-.audio-mixer .mixer-icon-btn:disabled,
-.audio-mixer .master-mute-btn:disabled {
-  opacity: 0.45;
-  cursor: not-allowed;
 }
 
 .audio-mixer .mixer-hidden-dot {
@@ -253,10 +179,7 @@
   .audio-mixer .conn-tile-main,
   .audio-mixer .conn-tile-badge,
   .audio-mixer .conn-tile-settings,
-  .audio-mixer .conn-list-row,
-  .audio-mixer .conn-action-btn,
-  .audio-mixer .mixer-icon-btn,
-  .audio-mixer .master-mute-btn {
+  .audio-mixer .conn-list-row {
     transition: none;
   }
   .audio-mixer .mixer-icon-btn.is-scanning svg {
@@ -268,10 +191,7 @@
 :root[data-reduced-motion='1'] .audio-mixer .conn-tile-main,
 :root[data-reduced-motion='1'] .audio-mixer .conn-tile-badge,
 :root[data-reduced-motion='1'] .audio-mixer .conn-tile-settings,
-:root[data-reduced-motion='1'] .audio-mixer .conn-list-row,
-:root[data-reduced-motion='1'] .audio-mixer .conn-action-btn,
-:root[data-reduced-motion='1'] .audio-mixer .mixer-icon-btn,
-:root[data-reduced-motion='1'] .audio-mixer .master-mute-btn {
+:root[data-reduced-motion='1'] .audio-mixer .conn-list-row {
   transition: none;
 }
 :root[data-reduced-motion='1'] .audio-mixer .mixer-icon-btn.is-scanning svg {

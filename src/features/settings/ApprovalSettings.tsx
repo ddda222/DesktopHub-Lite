@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
 import MotionSwitch from '@/components/MotionSwitch'
+import UiButton from '@/components/UiButton'
 import { invokeHost, listenHost } from '@/lib/desktop/desktop'
 import { setAgentNotifyPrefs, useHubStore } from '@/store'
 
@@ -165,14 +166,15 @@ export function ApprovalSettings() {
         </div>
         <div className="set-row relative min-h-[44px] py-2 px-3 flex items-center justify-between gap-3">
           <span className="set-label text-base font-medium text-ink whitespace-nowrap">本机智能体</span>
-          <button
-            className="btn btn-sm min-h-[26px] py-1 px-2 inline-flex items-center justify-center gap-1 shrink-0 text-ink text-sm font-medium border border-line-strong rounded-chip bg-surface-2 shadow-none cursor-pointer transition-[background,border-color,color,transform] duration-[var(--dur-fast)] ease-[var(--ease)] hover:enabled:bg-[var(--hover)]"
-            type="button"
+          <UiButton
+            variant="secondary"
+            size="md"
+            loading={reading}
             disabled={reading || Boolean(installing)}
             onClick={() => void detect()}
           >
             {reading ? '检测中…' : rows.length ? '重新检测' : '检测'}
-          </button>
+          </UiButton>
         </div>
         {entries.map(({ agent, row }) => {
           const isConnected = connected.has(agent)
@@ -190,9 +192,9 @@ export function ApprovalSettings() {
               </div>
               <div className="agent-trail">
                 {row && (row.state === 'available' || row.state === 'repair') ? (
-                  <button
-                    className="btn btn-sm min-h-[26px] py-1 px-2 inline-flex items-center justify-center gap-1 shrink-0 text-ink text-sm font-medium border border-line-strong rounded-chip bg-surface-2 shadow-none cursor-pointer transition-[background,border-color,color,transform] duration-[var(--dur-fast)] ease-[var(--ease)] hover:enabled:bg-[var(--hover)]"
-                    type="button"
+                  <UiButton
+                    variant="secondary"
+                    size="md"
                     disabled={reading || Boolean(installing)}
                     aria-label={
                       (row.state === 'repair' ? '更新接入：' : agent === 'orca' ? '启用监听：' : '添加钩子：') +
@@ -201,17 +203,17 @@ export function ApprovalSettings() {
                     onClick={() => void connect(row)}
                   >
                     {row.state === 'repair' ? '更新接入' : agent === 'orca' ? '启用监听' : '添加钩子'}
-                  </button>
+                  </UiButton>
                 ) : row && agent === 'orca' && row.state === 'registered' ? (
-                  <button
-                    className="btn btn-sm min-h-[26px] py-1 px-2 inline-flex items-center justify-center gap-1 shrink-0 text-ink text-sm font-medium border border-line-strong rounded-chip bg-surface-2 shadow-none cursor-pointer transition-[background,border-color,color,transform] duration-[var(--dur-fast)] ease-[var(--ease)] hover:enabled:bg-[var(--hover)]"
-                    type="button"
+                  <UiButton
+                    variant="secondary"
+                    size="md"
                     disabled={reading || Boolean(installing)}
                     aria-label="停用监听：Orca"
                     onClick={() => void disconnect(row)}
                   >
                     停用监听
-                  </button>
+                  </UiButton>
                 ) : null}
               </div>
             </div>

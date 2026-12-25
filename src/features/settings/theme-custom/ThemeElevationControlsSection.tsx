@@ -280,7 +280,7 @@ export function ThemeIconsChartsSection({ vars, v3, onUpdateV3 }: ThemeControlsI
             {THEME_CATEGORY_IDS.map((catId) => (
               <div
                 key={catId}
-                className="flex items-center justify-between gap-1 px-2 py-1 rounded-chip border border-line bg-[var(--well-bg)]"
+                className="flex items-center justify-between gap-1 px-2 py-1 rounded-control border border-line bg-[var(--well-bg)]"
               >
                 <span className="text-xs text-ink-2 whitespace-nowrap">
                   {THEME_CATEGORY_META[catId].label}
@@ -326,7 +326,7 @@ export function ThemeIconsChartsSection({ vars, v3, onUpdateV3 }: ThemeControlsI
                 {EXPENSE_CHART_LABELS.map((label, idx) => (
                   <div
                     key={label}
-                    className="flex items-center justify-between gap-1 px-2 py-1 rounded-chip border border-line bg-[var(--well-bg)]"
+                    className="flex items-center justify-between gap-1 px-2 py-1 rounded-control border border-line bg-[var(--well-bg)]"
                   >
                     <span className="text-xs text-ink-2">{label}</span>
                     <ColorHexControl

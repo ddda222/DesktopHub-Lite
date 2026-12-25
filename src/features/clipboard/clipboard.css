@@ -3,6 +3,13 @@
   display: none;
 }
 
+/* 独立弹窗（PopWindow）内保留 12px 外边距；灵动岛展开态统一由外壳提供 16px 外边距 */
+.pop-shell .clipboard-pop {
+  padding: var(--sp-3, 12px);
+  max-width: 600px;
+  max-height: min(560px, calc(100vh - 110px));
+}
+
 /* 灵动岛固定高度面板内：分页列表零多余上下渐隐遮罩，杜绝首尾卡片发虚裁切 */
 .island .fixed-search .feature-pane .clipboard-pop .clip-list {
   max-height: none;

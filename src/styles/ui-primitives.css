@@ -1,0 +1,343 @@
+/*
+ * DesktopHub-Lite 全软件轻量公共控件底座（零第三方 UI 库，全 4 套主题 + 自定义主题 v3 共用骨架）
+ * 包含：
+ * - 4 类语义 × 3 档标准高度按钮（.dhl-btn*）+ 图标方钮（.dhl-btn-icon）+ 胶囊保护（.dhl-btn-pill）
+ * - 统一两档分段控件（.dhl-seg-sm / .dhl-seg-md）与 GlassLens 同心圆角对齐
+ * - 独立副窗标题栏与展开页顶栏公共结构类（.dhl-subwin-chrome / .dhl-subwin-title / .dhl-page-toolbar）
+ * 说明：禁止使用 @layer components（仅 tokens.css 声明 @tailwind 指令），禁止使用 transition: all。
+ */
+
+/* ---------- 1. 公共按钮基础与 3 档尺寸 ---------- */
+.dhl-btn {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  flex-shrink: 0;
+  white-space: nowrap;
+  user-select: none;
+  box-sizing: border-box;
+  font-family: inherit;
+  font-weight: 500;
+  line-height: 1;
+  text-decoration: none;
+  border: var(--btn-bw, 1px) solid transparent;
+  border-radius: var(--r-control, 8px);
+  background: transparent;
+  color: var(--text);
+  cursor: pointer;
+  transition:
+    background-color var(--dur-fast, 120ms) var(--ease-out),
+    border-color var(--dur-fast, 120ms) var(--ease-out),
+    color var(--dur-fast, 120ms) var(--ease-out),
+    box-shadow var(--dur-fast, 120ms) var(--ease-out),
+    opacity var(--dur-fast, 120ms) var(--ease-out),
+    transform var(--dur-fast, 120ms) var(--ease-out);
+}
+
+.dhl-btn:focus-visible {
+  outline: var(--focus-ring-w, 1.5px) solid var(--focus-ring, var(--accent-ring));
+  outline-offset: var(--focus-ring-offset, 1px);
+  box-shadow: var(--glass-focus-ring);
+}
+
+.dhl-btn:active:not(:disabled):not([aria-disabled='true']):not([data-loading='true']) {
+  transform: scale(var(--btn-press-scale, 0.97));
+}
+
+.dhl-btn:disabled,
+.dhl-btn[aria-disabled='true'] {
+  cursor: not-allowed;
+  opacity: 0.48;
+}
+
+.dhl-btn[data-loading='true'] {
+  cursor: progress;
+  pointer-events: none;
+}
+
+.dhl-btn-sm {
+  height: 24px;
+  min-height: 24px;
+  padding: 0 var(--sp-2, 8px);
+  gap: var(--sp-1, 4px);
+  font-size: 11px;
+}
+
+.dhl-btn-md {
+  height: 28px;
+  min-height: 28px;
+  padding: 0 10px;
+  gap: 6px;
+  font-size: 12px;
+}
+
+.dhl-btn-lg {
+  height: 32px;
+  min-height: 32px;
+  padding: 0 14px;
+  gap: 6px;
+  font-size: 12.5px;
+}
+
+.dhl-btn-icon.dhl-btn-sm {
+  width: 24px;
+  min-width: 24px;
+  padding: 0;
+}
+
+.dhl-btn-icon.dhl-btn-md {
+  width: 28px;
+  min-width: 28px;
+  padding: 0;
+}
+
+.dhl-btn-icon.dhl-btn-lg {
+  width: 32px;
+  min-width: 32px;
+  padding: 0;
+}
+
+.dhl-btn-pill {
+  border-radius: var(--r-pill, 9999px);
+}
+
+/* 加载旋转环（减弱动效下停止旋转，保留视觉状态） */
+.dhl-btn-spinner {
+  display: inline-block;
+  width: 12px;
+  height: 12px;
+  flex-shrink: 0;
+  border-radius: 50%;
+  border: 1.75px solid currentColor;
+  border-right-color: transparent;
+  animation: dhl-btn-spin 0.68s linear infinite;
+}
+
+@keyframes dhl-btn-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+/* ---------- 2. 四类语义按钮（内置 dark / acrylic / lumina 统一基线） ---------- */
+.dhl-btn-primary {
+  background: var(--accent);
+  color: var(--accent-text);
+  border-color: transparent;
+  font-weight: 600;
+}
+
+.dhl-btn-primary:hover:not(:disabled):not([aria-disabled='true']) {
+  background: var(--accent-hover);
+  color: var(--accent-text);
+}
+
+.dhl-btn-primary:active:not(:disabled):not([aria-disabled='true']) {
+  background: var(--accent);
+  color: var(--accent-text);
+}
+
+:root[data-theme='lumina'] .dhl-btn-primary {
+  box-shadow: var(--lumina-btn-primary-shadow);
+}
+
+.dhl-btn-secondary {
+  background: var(--glass-chip-bg);
+  color: var(--text);
+  border-color: var(--glass-chip-border, var(--line));
+}
+
+.dhl-btn-secondary:hover:not(:disabled):not([aria-disabled='true']) {
+  background: var(--glass-chip-hover-bg, var(--hover));
+  border-color: var(--line-strong);
+  box-shadow: var(--glass-chip-hover-shadow, none);
+}
+
+.dhl-btn-secondary:active:not(:disabled):not([aria-disabled='true']) {
+  background: var(--glass-selected-bg, var(--active));
+  border-color: var(--glass-selected-border, var(--line-strong));
+}
+
+.dhl-btn-ghost {
+  background: transparent;
+  color: var(--text-2);
+  border-color: transparent;
+}
+
+.dhl-btn-ghost:hover:not(:disabled):not([aria-disabled='true']) {
+  background: var(--hover);
+  color: var(--text);
+}
+
+.dhl-btn-ghost:active:not(:disabled):not([aria-disabled='true']) {
+  background: var(--active);
+  color: var(--text);
+}
+
+/* 激活态高亮：显式高于 ghost / secondary 静息透明底，防止在副窗与自定义主题下被洗白 */
+.dhl-btn-secondary:is(.is-active, [aria-pressed='true']),
+.dhl-btn-ghost:is(.is-active, [aria-pressed='true']) {
+  background: var(--accent-weak);
+  color: var(--accent-ink, var(--text));
+  border-color: color-mix(in srgb, var(--accent) 42%, var(--line));
+  box-shadow: var(--glass-selected-shadow, none);
+}
+
+.dhl-btn-secondary:is(.is-active, [aria-pressed='true']):hover:not(:disabled):not([aria-disabled='true']),
+.dhl-btn-ghost:is(.is-active, [aria-pressed='true']):hover:not(:disabled):not([aria-disabled='true']) {
+  background: color-mix(in srgb, var(--accent) 22%, transparent);
+  color: var(--accent-ink, var(--text));
+  border-color: color-mix(in srgb, var(--accent) 52%, var(--line));
+}
+
+.dhl-btn-danger {
+  background: var(--danger-weak);
+  color: var(--danger-text, var(--danger));
+  border-color: color-mix(in srgb, var(--danger) 32%, transparent);
+}
+
+.dhl-btn-danger:hover:not(:disabled):not([aria-disabled='true']) {
+  background: color-mix(in srgb, var(--danger) 24%, transparent);
+  color: var(--danger-text, var(--danger));
+  border-color: color-mix(in srgb, var(--danger) 48%, transparent);
+}
+
+.dhl-btn-danger:is(:active, .is-confirming):not(:disabled):not([aria-disabled='true']) {
+  background: var(--danger-solid);
+  color: var(--danger-solid-text);
+  border-color: transparent;
+}
+
+/* ---------- 3. 统一分段控件底座（sm: 24/20px，md: 28/24px，完美同心） ---------- */
+.dhl-seg {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: nowrap;
+  max-width: 100%;
+  flex: none;
+  gap: 2px;
+  padding: 2px;
+  border: 0;
+  border-radius: var(--r-control, 8px);
+  background: var(--seg-track, var(--well-bg));
+  box-shadow: inset 0 0 0 1px var(--line), var(--well-shadow);
+  box-sizing: border-box;
+}
+
+.dhl-seg.seg-wrap {
+  flex-wrap: wrap;
+  height: auto;
+}
+
+.dhl-seg-sm {
+  height: 24px;
+  min-height: 24px;
+}
+
+.dhl-seg-md {
+  height: 28px;
+  min-height: 28px;
+}
+
+.dhl-seg .seg-item,
+.dhl-seg .dhl-seg-item {
+  position: relative;
+  z-index: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: var(--r-inner, 6px);
+  font-weight: 500;
+  color: var(--text-2);
+  white-space: nowrap;
+  cursor: pointer;
+  transition:
+    background-color var(--dur-fast, 120ms) var(--ease-out),
+    color var(--dur-fast, 120ms) var(--ease-out),
+    box-shadow var(--dur-fast, 120ms) var(--ease-out);
+}
+
+.dhl-seg-sm .seg-item,
+.dhl-seg-sm .dhl-seg-item {
+  height: 20px;
+  min-height: 20px;
+  padding: 0 var(--sp-2, 8px);
+  font-size: 11px;
+}
+
+.dhl-seg-md .seg-item,
+.dhl-seg-md .dhl-seg-item {
+  height: 24px;
+  min-height: 24px;
+  padding: 0 10px;
+  font-size: 11.5px;
+}
+
+.dhl-seg > .glass-lens-host,
+.seg > .glass-lens-host {
+  border-radius: var(--r-inner, 6px);
+  background: var(--seg-thumb, var(--glass-selected-bg));
+  box-shadow: var(--seg-thumb-shadow, var(--glass-selected-shadow)), 0 0 0 1px var(--glass-selected-border);
+}
+
+.dhl-seg .seg-item.is-on,
+.dhl-seg .dhl-seg-item.is-on {
+  color: var(--seg-thumb-fg, var(--text));
+  font-weight: 600;
+}
+
+/* ---------- 4. 独立副窗标题栏与展开页顶栏公共结构类 ---------- */
+.dhl-subwin-chrome {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--sp-2, 8px);
+  flex-shrink: 0;
+  height: var(--subwin-chrome-h, 36px);
+  min-height: var(--subwin-chrome-h, 36px);
+  padding: 0 var(--sp-2, 8px) 0 var(--sp-3, 12px);
+  border-bottom: 1px solid var(--line);
+  user-select: none;
+  box-sizing: border-box;
+}
+
+.dhl-subwin-title {
+  min-width: 0;
+  margin: 0;
+  font-size: 12.5px;
+  font-weight: var(--fw-strong, 600);
+  color: var(--text);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  text-wrap: balance;
+}
+
+.dhl-subwin-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sp-1, 4px);
+  flex-shrink: 0;
+}
+
+.dhl-page-toolbar {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2, 8px);
+  min-height: var(--bar-ctrl-h, 28px);
+  flex-shrink: 0;
+  box-sizing: border-box;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .dhl-btn-spinner {
+    animation: none;
+  }
+}
+
+:root[data-reduced-motion='1'] .dhl-btn-spinner {
+  animation: none;
+}

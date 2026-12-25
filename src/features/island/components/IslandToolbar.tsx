@@ -533,7 +533,7 @@ const IslandToolbar = forwardRef<IslandToolbarHandle, IslandToolbarProps>(functi
               ref={(el) => {
                 moreMenuRef.current = el
               }}
-              className="more-menu relative flex min-w-[188px] flex-col gap-0.5 rounded-[14px] border border-[var(--glass-chip-border)] bg-[var(--glass-chip-bg)] p-1.5 text-ink shadow-[0_14px_34px_rgba(0,0,0,0.42)]"
+              className="more-menu relative flex min-w-[188px] flex-col gap-0.5 rounded-menu border border-[var(--glass-chip-border)] bg-[var(--glass-chip-bg)] p-1 text-ink shadow-[0_14px_34px_rgba(0,0,0,0.42)]"
               role="menu"
               aria-labelledby="island-more-trigger"
               onKeyDown={onMenuKeydown}
@@ -546,7 +546,7 @@ const IslandToolbar = forwardRef<IslandToolbarHandle, IslandToolbarProps>(functi
             >
               <button
                 type="button"
-                className="more-item relative z-[1] flex w-full items-center gap-2 rounded-[8px] px-2.5 py-1.5 text-left text-xs text-ink transition-colors hover:bg-[var(--hover)]"
+                className="more-item relative z-[1] flex w-full items-center gap-2 rounded-control px-2.5 py-1.5 text-left text-xs text-ink transition-colors hover:bg-[var(--hover)]"
                 role="menuitem"
                 onClick={chooseOcr}
                 onContextMenu={(e) => {
@@ -563,7 +563,7 @@ const IslandToolbar = forwardRef<IslandToolbarHandle, IslandToolbarProps>(functi
               </button>
               <button
                 type="button"
-                className={`more-item relative z-[1] flex w-full items-center gap-2 rounded-[8px] px-2.5 py-1.5 text-left text-xs transition-colors hover:bg-[var(--hover)] ${keepCapsuleVisible ? 'on lg-glass-selected font-semibold text-ink' : 'text-ink'}`}
+                className={`more-item relative z-[1] flex w-full items-center gap-2 rounded-control px-2.5 py-1.5 text-left text-xs transition-colors hover:bg-[var(--hover)] ${keepCapsuleVisible ? 'on lg-glass-selected font-semibold text-ink' : 'text-ink'}`}
                 role="menuitemcheckbox"
                 aria-checked={keepCapsuleVisible}
                 disabled={togglingKeepCapsule}
@@ -579,7 +579,7 @@ const IslandToolbar = forwardRef<IslandToolbarHandle, IslandToolbarProps>(functi
               </button>
               <button
                 type="button"
-                className={`more-item relative z-[1] flex w-full items-center gap-2 rounded-[8px] px-2.5 py-1.5 text-left text-xs transition-colors hover:bg-[var(--hover)] ${pinned ? 'on lg-glass-selected font-semibold text-ink' : 'text-ink'}`}
+                className={`more-item relative z-[1] flex w-full items-center gap-2 rounded-control px-2.5 py-1.5 text-left text-xs transition-colors hover:bg-[var(--hover)] ${pinned ? 'on lg-glass-selected font-semibold text-ink' : 'text-ink'}`}
                 role="menuitemcheckbox"
                 aria-checked={pinned}
                 onClick={choosePinned}
@@ -595,7 +595,7 @@ const IslandToolbar = forwardRef<IslandToolbarHandle, IslandToolbarProps>(functi
               <div className="more-sep relative z-[1] my-1 h-px bg-line" role="separator" />
               <button
                 type="button"
-                className="more-item relative z-[1] flex w-full items-center gap-2 rounded-[8px] px-2.5 py-1.5 text-left text-xs text-ink transition-colors hover:bg-[var(--hover)]"
+                className="more-item relative z-[1] flex w-full items-center gap-2 rounded-control px-2.5 py-1.5 text-left text-xs text-ink transition-colors hover:bg-[var(--hover)]"
                 role="menuitem"
                 onClick={chooseSettings}
               >

@@ -7,6 +7,7 @@ import {
 } from 'react'
 import MotionSwitch from '@/components/MotionSwitch'
 import SegmentedControl, { type SegmentedOption } from '@/components/SegmentedControl'
+import UiButton from '@/components/UiButton'
 import { invokeHost } from '@/lib/desktop/desktop'
 import {
   compressZoneImageFile,
@@ -391,25 +392,26 @@ export function ThemeCustomPanel() {
       <div className="sec-title flex items-center justify-between gap-2 text-sm font-semibold text-ink-3 ml-1 tracking-[0.01em]">
         <span>自定义预设与参数</span>
         <div className="flex items-center gap-1.5">
-          <button
-            type="button"
+          <UiButton
+            variant="secondary"
+            size="sm"
+            loading={exporting}
             disabled={exporting}
-            className="text-xs font-medium text-ink-2 hover:text-ink px-2 py-0.5 rounded-chip border border-line bg-transparent hover:bg-[var(--hover)] cursor-pointer transition-colors duration-150 active:scale-[0.97] disabled:opacity-50"
             onClick={() => void handleExportJson()}
           >
             {exporting ? '导出中…' : '导出 JSON'}
-          </button>
-          <button
-            type="button"
-            className="text-xs font-medium text-ink-2 hover:text-ink px-2 py-0.5 rounded-chip border border-line bg-transparent hover:bg-[var(--hover)] cursor-pointer transition-colors duration-150 active:scale-[0.97]"
+          </UiButton>
+          <UiButton
+            variant="secondary"
+            size="sm"
             onClick={() => jsonInputRef.current?.click()}
           >
             导入 JSON
-          </button>
+          </UiButton>
           <button
             type="button"
             data-theme-reset-safe="1"
-            className="text-xs font-semibold px-2.5 py-0.5 rounded-chip border cursor-pointer transition-colors duration-150 active:scale-[0.97] !bg-[#18181b] !text-[#f8fafc] !border-[rgba(248,250,252,0.72)] shadow-[0_0_0_1px_rgba(9,9,11,0.75),0_1px_4px_rgba(0,0,0,0.35)] hover:!bg-[#27272a] hover:!text-white hover:!border-[rgba(255,255,255,0.9)]"
+            className="inline-flex items-center justify-center h-6 text-xs font-semibold px-2.5 rounded-control border cursor-pointer transition-[background-color,border-color,color,transform] duration-150 active:scale-[0.97] !bg-[#18181b] !text-[#f8fafc] !border-[rgba(248,250,252,0.72)] shadow-[0_0_0_1px_rgba(9,9,11,0.75),0_1px_4px_rgba(0,0,0,0.35)] hover:!bg-[#27272a] hover:!text-white hover:!border-[rgba(255,255,255,0.9)]"
             onClick={handleReset}
           >
             恢复默认
@@ -445,7 +447,7 @@ export function ThemeCustomPanel() {
                 return (
                   <span
                     key={preset.id}
-                    className={`inline-flex items-center gap-1 h-[26px] pl-2 pr-1 rounded-chip border text-xs transition-colors ${
+                    className={`inline-flex items-center gap-1 h-[26px] pl-2 pr-1 rounded-control border text-xs transition-colors ${
                       isActive
                         ? 'border-[var(--accent)] bg-[var(--accent-weak)] text-ink font-semibold'
                         : 'border-line bg-[var(--well-bg)] text-ink-2 hover:bg-[var(--hover)]'
@@ -485,15 +487,11 @@ export function ThemeCustomPanel() {
             onKeyDown={(e) => {
               if (e.key === 'Enter') handleSavePreset()
             }}
-            className="flex-1 min-w-0 h-[28px] px-2.5 rounded-chip border border-line bg-[var(--well-bg)] text-xs text-ink placeholder:text-ink-3 outline-none focus-visible:border-[var(--accent)]"
+            className="control control-sm rounded-control flex-1 min-w-0"
           />
-          <button
-            type="button"
-            className="h-[28px] px-2.5 rounded-chip border border-line bg-[var(--glass-chip-bg)] text-xs font-medium text-ink hover:bg-[var(--hover)] cursor-pointer transition-colors active:scale-[0.97] whitespace-nowrap"
-            onClick={handleSavePreset}
-          >
+          <UiButton variant="secondary" size="md" onClick={handleSavePreset}>
             保存预设
-          </button>
+          </UiButton>
         </div>
 
         {statusMsg && (
@@ -513,20 +511,12 @@ export function ThemeCustomPanel() {
         <div className="set-row relative min-h-[40px] py-2 px-3 border-t border-line flex items-center justify-between gap-2">
           <span className="set-label text-sm font-medium text-ink whitespace-nowrap">基准模板</span>
           <div className="flex items-center gap-1.5">
-            <button
-              type="button"
-              onClick={() => applyBaseTemplate('graphite')}
-              className="text-xs text-ink-2 hover:text-ink px-2 py-1 rounded-chip border border-line bg-[var(--well-bg)] hover:bg-[var(--hover)] cursor-pointer transition-colors duration-150 active:scale-[0.97]"
-            >
+            <UiButton variant="secondary" size="sm" onClick={() => applyBaseTemplate('graphite')}>
               石墨基准
-            </button>
-            <button
-              type="button"
-              onClick={() => applyBaseTemplate('acrylic')}
-              className="text-xs text-ink-2 hover:text-ink px-2 py-1 rounded-chip border border-line bg-[var(--well-bg)] hover:bg-[var(--hover)] cursor-pointer transition-colors duration-150 active:scale-[0.97]"
-            >
+            </UiButton>
+            <UiButton variant="secondary" size="sm" onClick={() => applyBaseTemplate('acrylic')}>
               亚克力基准
-            </button>
+            </UiButton>
           </div>
         </div>
       </div>
@@ -606,7 +596,7 @@ export function ThemeCustomPanel() {
               <>
                 <div className="py-2.5 flex flex-col gap-2">
                   <div
-                    className="h-8 w-full rounded-tile border border-line"
+                    className="h-8 w-full rounded-control border border-line"
                     style={{
                       background: buildGradientCss(vars, Math.max(0.45, vars.gradientOpacity / 100)),
                     }}
@@ -755,7 +745,7 @@ export function ThemeCustomPanel() {
                         imageInputRef.current?.click()
                       }
                     }}
-                    className={`relative h-[96px] w-full rounded-tile border border-dashed overflow-hidden cursor-pointer flex items-center justify-center transition-colors ${
+                    className={`relative h-[96px] w-full rounded-control border border-dashed overflow-hidden cursor-pointer flex items-center justify-center transition-colors ${
                       dragOver
                         ? 'border-[var(--accent)] bg-[var(--accent-weak)]'
                         : 'border-line-strong bg-[var(--well-bg)] hover:border-[var(--accent)]'
@@ -791,15 +781,12 @@ export function ThemeCustomPanel() {
                   </div>
                   {vars.bgImageDataUrl && (
                     <div className="flex items-center justify-end gap-1.5">
-                      <button
-                        type="button"
-                        onClick={() => imageInputRef.current?.click()}
-                        className="text-xs text-ink-2 hover:text-ink px-2 py-0.5 rounded-chip border border-line bg-[var(--well-bg)] hover:bg-[var(--hover)] cursor-pointer transition-colors duration-150 active:scale-[0.97]"
-                      >
+                      <UiButton variant="secondary" size="sm" onClick={() => imageInputRef.current?.click()}>
                         更换
-                      </button>
-                      <button
-                        type="button"
+                      </UiButton>
+                      <UiButton
+                        variant="danger"
+                        size="sm"
                         onClick={() =>
                           commit(
                             { ...vars, bgImageDataUrl: '', bgMode: 'solid' },
@@ -807,10 +794,9 @@ export function ThemeCustomPanel() {
                             true
                           )
                         }
-                        className="text-xs text-[var(--danger-text)] px-2 py-0.5 rounded-chip border border-line bg-[var(--danger-weak)] cursor-pointer transition-opacity duration-150 hover:opacity-90 active:scale-[0.97]"
                       >
                         清除
-                      </button>
+                      </UiButton>
                     </div>
                   )}
                 </div>

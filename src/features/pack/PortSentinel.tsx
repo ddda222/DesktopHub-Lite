@@ -7,7 +7,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import Icon from '@/components/Icon'
 import { PagedStrip, usePagedItems } from '@/components/PagedStrip'
-import { GlassLens, GlassSearch, LiquidSurface } from '@/components/liquid-glass'
+import { UiButton } from '@/components/UiButton'
+import { GlassLens, GlassSearch } from '@/components/liquid-glass'
 import { useReducedMotion } from '@/store'
 import { invokeHost } from '@/lib/desktop/desktop'
 import {
@@ -215,52 +216,43 @@ export function PortSentinel({ onSummary }: PortSentinelProps) {
 
   return (
     <section className="port-sentinel flex flex-1 min-h-0 flex-col gap-2 min-w-0 text-ink" aria-label="本地端口哨兵">
-      <LiquidSurface flat variant="card" className="sentinel-bar flex flex-wrap items-center gap-1.5 min-w-0 rounded-tile p-1.5">
+      <div className="sentinel-bar dhl-page-toolbar flex-wrap min-w-0">
         <div
           ref={filterSegRef}
-          className="filter-pills lg-glass-trough relative flex-none inline-flex items-center gap-0.5 p-0.5 rounded-tile"
+          className="filter-pills seg dhl-seg dhl-seg-md has-thumb relative flex-none inline-flex items-center"
           role="group"
           aria-label="端口范围"
         >
-          {!reducedMotion && (
-            <GlassLens
-              containerRef={filterSegRef}
-              activeKey={devOnly ? 'dev' : 'all'}
-              activeSelector=".pill-btn.is-active"
-              radius={8}
-            />
-          )}
+          <GlassLens
+            containerRef={filterSegRef}
+            activeKey={devOnly ? 'dev' : 'all'}
+            activeSelector=".pill-btn.is-on"
+            radius="var(--r-inner, 6px)"
+            disabled={reducedMotion}
+          />
           <button
             type="button"
             aria-pressed={devOnly}
-            className={`pill-btn relative z-[1] inline-flex items-center gap-1 h-6 px-2 rounded-[8px] text-xs whitespace-nowrap transition-[background-color,color,transform] duration-[var(--dur-fast)] ease-[var(--ease-out)] active:scale-[0.97] ${
-              devOnly
-                ? reducedMotion
-                  ? 'is-active lg-glass-selected text-ink font-semibold'
-                  : 'is-active text-ink font-semibold'
-                : 'bg-transparent text-ink-2 font-medium hover:text-ink'
+            className={`pill-btn seg-item relative z-[1] inline-flex items-center gap-1 whitespace-nowrap${
+              devOnly ? ' is-on is-active' : ''
             }`}
             onClick={() => setDevOnly(true)}
           >
             仅开发服务
-            <span className="pill-count tnum px-1 rounded bg-[var(--glass-chip-bg)] text-2xs font-mono text-ink-2 tabular-nums">
+            <span className="pill-count tnum px-1 rounded-badge bg-[var(--glass-chip-bg)] text-2xs font-mono text-ink-2 tabular-nums">
               {devCount}
             </span>
           </button>
           <button
             type="button"
             aria-pressed={!devOnly}
-            className={`pill-btn relative z-[1] inline-flex items-center gap-1 h-6 px-2 rounded-[8px] text-xs whitespace-nowrap transition-[background-color,color,transform] duration-[var(--dur-fast)] ease-[var(--ease-out)] active:scale-[0.97] ${
-              !devOnly
-                ? reducedMotion
-                  ? 'is-active lg-glass-selected text-ink font-semibold'
-                  : 'is-active text-ink font-semibold'
-                : 'bg-transparent text-ink-2 font-medium hover:text-ink'
+            className={`pill-btn seg-item relative z-[1] inline-flex items-center gap-1 whitespace-nowrap${
+              !devOnly ? ' is-on is-active' : ''
             }`}
             onClick={() => setDevOnly(false)}
           >
             全部端口
-            <span className="pill-count tnum px-1 rounded bg-[var(--glass-chip-bg)] text-2xs font-mono text-ink-2 tabular-nums">
+            <span className="pill-count tnum px-1 rounded-badge bg-[var(--glass-chip-bg)] text-2xs font-mono text-ink-2 tabular-nums">
               {entries.length}
             </span>
           </button>
@@ -275,21 +267,23 @@ export function PortSentinel({ onSummary }: PortSentinelProps) {
           onChange={setQuery}
         />
 
-        <button
-          type="button"
-          className="refresh-btn lg-glass-chip flex-none inline-flex items-center justify-center w-7 h-7 rounded-tile text-ink-2 transition-[background-color,color,transform] duration-[var(--dur-fast)] ease-[var(--ease-out)] hover:text-ink active:enabled:scale-[0.97] disabled:opacity-45 disabled:pointer-events-none"
+        <UiButton
+          variant="secondary"
+          size="md"
+          iconOnly
+          className="refresh-btn flex-none"
           disabled={loading}
           title="刷新本地监听端口"
           aria-label="刷新端口列表"
           onClick={() => void refreshPorts()}
         >
-          <Icon name="refresh" size={12} className={loading ? 'spin' : undefined} />
-        </button>
-      </LiquidSurface>
+          <Icon name="refresh" size={14} className={loading ? 'spin' : undefined} />
+        </UiButton>
+      </div>
 
       {inlineStatus ? (
         <div
-          className={`inline-status is-${inlineStatus.tone} flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-chip text-xs font-medium ${
+          className={`inline-status is-${inlineStatus.tone} flex items-center justify-between gap-2 px-3 py-1.5 rounded-control text-xs font-medium ${
             inlineStatus.tone === 'error'
               ? 'bg-danger-weak text-danger border border-danger/25'
               : inlineStatus.tone === 'success'
@@ -299,21 +293,23 @@ export function PortSentinel({ onSummary }: PortSentinelProps) {
           role={inlineStatus.tone === 'error' ? 'alert' : 'status'}
         >
           <span className="min-w-0 break-words">{inlineStatus.text}</span>
-          <button
-            type="button"
-            className="status-close flex-none inline-flex items-center justify-center w-5 h-5 rounded transition-[background-color,transform] duration-[var(--dur-fast)] ease-[var(--ease-out)] hover:bg-[var(--hover)] active:enabled:scale-[0.97]"
+          <UiButton
+            variant="ghost"
+            size="sm"
+            iconOnly
+            className="status-close flex-none"
             aria-label="关闭提示"
             onClick={() => setInlineStatus(null)}
           >
             <Icon name="close" size={11} />
-          </button>
+          </UiButton>
         </div>
       ) : null}
 
       {loading && !entries.length ? (
         <p className="empty-hint m-0 py-6 text-center text-xs text-ink-2">正在扫描…</p>
       ) : !filteredPorts.length ? (
-        <div className="empty-box lg-glass-card flex flex-col items-center justify-center gap-1.5 py-6 px-4 rounded-card text-center">
+        <div className="empty-box lg-glass-card flex flex-col items-center justify-center gap-2 py-6 px-4 rounded-card text-center">
           <p className="empty-hint m-0 text-xs text-ink-2">
             {query.trim()
               ? '无匹配端口'
@@ -322,13 +318,9 @@ export function PortSentinel({ onSummary }: PortSentinelProps) {
                 : '未检测到监听端口'}
           </p>
           {devOnly && !query.trim() && entries.length ? (
-            <button
-              type="button"
-              className="link-btn text-xs font-medium text-ink hover:underline"
-              onClick={() => setDevOnly(false)}
-            >
+            <UiButton variant="secondary" size="sm" onClick={() => setDevOnly(false)}>
               查看全部端口
-            </button>
+            </UiButton>
           ) : null}
         </div>
       ) : (
@@ -347,7 +339,7 @@ export function PortSentinel({ onSummary }: PortSentinelProps) {
             return (
             <li
               key={`${item.addr}-${item.port}-${item.pid}`}
-              className={`port-row lg-glass-card group flex items-center justify-between gap-2 px-2.5 h-[36px] rounded-tile transition-colors hover:bg-[var(--glass-chip-hover-bg)]${
+              className={`port-row lg-glass-card group flex items-center justify-between gap-2 px-3 h-[36px] rounded-control transition-colors hover:bg-[var(--glass-chip-hover-bg)]${
                 item.isDevLikely ? ' is-dev' : ''
               }${item.protected ? ' is-protected opacity-80' : ''}`}
             >
@@ -365,7 +357,7 @@ ${item.commandLine}` : `${item.processName} (${address})`}
                   aria-hidden="true"
                 />
                 <span
-                  className="port-badge tnum flex-none inline-flex items-center justify-center min-w-[52px] h-5 px-1.5 rounded-[5px] font-mono text-[11px] font-semibold tabular-nums"
+                  className="port-badge tnum flex-none inline-flex items-center justify-center min-w-[52px] h-5 px-1.5 rounded-badge font-mono text-[11px] font-semibold tabular-nums"
                   style={{
                     color: badgeTint.color,
                     background: badgeTint.bg,
@@ -382,14 +374,14 @@ ${item.commandLine}` : `${item.processName} (${address})`}
                 </span>
                 {item.protected ? (
                   <span
-                    className="prot-tag flex-none px-1.5 py-px rounded bg-[var(--glass-chip-bg)] text-ink-3 text-[10px] font-medium"
+                    className="prot-tag flex-none px-1.5 py-px rounded-badge bg-[var(--glass-chip-bg)] text-ink-3 text-[10px] font-medium"
                     title="受保护"
                   >
                     系统
                   </span>
                 ) : item.requiresElevation ? (
                   <span
-                    className="prot-tag is-admin flex-none px-1.5 py-px rounded bg-warning-weak text-warning text-[10px] font-medium"
+                    className="prot-tag is-admin flex-none px-1.5 py-px rounded-badge bg-warning-weak text-warning text-[10px] font-medium"
                     title="需管理员授权"
                   >
                     授权
@@ -400,49 +392,51 @@ ${item.commandLine}` : `${item.processName} (${address})`}
               <div className="port-ops flex-none inline-flex items-center gap-1">
                 {confirmKillPid === item.pid ? (
                   <>
-                    <button
-                      type="button"
-                      className="op-confirm-danger h-6 px-2 rounded-chip bg-[var(--danger-solid)] text-[var(--danger-solid-text)] text-xs font-semibold transition-[opacity,transform] duration-[var(--dur-fast)] ease-[var(--ease-out)] hover:opacity-90 active:enabled:scale-[0.97] disabled:opacity-45"
+                    <UiButton
+                      variant="danger"
+                      size="sm"
                       disabled={killingPid === item.pid}
                       onClick={() => void confirmKill(item)}
                     >
                       确认结束
-                    </button>
-                    <button
-                      type="button"
-                      className="op-confirm-cancel lg-glass-chip h-6 px-2 rounded-chip text-ink-2 text-xs font-medium transition-[background-color,color,transform] duration-[var(--dur-fast)] ease-[var(--ease-out)] hover:text-ink active:enabled:scale-[0.97]"
+                    </UiButton>
+                    <UiButton
+                      variant="secondary"
+                      size="sm"
                       onClick={() => setConfirmKillPid(null)}
                     >
                       取消
-                    </button>
+                    </UiButton>
                   </>
                 ) : (
                   <>
-                    <button
-                      type="button"
-                      className="op-icon inline-flex items-center justify-center w-6 h-6 rounded-chip text-ink-2 transition-[background-color,color,transform] duration-[var(--dur-fast)] ease-[var(--ease-out)] hover:bg-[var(--hover)] hover:text-ink active:enabled:scale-[0.97]"
+                    <UiButton
+                      variant="ghost"
+                      size="sm"
+                      iconOnly
                       title={`在浏览器打开 http://127.0.0.1:${item.port}`}
                       aria-label={`浏览器打开端口 ${item.port}`}
                       onClick={() => void openInBrowser(item.port)}
                     >
                       <Icon name="external" size={12} />
-                    </button>
-                    <button
-                      type="button"
-                      className={`op-icon inline-flex items-center justify-center w-6 h-6 rounded-chip transition-[background-color,color,transform] duration-[var(--dur-fast)] ease-[var(--ease-out)] active:enabled:scale-[0.97] ${
-                        copiedPort === item.port
-                          ? 'is-ok bg-success-weak text-success'
-                          : 'text-ink-2 hover:bg-[var(--hover)] hover:text-ink'
-                      }`}
+                    </UiButton>
+                    <UiButton
+                      variant="ghost"
+                      size="sm"
+                      iconOnly
+                      active={copiedPort === item.port}
+                      className={copiedPort === item.port ? '!text-success' : ''}
                       title={`复制 http://127.0.0.1:${item.port}`}
                       aria-label={`复制端口 ${item.port} 地址`}
                       onClick={() => void copyPortUrl(item.port)}
                     >
                       <Icon name={copiedPort === item.port ? 'check' : 'copy'} size={12} />
-                    </button>
-                    <button
-                      type="button"
-                      className="op-icon op-kill inline-flex items-center justify-center w-6 h-6 rounded-chip text-ink-2 transition-[background-color,color,transform] duration-[var(--dur-fast)] ease-[var(--ease-out)] hover:bg-danger-weak hover:text-danger active:enabled:scale-[0.97] disabled:opacity-40 disabled:pointer-events-none"
+                    </UiButton>
+                    <UiButton
+                      variant="ghost"
+                      size="sm"
+                      iconOnly
+                      className="hover:!bg-danger-weak hover:!text-danger"
                       disabled={item.protected || killingPid === item.pid}
                       title={
                         item.protected
@@ -457,7 +451,7 @@ ${item.commandLine}` : `${item.processName} (${address})`}
                       onClick={() => requestKill(item)}
                     >
                       <Icon name="stop" size={12} />
-                    </button>
+                    </UiButton>
                   </>
                 )}
               </div>
