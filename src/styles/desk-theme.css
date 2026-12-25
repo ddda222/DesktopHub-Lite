@@ -2,20 +2,14 @@
 :root:is([data-theme='dark'], [data-theme='custom']),
 :root:is([data-theme='dark'], [data-theme='custom']) :is(.island-hit-area, .pop-root) {
   color-scheme: dark;
-  --r-bar: 17px;
-  --r-pop: 20px;
-  --r-card: 12px;
-  --r-tile: 10px;
-  --r-chip: 10px;
   --volume-fill: var(--accent);
   --volume-progress: var(--accent);
   --content-gutter: 16px;
-  --desk-expanded-radius: 20px;
   font-family: var(--font-sans, 'Noto Sans SC', 'MiSans', 'Segoe UI Variable Text', 'Microsoft YaHei UI', system-ui, sans-serif);
   letter-spacing: var(--tracking, 0);
 }
 :root:is([data-theme='dark'], [data-theme='custom']) .island-hit-area .island.expanded:has(.toolbar.is-compact-nav) { --content-gutter: 14px; }
-:root:is([data-theme='dark'], [data-theme='custom']) .island-hit-area .island.expanded.shape-floating { border-radius: var(--desk-expanded-radius, 20px); }
+:root:is([data-theme='dark'], [data-theme='custom']) .island-hit-area .island.expanded.shape-floating { border-radius: var(--desk-expanded-radius, var(--r-shell)); }
 :root:is([data-theme='dark'], [data-theme='custom']) .island-hit-area.desktop.expanded { --glass-backdrop: none; --island-drop-shadow: var(--glass-outer-shadow); }
 /* 极简石墨透明独立弹层与设置窗口外框：清晰 1px 哑光银灰描边叠加顶部微高光 */
 :root:is([data-theme='dark'], [data-theme='custom']) .pop-shell > .liquid-surface,

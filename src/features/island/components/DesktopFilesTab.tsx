@@ -7,9 +7,10 @@ import {
   useRef,
   useState
 } from 'react'
-import type { ButtonHTMLAttributes, KeyboardEvent as ReactKeyboardEvent } from 'react'
+import type { KeyboardEvent as ReactKeyboardEvent } from 'react'
 import Icon from '@/components/Icon'
 import { PagedStrip, usePagedItems } from '@/components/PagedStrip'
+import UiButton from '@/components/UiButton'
 import { GlassLens, GlassSearch, LiquidSurface } from '@/components/liquid-glass'
 import type { IconName } from '@/components/icon-data'
 import { detectPreviewCategory, formatFileSize } from '@/features/files/filePreviewFormat'
@@ -21,7 +22,6 @@ import {
   type DesktopFilesViewMode
 } from '@/features/island/desktopFileUtils'
 import { invokeHost } from '@/lib/desktop/desktop'
-import { useGsapPress } from '@/lib/gsapMotion'
 import type { GsapPose } from '@/lib/motionPresets'
 import { matchTextQuery } from '@/lib/pinyinMatch'
 import '../styles/island-subcomponents.css'
@@ -45,15 +45,6 @@ export interface DesktopFilesTabProps {
 
 export interface DesktopFilesTabHandle {
   refresh: () => Promise<void>
-}
-
-interface PressButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
-  pressPose?: GsapPose
-}
-
-function PressButton({ pressPose, ...rest }: PressButtonProps) {
-  const ref = useGsapPress<HTMLButtonElement>(pressPose)
-  return <button ref={ref} {...rest} />
 }
 
 function readSavedViewMode(): DesktopFilesViewMode {
@@ -127,7 +118,7 @@ function formatRelativeTime(ms: number): string {
  *   系统默认程序打开、资源管理器定位与同源 Quick Look 预览。
  */
 const DesktopFilesTab = forwardRef<DesktopFilesTabHandle, DesktopFilesTabProps>(
-  function DesktopFilesTab({ actionTapPose, reducedMotion = false }, ref) {
+  function DesktopFilesTab({ actionTapPose: _actionTapPose, reducedMotion = false }, ref) {
     const [files, setFiles] = useState<DesktopFileItem[]>([])
     const [loading, setLoading] = useState(false)
     const [loadError, setLoadError] = useState('')
@@ -321,7 +312,7 @@ const DesktopFilesTab = forwardRef<DesktopFilesTabHandle, DesktopFilesTabProps>(
           </div>
         )}
 
-        <div className="df-toolbar flex items-center gap-1.5">
+        <div className="df-toolbar dhl-page-toolbar flex items-center gap-2">
           <GlassSearch
             className="df-search-box min-w-0 flex-1"
             value={searchQuery}
@@ -335,18 +326,17 @@ const DesktopFilesTab = forwardRef<DesktopFilesTabHandle, DesktopFilesTabProps>(
             {countText}
           </span>
 
-          <div ref={viewSegRef} className="df-view-toggle lg-glass-trough relative inline-flex items-center gap-0.5 rounded-tile p-0.5" role="group" aria-label="桌面文件视图切换">
-            {!reducedMotion && (
-              <GlassLens
-                containerRef={viewSegRef}
-                activeKey={viewMode}
-                activeSelector=".df-view-btn.is-active"
-                radius="var(--r-chip, 10px)"
-              />
-            )}
+          <div ref={viewSegRef} className="df-view-toggle seg dhl-seg dhl-seg-md has-thumb relative" role="group" aria-label="桌面文件视图切换">
+            <GlassLens
+              containerRef={viewSegRef}
+              activeKey={viewMode}
+              activeSelector=".df-view-btn.is-on"
+              radius="var(--r-inner, 6px)"
+              disabled={reducedMotion}
+            />
             <button
               type="button"
-              className={`df-view-btn relative z-[1] inline-flex h-[22px] flex-none items-center justify-center whitespace-nowrap rounded-chip px-2 text-[11px] font-medium leading-none transition-[background-color,color,transform] duration-[var(--dur-fast)] ease-[var(--ease-out)] active:scale-[0.97] ${viewMode === 'list' ? (reducedMotion ? 'is-active lg-glass-selected text-ink font-semibold' : 'is-active text-ink font-semibold') : 'text-ink-2 hover:bg-[var(--hover)] hover:text-ink'}`}
+              className={`df-view-btn seg-item${viewMode === 'list' ? ' is-on is-active' : ''}`}
               aria-pressed={viewMode === 'list'}
               onClick={() => setViewMode('list')}
             >
@@ -354,7 +344,7 @@ const DesktopFilesTab = forwardRef<DesktopFilesTabHandle, DesktopFilesTabProps>(
             </button>
             <button
               type="button"
-              className={`df-view-btn relative z-[1] inline-flex h-[22px] flex-none items-center justify-center whitespace-nowrap rounded-chip px-2 text-[11px] font-medium leading-none transition-[background-color,color,transform] duration-[var(--dur-fast)] ease-[var(--ease-out)] active:scale-[0.97] ${viewMode === 'grid' ? (reducedMotion ? 'is-active lg-glass-selected text-ink font-semibold' : 'is-active text-ink font-semibold') : 'text-ink-2 hover:bg-[var(--hover)] hover:text-ink'}`}
+              className={`df-view-btn seg-item${viewMode === 'grid' ? ' is-on is-active' : ''}`}
               aria-pressed={viewMode === 'grid'}
               onClick={() => setViewMode('grid')}
             >
@@ -362,17 +352,18 @@ const DesktopFilesTab = forwardRef<DesktopFilesTabHandle, DesktopFilesTabProps>(
             </button>
           </div>
 
-          <PressButton
-            pressPose={actionTapPose}
-            type="button"
-            className={`df-refresh-btn lg-glass-chip inline-flex h-[28px] w-[28px] flex-none items-center justify-center rounded-tile text-ink-2 transition-colors hover:text-ink${loading && !reducedMotion ? ' is-loading' : ''}`}
+          <UiButton
+            variant="secondary"
+            size="md"
+            iconOnly
+            className={`df-refresh-btn${loading && !reducedMotion ? ' is-loading' : ''}`}
             disabled={loading}
             title="刷新桌面文件"
             aria-label="刷新桌面文件"
             onClick={() => void loadDesktopFiles()}
           >
-            <Icon name="refresh" size={13} />
-          </PressButton>
+            <Icon name="refresh" size={14} />
+          </UiButton>
         </div>
 
         {loading && !files.length ? (
@@ -389,14 +380,15 @@ const DesktopFilesTab = forwardRef<DesktopFilesTabHandle, DesktopFilesTabProps>(
             </span>
             <strong className="empty-guide-title">读取桌面文件失败</strong>
             <p className="empty-guide-desc">{loadError}</p>
-            <button
-              type="button"
+            <UiButton
+              variant="primary"
+              size="md"
               className="empty-guide-cta"
+              leadingIcon={<Icon name="refresh" size={13} />}
               onClick={() => void loadDesktopFiles()}
             >
-              <Icon name="refresh" size={13} />
               <span>重新加载</span>
-            </button>
+            </UiButton>
           </div>
         ) : !filteredFiles.length ? (
           <LiquidSurface flat variant="card" className="empty-guide-card df-empty flex flex-col items-center justify-center gap-2 rounded-card px-4 py-8 text-center" role="status">
@@ -407,15 +399,15 @@ const DesktopFilesTab = forwardRef<DesktopFilesTabHandle, DesktopFilesTabProps>(
               {searchQuery ? '未找到匹配的桌面文件' : '桌面暂无临时文件'}
             </strong>
             {searchQuery && (
-              <PressButton
-                pressPose={actionTapPose}
-                type="button"
+              <UiButton
+                variant="primary"
+                size="md"
                 className="empty-guide-cta"
+                leadingIcon={<Icon name="close" size={13} />}
                 onClick={() => setSearchQuery('')}
               >
-                <Icon name="close" size={13} />
                 <span>清空搜索</span>
-              </PressButton>
+              </UiButton>
             )}
           </LiquidSurface>
         ) : (
@@ -434,7 +426,7 @@ const DesktopFilesTab = forwardRef<DesktopFilesTabHandle, DesktopFilesTabProps>(
                   return (
                     <li
                       key={item.path}
-                      className={`df-item lg-glass-card is-grid-card group relative flex h-[68px] cursor-pointer flex-col justify-between rounded-tile px-2.5 py-2 text-ink transition-colors${item.isDir ? ' is-dir' : ''}${htmlFile ? ' is-html' : ''}`}
+                      className={`df-item lg-glass-card is-grid-card group relative flex h-[72px] cursor-pointer flex-col justify-between rounded-card px-3 py-2 text-ink transition-colors${item.isDir ? ' is-dir' : ''}${htmlFile ? ' is-html' : ''}`}
                       tabIndex={0}
                       role="button"
                       aria-label={
@@ -456,7 +448,7 @@ const DesktopFilesTab = forwardRef<DesktopFilesTabHandle, DesktopFilesTabProps>(
                     >
                       <div className="flex min-w-0 items-center gap-2">
                         <span
-                          className={`df-item-badge kind-${item.previewKind}${htmlFile ? ' kind-html' : ''} inline-flex h-8 w-8 flex-none flex-col items-center justify-center gap-0.5 rounded-chip border`}
+                          className={`df-item-badge kind-${item.previewKind}${htmlFile ? ' kind-html' : ''} inline-flex h-8 w-8 flex-none flex-col items-center justify-center gap-0.5 rounded-inner border`}
                           style={tint}
                         >
                           <Icon name={iconForItem(item)} size={13} />
@@ -472,51 +464,55 @@ const DesktopFilesTab = forwardRef<DesktopFilesTabHandle, DesktopFilesTabProps>(
                           <span aria-hidden="true">·</span>
                           <span>{formatFileSize(item.size, item.isDir)}</span>
                         </span>
-                        <div className="df-item-actions flex flex-none items-center gap-0.5 opacity-60 transition-opacity group-hover:opacity-100 group-focus-within:opacity-100" onClick={(e) => e.stopPropagation()}>
+                        <div className="df-item-actions flex flex-none items-center gap-1 opacity-65 transition-opacity group-hover:opacity-100 group-focus-within:opacity-100" onClick={(e) => e.stopPropagation()}>
                           {htmlFile && (
-                            <PressButton
-                              pressPose={actionTapPose}
-                              type="button"
-                              className="df-row-btn df-browser-btn inline-flex h-5 w-5 items-center justify-center rounded-chip text-ink-2 transition-colors hover:bg-[var(--hover)] hover:text-ink"
+                            <UiButton
+                              variant="ghost"
+                              size="sm"
+                              iconOnly
+                              className="df-row-btn df-browser-btn"
                               title="用默认浏览器打开"
                               aria-label="用默认浏览器打开"
                               onClick={() => void openHtmlInBrowser(item)}
                             >
                               <Icon name="globe" size={12} />
-                            </PressButton>
+                            </UiButton>
                           )}
                           {!item.isDir && (
-                            <PressButton
-                              pressPose={actionTapPose}
-                              type="button"
-                              className="df-row-btn inline-flex h-5 w-5 items-center justify-center rounded-chip text-ink-2 transition-colors hover:bg-[var(--hover)] hover:text-ink"
+                            <UiButton
+                              variant="ghost"
+                              size="sm"
+                              iconOnly
+                              className="df-row-btn"
                               title="快速预览（与文件中转同源）"
                               aria-label="快速预览文件"
                               onClick={() => void openPreview(item)}
                             >
                               <Icon name="eye" size={12} />
-                            </PressButton>
+                            </UiButton>
                           )}
-                          <PressButton
-                            pressPose={actionTapPose}
-                            type="button"
-                            className="df-row-btn inline-flex h-5 w-5 items-center justify-center rounded-chip text-ink-2 transition-colors hover:bg-[var(--hover)] hover:text-ink"
+                          <UiButton
+                            variant="ghost"
+                            size="sm"
+                            iconOnly
+                            className="df-row-btn"
                             title={item.isDir ? '在资源管理器中打开文件夹' : '用系统默认程序打开'}
                             aria-label={item.isDir ? '打开文件夹' : '用系统默认程序打开'}
                             onClick={() => void openWithSystem(item)}
                           >
                             <Icon name="external" size={12} />
-                          </PressButton>
-                          <PressButton
-                            pressPose={actionTapPose}
-                            type="button"
-                            className="df-row-btn inline-flex h-5 w-5 items-center justify-center rounded-chip text-ink-2 transition-colors hover:bg-[var(--hover)] hover:text-ink"
+                          </UiButton>
+                          <UiButton
+                            variant="ghost"
+                            size="sm"
+                            iconOnly
+                            className="df-row-btn"
                             title="定位所在文件夹"
                             aria-label="定位所在文件夹"
                             onClick={() => void revealInExplorer(item)}
                           >
                             <Icon name="folder" size={12} />
-                          </PressButton>
+                          </UiButton>
                         </div>
                       </div>
                     </li>
@@ -536,7 +532,7 @@ const DesktopFilesTab = forwardRef<DesktopFilesTabHandle, DesktopFilesTabProps>(
                     return (
                       <li
                         key={item.path}
-                        className={`df-item group relative flex h-[40px] cursor-pointer items-center gap-2 rounded-tile border px-2 py-1 text-ink transition-colors${isSelected ? ' border-[var(--glass-selected-border)] bg-[var(--glass-selected-bg)] shadow-[var(--glass-selected-shadow)]' : ' border-[var(--glass-surface-border)] bg-[var(--glass-surface-bg)] shadow-[var(--glass-surface-shadow)] hover:bg-[var(--hover)]'}${item.isDir ? ' is-dir' : ''}${htmlFile ? ' is-html' : ''}`}
+                        className={`df-item group relative flex h-[40px] cursor-pointer items-center gap-2 rounded-control border px-3 py-1 text-ink transition-colors${isSelected ? ' border-[var(--glass-selected-border)] bg-[var(--glass-selected-bg)] shadow-[var(--glass-selected-shadow)]' : ' border-[var(--glass-surface-border)] bg-[var(--glass-surface-bg)] shadow-[var(--glass-surface-shadow)] hover:bg-[var(--hover)]'}${item.isDir ? ' is-dir' : ''}${htmlFile ? ' is-html' : ''}`}
                         tabIndex={0}
                         role="button"
                         aria-selected={isSelected}
@@ -565,7 +561,7 @@ const DesktopFilesTab = forwardRef<DesktopFilesTabHandle, DesktopFilesTabProps>(
                         }}
                       >
                         <span
-                          className={`df-item-badge kind-${item.previewKind}${htmlFile ? ' kind-html' : ''} inline-flex h-7 w-7 flex-none flex-col items-center justify-center rounded-chip border`}
+                          className={`df-item-badge kind-${item.previewKind}${htmlFile ? ' kind-html' : ''} inline-flex h-7 w-7 flex-none flex-col items-center justify-center rounded-inner border`}
                           style={tint}
                         >
                           <Icon name={iconForItem(item)} size={12} />
@@ -594,7 +590,7 @@ const DesktopFilesTab = forwardRef<DesktopFilesTabHandle, DesktopFilesTabProps>(
                   >
                     <div className="flex flex-col items-center gap-2 pt-1 text-center">
                       <span
-                        className="inline-flex h-12 w-12 flex-col items-center justify-center gap-0.5 rounded-[12px] border"
+                        className="inline-flex h-12 w-12 flex-col items-center justify-center gap-0.5 rounded-control border"
                         style={badgeTintStyle(selectedItem)}
                       >
                         <Icon name={iconForItem(selectedItem)} size={20} />
@@ -614,7 +610,7 @@ const DesktopFilesTab = forwardRef<DesktopFilesTabHandle, DesktopFilesTabProps>(
                         </p>
                       </div>
                       <div
-                        className="w-full truncate rounded-chip border border-[var(--line)] bg-[var(--well-bg)] px-2 py-1 font-mono text-[10px] text-ink-3"
+                        className="w-full truncate rounded-control border border-[var(--line)] bg-[var(--well-bg)] px-2 py-1 font-mono text-[10px] text-ink-3"
                         title={selectedItem.path}
                       >
                         ~/Desktop/{selectedItem.name}
@@ -622,48 +618,48 @@ const DesktopFilesTab = forwardRef<DesktopFilesTabHandle, DesktopFilesTabProps>(
                     </div>
 
                     <div className="flex flex-col gap-1.5">
-                      <PressButton
-                        pressPose={actionTapPose}
-                        type="button"
-                        className="inline-flex h-7 w-full items-center justify-center gap-1.5 rounded-chip border border-transparent bg-accent text-accent-text text-[12px] font-semibold transition-colors hover:bg-accent-hover"
+                      <UiButton
+                        variant="primary"
+                        size="md"
+                        className="w-full"
+                        leadingIcon={<Icon name={selectedItem.isDir ? 'folder' : 'eye'} size={13} />}
                         onClick={() => void (selectedItem.isDir ? openWithSystem(selectedItem) : openPreview(selectedItem))}
                       >
-                        <Icon name={selectedItem.isDir ? 'folder' : 'eye'} size={13} />
                         <span>{selectedItem.isDir ? '打开文件夹' : '快速预览'}</span>
-                      </PressButton>
+                      </UiButton>
                       <div className="flex items-center gap-1.5">
                         {isHtmlDesktopFile(selectedItem) && (
-                          <PressButton
-                            pressPose={actionTapPose}
-                            type="button"
-                            className="lg-glass-chip inline-flex h-[26px] flex-1 items-center justify-center gap-1 rounded-chip text-[11px] font-medium text-ink-2 transition-colors hover:text-ink"
+                          <UiButton
+                            variant="secondary"
+                            size="sm"
+                            className="flex-1"
                             title="用默认浏览器打开"
+                            leadingIcon={<Icon name="globe" size={12} />}
                             onClick={() => void openHtmlInBrowser(selectedItem)}
                           >
-                            <Icon name="globe" size={12} />
                             <span>浏览器</span>
-                          </PressButton>
+                          </UiButton>
                         )}
-                        <PressButton
-                          pressPose={actionTapPose}
-                          type="button"
-                          className="lg-glass-chip inline-flex h-[26px] flex-1 items-center justify-center gap-1 rounded-chip text-[11px] font-medium text-ink-2 transition-colors hover:text-ink"
+                        <UiButton
+                          variant="secondary"
+                          size="sm"
+                          className="flex-1"
                           title={selectedItem.isDir ? '在资源管理器中打开文件夹' : '用系统默认程序打开'}
+                          leadingIcon={<Icon name="external" size={12} />}
                           onClick={() => void openWithSystem(selectedItem)}
                         >
-                          <Icon name="external" size={12} />
                           <span>打开</span>
-                        </PressButton>
-                        <PressButton
-                          pressPose={actionTapPose}
-                          type="button"
-                          className="lg-glass-chip inline-flex h-[26px] flex-1 items-center justify-center gap-1 rounded-chip text-[11px] font-medium text-ink-2 transition-colors hover:text-ink"
+                        </UiButton>
+                        <UiButton
+                          variant="secondary"
+                          size="sm"
+                          className="flex-1"
                           title="定位所在文件夹"
+                          leadingIcon={<Icon name="folder" size={12} />}
                           onClick={() => void revealInExplorer(selectedItem)}
                         >
-                          <Icon name="folder" size={12} />
                           <span>定位</span>
-                        </PressButton>
+                        </UiButton>
                       </div>
                     </div>
                   </aside>

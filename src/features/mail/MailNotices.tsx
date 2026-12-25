@@ -1,9 +1,10 @@
-import { useEffect, useRef, useState, type ButtonHTMLAttributes } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import GsapPresence from '@/components/GsapPresence'
 import Icon from '@/components/Icon'
+import UiButton from '@/components/UiButton'
 import { LiquidSurface } from '@/components/liquid-glass'
-import { attachGsapPress, gsap } from '@/lib/gsapMotion'
-import { INSTANT_TRANSITION, type GsapPose } from '@/lib/motionPresets'
+import { gsap } from '@/lib/gsapMotion'
+import { INSTANT_TRANSITION } from '@/lib/motionPresets'
 import { invokeHost } from '@/lib/desktop/desktop'
 import { useActiveMotionPreset, useHubStore } from '@/store'
 import { type MailNotice } from './mail'
@@ -17,24 +18,6 @@ const CHECK_D = 'M5 13 L10 18 L20 7'
 export interface MailNoticesProps {
   notices: MailNotice[]
   onError?: (message: string) => void
-}
-
-interface MailPressButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
-  pressPose?: GsapPose
-}
-
-function MailPressButton({ pressPose, children, ...rest }: MailPressButtonProps) {
-  const ref = useRef<HTMLButtonElement | null>(null)
-  useEffect(() => {
-    const el = ref.current
-    if (!el || !pressPose) return
-    return attachGsapPress(el, pressPose)
-  }, [pressPose])
-  return (
-    <button ref={ref} {...rest}>
-      {children}
-    </button>
-  )
 }
 
 export function MailNotices({ notices, onError }: MailNoticesProps) {
@@ -90,13 +73,11 @@ export function MailNotices({ notices, onError }: MailNoticesProps) {
     }
   }
 
-  const buttonTap = busy || reducedMotion ? undefined : motionPreset.buttonTap
-
   return (
     <section className="mail-panel min-w-0 text-ink" aria-label="最近邮件" aria-busy={busy}>
-      <LiquidSurface flat variant="card" className="mail-heading flex items-center justify-between gap-2 rounded-tile px-2.5 py-1.5 mb-1.5">
+      <LiquidSurface flat variant="card" className="mail-heading flex items-center justify-between gap-2 rounded-card px-3 py-2 mb-1.5">
         <h2 className="m-0 text-[13px] font-semibold">最近邮件</h2>
-        <span className="lg-glass-chip rounded-full px-2 py-0.5 text-[11px] text-ink-2 tabular-nums">{notices.length} 封</span>
+        <span className="lg-glass-chip rounded-pill px-2 py-0.5 text-[11px] text-ink-2 tabular-nums">{notices.length} 封</span>
       </LiquidSurface>
       <div ref={listRef} className="mail-list scroll-y max-h-[340px] overflow-y-auto pr-1 pb-1">
         {notices.length === 0 ? (
@@ -121,7 +102,7 @@ export function MailNotices({ notices, onError }: MailNoticesProps) {
               <article
                 key={item.id}
                 tabIndex={0}
-                className="mail-item lg-glass-card grid min-w-0 cursor-pointer gap-1 rounded-tile px-2.5 py-2 [overflow-wrap:anywhere]"
+                className="mail-item lg-glass-card grid min-w-0 cursor-pointer gap-1 rounded-card px-3 py-2 [overflow-wrap:anywhere]"
                 onClick={() =>
                   void invokeHost('open_external_url', { url: resolveMailWebUrl(item) }).catch((error) =>
                     onError?.(String(error))
@@ -145,12 +126,13 @@ export function MailNotices({ notices, onError }: MailNoticesProps) {
                     <Icon name="external" size={11} className="flex-none text-ink-3 opacity-65" />
                   </div>
                   <div className="mail-row-right inline-flex items-center gap-1 flex-none">
-                    <span className="mail-provider-tag lg-glass-chip font-mono font-medium text-[10px] text-ink-2 px-1.5 py-px rounded-chip whitespace-nowrap max-w-[140px] truncate">
+                    <span className="mail-provider-tag lg-glass-chip font-mono font-medium text-[10px] text-ink-2 px-1.5 py-px rounded-pill whitespace-nowrap max-w-[140px] truncate">
                       {badge.accountLabel}
                     </span>
-                    <button
-                      className="dismiss inline-flex items-center justify-center flex-none min-h-7 min-w-7 px-1.5 text-[11px] text-ink-2 bg-transparent border border-transparent rounded-chip transition-[background-color,border-color,color] duration-[var(--dur-fast)] hover:enabled:bg-[var(--hover)] hover:enabled:border-line-strong hover:enabled:text-ink disabled:opacity-50 disabled:cursor-wait disabled:pointer-events-none"
-                      type="button"
+                    <UiButton
+                      variant="ghost"
+                      size="sm"
+                      className="dismiss"
                       disabled={busy}
                       aria-label={`移除提醒：${item.subject || '无主题邮件'}`}
                       onClick={(e) => {
@@ -159,28 +141,25 @@ export function MailNotices({ notices, onError }: MailNoticesProps) {
                       }}
                     >
                       移除
-                    </button>
+                    </UiButton>
                   </div>
                 </header>
                 <p className="mail-meta m-0 line-clamp-2 text-sm leading-[1.45] text-ink-2">
                   <span>{item.sender || '未知发件人'}</span>
                 </p>
                 {item.code && (
-                  <MailPressButton
-                    pressPose={buttonTap}
-                    className={`code justify-self-start inline-flex items-center justify-center gap-2 min-h-8 px-2 py-1 text-sm font-medium rounded-chip border transition-[background-color,border-color,color] duration-[var(--dur-fast)] disabled:opacity-50 disabled:cursor-wait disabled:pointer-events-none ${
-                      codeCopied
-                        ? 'copied lg-glass-selected text-ink'
-                        : 'lg-glass-chip text-ink-2 hover:enabled:bg-[var(--hover)] hover:enabled:border-line-strong hover:enabled:text-ink'
-                    }`}
-                    type="button"
+                  <UiButton
+                    variant="secondary"
+                    size="md"
+                    active={codeCopied}
+                    className={`code justify-self-start ${codeCopied ? 'copied' : ''}`}
                     disabled={busy}
                     onClick={(e) => {
                       e.stopPropagation()
                       void act(item.id, 'copy-code')
                     }}
                   >
-                    <strong className="font-mono text-[15px] leading-[1.2] font-semibold tracking-[0.08em] tabular-nums">
+                    <strong className="font-mono text-[14px] leading-[1.2] font-semibold tracking-[0.08em] tabular-nums">
                       {item.code}
                     </strong>
                     <svg
@@ -196,8 +175,8 @@ export function MailNotices({ notices, onError }: MailNoticesProps) {
                     >
                       <path data-code-glyph={item.id} d={COPY_D} />
                     </svg>
-                    {codeCopied ? '已复制' : '复制验证码'}
-                  </MailPressButton>
+                    <span>{codeCopied ? '已复制' : '复制验证码'}</span>
+                  </UiButton>
                 )}
               </article>
             )

@@ -750,7 +750,7 @@ export const THEME_PARAM_REGISTRY: { [K in keyof ThemeCustomVars]: ThemeParamMet
     unit: 'px',
     range: [8, 28],
     step: 1,
-    cssVars: ['--r-pop', '--glass-radius-panel', '--desk-expanded-radius', '--custom-r-pop'],
+    cssVars: ['--r-shell', '--r-pop', '--glass-radius-panel', '--desk-expanded-radius', '--custom-r-pop'],
     usedIn: '展开态悬浮灵动岛外框、设置窗口、弹出窗口、右键菜单、溢出菜单及独立翻译/便签/预览窗口外框圆角',
   },
   radiusBar: {
@@ -772,7 +772,7 @@ export const THEME_PARAM_REGISTRY: { [K in keyof ThemeCustomVars]: ThemeParamMet
     unit: 'px',
     range: [4, 20],
     step: 1,
-    cssVars: ['--r-card', '--glass-radius-card', '--custom-r-card'],
+    cssVars: ['--r-card-base', '--r-card', '--r-menu', '--glass-radius-card', '--custom-r-card'],
     usedIn: '设置页分组列表盒、折叠面板、功能页卡片容器、空态引导卡、下拉浮层菜单与恢复预览框圆角',
   },
   radiusTile: {
@@ -794,7 +794,7 @@ export const THEME_PARAM_REGISTRY: { [K in keyof ThemeCustomVars]: ThemeParamMet
     unit: 'px',
     range: [2, 16],
     step: 1,
-    cssVars: ['--r-chip', '--glass-radius-chip', '--glass-radius-tag', '--custom-r-chip'],
+    cssVars: ['--r-control', '--custom-r-control', '--r-chip', '--r-inner', '--r-badge', '--r-pill', '--glass-radius-chip', '--glass-radius-tag', '--custom-r-chip'],
     usedIn: '工具栏图标按钮、下拉触发器、次级标签、轻提示条、色值输入框及 GlassLens 默认胶囊透镜圆角',
   },
 
@@ -986,7 +986,7 @@ export const THEME_PARAM_REGISTRY: { [K in keyof ThemeCustomVars]: ThemeParamMet
     unit: '%',
     range: [90, 100],
     step: 1,
-    cssVars: ['--btn-press-transform'],
+    cssVars: ['--btn-press-scale', '--btn-press-transform'],
     usedIn: '全站常用按钮、芯片与操作条目按下时的缩放手感（100% 表示关闭缩放）',
   },
 
@@ -1210,11 +1210,11 @@ export const DEFAULT_THEME_CUSTOM_VARS: ThemeCustomVars = {
   dangerColor: '#f87171',
   volumeFillColor: '#d4d4d8',
 
-  radiusPop: 20,
+  radiusPop: 18,
   radiusBar: 17,
   radiusCard: 12,
-  radiusTile: 10,
-  radiusChip: 10,
+  radiusTile: 8,
+  radiusChip: 8,
 
   capsuleTrackColor: '#ffffff',
   capsuleTrackOpacity: 14,
@@ -1297,11 +1297,11 @@ export const THEME_BASE_TEMPLATES: Record<
       dangerColor: '#f87171',
       volumeFillColor: '#38bdf8',
 
-      radiusPop: 20,
+      radiusPop: 18,
       radiusBar: 17,
       radiusCard: 12,
-      radiusTile: 10,
-      radiusChip: 10,
+      radiusTile: 8,
+      radiusChip: 8,
 
       capsuleTrackColor: '#cbd5e1',
       capsuleTrackOpacity: 16,
@@ -1365,11 +1365,11 @@ export const THEME_BASE_TEMPLATES: Record<
       dangerColor: '#f87171',
       volumeFillColor: '#d4d4d8',
 
-      radiusPop: 20,
+      radiusPop: 18,
       radiusBar: 17,
       radiusCard: 12,
-      radiusTile: 10,
-      radiusChip: 10,
+      radiusTile: 8,
+      radiusChip: 8,
 
       capsuleTrackColor: '#ffffff',
       capsuleTrackOpacity: 14,
@@ -1775,22 +1775,32 @@ export const CUSTOM_CSS_KEYS = [
   '--tint-coral',
   '--tint-coral-weak',
   '--tint-coral-border',
-  /* 圆角几何体系 */
+  /* 圆角几何体系（同心单一事实源） */
+  '--r-shell',
   '--r-pop',
+  '--r-sheet',
   '--glass-radius-panel',
   '--desk-expanded-radius',
   '--custom-r-pop',
   '--r-bar',
   '--custom-r-bar',
+  '--r-card-base',
   '--r-card',
+  '--r-menu',
   '--glass-radius-card',
   '--custom-r-card',
+  '--btn-radius-base',
+  '--r-control',
+  '--custom-r-control',
   '--r-tile',
   '--custom-r-tile',
   '--r-chip',
   '--glass-radius-chip',
-  '--glass-radius-tag',
   '--custom-r-chip',
+  '--r-inner',
+  '--glass-radius-tag',
+  '--r-badge',
+  '--r-pill',
   /* 收起态胶囊微件 */
   '--capsule-track',
   '--capsule-chip-bg',
@@ -1807,6 +1817,7 @@ export const CUSTOM_CSS_KEYS = [
   '--dur',
   '--seg-dur',
   '--panel-enter-dur',
+  '--btn-press-scale',
   '--btn-press-transform',
   /* Schema v3 全量扩展 CSS 变量 */
   ...V3_CUSTOM_CSS_KEYS,
@@ -2285,6 +2296,7 @@ export function applyThemeCustomVars(vars: ThemeCustomVars, v3Override?: ThemeCu
   } else {
     delete root.dataset.sheetActive
   }
+  const effectiveSheetInset = sheetActive ? elev.sheetInset : 6
   root.style.setProperty('--sheet-inset', `${elev.sheetInset}px`)
   root.style.setProperty(
     '--sheet-bg',
@@ -2292,7 +2304,8 @@ export function applyThemeCustomVars(vars: ThemeCustomVars, v3Override?: ThemeCu
       ? rgba(resolveZoneColor(elev.sheetColor, vars.cardColor), elev.sheetOpacity / 100)
       : 'transparent'
   )
-  root.style.setProperty('--sheet-radius', `${Math.max(4, vars.radiusPop - elev.sheetInset)}px`)
+  root.style.setProperty('--r-sheet', `max(6px, calc(var(--r-shell) - ${effectiveSheetInset}px))`)
+  root.style.setProperty('--sheet-radius', 'var(--r-sheet)')
 
   /* ---------- 4. 文字层级、字体栈与文字阴影 ---------- */
   const typo = v3.typography
@@ -2378,40 +2391,46 @@ export function applyThemeCustomVars(vars: ThemeCustomVars, v3Override?: ThemeCu
     root.style.setProperty(`--tint-${name}-border`, rgba(hex, 0.34))
   }
 
-  /* ---------- 6. 圆角几何体系 ---------- */
-  const rPop = `${vars.radiusPop}px`
+  /* ---------- 6. 同心圆角几何体系（写入基准变量，由 calc 自动推导派生圆角） ---------- */
+  const rShell = `${vars.radiusPop}px`
   const rBar = `${vars.radiusBar}px`
-  const rCard = `${vars.radiusCard}px`
-  const rTile = `${vars.radiusTile}px`
-  const rChip = `${vars.radiusChip}px`
-  const rTag = `${Math.max(2, Math.round(vars.radiusChip * 0.6))}px`
+  const rCardBase = `${vars.radiusCard}px`
+  const btnRadiusBase = v3.buttons.radius === 'auto' ? `${vars.radiusChip}px` : `${v3.buttons.radius}px`
 
-  root.style.setProperty('--r-pop', rPop)
-  root.style.setProperty('--glass-radius-panel', rPop)
-  root.style.setProperty('--desk-expanded-radius', rPop)
-  root.style.setProperty('--custom-r-pop', rPop)
+  root.style.setProperty('--r-shell', rShell)
+  root.style.setProperty('--r-pop', 'var(--r-shell)')
+  root.style.setProperty('--glass-radius-panel', 'var(--r-shell)')
+  root.style.setProperty('--desk-expanded-radius', 'var(--r-shell)')
+  root.style.setProperty('--custom-r-pop', 'var(--r-shell)')
 
   root.style.setProperty('--r-bar', rBar)
   root.style.setProperty('--custom-r-bar', rBar)
 
-  root.style.setProperty('--r-card', rCard)
-  root.style.setProperty('--glass-radius-card', rCard)
-  root.style.setProperty('--custom-r-card', rCard)
+  root.style.setProperty('--r-card-base', rCardBase)
+  root.style.setProperty('--r-card', 'min(var(--r-card-base, 12px), max(6px, calc(var(--r-shell) - 6px)))')
+  root.style.setProperty('--r-menu', 'var(--r-card)')
+  root.style.setProperty('--glass-radius-card', 'var(--r-card)')
+  root.style.setProperty('--custom-r-card', 'var(--r-card)')
 
-  root.style.setProperty('--r-tile', rTile)
-  root.style.setProperty('--custom-r-tile', rTile)
+  root.style.setProperty('--btn-radius-base', btnRadiusBase)
+  root.style.setProperty('--r-control', 'min(var(--btn-radius-base, 8px), max(4px, calc(var(--r-card) - 4px)))')
+  root.style.setProperty('--custom-r-control', 'var(--r-control)')
 
-  root.style.setProperty('--r-chip', rChip)
-  root.style.setProperty('--glass-radius-chip', rChip)
-  root.style.setProperty('--glass-radius-tag', rTag)
-  root.style.setProperty('--custom-r-chip', rChip)
+  root.style.setProperty('--r-tile', `min(${vars.radiusTile}px, max(4px, calc(var(--r-card) - 2px)))`)
+  root.style.setProperty('--custom-r-tile', 'var(--r-tile)')
+
+  root.style.setProperty('--r-chip', `min(${vars.radiusChip}px, max(4px, calc(var(--r-card) - 4px)))`)
+  root.style.setProperty('--glass-radius-chip', 'var(--r-chip)')
+  root.style.setProperty('--custom-r-chip', 'var(--r-chip)')
+
+  root.style.setProperty('--r-inner', 'max(4px, calc(var(--r-control) - 2px))')
+  root.style.setProperty('--glass-radius-tag', 'var(--r-inner)')
+  root.style.setProperty('--r-badge', '4px')
+  root.style.setProperty('--r-pill', '9999px')
 
   /* ---------- 6b. 按钮四类四态与独立阴影 ---------- */
   root.style.setProperty('--btn-bw', `${v3.buttons.borderWidth}px`)
-  root.style.setProperty(
-    '--btn-radius',
-    v3.buttons.radius === 'auto' ? rChip : `${v3.buttons.radius}px`
-  )
+  root.style.setProperty('--btn-radius', 'var(--r-control)')
   for (const kind of THEME_BUTTON_KINDS) {
     for (const state of THEME_BUTTON_STATES) {
       const spec = v3.buttons.kinds[kind][state]
@@ -2610,6 +2629,7 @@ export function applyThemeCustomVars(vars: ThemeCustomVars, v3Override?: ThemeCu
   root.style.setProperty('--dur', `${vars.durMs}ms`)
   root.style.setProperty('--seg-dur', `${vars.segDurMs}ms`)
   root.style.setProperty('--panel-enter-dur', `${vars.panelEnterDurMs}ms`)
+  root.style.setProperty('--btn-press-scale', (vars.btnPressScale / 100).toFixed(2))
   root.style.setProperty('--btn-press-transform', `scale(${(vars.btnPressScale / 100).toFixed(2)})`)
 }
 

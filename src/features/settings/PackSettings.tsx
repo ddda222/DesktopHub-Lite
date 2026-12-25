@@ -9,6 +9,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import MotionSaveButton from '@/components/MotionSaveButton'
 import MotionSwitch from '@/components/MotionSwitch'
 import ThemedSelect from '@/components/ThemedSelect'
+import UiButton from '@/components/UiButton'
 import SettingsDisclosure from './SettingsDisclosure'
 import { useGsapPulse } from '@/lib/gsapMotion'
 import { invokeHost, listenHost, pickApplicationTarget } from '@/lib/desktop/desktop'
@@ -282,14 +283,14 @@ export function PackSettings() {
                 <input
                   value={draft.project}
                   onChange={(e) => setDraft((prev) => ({ ...prev, project: e.target.value }))}
-                  className="control w-full min-w-0 min-h-[32px] py-1 px-2 border border-line-strong rounded-tile bg-[var(--glass-chip-bg)] text-ink text-base placeholder:text-ink-3 transition-[border-color,box-shadow,background] duration-[var(--dur-fast)] ease-[var(--ease)] hover:enabled:border-ink-3 focus-visible:border-accent focus-visible:bg-[var(--glass-chip-bg)] focus-visible:outline-none focus-visible:shadow-[var(--glass-focus-ring)]"
+                  className="control rounded-control"
                   type="text"
                   spellCheck={false}
                   placeholder="例如：D:\work\my-uniapp-project"
                 />
-                <button className="btn min-h-[30px] py-1 px-3 inline-flex items-center justify-center gap-1 shrink-0 text-ink text-sm font-medium border border-line-strong rounded-tile bg-surface-2 shadow-none cursor-pointer transition-[background,border-color,color,transform] duration-[var(--dur-fast)] ease-[var(--ease)] hover:enabled:bg-[var(--hover)] hover:enabled:border-line-strong active:enabled:scale-[0.98]" type="button" onClick={() => void pickFolder('project')}>
+                <UiButton variant="secondary" size="lg" onClick={() => void pickFolder('project')}>
                   选择目录
-                </button>
+                </UiButton>
               </span>
             </label>
 
@@ -298,7 +299,7 @@ export function PackSettings() {
               <input
                 value={draft.packagename}
                 onChange={(e) => setDraft((prev) => ({ ...prev, packagename: e.target.value }))}
-                className="control w-full min-w-0 min-h-[32px] py-1 px-2 border border-line-strong rounded-tile bg-[var(--glass-chip-bg)] text-ink text-base placeholder:text-ink-3 transition-[border-color,box-shadow,background] duration-[var(--dur-fast)] ease-[var(--ease)] hover:enabled:border-ink-3 focus-visible:border-accent focus-visible:bg-[var(--glass-chip-bg)] focus-visible:outline-none focus-visible:shadow-[var(--glass-focus-ring)]"
+                className="control rounded-control"
                 type="text"
                 spellCheck={false}
                 placeholder="例如：com.example.app"
@@ -311,28 +312,28 @@ export function PackSettings() {
                 <input
                   value={draft.outputDir}
                   onChange={(e) => setDraft((prev) => ({ ...prev, outputDir: e.target.value }))}
-                  className="control w-full min-w-0 min-h-[32px] py-1 px-2 border border-line-strong rounded-tile bg-[var(--glass-chip-bg)] text-ink text-base placeholder:text-ink-3 transition-[border-color,box-shadow,background] duration-[var(--dur-fast)] ease-[var(--ease)] hover:enabled:border-ink-3 focus-visible:border-accent focus-visible:bg-[var(--glass-chip-bg)] focus-visible:outline-none focus-visible:shadow-[var(--glass-focus-ring)]"
+                  className="control rounded-control"
                   type="text"
                   spellCheck={false}
                   placeholder="例如：D:\work\my-uniapp-project\dist\pack"
                 />
-                <button className="btn min-h-[30px] py-1 px-3 inline-flex items-center justify-center gap-1 shrink-0 text-ink text-sm font-medium border border-line-strong rounded-tile bg-surface-2 shadow-none cursor-pointer transition-[background,border-color,color,transform] duration-[var(--dur-fast)] ease-[var(--ease)] hover:enabled:bg-[var(--hover)] hover:enabled:border-line-strong active:enabled:scale-[0.98]" type="button" onClick={() => void pickFolder('outputDir')}>
+                <UiButton variant="secondary" size="lg" onClick={() => void pickFolder('outputDir')}>
                   选择目录
-                </button>
+                </UiButton>
               </span>
             </label>
 
             <label className="field field-wide flex flex-col gap-1 min-w-0 col-span-full">
               <span className="field-label-row">
                 <span className="field-label text-sm font-medium text-ink-2 break-words">远程打包忽略文件</span>
-                <button className="btn btn-sm min-h-[30px] py-1 px-3 inline-flex items-center justify-center gap-1 shrink-0 text-ink text-sm font-medium border border-line-strong rounded-tile bg-surface-2 shadow-none cursor-pointer transition-[background,border-color,color,transform] duration-[var(--dur-fast)] ease-[var(--ease)] hover:enabled:bg-[var(--hover)] hover:enabled:border-line-strong active:enabled:scale-[0.98] !min-h-[26px] !py-1 !px-2 !rounded-chip" type="button" onClick={() => void pickIgnoreFile()}>
+                <UiButton variant="secondary" size="sm" onClick={() => void pickIgnoreFile()}>
                   添加文件
-                </button>
+                </UiButton>
               </span>
               <textarea
                 value={ignoreFilesText}
                 onChange={(e) => onIgnoreTextInput(e.target.value)}
-                className="control control-textarea w-full min-w-0 min-h-[32px] py-1 px-2 border border-line-strong rounded-tile bg-[var(--glass-chip-bg)] text-ink text-base placeholder:text-ink-3 transition-[border-color,box-shadow,background] duration-[var(--dur-fast)] ease-[var(--ease)] hover:enabled:border-ink-3 focus-visible:border-accent focus-visible:bg-[var(--glass-chip-bg)] focus-visible:outline-none focus-visible:shadow-[var(--glass-focus-ring)] !min-h-[72px] !p-2 font-mono !text-sm leading-[1.5] resize-y"
+                className="control control-textarea rounded-control"
                 rows={3}
                 spellCheck={false}
                 placeholder={'例如：\nsrc/api/gov-auth.js\nsrc/config/area/areaConfig.json'}
@@ -373,7 +374,7 @@ export function PackSettings() {
                       reversePort: Number.isFinite(num) ? num : 0
                     }))
                   }}
-                  className="control control-sm port-control w-full min-w-0 min-h-[32px] py-1 px-2 border border-line-strong rounded-tile bg-[var(--glass-chip-bg)] text-ink text-base placeholder:text-ink-3 transition-[border-color,box-shadow,background] duration-[var(--dur-fast)] ease-[var(--ease)] hover:enabled:border-ink-3 focus-visible:border-accent focus-visible:bg-[var(--glass-chip-bg)] focus-visible:outline-none focus-visible:shadow-[var(--glass-focus-ring)] !min-h-[28px] !text-sm"
+                  className="control control-sm port-control rounded-control tabular-nums"
                   type="number"
                   min={1}
                   max={65535}
@@ -399,14 +400,14 @@ export function PackSettings() {
               <input
                 value={draft.hbuilderRoot}
                 onChange={(e) => setDraft((prev) => ({ ...prev, hbuilderRoot: e.target.value }))}
-                className="control w-full min-w-0 min-h-[32px] py-1 px-2 border border-line-strong rounded-tile bg-[var(--glass-chip-bg)] text-ink text-base placeholder:text-ink-3 transition-[border-color,box-shadow,background] duration-[var(--dur-fast)] ease-[var(--ease)] hover:enabled:border-ink-3 focus-visible:border-accent focus-visible:bg-[var(--glass-chip-bg)] focus-visible:outline-none focus-visible:shadow-[var(--glass-focus-ring)]"
+                className="control rounded-control"
                 type="text"
                 spellCheck={false}
                 placeholder="留空则直接使用下方 cli.exe；填写后自动匹配最高版本号"
               />
-              <button className="btn min-h-[30px] py-1 px-3 inline-flex items-center justify-center gap-1 shrink-0 text-ink text-sm font-medium border border-line-strong rounded-tile bg-surface-2 shadow-none cursor-pointer transition-[background,border-color,color,transform] duration-[var(--dur-fast)] ease-[var(--ease)] hover:enabled:bg-[var(--hover)] hover:enabled:border-line-strong active:enabled:scale-[0.98]" type="button" onClick={() => void pickFolder('hbuilderRoot')}>
+              <UiButton variant="secondary" size="lg" onClick={() => void pickFolder('hbuilderRoot')}>
                 选择目录
-              </button>
+              </UiButton>
             </span>
           </label>
 
@@ -416,14 +417,14 @@ export function PackSettings() {
               <input
                 value={draft.cli}
                 onChange={(e) => setDraft((prev) => ({ ...prev, cli: e.target.value }))}
-                className="control w-full min-w-0 min-h-[32px] py-1 px-2 border border-line-strong rounded-tile bg-[var(--glass-chip-bg)] text-ink text-base placeholder:text-ink-3 transition-[border-color,box-shadow,background] duration-[var(--dur-fast)] ease-[var(--ease)] hover:enabled:border-ink-3 focus-visible:border-accent focus-visible:bg-[var(--glass-chip-bg)] focus-visible:outline-none focus-visible:shadow-[var(--glass-focus-ring)]"
+                className="control rounded-control"
                 type="text"
                 spellCheck={false}
                 placeholder="留空时按 HBuilderX 安装根目录查找"
               />
-              <button className="btn min-h-[30px] py-1 px-3 inline-flex items-center justify-center gap-1 shrink-0 text-ink text-sm font-medium border border-line-strong rounded-tile bg-surface-2 shadow-none cursor-pointer transition-[background,border-color,color,transform] duration-[var(--dur-fast)] ease-[var(--ease)] hover:enabled:bg-[var(--hover)] hover:enabled:border-line-strong active:enabled:scale-[0.98]" type="button" onClick={() => void pickFile('cli')}>
+              <UiButton variant="secondary" size="lg" onClick={() => void pickFile('cli')}>
                 选择文件
-              </button>
+              </UiButton>
             </span>
           </label>
 
@@ -442,7 +443,7 @@ export function PackSettings() {
             <input
               value={draft.device}
               onChange={(e) => setDraft((prev) => ({ ...prev, device: e.target.value }))}
-              className="control w-full min-w-0 min-h-[32px] py-1 px-2 border border-line-strong rounded-tile bg-[var(--glass-chip-bg)] text-ink text-base placeholder:text-ink-3 transition-[border-color,box-shadow,background] duration-[var(--dur-fast)] ease-[var(--ease)] hover:enabled:border-ink-3 focus-visible:border-accent focus-visible:bg-[var(--glass-chip-bg)] focus-visible:outline-none focus-visible:shadow-[var(--glass-focus-ring)]"
+              className="control rounded-control"
               type="text"
               spellCheck={false}
               placeholder="留空自动使用唯一已授权设备"
@@ -455,14 +456,14 @@ export function PackSettings() {
               <input
                 value={draft.adb}
                 onChange={(e) => setDraft((prev) => ({ ...prev, adb: e.target.value }))}
-                className="control w-full min-w-0 min-h-[32px] py-1 px-2 border border-line-strong rounded-tile bg-[var(--glass-chip-bg)] text-ink text-base placeholder:text-ink-3 transition-[border-color,box-shadow,background] duration-[var(--dur-fast)] ease-[var(--ease)] hover:enabled:border-ink-3 focus-visible:border-accent focus-visible:bg-[var(--glass-chip-bg)] focus-visible:outline-none focus-visible:shadow-[var(--glass-focus-ring)]"
+                className="control rounded-control"
                 type="text"
                 spellCheck={false}
                 placeholder="留空时使用系统 PATH 中的 adb"
               />
-              <button className="btn min-h-[30px] py-1 px-3 inline-flex items-center justify-center gap-1 shrink-0 text-ink text-sm font-medium border border-line-strong rounded-tile bg-surface-2 shadow-none cursor-pointer transition-[background,border-color,color,transform] duration-[var(--dur-fast)] ease-[var(--ease)] hover:enabled:bg-[var(--hover)] hover:enabled:border-line-strong active:enabled:scale-[0.98]" type="button" onClick={() => void pickFile('adb')}>
+              <UiButton variant="secondary" size="lg" onClick={() => void pickFile('adb')}>
                 选择文件
-              </button>
+              </UiButton>
             </span>
           </label>
         </div>
@@ -475,9 +476,9 @@ export function PackSettings() {
         </p>
         <div className="actions flex flex-wrap items-center gap-2">
           {draft.outputDir.trim() ? (
-            <button className="btn min-h-[30px] py-1 px-3 inline-flex items-center justify-center gap-1 shrink-0 text-ink text-sm font-medium border border-line-strong rounded-tile bg-surface-2 shadow-none cursor-pointer transition-[background,border-color,color,transform] duration-[var(--dur-fast)] ease-[var(--ease)] hover:enabled:bg-[var(--hover)] hover:enabled:border-line-strong active:enabled:scale-[0.98]" type="button" onClick={() => void openOutputDir()}>
+            <UiButton variant="secondary" size="md" onClick={() => void openOutputDir()}>
               打开输出目录
-            </button>
+            </UiButton>
           ) : null}
           <MotionSaveButton
             label="保存打包设置"

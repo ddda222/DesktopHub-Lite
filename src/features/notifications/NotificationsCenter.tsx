@@ -6,6 +6,7 @@
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import Icon from '@/components/Icon'
+import UiButton from '@/components/UiButton'
 import { GlassLens } from '@/components/liquid-glass'
 import ApprovalPrompt, { type ApprovalAnswerMeta } from '@/features/island/ApprovalPrompt'
 import OrcaAccountCard from '@/features/island/components/OrcaAccountCard'
@@ -328,35 +329,34 @@ export default function NotificationsCenter({
 
   return (
     <section
-      className="notifications-center flex h-[356px] max-h-[356px] min-h-0 flex-col gap-2 overflow-hidden text-ink"
+      className="notifications-center flex flex-1 h-full min-h-0 flex-col gap-2 overflow-hidden text-ink"
       aria-label="通知中心"
     >
-      {/* 顶部栏：左侧双分段切换 + 右侧快捷动作 */}
-      <header className="flex flex-none items-center justify-between gap-2">
+      {/* 顶部栏：左侧三分段切换 + 右侧快捷动作（统一 28px 高） */}
+      <header className="dhl-page-toolbar flex-none justify-between gap-2">
         <div
           ref={tabSegRef}
-          className="notif-seg lg-glass-trough relative inline-flex items-center gap-0.5 rounded-tile p-0.5"
+          className="notif-seg seg dhl-seg dhl-seg-md has-thumb relative"
           role="tablist"
           aria-label="通知来源切换"
         >
-          {!reducedMotion && (
-            <GlassLens
-              containerRef={tabSegRef}
-              activeKey={tab}
-              activeSelector=".notif-seg-btn.is-active"
-              radius="var(--r-chip, 10px)"
-            />
-          )}
+          <GlassLens
+            containerRef={tabSegRef}
+            activeKey={tab}
+            activeSelector=".notif-seg-btn.is-on"
+            radius="var(--r-inner, 6px)"
+            disabled={reducedMotion}
+          />
           <button
             type="button"
             role="tab"
             aria-selected={tab === 'system'}
-            className={`notif-seg-btn relative z-[1] inline-flex h-[26px] items-center gap-1 rounded-chip border border-transparent px-2.5 text-xs font-medium text-ink-2 transition-[background-color,color,transform] duration-[var(--dur-fast)] ease-[var(--ease-out)] hover:text-ink active:scale-[0.97]${tab === 'system' ? (reducedMotion ? ' is-active lg-glass-selected font-semibold text-ink' : ' is-active font-semibold text-ink') : ''}`}
+            className={`notif-seg-btn seg-item gap-1${tab === 'system' ? ' is-on is-active' : ''}`}
             onClick={() => setTab('system')}
           >
             <span>系统通知</span>
             {sysBadgeCount > 0 && (
-              <span className="inline-flex min-w-[16px] items-center justify-center rounded-full bg-[var(--glass-chip-bg)] px-1 font-mono text-[10px] font-medium text-ink tabular-nums">
+              <span className="inline-flex min-w-[16px] items-center justify-center rounded-pill bg-[var(--glass-chip-bg)] px-1 font-mono text-[10px] font-medium text-ink tabular-nums">
                 {sysBadgeCount > 99 ? '99+' : sysBadgeCount}
               </span>
             )}
@@ -365,13 +365,13 @@ export default function NotificationsCenter({
             type="button"
             role="tab"
             aria-selected={tab === 'agent'}
-            className={`notif-seg-btn relative z-[1] inline-flex h-[26px] items-center gap-1 rounded-chip border border-transparent px-2.5 text-xs font-medium text-ink-2 transition-[background-color,color,transform] duration-[var(--dur-fast)] ease-[var(--ease-out)] hover:text-ink active:scale-[0.97]${tab === 'agent' ? (reducedMotion ? ' is-active lg-glass-selected font-semibold text-ink' : ' is-active font-semibold text-ink') : ''}`}
+            className={`notif-seg-btn seg-item gap-1${tab === 'agent' ? ' is-on is-active' : ''}`}
             onClick={() => setTab('agent')}
           >
             <span>智能体</span>
             {agentBadgeCount > 0 && (
               <span
-                className={`inline-flex min-w-[16px] items-center justify-center rounded-full px-1 font-mono text-[10px] font-medium tabular-nums${pendingPrompts.length > 0 ? ' bg-[var(--danger-solid)] text-[var(--danger-solid-text)]' : ' bg-[var(--glass-chip-bg)] text-ink'}`}
+                className={`inline-flex min-w-[16px] items-center justify-center rounded-pill px-1 font-mono text-[10px] font-medium tabular-nums${pendingPrompts.length > 0 ? ' bg-[var(--danger-solid)] text-[var(--danger-solid-text)]' : ' bg-[var(--glass-chip-bg)] text-ink'}`}
               >
                 {agentBadgeCount > 99 ? '99+' : agentBadgeCount}
               </span>
@@ -381,13 +381,13 @@ export default function NotificationsCenter({
             type="button"
             role="tab"
             aria-selected={tab === 'messages'}
-            className={`notif-seg-btn relative z-[1] inline-flex h-[26px] items-center gap-1 rounded-chip border border-transparent px-2.5 text-xs font-medium text-ink-2 transition-[background-color,color,transform] duration-[var(--dur-fast)] ease-[var(--ease-out)] hover:text-ink active:scale-[0.97]${tab === 'messages' ? (reducedMotion ? ' is-active lg-glass-selected font-semibold text-ink' : ' is-active font-semibold text-ink') : ''}`}
+            className={`notif-seg-btn seg-item gap-1${tab === 'messages' ? ' is-on is-active' : ''}`}
             onClick={() => setTab('messages')}
           >
             <span>微信与邮件</span>
             {messagesBadgeCount > 0 && (
               <span
-                className={`inline-flex min-w-[16px] items-center justify-center rounded-full px-1 font-mono text-[10px] font-medium tabular-nums${wechatAttention ? ' bg-warning-weak text-ink' : ' bg-[var(--glass-chip-bg)] text-ink'}`}
+                className={`inline-flex min-w-[16px] items-center justify-center rounded-pill px-1 font-mono text-[10px] font-medium tabular-nums${wechatAttention ? ' bg-warning-weak text-ink' : ' bg-[var(--glass-chip-bg)] text-ink'}`}
               >
                 {messagesBadgeCount > 99 ? '99+' : messagesBadgeCount}
               </span>
@@ -398,49 +398,52 @@ export default function NotificationsCenter({
         <div className="flex flex-none items-center gap-1">
           {tab === 'system' ? (
             <>
-              <button
-                type="button"
-                className={`notif-dnd-btn inline-flex h-[26px] w-[26px] items-center justify-center rounded-chip border border-line bg-surface-2 text-ink-2 transition-[background-color,color,transform] duration-[var(--dur-fast)] ease-[var(--ease-out)] hover:bg-[var(--hover)] hover:text-ink active:enabled:scale-[0.97]${notifications.dnd ? ' is-active' : ''}`}
+              <UiButton
+                variant="secondary"
+                size="md"
+                iconOnly
+                active={notifications.dnd}
+                className="notif-dnd-btn"
                 aria-label={notifications.dnd ? '系统勿扰已开启，打开勿扰设置' : '打开系统勿扰设置'}
                 aria-pressed={notifications.dnd}
                 onClick={() => openSysDndSettings()}
               >
                 <Icon name="bell-dnd" size={14} stroke={1.75} />
-              </button>
-              <button
-                type="button"
-                className="inline-flex h-[26px] items-center rounded-chip border border-line bg-surface-2 px-2 text-2xs font-medium text-ink-2 transition-[background-color,color,transform] duration-[var(--dur-fast)] ease-[var(--ease-out)] hover:bg-[var(--hover)] hover:text-ink active:enabled:scale-[0.97] disabled:cursor-not-allowed disabled:opacity-40"
+              </UiButton>
+              <UiButton
+                variant="secondary"
+                size="md"
                 disabled={!enableSystemNotifications || notifications.items.length === 0}
                 onPointerDown={(e) => e.stopPropagation()}
                 onClick={() => void clearAllNotifyItems()}
               >
                 清空
-              </button>
+              </UiButton>
             </>
           ) : tab === 'agent' ? (
             <>
-              <button
-                type="button"
-                className="inline-flex h-[26px] items-center rounded-chip border border-line bg-surface-2 px-2 text-2xs font-medium text-ink-2 transition-[background-color,color,transform] duration-[var(--dur-fast)] ease-[var(--ease-out)] hover:bg-[var(--hover)] hover:text-ink active:enabled:scale-[0.97] disabled:cursor-not-allowed disabled:opacity-40"
+              <UiButton
+                variant="secondary"
+                size="md"
                 disabled={unreadFeedCount === 0}
                 onClick={() => void markAllFeedRead()}
               >
                 全部已读
-              </button>
-              <button
-                type="button"
-                className="inline-flex h-[26px] items-center rounded-chip border border-line bg-surface-2 px-2 text-2xs font-medium text-ink-2 transition-[background-color,color,transform] duration-[var(--dur-fast)] ease-[var(--ease-out)] hover:bg-[var(--hover)] hover:text-ink active:enabled:scale-[0.97] disabled:cursor-not-allowed disabled:opacity-40"
+              </UiButton>
+              <UiButton
+                variant="secondary"
+                size="md"
                 disabled={feedItems.length === 0}
                 onClick={() => void clearAllFeed()}
               >
                 清空
-              </button>
+              </UiButton>
             </>
           ) : (
             <div className="flex items-center gap-1">
               <button
                 type="button"
-                className={`notif-wechat-indicator relative inline-flex h-[26px] w-[26px] items-center justify-center rounded-chip border transition-[background-color,border-color,color,box-shadow,opacity,transform] duration-[var(--dur-fast)] ease-[var(--ease-out)] active:scale-[0.97] cursor-pointer ${
+                className={`notif-wechat-indicator relative inline-flex h-7 w-7 items-center justify-center rounded-control border transition-[background-color,border-color,color,box-shadow,opacity,transform] duration-[var(--dur-fast)] ease-[var(--ease-out)] active:scale-[0.97] cursor-pointer ${
                   wechatEnabled ? 'is-on' : 'is-off'
                 }`}
                 aria-label={wechatEnabled ? '微信提醒已开启，点击关闭' : '微信提醒已关闭，点击开启'}
@@ -455,14 +458,14 @@ export default function NotificationsCenter({
                   />
                 ) : null}
               </button>
-              <button
-                type="button"
-                className="inline-flex h-[26px] items-center rounded-chip border border-line bg-surface-2 px-2 text-2xs font-medium text-ink-2 transition-[background-color,color,transform] duration-[var(--dur-fast)] ease-[var(--ease-out)] hover:bg-[var(--hover)] hover:text-ink active:enabled:scale-[0.97] disabled:cursor-not-allowed disabled:opacity-40"
+              <UiButton
+                variant="secondary"
+                size="md"
                 disabled={mailBusy || (!wechatAttention && mailNotices.length === 0)}
                 onClick={() => void handleClearMessages()}
               >
                 清空
-              </button>
+              </UiButton>
             </div>
           )}
         </div>
@@ -474,20 +477,20 @@ export default function NotificationsCenter({
           {!enableSystemNotifications ? (
             <div className="flex flex-1 flex-col items-center justify-center gap-2 text-ink-3" role="status">
               <span className="text-sm font-medium text-ink-2">系统通知已关闭</span>
-              <button
-                type="button"
-                className="inline-flex h-7 items-center rounded-chip border border-line-strong bg-surface-2 px-3 text-xs font-medium text-ink transition-[background-color,color,transform] duration-[var(--dur-fast)] ease-[var(--ease-out)] hover:bg-[var(--hover)] active:enabled:scale-[0.97]"
+              <UiButton
+                variant="primary"
+                size="md"
                 onClick={() => void setEnableSystemNotifications(true)}
               >
                 开启
-              </button>
+              </UiButton>
             </div>
           ) : (
             <>
               {showAuthBar && (
                 <button
                   type="button"
-                  className="flex flex-none items-center justify-between gap-2 rounded-tile border border-line bg-surface-2/85 px-2.5 py-1.5 text-left text-2xs text-ink-2 transition-colors hover:bg-[var(--hover)] hover:text-ink"
+                  className="flex flex-none items-center justify-between gap-2 rounded-control border border-line bg-surface-2/85 px-3 py-1.5 text-left text-2xs text-ink-2 transition-colors hover:bg-[var(--hover)] hover:text-ink"
                   onClick={() => openNotifySettings()}
                 >
                   <span className="truncate">
@@ -516,7 +519,7 @@ export default function NotificationsCenter({
                       <div
                         key={`${item.id}-${item.createdAt}`}
                         role="listitem"
-                        className="notif-card group relative flex cursor-pointer flex-col gap-0.5 rounded-tile px-2.5 py-2 pr-7"
+                        className="notif-card group relative flex cursor-pointer flex-col gap-0.5 rounded-card px-3 py-2 pr-8"
                         onClick={() => void openNotifyItem(item.id)}
                       >
                         <div className="flex min-w-0 items-center justify-between gap-2">
@@ -537,9 +540,11 @@ export default function NotificationsCenter({
                             {view.body}
                           </div>
                         )}
-                        <button
-                          type="button"
-                          className="notif-card-close absolute right-1.5 top-1.5 z-10 inline-flex h-5 w-5 items-center justify-center rounded-chip text-ink-3 transition-[background-color,color,transform] duration-[var(--dur-fast)] ease-[var(--ease-out)] hover:bg-[var(--hover)] hover:text-ink active:enabled:scale-[0.97] before:content-[''] before:absolute before:-inset-1"
+                        <UiButton
+                          variant="ghost"
+                          size="sm"
+                          iconOnly
+                          className="notif-card-close absolute right-1.5 top-1.5 z-10"
                           aria-label={`清除通知：${view.title}`}
                           onPointerDown={(e) => e.stopPropagation()}
                           onClick={(e) => {
@@ -547,8 +552,8 @@ export default function NotificationsCenter({
                             void dismissNotifyItem(item.id)
                           }}
                         >
-                          <Icon name="close" size={11} />
-                        </button>
+                          <Icon name="close" size={12} />
+                        </UiButton>
                       </div>
                     )
                   })}
@@ -599,12 +604,12 @@ export default function NotificationsCenter({
                   <div
                     key={item.id}
                     role="listitem"
-                    className={`notif-card group relative flex cursor-pointer flex-col gap-1 rounded-tile px-2.5 py-2${item.unread ? ' is-unread' : ''}`}
+                    className={`notif-card group relative flex cursor-pointer flex-col gap-1 rounded-card px-3 py-2${item.unread ? ' is-unread' : ''}`}
                     onClick={() => void handleFocusFeed(item)}
                   >
                     <div className="flex min-w-0 items-center justify-between gap-2">
                       <div className="flex min-w-0 items-center gap-1.5">
-                        <span className="flex-none rounded-chip border border-line bg-surface-3 px-1.5 py-[1px] text-[10px] font-medium text-ink-2">
+                        <span className="flex-none rounded-badge border border-line bg-surface-3 px-1.5 py-[1px] text-[10px] font-medium text-ink-2">
                           {badge}
                         </span>
                         <span className="truncate text-xs font-semibold text-ink">
@@ -620,9 +625,9 @@ export default function NotificationsCenter({
                             {timeLabel}
                           </span>
                         )}
-                        <button
-                          type="button"
-                          className="inline-flex h-5 items-center rounded-chip border border-line bg-surface-2 px-1.5 text-[10px] font-medium text-ink transition-[background-color,color,transform] duration-[var(--dur-fast)] ease-[var(--ease-out)] hover:bg-[var(--hover)] active:enabled:scale-[0.97]"
+                        <UiButton
+                          variant="secondary"
+                          size="sm"
                           aria-label={`唤出 ${badge}`}
                           onClick={(e) => {
                             e.stopPropagation()
@@ -630,18 +635,20 @@ export default function NotificationsCenter({
                           }}
                         >
                           唤出
-                        </button>
-                        <button
-                          type="button"
-                          className="notif-card-close relative inline-flex h-5 w-5 items-center justify-center rounded-chip text-ink-3 transition-[background-color,color,transform] duration-[var(--dur-fast)] ease-[var(--ease-out)] hover:bg-[var(--hover)] hover:text-ink active:enabled:scale-[0.97] before:content-[''] before:absolute before:-inset-y-1 before:-left-0.5 before:-right-2"
+                        </UiButton>
+                        <UiButton
+                          variant="ghost"
+                          size="sm"
+                          iconOnly
+                          className="notif-card-close"
                           aria-label={`移除记录：${item.projectName}`}
                           onClick={(e) => {
                             e.stopPropagation()
                             void dismissFeedItem(item.id)
                           }}
                         >
-                          <Icon name="close" size={11} />
-                        </button>
+                          <Icon name="close" size={12} />
+                        </UiButton>
                       </div>
                     </div>
                     <div className="notif-line-clamp-2 text-[11px] leading-snug text-ink-2">
@@ -662,12 +669,12 @@ export default function NotificationsCenter({
           {/* 仅在微信有新提醒时展示极简来信卡片；平时开关状态由顶栏亮标 icon 表达 */}
           {wechatAttention ? (
             <div
-              className="notif-card is-unread flex flex-none items-center justify-between gap-2 rounded-tile px-2.5 py-2"
+              className="notif-card is-unread flex flex-none items-center justify-between gap-2 rounded-card px-3 py-2"
               role="status"
             >
               <div className="flex min-w-0 items-center gap-2">
                 <span
-                  className="inline-flex h-6 w-6 flex-none items-center justify-center rounded-chip border border-success/35 bg-success-weak text-success"
+                  className="inline-flex h-6 w-6 flex-none items-center justify-center rounded-inner border border-success/35 bg-success-weak text-success"
                   aria-hidden="true"
                 >
                   <Icon name="wechat" size={14} stroke={1.75} />
@@ -678,22 +685,22 @@ export default function NotificationsCenter({
                 <span className="h-1.5 w-1.5 flex-none rounded-full bg-warning" aria-hidden="true" />
               </div>
               <div className="flex flex-none items-center gap-1">
-                <button
-                  type="button"
-                  className="inline-flex h-6 items-center rounded-chip border border-[var(--glass-chip-border)] bg-[var(--glass-chip-bg)] px-2 text-2xs font-medium text-ink transition-colors hover:bg-[var(--glass-chip-hover-bg)] active:scale-[0.97]"
+                <UiButton
+                  variant="secondary"
+                  size="sm"
                   onClick={() => void onOpenWechat?.()}
                 >
                   打开微信
-                </button>
-                <button
-                  type="button"
-                  className="inline-flex h-6 items-center rounded-chip border border-transparent px-2 text-2xs font-medium text-ink-2 transition-colors hover:bg-[var(--hover)] hover:text-ink active:scale-[0.97]"
+                </UiButton>
+                <UiButton
+                  variant="ghost"
+                  size="sm"
                   onClick={() => {
                     void invokeHost('clear_wechat_attention')
                   }}
                 >
                   清除
-                </button>
+                </UiButton>
               </div>
             </div>
           ) : null}
@@ -715,7 +722,7 @@ export default function NotificationsCenter({
                     role="listitem"
                     tabIndex={0}
                     aria-label={`${item.subject || '无主题邮件'}，来源 ${badge.accountLabel}，点击用默认浏览器查看`}
-                    className="notif-card group relative flex min-w-0 cursor-pointer flex-col gap-1 rounded-tile px-2.5 py-2 pr-7 [overflow-wrap:anywhere]"
+                    className="notif-card group relative flex min-w-0 cursor-pointer flex-col gap-1 rounded-card px-3 py-2 pr-8 [overflow-wrap:anywhere]"
                     onClick={() => void handleOpenMailInBrowser(item)}
                     onKeyDown={(e) => {
                       if (e.key === 'Enter' || e.key === ' ') {
@@ -739,7 +746,7 @@ export default function NotificationsCenter({
                     </div>
                     <div className="flex min-w-0 flex-wrap items-center gap-1.5 text-[10.5px] leading-snug text-ink-2">
                       <span
-                        className={`mail-account-badge inline-flex max-w-full items-center gap-1 rounded-chip border px-1.5 py-[1px] font-mono text-[10px] font-medium ${
+                        className={`mail-account-badge inline-flex max-w-full items-center gap-1 rounded-pill border px-1.5 py-[1px] font-mono text-[10px] font-medium ${
                           badge.isGmail ? 'is-gmail' : 'is-qq'
                         }`}
                       >
@@ -756,14 +763,12 @@ export default function NotificationsCenter({
                       </span>
                     </div>
                     {item.code && (
-                      <button
-                        type="button"
+                      <UiButton
+                        variant="secondary"
+                        size="md"
+                        active={codeCopied}
                         disabled={mailBusy}
-                        className={`mt-0.5 inline-flex h-7 self-start items-center gap-1.5 rounded-chip border px-2 text-xs font-medium transition-colors disabled:opacity-50 disabled:cursor-wait ${
-                          codeCopied
-                            ? 'lg-glass-selected text-ink'
-                            : 'lg-glass-chip text-ink-2 hover:bg-[var(--hover)] hover:border-line-strong hover:text-ink'
-                        }`}
+                        className="mt-0.5 self-start"
                         onClick={(e) => {
                           e.stopPropagation()
                           void handleMailAction(item.id, 'copy-code')
@@ -774,20 +779,22 @@ export default function NotificationsCenter({
                         </strong>
                         <Icon name={codeCopied ? 'check' : 'copy'} size={12} />
                         <span>{codeCopied ? '已复制' : '复制验证码'}</span>
-                      </button>
+                      </UiButton>
                     )}
-                    <button
-                      type="button"
+                    <UiButton
+                      variant="ghost"
+                      size="sm"
+                      iconOnly
                       disabled={mailBusy}
-                      className="notif-card-close absolute right-1.5 top-1.5 z-10 inline-flex h-5 w-5 items-center justify-center rounded-chip text-ink-3 transition-[background-color,color,transform] duration-[var(--dur-fast)] ease-[var(--ease-out)] hover:bg-[var(--hover)] hover:text-ink active:enabled:scale-[0.97] disabled:opacity-40 before:content-[''] before:absolute before:-inset-1"
+                      className="notif-card-close absolute right-1.5 top-1.5 z-10"
                       aria-label={`移除提醒：${item.subject || '无主题邮件'}`}
                       onClick={(e) => {
                         e.stopPropagation()
                         void handleMailAction(item.id, 'dismiss')
                       }}
                     >
-                      <Icon name="close" size={11} />
-                    </button>
+                      <Icon name="close" size={12} />
+                    </UiButton>
                   </article>
                 )
               })}

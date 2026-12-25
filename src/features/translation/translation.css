@@ -61,7 +61,7 @@
 
 .translation-panel .ask-markdown code {
   padding: 1px 4px;
-  border-radius: 4px;
+  border-radius: var(--r-badge, 4px);
   background: var(--well-bg);
   font-family: var(--font-mono);
   font-size: 12px;
@@ -70,7 +70,7 @@
 .translation-panel .ask-markdown pre {
   margin: 0.45em 0;
   padding: 8px;
-  border-radius: var(--r-chip);
+  border-radius: var(--r-control, 8px);
   border: 1px solid var(--line);
   background: var(--well-bg);
   overflow-x: auto;

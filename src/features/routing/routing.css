@@ -63,8 +63,8 @@
 
 /* 「更多」下拉触发器与目标 pill 同规格 */
 .routing-panel .themed-select-trigger.target-more-select {
-  height: 22px;
-  min-height: 0;
+  height: 24px;
+  min-height: 24px;
   font-size: var(--text-xs, 11px);
   font-weight: 500;
 }

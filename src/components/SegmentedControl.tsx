@@ -21,6 +21,8 @@ export interface SegmentedControlProps<T extends string = string> {
   onChange: (value: T) => void
   name: string
   label: string
+  /** 尺寸档位：sm（外 24px / 内 20px）或 md（外 28px / 内 24px，默认） */
+  size?: 'sm' | 'md'
   /** 选项较多时允许换行（缩窄后仍保持滑块与选中态完整）。 */
   wrap?: boolean
   renderPreview?: (option: SegmentedOption<T>, active: boolean) => ReactNode
@@ -37,6 +39,7 @@ export function SegmentedControl<T extends string = string>({
   onChange,
   name,
   label,
+  size = 'md',
   wrap = false,
   renderPreview,
   className
@@ -49,7 +52,7 @@ export function SegmentedControl<T extends string = string>({
     onChange(nextValue)
   }
 
-  const rootClass = ['seg', 'has-thumb', wrap ? 'seg-wrap' : '', className ?? '']
+  const rootClass = ['seg', 'dhl-seg', `dhl-seg-${size}`, 'has-thumb', wrap ? 'seg-wrap' : '', className ?? '']
     .filter(Boolean)
     .join(' ')
 
@@ -59,7 +62,7 @@ export function SegmentedControl<T extends string = string>({
         containerRef={groupRef}
         activeKey={value ?? null}
         activeSelector=".seg-item.is-on"
-        radius="999px"
+        radius="var(--r-inner, 6px)"
         disabled={reduced}
       />
       {options.map((opt) => {

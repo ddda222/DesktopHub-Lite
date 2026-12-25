@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
+import UiButton from '@/components/UiButton'
 import { invokeHost } from '@/lib/desktop/desktop'
 import { useHubStore } from '@/store'
 import { isThemeMode, THEME_LABELS } from '@/lib/themes'
@@ -204,18 +205,19 @@ export function ConfigBackup({ blocked }: ConfigBackupProps) {
       </h4>
       <p className="hint my-1 text-sm text-ink-3 leading-[1.5] break-words">仅含应用、分类与显示偏好</p>
       <div className="actions flex flex-wrap items-center gap-2">
-        <button className="btn min-h-[30px] py-1 px-3 inline-flex items-center justify-center gap-1 shrink-0 text-ink text-sm font-medium border border-line-strong rounded-tile bg-surface-2 shadow-none cursor-pointer transition-[background,border-color,color,transform] duration-[var(--dur-fast)] ease-[var(--ease)] hover:enabled:bg-[var(--hover)] hover:enabled:border-line-strong active:enabled:scale-[0.98]" type="button" disabled={Boolean(busy)} onClick={() => void exportConfig()}>
+        <UiButton variant="secondary" size="md" loading={busy === 'export'} disabled={Boolean(busy)} onClick={() => void exportConfig()}>
           {busy === 'export' ? '正在导出…' : '导出配置'}
-        </button>
-        <button
+        </UiButton>
+        <UiButton
           ref={importButtonRef}
-          className="btn min-h-[30px] py-1 px-3 inline-flex items-center justify-center gap-1 shrink-0 text-ink text-sm font-medium border border-line-strong rounded-tile bg-surface-2 shadow-none cursor-pointer transition-[background,border-color,color,transform] duration-[var(--dur-fast)] ease-[var(--ease)] hover:enabled:bg-[var(--hover)] hover:enabled:border-line-strong active:enabled:scale-[0.98]"
-          type="button"
+          variant="secondary"
+          size="md"
+          loading={busy === 'preview'}
           disabled={Boolean(busy) || blocked}
           onClick={() => void choose()}
         >
           {busy === 'preview' ? '正在读取…' : '选择配置文件'}
-        </button>
+        </UiButton>
       </div>
       {blocked ? <p className="hint my-1 text-sm text-ink-3 leading-[1.5] break-words">有未保存修改，请先保存后再恢复</p> : null}
 
@@ -293,17 +295,18 @@ export function ConfigBackup({ blocked }: ConfigBackupProps) {
           ) : null}
 
           <div className="actions restore-actions flex flex-wrap items-center gap-2">
-            <button
-              className="btn btn-primary min-h-[30px] py-1 px-3 inline-flex items-center justify-center gap-1 shrink-0 text-ink text-sm font-medium border border-line-strong rounded-tile bg-surface-2 shadow-none cursor-pointer transition-[background,border-color,color,transform] duration-[var(--dur-fast)] ease-[var(--ease)] hover:enabled:bg-[var(--hover)] hover:enabled:border-line-strong active:enabled:scale-[0.98] !text-accent-text !bg-accent !border-transparent !font-semibold hover:enabled:!bg-accent-hover disabled:!opacity-100 disabled:!bg-[var(--glass-chip-bg)] disabled:!text-ink-3 disabled:!border-line-strong"
-              type="button"
+            <UiButton
+              variant="primary"
+              size="md"
+              loading={busy === 'apply'}
               disabled={Boolean(busy) || blocked}
               onClick={() => void apply()}
             >
               {busy === 'apply' ? '正在备份并恢复…' : '备份并恢复'}
-            </button>
-            <button className="btn min-h-[30px] py-1 px-3 inline-flex items-center justify-center gap-1 shrink-0 text-ink text-sm font-medium border border-line-strong rounded-tile bg-surface-2 shadow-none cursor-pointer transition-[background,border-color,color,transform] duration-[var(--dur-fast)] ease-[var(--ease)] hover:enabled:bg-[var(--hover)] hover:enabled:border-line-strong active:enabled:scale-[0.98]" type="button" disabled={Boolean(busy)} onClick={() => void cancel()}>
+            </UiButton>
+            <UiButton variant="secondary" size="md" disabled={Boolean(busy)} onClick={() => void cancel()}>
               取消恢复
-            </button>
+            </UiButton>
           </div>
         </div>
       ) : null}

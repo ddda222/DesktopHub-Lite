@@ -246,7 +246,7 @@ export function OverflowChipBar({
             role="menu"
             aria-label={`${ariaLabel}更多`}
             style={{ left: `${menuPos.left}px`, top: `${menuPos.top}px` }}
-            className="overflow-chip-menu fixed z-[9999] flex min-w-[140px] max-w-[200px] flex-col gap-0.5 rounded-pop border border-[var(--pop-border)] bg-[var(--pop-bg)] p-1 text-ink shadow-[var(--pop-shadow)]"
+            className="overflow-chip-menu fixed z-[9999] flex min-w-[140px] max-w-[200px] flex-col gap-0.5 rounded-menu border border-[var(--pop-border)] bg-[var(--pop-bg)] p-1 text-ink shadow-[var(--pop-shadow)]"
             onPointerDown={(e) => e.stopPropagation()}
             onClick={(e) => e.stopPropagation()}
           >
@@ -258,7 +258,7 @@ export function OverflowChipBar({
                   type="button"
                   role="menuitemradio"
                   aria-checked={selected}
-                  className={`flex w-full items-center gap-1.5 rounded-chip border-0 px-2.5 py-1.5 text-left text-xs transition-colors cursor-pointer ${
+                  className={`flex w-full items-center gap-1.5 rounded-control border-0 px-2.5 py-1.5 text-left text-xs transition-colors cursor-pointer ${
                     selected
                       ? 'bg-[var(--glass-selected-bg)] font-semibold text-ink'
                       : 'bg-transparent text-ink-2 hover:bg-[var(--hover)] hover:text-ink'
@@ -274,7 +274,7 @@ export function OverflowChipBar({
                       aria-hidden="true"
                     />
                   )}
-                  <span className="truncate flex-1">{item.label}</span>
+                  <span className="min-w-0 truncate flex-1">{item.label}</span>
                   {selected && <Icon name="check" size={12} />}
                 </button>
               )

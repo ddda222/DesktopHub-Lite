@@ -14,11 +14,12 @@ import {
   useMemo,
   useRef,
   useState,
-  type ChangeEvent,
   type KeyboardEvent as ReactKeyboardEvent,
   type SyntheticEvent
 } from 'react'
 import Icon from '@/components/Icon'
+import ThemedSelect from '@/components/ThemedSelect'
+import UiButton from '@/components/UiButton'
 import { copyIslandText, invokeHost } from '@/lib/desktop/desktop'
 import {
   base64DataUriToArrayBuffer,
@@ -229,6 +230,10 @@ export const QuickLookViewer = forwardRef<QuickLookViewerHandle, QuickLookViewer
     }, [hasDirtyChanges, onDirtyChange])
 
     const hasSwitcher = entries.length > 1
+    const entryOptions = useMemo(
+      () => entries.map((entry) => ({ value: entry.id, label: entry.name })),
+      [entries]
+    )
     const sheets = useMemo(() => preview?.sheets ?? [], [preview?.sheets])
     const activeSheet = sheets[sheetIndex] ?? sheets[0] ?? null
     const normalizedQuery = sheetQuery.trim().toLowerCase()
@@ -688,8 +693,8 @@ export const QuickLookViewer = forwardRef<QuickLookViewerHandle, QuickLookViewer
       }
     }
 
-    function onSelectEntryChange(event: ChangeEvent<HTMLSelectElement>): void {
-      const nextId = event.target.value
+    function handleSelectEntryValue(val: string | number): void {
+      const nextId = String(val)
       if (!nextId || nextId === item.id) return
       if (hasDirtyChanges) {
         setPendingSelectId(nextId)
@@ -795,59 +800,37 @@ export const QuickLookViewer = forwardRef<QuickLookViewerHandle, QuickLookViewer
         preview.kind !== 'info'
     )
 
-    const btnBase =
-      'ql-btn lg-glass-chip inline-flex items-center justify-center gap-1 h-[27px] px-2.5 rounded-chip text-ink-2 text-sm font-medium whitespace-nowrap transition-colors hover:text-ink disabled:opacity-45 disabled:pointer-events-none'
-    const btnPrimary =
-      'ql-btn ql-btn-primary inline-flex items-center justify-center gap-1 h-[27px] px-2.5 rounded-chip border border-accent bg-accent text-accent-text text-sm font-semibold whitespace-nowrap transition-colors hover:bg-accent-hover disabled:opacity-45 disabled:pointer-events-none'
-    const iconBtn =
-      'ql-icon-btn inline-flex items-center justify-center w-[26px] h-[26px] rounded-chip border border-transparent bg-transparent text-ink-2 transition-colors hover:bg-[var(--hover)] hover:text-ink disabled:opacity-40 disabled:pointer-events-none'
-    const chipBtn =
-      'ql-chip-btn lg-glass-chip inline-flex items-center justify-center gap-1 h-[22px] px-2 rounded-chip text-ink-2 text-xs font-medium whitespace-nowrap transition-colors hover:text-ink disabled:opacity-45 disabled:pointer-events-none'
-    const readerBtn =
-      'ql-reader-btn inline-flex items-center justify-center gap-1 h-7 px-3 rounded-chip border border-[var(--ql-line-strong)] bg-[var(--ql-bg)] text-[var(--ql-text-2)] text-sm font-medium transition-colors hover:bg-[var(--ql-hover)] hover:text-[var(--ql-text)] disabled:opacity-45 disabled:pointer-events-none'
-    const readerBtnPrimary =
-      'ql-reader-btn ql-reader-btn-primary inline-flex items-center justify-center gap-1 h-7 px-3 rounded-chip border border-[var(--ql-accent)] bg-[var(--ql-accent)] text-[var(--ql-accent-text)] text-sm font-semibold transition-opacity hover:opacity-90 disabled:opacity-45 disabled:pointer-events-none'
-    const readerChip =
-      'ql-reader-chip lg-glass-chip inline-flex items-center justify-center gap-1 h-[23px] px-2 rounded-chip text-[var(--ql-text-2)] text-xs font-medium whitespace-nowrap transition-colors hover:text-[var(--ql-text)] disabled:opacity-40 disabled:pointer-events-none'
-    const readerChipActive =
-      'ql-reader-chip is-active inline-flex items-center justify-center gap-1 h-[23px] px-2 rounded-chip border text-[var(--ql-text)] text-xs font-semibold whitespace-nowrap transition-colors'
-
     return (
       <section
-        className={`ql-shell lg-glass-panel flex flex-col w-full h-full min-h-0 overflow-hidden text-ink ${
-          standalone ? 'is-standalone rounded-none border-0' : 'rounded-card border border-line shadow-pop'
-        }${compact ? ' is-compact' : ''}${focused ? ' is-focused ring-1 ring-accent/40' : ''}`}
+        className={`ql-shell bg-transparent flex flex-col w-full h-full min-h-0 overflow-hidden text-ink ${
+          standalone ? 'is-standalone rounded-none border-0' : 'rounded-card border border-line'
+        }${compact ? ' is-compact' : ''}${focused && !standalone ? ' is-focused ring-1 ring-accent/40' : ''}`}
         aria-label="Quick Look 文件预览"
         aria-busy={loading || editLoading || editSaving}
         onPointerDown={() => onFocusPane?.()}
       >
         {/* 顶部文件信息与操作栏 */}
         <header
-          className={`ql-header lg-glass-panel relative flex-none flex items-center justify-between gap-2.5 border-b border-line ${
-            compact ? 'px-2.5 py-1.5' : 'px-3.5 py-2.5'
+          className={`ql-header bg-transparent relative flex-none flex items-center justify-between gap-2 border-b border-line ${
+            compact ? 'px-2.5 py-1.5' : 'px-3 py-2'
           }`}
         >
-          <div className="ql-title-group flex items-center gap-2.5 min-w-0 flex-1">
-            <span className="ql-badge flex-none inline-flex items-center justify-center h-6 px-2 rounded-chip bg-accent-weak text-accent-ink font-mono text-2xs font-semibold tracking-wide uppercase">
+          <div className="ql-title-group flex items-center gap-2 min-w-0 flex-1">
+            <span className="ql-badge flex-none inline-flex items-center justify-center h-6 px-2 rounded-control bg-accent-weak text-accent-ink font-mono text-2xs font-semibold tracking-wide uppercase">
               {formatBadge}
             </span>
             <div className="ql-title-meta flex flex-col min-w-0 flex-1">
               <div className="ql-title-row flex items-center gap-2 min-w-0">
                 {hasSwitcher ? (
-                  <select
-                    className="ql-file-select lg-glass-chip max-w-full min-w-0 h-7 px-2 rounded-chip text-ink text-base font-semibold truncate disabled:opacity-60"
+                  <ThemedSelect
                     value={item.id}
+                    options={entryOptions}
+                    size="sm"
                     disabled={editLoading || editSaving}
-                    title={`切换当前预览文件：${item.name}`}
-                    aria-label={`切换预览文件，当前为 ${item.name}`}
-                    onChange={onSelectEntryChange}
-                  >
-                    {entries.map((entry) => (
-                      <option key={entry.id} value={entry.id}>
-                        {entry.name}
-                      </option>
-                    ))}
-                  </select>
+                    ariaLabel={`切换预览文件，当前为 ${item.name}`}
+                    className="ql-file-select max-w-full min-w-0"
+                    onChange={handleSelectEntryValue}
+                  />
                 ) : (
                   <h2 className="ql-filename m-0 text-md font-semibold text-ink truncate" title={item.name}>
                     {item.name}
@@ -864,7 +847,7 @@ export const QuickLookViewer = forwardRef<QuickLookViewerHandle, QuickLookViewer
                 )}
               </div>
               {!compact && (
-                <p className="ql-submeta m-0 mt-2.5 pl-0.5 flex items-center gap-2 text-xs text-ink-2 tabular-nums">
+                <p className="ql-submeta m-0 mt-1 pl-0.5 flex items-center gap-2 text-xs text-ink-2 tabular-nums">
                   <span>{sizeText}</span>
                   {preview?.kind === 'image' && imageSize.width > 0 && (
                     <span>
@@ -880,31 +863,33 @@ export const QuickLookViewer = forwardRef<QuickLookViewerHandle, QuickLookViewer
           <div className="ql-actions flex-none flex items-center gap-1.5">
             {canStep && !isEditing && (
               <div
-                className="ql-nav-group lg-glass-chip inline-flex items-center gap-0.5 px-1 py-0.5 rounded-chip"
+                className="ql-nav-group inline-flex items-center gap-0.5 p-0.5 rounded-control border border-line bg-[var(--well-bg)]"
                 role="group"
                 aria-label="切换上/下文件"
               >
-                <button
-                  type="button"
-                  className={iconBtn}
+                <UiButton
+                  variant="ghost"
+                  size="sm"
+                  iconOnly
                   title="上一个文件 (←)"
                   aria-label="上一个文件"
                   onClick={() => onPrev?.()}
                 >
-                  <Icon name="back" size={14} />
-                </button>
+                  <Icon name="back" size={13} />
+                </UiButton>
                 <span className="ql-counter px-1 text-xs font-medium text-ink-2 tabular-nums">
                   {currentIndex + 1} / {totalCount}
                 </span>
-                <button
-                  type="button"
-                  className={iconBtn}
+                <UiButton
+                  variant="ghost"
+                  size="sm"
+                  iconOnly
                   title="下一个文件 (→)"
                   aria-label="下一个文件"
                   onClick={() => onNext?.()}
                 >
-                  <Icon name="chevron-right" size={14} />
-                </button>
+                  <Icon name="chevron-right" size={13} />
+                </UiButton>
               </div>
             )}
 
@@ -912,93 +897,98 @@ export const QuickLookViewer = forwardRef<QuickLookViewerHandle, QuickLookViewer
             {canEditText ? (
               isEditing ? (
                 <>
-                  <button
-                    type="button"
-                    className={btnPrimary}
+                  <UiButton
+                    variant="primary"
+                    size="md"
+                    loading={editSaving}
                     disabled={editSaving || !hasDirtyChanges}
                     title="保存 (Ctrl+S)"
                     onClick={() => void saveEdits(false)}
                   >
                     <Icon name="save" size={13} />
                     <span>{editSaving ? '保存中…' : '保存'}</span>
-                  </button>
+                  </UiButton>
                   {hasDirtyChanges && (
-                    <button
-                      type="button"
-                      className={btnBase}
+                    <UiButton
+                      variant="secondary"
+                      size="md"
                       disabled={editSaving}
                       title="放弃修改"
                       onClick={() => setConfirmDiscard(true)}
                     >
                       放弃
-                    </button>
+                    </UiButton>
                   )}
-                  <button
-                    type="button"
-                    className={btnBase}
+                  <UiButton
+                    variant="secondary"
+                    size="md"
                     disabled={editSaving}
                     title="退出编辑"
                     onClick={requestExitEdit}
                   >
                     完成只读
-                  </button>
+                  </UiButton>
                 </>
               ) : (
-                <button
-                  type="button"
-                  className={btnBase}
+                <UiButton
+                  variant="secondary"
+                  size="md"
+                  loading={editLoading}
                   disabled={loading || editLoading}
                   title={isCsv ? '编辑 CSV' : '编辑'}
                   onClick={() => void enterEditMode(isCsv ? 'csv-table' : 'text')}
                 >
                   <Icon name="edit" size={13} />
                   <span>{editLoading ? '读取中…' : '编辑'}</span>
-                </button>
+                </UiButton>
               )
             ) : isComplexReadonly ? (
-              <button
-                type="button"
-                className={`${btnBase} ql-btn-muted opacity-75`}
+              <UiButton
+                variant="secondary"
+                size="md"
+                className="ql-btn-muted opacity-75"
                 title="只读预览"
                 onClick={() => setReadonlyGuideVisible((v) => !v)}
               >
                 <Icon name="edit" size={13} />
                 <span>只读</span>
-              </button>
+              </UiButton>
             ) : null}
 
             {!item.isDir && item.available && (
-              <button
-                type="button"
-                className={!isEditing ? btnPrimary : btnBase}
+              <UiButton
+                variant={!isEditing ? 'primary' : 'secondary'}
+                size="md"
                 title="系统打开"
                 onClick={() => onOpenSystem?.()}
               >
                 <Icon name="external" size={13} />
                 {!compact && <span>系统打开</span>}
-              </button>
+              </UiButton>
             )}
             {!compact && (
-              <button
-                type="button"
-                className={btnBase}
+              <UiButton
+                variant="secondary"
+                size="md"
                 title="打开所在位置"
                 onClick={() => onReveal?.()}
               >
                 <Icon name="folder" size={13} />
                 <span>所在位置</span>
-              </button>
+              </UiButton>
             )}
             {showCloseButton && (
-              <button
-                type="button"
-                className={`${iconBtn} ql-close-btn hover:bg-danger-weak hover:text-danger`}
+              <UiButton
+                variant="ghost"
+                size="md"
+                iconOnly
+                className="ql-close-btn hover:!bg-danger-weak hover:!text-danger"
                 title="关闭 (Esc)"
                 aria-label="关闭快速预览"
                 onClick={() => onClose?.()}
               >
                 <Icon name="close" size={14} />
-              </button>
+              </UiButton>
             )}
           </div>
         </header>
@@ -1006,7 +996,7 @@ export const QuickLookViewer = forwardRef<QuickLookViewerHandle, QuickLookViewer
         {/* 状态横幅（互斥优先序） */}
         {confirmDiscard ? (
           <div
-            className="ql-banner-row ql-banner-warn flex-none flex items-center justify-between gap-2 px-3.5 py-1.5 border-b border-warning/25 bg-warning-weak text-warning text-xs"
+            className="ql-banner-row ql-banner-warn flex-none flex items-center justify-between gap-2 px-3 py-1.5 border-b border-warning/25 bg-warning-weak text-warning text-xs"
             role="alert"
           >
             <span className="ql-notice-pill inline-flex items-center gap-1.5 min-w-0 font-medium">
@@ -1014,35 +1004,36 @@ export const QuickLookViewer = forwardRef<QuickLookViewerHandle, QuickLookViewer
               <span className="truncate">未保存修改</span>
             </span>
             <div className="ql-banner-actions flex-none inline-flex items-center gap-1.5">
-              <button
-                type="button"
-                className="ql-chip-btn is-active inline-flex items-center h-[22px] px-2 rounded-chip bg-accent text-accent-text text-xs font-semibold hover:bg-accent-hover disabled:opacity-45"
+              <UiButton
+                variant="primary"
+                size="sm"
+                loading={editSaving}
                 disabled={editSaving}
                 onClick={() => void saveAndContinueDiscardPrompt()}
               >
                 {editSaving ? '保存中…' : '保存并继续'}
-              </button>
-              <button
-                type="button"
-                className="ql-chip-btn ql-chip-danger inline-flex items-center h-[22px] px-2 rounded-chip bg-danger-weak text-danger border border-danger/30 text-xs font-semibold hover:bg-[var(--danger-solid)] hover:text-[var(--danger-solid-text)] disabled:opacity-45"
+              </UiButton>
+              <UiButton
+                variant="danger"
+                size="sm"
                 disabled={editSaving}
                 onClick={confirmDiscardChanges}
               >
                 放弃修改
-              </button>
-              <button
-                type="button"
-                className={chipBtn}
+              </UiButton>
+              <UiButton
+                variant="secondary"
+                size="sm"
                 disabled={editSaving}
                 onClick={cancelDiscardPrompt}
               >
                 取消
-              </button>
+              </UiButton>
             </div>
           </div>
         ) : saveConflict ? (
           <div
-            className="ql-banner-row ql-banner-error flex-none flex items-center justify-between gap-2 px-3.5 py-1.5 border-b border-danger/25 bg-danger-weak text-danger text-xs"
+            className="ql-banner-row ql-banner-error flex-none flex items-center justify-between gap-2 px-3 py-1.5 border-b border-danger/25 bg-danger-weak text-danger text-xs"
             role="alert"
           >
             <span className="ql-notice-pill inline-flex items-center gap-1.5 min-w-0 font-medium">
@@ -1052,25 +1043,26 @@ export const QuickLookViewer = forwardRef<QuickLookViewerHandle, QuickLookViewer
               </span>
             </span>
             <div className="ql-banner-actions flex-none inline-flex items-center gap-1.5">
-              <button
-                type="button"
-                className="ql-chip-btn ql-chip-danger inline-flex items-center h-[22px] px-2 rounded-chip bg-[var(--danger-solid)] text-[var(--danger-solid-text)] text-xs font-semibold hover:opacity-90 disabled:opacity-45"
+              <UiButton
+                variant="danger"
+                size="sm"
+                className="is-confirming"
                 disabled={editSaving}
                 onClick={() => void saveEdits(true)}
               >
                 覆盖保存
-              </button>
-              <button
-                type="button"
-                className="ql-chip-btn is-active inline-flex items-center h-[22px] px-2 rounded-chip bg-accent text-accent-text text-xs font-semibold hover:bg-accent-hover disabled:opacity-45"
+              </UiButton>
+              <UiButton
+                variant="primary"
+                size="sm"
                 disabled={editSaving}
                 onClick={reloadAfterConflict}
               >
                 重新加载
-              </button>
-              <button
-                type="button"
-                className={chipBtn}
+              </UiButton>
+              <UiButton
+                variant="secondary"
+                size="sm"
                 disabled={editSaving}
                 onClick={() => {
                   setSaveConflict(false)
@@ -1078,12 +1070,12 @@ export const QuickLookViewer = forwardRef<QuickLookViewerHandle, QuickLookViewer
                 }}
               >
                 取消
-              </button>
+              </UiButton>
             </div>
           </div>
         ) : readonlyGuideVisible && isComplexReadonly ? (
           <div
-            className="ql-banner-row ql-banner-guide flex-none flex items-center justify-between gap-2 px-3.5 py-1.5 border-b border-accent/20 bg-accent-weak text-accent-ink text-xs"
+            className="ql-banner-row ql-banner-guide flex-none flex items-center justify-between gap-2 px-3 py-1.5 border-b border-accent/20 bg-accent-weak text-accent-ink text-xs"
             role="status"
           >
             <span className="ql-notice-pill inline-flex items-center gap-1.5 min-w-0 font-medium">
@@ -1092,51 +1084,51 @@ export const QuickLookViewer = forwardRef<QuickLookViewerHandle, QuickLookViewer
             </span>
             <div className="ql-banner-actions flex-none inline-flex items-center gap-1.5">
               {item.available && (
-                <button
-                  type="button"
-                  className="ql-chip-btn is-active inline-flex items-center h-[22px] px-2 rounded-chip bg-accent text-accent-text text-xs font-semibold hover:bg-accent-hover"
+                <UiButton
+                  variant="primary"
+                  size="sm"
                   onClick={() => onOpenSystem?.()}
                 >
                   系统打开
-                </button>
+                </UiButton>
               )}
-              <button
-                type="button"
-                className={chipBtn}
+              <UiButton
+                variant="secondary"
+                size="sm"
                 onClick={() => setReadonlyGuideVisible(false)}
               >
                 知道了
-              </button>
+              </UiButton>
             </div>
           </div>
         ) : editError ? (
           <div
-            className="ql-banner-row ql-banner-error flex-none flex items-center justify-between gap-2 px-3.5 py-1.5 border-b border-danger/25 bg-danger-weak text-danger text-xs"
+            className="ql-banner-row ql-banner-error flex-none flex items-center justify-between gap-2 px-3 py-1.5 border-b border-danger/25 bg-danger-weak text-danger text-xs"
             role="alert"
           >
             <span className="ql-notice-pill inline-flex items-center gap-1.5 min-w-0 font-medium">
               <Icon name="info" size={12} />
               <span className="truncate">{editError}</span>
             </span>
-            <button type="button" className={chipBtn} onClick={() => setEditError('')}>
+            <UiButton variant="secondary" size="sm" onClick={() => setEditError('')}>
               关闭
-            </button>
+            </UiButton>
           </div>
         ) : editNotice ? (
           <div
-            className="ql-banner-row ql-banner-warn flex-none flex items-center justify-between gap-2 px-3.5 py-1.5 border-b border-warning/25 bg-warning-weak text-warning text-xs"
+            className="ql-banner-row ql-banner-warn flex-none flex items-center justify-between gap-2 px-3 py-1.5 border-b border-warning/25 bg-warning-weak text-warning text-xs"
             role="status"
           >
             <span className="ql-notice-pill inline-flex items-center gap-1.5 min-w-0 font-medium">
               <Icon name="info" size={12} />
               <span className="truncate">{editNotice}</span>
             </span>
-            <button type="button" className={chipBtn} onClick={() => setEditNotice('')}>
+            <UiButton variant="secondary" size="sm" onClick={() => setEditNotice('')}>
               知道了
-            </button>
+            </UiButton>
           </div>
         ) : copiedTip || showNoticePill ? (
-          <div className="ql-banner-row flex-none flex items-center justify-between gap-2 px-3.5 py-1.5 border-b border-line bg-[var(--glass-chip-bg)] text-xs">
+          <div className="ql-banner-row flex-none flex items-center justify-between gap-2 px-3 py-1.5 border-b border-line bg-[var(--glass-chip-bg)] text-xs">
             {showNoticePill && (
               <span className="ql-notice-pill inline-flex items-center gap-1.5 text-ink-2">
                 <Icon name="info" size={12} />
@@ -1185,37 +1177,37 @@ export const QuickLookViewer = forwardRef<QuickLookViewerHandle, QuickLookViewer
                 {error || docxError}
               </p>
               <div className="ql-empty-actions flex items-center gap-2 mt-1">
-                <button type="button" className={readerBtn} onClick={() => onRetry?.()}>
+                <UiButton variant="secondary" size="md" onClick={() => onRetry?.()}>
                   重新读取
-                </button>
+                </UiButton>
                 {item.available && (
-                  <button type="button" className={readerBtnPrimary} onClick={() => onOpenSystem?.()}>
+                  <UiButton variant="primary" size="md" onClick={() => onOpenSystem?.()}>
                     系统打开
-                  </button>
+                  </UiButton>
                 )}
               </div>
             </div>
           ) : isEditing && (editModeKind === 'text' || editModeKind === 'csv-source') ? (
             <div className="ql-text-wrap flex-1 min-h-0 flex flex-col">
-              <div className="ql-subbar flex-none flex items-center justify-between gap-2 px-3.5 py-1.5 border-b border-[var(--ql-line)] bg-[var(--ql-surface)] text-xs text-[var(--ql-text-2)]">
+              <div className="ql-subbar flex-none flex items-center justify-between gap-2 px-3 py-1.5 border-b border-[var(--ql-line)] bg-[var(--ql-surface)] text-xs text-[var(--ql-text-2)]">
                 <span className="ql-subbar-label font-medium truncate">
                   {isCsv ? 'CSV 源码编辑' : isMarkdown ? 'Markdown 编辑' : '纯文本编辑'} ·{' '}
                   {editorLineCount} 行
                 </span>
                 <div className="ql-subbar-tools flex-none inline-flex items-center gap-1.5">
                   {isCsv && !activeSheet?.truncated && (
-                    <button
-                      type="button"
-                      className={readerChip}
+                    <UiButton
+                      variant="secondary"
+                      size="sm"
                       onClick={() => switchCsvEditMode('csv-table')}
                     >
                       切到表格编辑
-                    </button>
+                    </UiButton>
                   )}
-                  <button type="button" className={readerChip} onClick={() => void copyFullText()}>
-                    <Icon name="copy" size={11} />
+                  <UiButton variant="secondary" size="sm" onClick={() => void copyFullText()}>
+                    <Icon name="copy" size={12} />
                     <span>复制全文</span>
-                  </button>
+                  </UiButton>
                 </div>
               </div>
               <textarea
@@ -1231,31 +1223,35 @@ export const QuickLookViewer = forwardRef<QuickLookViewerHandle, QuickLookViewer
           ) : preview ? (
             preview.kind === 'pdf' ? (
               <div className="ql-pdf-wrap flex-1 min-h-0 flex flex-col">
-                <div className="ql-subbar flex-none flex items-center justify-between gap-2 px-3.5 py-1.5 border-b border-[var(--ql-line)] bg-[var(--ql-surface)] text-xs text-[var(--ql-text-2)]">
+                <div className="ql-subbar flex-none flex items-center justify-between gap-2 px-3 py-1.5 border-b border-[var(--ql-line)] bg-[var(--ql-surface)] text-xs text-[var(--ql-text-2)]">
                   <span className="ql-subbar-label font-medium">PDF 文档</span>
                   <div className="ql-subbar-tools inline-flex items-center gap-1">
-                    <button
-                      type="button"
-                      className={readerChip}
+                    <UiButton
+                      variant="secondary"
+                      size="sm"
+                      iconOnly
+                      aria-label="缩小"
                       disabled={pdfZoom <= 60}
                       onClick={() => setPdfZoom((z) => Math.max(60, z - 20))}
                     >
                       −
-                    </button>
+                    </UiButton>
                     <span className="ql-zoom-val px-1.5 font-mono text-xs tabular-nums text-[var(--ql-text)]">
                       {pdfZoom}%
                     </span>
-                    <button
-                      type="button"
-                      className={readerChip}
+                    <UiButton
+                      variant="secondary"
+                      size="sm"
+                      iconOnly
+                      aria-label="放大"
                       disabled={pdfZoom >= 200}
                       onClick={() => setPdfZoom((z) => Math.min(200, z + 20))}
                     >
                       +
-                    </button>
-                    <button type="button" className={readerChip} onClick={() => setPdfZoom(100)}>
+                    </UiButton>
+                    <UiButton variant="secondary" size="sm" onClick={() => setPdfZoom(100)}>
                       适配
-                    </button>
+                    </UiButton>
                   </div>
                 </div>
                 {pdfBlobUrl ? (
@@ -1299,13 +1295,13 @@ export const QuickLookViewer = forwardRef<QuickLookViewerHandle, QuickLookViewer
                       </button>
                     ))}
                     {isCsv && isEditing && editModeKind === 'csv-table' && (
-                      <button
-                        type="button"
-                        className={readerChip}
+                      <UiButton
+                        variant="secondary"
+                        size="sm"
                         onClick={() => switchCsvEditMode('csv-source')}
                       >
                         切到源码编辑
-                      </button>
+                      </UiButton>
                     )}
                   </div>
                   <div className="ql-sheet-search-box flex-none inline-flex items-center gap-1.5 h-6 px-2 rounded-chip border border-[var(--ql-line-strong)] bg-[var(--ql-bg)] text-[var(--ql-text-3)]">
@@ -1438,32 +1434,34 @@ export const QuickLookViewer = forwardRef<QuickLookViewerHandle, QuickLookViewer
               </div>
             ) : preview.kind === 'image' ? (
               <div className="ql-image-wrap flex-1 min-h-0 flex flex-col">
-                <div className="ql-subbar flex-none flex items-center justify-between gap-2 px-3.5 py-1.5 border-b border-[var(--ql-line)] bg-[var(--ql-surface)] text-xs text-[var(--ql-text-2)]">
+                <div className="ql-subbar flex-none flex items-center justify-between gap-2 px-3 py-1.5 border-b border-[var(--ql-line)] bg-[var(--ql-surface)] text-xs text-[var(--ql-text-2)]">
                   <span className="ql-subbar-label font-medium">图片</span>
                   <div className="ql-subbar-tools inline-flex items-center gap-1" role="group" aria-label="图片缩放模式">
-                    <button
-                      type="button"
-                      className={imageMode === 'fit' ? readerChipActive : readerChip}
+                    <UiButton
+                      variant={imageMode === 'fit' ? 'primary' : 'secondary'}
+                      size="sm"
+                      aria-pressed={imageMode === 'fit'}
                       onClick={() => setImageMode('fit')}
                     >
                       适应窗口
-                    </button>
-                    <button
-                      type="button"
-                      className={imageMode === 'actual' ? readerChipActive : readerChip}
+                    </UiButton>
+                    <UiButton
+                      variant={imageMode === 'actual' ? 'primary' : 'secondary'}
+                      size="sm"
+                      aria-pressed={imageMode === 'actual'}
                       onClick={() => setImageMode('actual')}
                     >
                       原始比例 1:1
-                    </button>
+                    </UiButton>
                   </div>
                 </div>
                 {imageFailed ? (
                   <div className="ql-empty-state flex-1 flex flex-col items-center justify-center gap-2.5 p-6 text-center text-[var(--ql-text-2)]">
                     <Icon name="image" size={28} />
                     <strong className="text-base text-[var(--ql-text)]">图片无法显示</strong>
-                    <button type="button" className={readerBtn} onClick={() => onRetry?.()}>
+                    <UiButton variant="secondary" size="md" onClick={() => onRetry?.()}>
                       重新读取
-                    </button>
+                    </UiButton>
                   </div>
                 ) : (
                   <div
@@ -1490,7 +1488,7 @@ export const QuickLookViewer = forwardRef<QuickLookViewerHandle, QuickLookViewer
               </div>
             ) : preview.kind === 'text' ? (
               <div className="ql-text-wrap flex-1 min-h-0 flex flex-col">
-                <div className="ql-subbar flex-none flex items-center justify-between gap-2 px-3.5 py-1.5 border-b border-[var(--ql-line)] bg-[var(--ql-surface)] text-xs text-[var(--ql-text-2)]">
+                <div className="ql-subbar flex-none flex items-center justify-between gap-2 px-3 py-1.5 border-b border-[var(--ql-line)] bg-[var(--ql-surface)] text-xs text-[var(--ql-text-2)]">
                   <span className="ql-subbar-label font-medium">
                     {isMarkdown ? 'Markdown 文档' : isJson ? 'JSON 数据' : '纯文本 / 代码'} ·{' '}
                     {textLines.length} 行
@@ -1498,35 +1496,38 @@ export const QuickLookViewer = forwardRef<QuickLookViewerHandle, QuickLookViewer
                   <div className="ql-subbar-tools inline-flex items-center gap-1">
                     {isMarkdown && (
                       <>
-                        <button
-                          type="button"
-                          className={mdViewMode === 'rendered' ? readerChipActive : readerChip}
+                        <UiButton
+                          variant={mdViewMode === 'rendered' ? 'primary' : 'secondary'}
+                          size="sm"
+                          aria-pressed={mdViewMode === 'rendered'}
                           onClick={() => setMdViewMode('rendered')}
                         >
                           阅读排版
-                        </button>
-                        <button
-                          type="button"
-                          className={mdViewMode === 'source' ? readerChipActive : readerChip}
+                        </UiButton>
+                        <UiButton
+                          variant={mdViewMode === 'source' ? 'primary' : 'secondary'}
+                          size="sm"
+                          aria-pressed={mdViewMode === 'source'}
                           onClick={() => setMdViewMode('source')}
                         >
                           源码行号
-                        </button>
+                        </UiButton>
                       </>
                     )}
                     {isJson && (
-                      <button
-                        type="button"
-                        className={jsonPretty ? readerChipActive : readerChip}
+                      <UiButton
+                        variant={jsonPretty ? 'primary' : 'secondary'}
+                        size="sm"
+                        aria-pressed={jsonPretty}
                         onClick={() => setJsonPretty((v) => !v)}
                       >
                         {jsonPretty ? '已格式化' : '原始文本'}
-                      </button>
+                      </UiButton>
                     )}
-                    <button type="button" className={readerChip} onClick={() => void copyFullText()}>
-                      <Icon name="copy" size={11} />
+                    <UiButton variant="secondary" size="sm" onClick={() => void copyFullText()}>
+                      <Icon name="copy" size={12} />
                       <span>复制全文</span>
-                    </button>
+                    </UiButton>
                   </div>
                 </div>
                 {isMarkdown && mdViewMode === 'rendered' ? (
@@ -1614,15 +1615,15 @@ export const QuickLookViewer = forwardRef<QuickLookViewerHandle, QuickLookViewer
                 </dl>
                 <div className="ql-empty-actions flex items-center gap-2 mt-2">
                   {!item.isDir && item.available && (
-                    <button type="button" className={readerBtnPrimary} onClick={() => onOpenSystem?.()}>
+                    <UiButton variant="primary" size="md" onClick={() => onOpenSystem?.()}>
                       <Icon name="external" size={13} />
                       <span>系统打开</span>
-                    </button>
+                    </UiButton>
                   )}
-                  <button type="button" className={readerBtn} onClick={() => onReveal?.()}>
+                  <UiButton variant="secondary" size="md" onClick={() => onReveal?.()}>
                     <Icon name="folder" size={13} />
                     <span>所在位置</span>
-                  </button>
+                  </UiButton>
                 </div>
               </div>
             )
@@ -1630,7 +1631,7 @@ export const QuickLookViewer = forwardRef<QuickLookViewerHandle, QuickLookViewer
         </div>
 
         {/* 底部路径栏 */}
-        <footer className="ql-footer flex-none flex items-center justify-between gap-3 px-3.5 py-1.5 border-t border-line bg-surface text-xs text-ink-2">
+        <footer className="ql-footer flex-none flex items-center justify-between gap-3 px-3 py-1.5 border-t border-line bg-transparent text-xs text-ink-2">
           <span className="ql-path flex-1 min-w-0 font-mono text-2xs truncate select-text" title={item.path}>
             {item.path}
           </span>

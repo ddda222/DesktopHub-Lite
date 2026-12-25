@@ -3,6 +3,7 @@
  */
 import { useEffect } from 'react'
 import MotionSwitch from '@/components/MotionSwitch'
+import UiButton from '@/components/UiButton'
 import { formatSystemAuthStatus } from '@/features/notifications/notificationFormat'
 import {
   ensureNotificationsReady,
@@ -49,13 +50,9 @@ export function SystemNotificationSettings() {
             >
               {authLabel}
             </span>
-            <button
-              type="button"
-              className="btn btn-sm min-h-[26px] py-1 px-2 inline-flex items-center justify-center gap-1 shrink-0 text-ink text-sm font-medium border border-line-strong rounded-chip bg-surface-2 shadow-none cursor-pointer transition-[background,border-color,color,transform] duration-[var(--dur-fast)] ease-[var(--ease)] hover:enabled:bg-[var(--hover)]"
-              onClick={() => openNotifySettings()}
-            >
+            <UiButton variant="secondary" size="md" onClick={() => openNotifySettings()}>
               授权设置
-            </button>
+            </UiButton>
           </div>
         </div>
       </div>

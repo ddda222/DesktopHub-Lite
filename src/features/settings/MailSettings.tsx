@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react'
 import Icon from '@/components/Icon'
+import UiButton from '@/components/UiButton'
 import { invokeHost } from '@/lib/desktop/desktop'
 import { providerName, useMailList, type MailAccount, type MailProvider } from '@/features/mail/mail'
 import { pushToast, useReducedMotion } from '@/store'
@@ -205,9 +206,6 @@ export function MailSettings() {
     }
   }
 
-  const smallBtn =
-    'btn btn-sm min-h-[26px] py-1 px-2 inline-flex items-center justify-center gap-1 shrink-0 text-ink text-xs font-medium border border-line-strong rounded-chip bg-surface-2 shadow-none cursor-pointer transition-[background,border-color,color,transform] duration-[var(--dur-fast)] ease-[var(--ease)] hover:enabled:bg-[var(--hover)] active:enabled:scale-[0.98] disabled:opacity-45'
-
   return (
     <div className="sec-group mail-section flex flex-col">
       <div className="sec-title flex items-baseline justify-between gap-2 text-sm font-semibold text-ink-3 mb-2 ml-1 tracking-[0.01em]">
@@ -228,24 +226,19 @@ export function MailSettings() {
               </div>
               <div className="mail-buttons">
                 {(editing !== p || originalAddress) && (p === 'gmail' || !byProvider[p].length) ? (
-                  <button
-                    className={smallBtn}
-                    type="button"
-                    disabled={busy}
-                    onClick={() => edit(p)}
-                  >
+                  <UiButton variant="secondary" size="sm" disabled={busy} onClick={() => edit(p)}>
                     {p === 'gmail' ? '添加 Gmail 账号' : '绑定邮箱'}
-                  </button>
+                  </UiButton>
                 ) : null}
-                <button
-                  className={smallBtn}
-                  type="button"
+                <UiButton
+                  variant="secondary"
+                  size="sm"
                   onClick={() =>
                     void openSetupPage(p === 'qq' ? 'qq-account' : 'google-app-passwords')
                   }
                 >
                   {p === 'qq' ? '获取 QQ 授权码' : '创建应用专用密码'}
-                </button>
+                </UiButton>
               </div>
             </div>
 
@@ -290,21 +283,21 @@ export function MailSettings() {
                           {statusText}
                         </span>
                         {isError && hasDetail ? (
-                          <button
-                            type="button"
-                            className="inline-flex items-center gap-0.5 rounded px-1 py-px text-[11px] font-medium text-ink-2 underline-offset-2 hover:text-ink hover:underline cursor-pointer"
+                          <UiButton
+                            variant="ghost"
+                            size="sm"
                             aria-expanded={detailExpanded}
                             onClick={() => toggleErrorDetail(rowKey)}
                           >
                             <span>{detailExpanded ? '收起详情' : '错误详情'}</span>
-                          </button>
+                          </UiButton>
                         ) : null}
                       </div>
                     </div>
                     <div className="mail-buttons" role="group" aria-label={item.address}>
-                      <button
-                        className={smallBtn}
-                        type="button"
+                      <UiButton
+                        variant="secondary"
+                        size="sm"
                         disabled={busy || isRefreshing}
                         aria-label={`刷新连接：${item.address}`}
                         onClick={() => void refreshAccount(item)}
@@ -315,27 +308,19 @@ export function MailSettings() {
                           className={isRefreshing ? `mail-refresh-spin${reducedMotion ? ' is-reduced' : ''}` : ''}
                         />
                         <span>{isRefreshing ? '检测中' : '刷新'}</span>
-                      </button>
-                      <button
-                        className={smallBtn}
-                        type="button"
-                        disabled={busy}
-                        onClick={() => edit(p, item.address)}
-                      >
+                      </UiButton>
+                      <UiButton variant="secondary" size="sm" disabled={busy} onClick={() => edit(p, item.address)}>
                         重新绑定
-                      </button>
-                      <button
-                        className={`${smallBtn} ${
-                          confirmUnbindKey === `${item.provider}:${item.address}`
-                            ? '!text-danger !border-danger/50'
-                            : ''
-                        }`}
-                        type="button"
+                      </UiButton>
+                      <UiButton
+                        variant="danger"
+                        size="sm"
+                        className={confirmUnbindKey === `${item.provider}:${item.address}` ? 'is-confirming' : ''}
                         disabled={busy}
                         onClick={() => void disconnect(item)}
                       >
                         {confirmUnbindKey === `${item.provider}:${item.address}` ? '确认解绑' : '解绑'}
-                      </button>
+                      </UiButton>
                     </div>
                   </div>
 
@@ -349,14 +334,15 @@ export function MailSettings() {
                           {checkedClock ? `最近检测：${checkedClock}` : '脱敏诊断信息（不包含密码或授权码）'}
                         </span>
                         {item.provider === 'gmail' ? (
-                          <button
-                            type="button"
-                            className={smallBtn}
+                          <UiButton
+                            variant="secondary"
+                            size="sm"
+                            loading={syncingRule}
                             disabled={syncingRule}
                             onClick={() => void syncGmailProxyRule()}
                           >
                             {syncingRule ? '同步中…' : '同步 Gmail 代理规则'}
-                          </button>
+                          </UiButton>
                         ) : null}
                       </div>
                     </div>
@@ -390,21 +376,17 @@ export function MailSettings() {
               )}
               <div className="mail-buttons">
                 {p === 'gmail' ? (
-                  <button
-                    className={smallBtn}
-                    type="button"
-                    onClick={() => void openSetupPage('google-two-step')}
-                  >
+                  <UiButton variant="secondary" size="sm" onClick={() => void openSetupPage('google-two-step')}>
                     两步验证设置
-                  </button>
+                  </UiButton>
                 ) : null}
-                <button
-                  className={smallBtn}
-                  type="button"
+                <UiButton
+                  variant="secondary"
+                  size="sm"
                   onClick={() => void openSetupPage(p === 'qq' ? 'qq-guide' : 'google-guide')}
                 >
                   {p === 'qq' ? 'QQ 官方图文说明' : 'Google 官方帮助'}
-                </button>
+                </UiButton>
               </div>
             </details>
 
@@ -415,7 +397,7 @@ export function MailSettings() {
                   <input
                     value={address}
                     onChange={(e) => setAddress(e.target.value)}
-                    className="control w-full min-w-0 min-h-[32px] py-1 px-2 border border-line-strong rounded-tile bg-[var(--glass-chip-bg)] text-ink text-base placeholder:text-ink-3 transition-[border-color,box-shadow,background] duration-[var(--dur-fast)] ease-[var(--ease)] hover:enabled:border-ink-3 focus-visible:border-accent focus-visible:bg-[var(--glass-chip-bg)] focus-visible:outline-none focus-visible:shadow-[var(--glass-focus-ring)]"
+                    className="control rounded-control"
                     type="email"
                     required
                     autoComplete="off"
@@ -429,7 +411,7 @@ export function MailSettings() {
                   <input
                     value={secret}
                     onChange={(e) => setSecret(e.target.value)}
-                    className="control w-full min-w-0 min-h-[32px] py-1 px-2 border border-line-strong rounded-tile bg-[var(--glass-chip-bg)] text-ink text-base placeholder:text-ink-3 transition-[border-color,box-shadow,background] duration-[var(--dur-fast)] ease-[var(--ease)] hover:enabled:border-ink-3 focus-visible:border-accent focus-visible:bg-[var(--glass-chip-bg)] focus-visible:outline-none focus-visible:shadow-[var(--glass-focus-ring)]"
+                    className="control rounded-control"
                     type="password"
                     required
                     autoComplete="new-password"
@@ -437,21 +419,18 @@ export function MailSettings() {
                   />
                 </label>
                 <div className="mail-buttons">
-                  <button
-                    className={`${smallBtn} btn-primary !text-accent-text !bg-accent !border-transparent !font-semibold hover:enabled:!bg-accent-hover disabled:!opacity-100 disabled:!bg-[var(--glass-chip-bg)] disabled:!text-ink-3 disabled:!border-line-strong`}
+                  <UiButton
+                    variant="primary"
+                    size="md"
                     type="submit"
+                    loading={busy}
                     disabled={busy || !address.trim() || !secret.trim()}
                   >
                     {busy ? '正在验证收信…' : '验证并绑定'}
-                  </button>
-                  <button
-                    className={smallBtn}
-                    type="button"
-                    disabled={busy}
-                    onClick={() => edit(null)}
-                  >
+                  </UiButton>
+                  <UiButton variant="secondary" size="md" disabled={busy} onClick={() => edit(null)}>
                     取消
-                  </button>
+                  </UiButton>
                 </div>
               </form>
             ) : null}

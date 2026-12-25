@@ -634,3 +634,169 @@ test('主题严格互斥与 JSON 预设库（导入/多预设/切换/另存/删�
     globalThis.document = prevDoc
   }
 })
+
+test('批次1回归：fontWeightBase/Strong 永不为 NaN、导出零 null、同心圆角契约完整', async () => {
+  const {
+    DEFAULT_THEME_CUSTOM_VARS,
+    applyThemeCustomVars,
+    exportThemeCustomVarsJson,
+    normalizeThemeCustomV3,
+  } = await loadTsModule('src/lib/themeCustomVars.ts')
+
+  const cases = [
+    { input: {}, base: 400, strong: 600 },
+    { input: { fontWeightBase: 300, fontWeightStrong: 500 }, base: 300, strong: 500 },
+    { input: { fontWeightBase: 600, fontWeightStrong: 800 }, base: 600, strong: 800 },
+    { input: { fontWeightBase: 460, fontWeightStrong: 640 }, base: 500, strong: 600 },
+    { input: { fontWeightBase: 100, fontWeightStrong: 950 }, base: 300, strong: 800 },
+    { input: { fontWeightBase: null, fontWeightStrong: null }, base: 400, strong: 600 },
+    { input: { fontWeightBase: '', fontWeightStrong: undefined }, base: 400, strong: 600 },
+    { input: { fontWeightBase: 'NaN', fontWeightStrong: Number.NaN }, base: 400, strong: 600 },
+  ]
+  for (const c of cases) {
+    const norm = normalizeThemeCustomV3({ typography: c.input })
+    assert.equal(Number.isFinite(norm.typography.fontWeightBase), true, `fontWeightBase 不应为 NaN: ${JSON.stringify(c.input)}`)
+    assert.equal(Number.isFinite(norm.typography.fontWeightStrong), true, `fontWeightStrong 不应为 NaN: ${JSON.stringify(c.input)}`)
+    assert.equal(norm.typography.fontWeightBase, c.base)
+    assert.equal(norm.typography.fontWeightStrong, c.strong)
+  }
+
+  const exported = JSON.parse(
+    exportThemeCustomVarsJson({ ...DEFAULT_THEME_CUSTOM_VARS, enabled: true })
+  )
+  assert.equal(typeof exported.v3.typography.fontWeightBase, 'number')
+  assert.equal(typeof exported.v3.typography.fontWeightStrong, 'number')
+  assert.equal(exported.v3.typography.fontWeightBase, 400)
+  assert.equal(exported.v3.typography.fontWeightStrong, 600)
+
+  const { doc, props } = createFakeDocument()
+  const prevDoc = globalThis.document
+  globalThis.document = doc
+  try {
+    applyThemeCustomVars(
+      { ...DEFAULT_THEME_CUSTOM_VARS, enabled: true, radiusPop: 18, radiusCard: 12, radiusChip: 8 },
+      normalizeThemeCustomV3({ typography: { fontWeightBase: 460, fontWeightStrong: 740 } })
+    )
+    assert.equal(props.get('--fw-base'), '500')
+    assert.equal(props.get('--fw-strong'), '700')
+    assert.equal(props.get('--r-shell'), '18px')
+    assert.equal(props.get('--r-pop'), 'var(--r-shell)')
+    assert.ok(props.get('--r-sheet')?.includes('max(6px, calc(var(--r-shell) -'))
+    assert.ok(props.get('--r-card')?.includes('min(var(--r-card-base, 12px), max(6px, calc(var(--r-shell) - 6px)))'))
+    assert.equal(props.get('--r-menu'), 'var(--r-card)')
+    assert.ok(props.get('--r-control')?.includes('min(var(--btn-radius-base, 8px), max(4px, calc(var(--r-card) - 4px)))'))
+    assert.equal(props.get('--r-inner'), 'max(4px, calc(var(--r-control) - 2px))')
+    assert.equal(props.get('--r-badge'), '4px')
+    assert.equal(props.get('--r-pill'), '9999px')
+    assert.equal(props.get('--btn-press-scale'), '0.97')
+    assert.equal(props.get('--btn-press-transform'), 'scale(0.97)')
+
+    applyThemeCustomVars({ ...DEFAULT_THEME_CUSTOM_VARS, enabled: false })
+    assert.equal(props.size, 0, `禁用后同心圆角与新增变量应全部清理，残留: ${[...props.keys()].join(', ')}`)
+  } finally {
+    globalThis.document = prevDoc
+  }
+})
+
+test('批次1回归：像素底座 Token、UiButton/ui-primitives、12项 v3 断层根治与旧覆盖清理', () => {
+  const read = (rel) => fs.readFileSync(path.join(root, rel), 'utf8')
+  const tokensCss = read('src/styles/tokens.css')
+  const tailwindCfg = read('tailwind.config.ts')
+  const globalTs = read('src/styles/global.ts')
+  const lightTs = read('src/styles/light.ts')
+  const uiPrimitives = read('src/styles/ui-primitives.css')
+  const uiButton = read('src/components/UiButton.tsx')
+  const segCtrl = read('src/components/SegmentedControl.tsx')
+  const customCss = read('src/styles/theme-custom.css')
+  const acrylicCss = read('src/styles/acrylic-theme.css')
+  const audioCss = read('src/features/audio/audio.css')
+  const trafficChart = read('src/features/routing/TrafficChartView.tsx')
+
+  for (const tok of [
+    '--sp-1: 4px',
+    '--sp-2: 8px',
+    '--sp-3: 12px',
+    '--sp-4: 16px',
+    '--sp-5: 20px',
+    '--sp-6: 24px',
+    '--bar-ctrl-h: 28px',
+    '--subwin-chrome-h: 36px',
+    '--r-shell: 18px',
+    '--r-sheet:',
+    '--r-card:',
+    '--r-menu:',
+    '--r-control:',
+    '--r-inner:',
+    '--r-badge: 4px',
+    '--r-pill: 9999px',
+  ]) {
+    assert.ok(tokensCss.includes(tok), `tokens.css 缺少令牌: ${tok}`)
+  }
+
+  for (const key of ['shell:', 'card:', 'menu:', 'control:', 'inner:', 'badge:', 'pill:']) {
+    assert.ok(tailwindCfg.includes(key), `tailwind.config.ts borderRadius 缺少: ${key}`)
+  }
+
+  const stripCssComments = (css) => css.replace(/\/\*[\s\S]*?\*\//g, '')
+  const uiPrimitivesCode = stripCssComments(uiPrimitives)
+  assert.ok(globalTs.includes('./ui-primitives.css'), 'global.ts 必须引入 ui-primitives.css')
+  assert.ok(lightTs.includes('./ui-primitives.css'), 'light.ts 必须引入 ui-primitives.css')
+  assert.ok(!/transition\s*:\s*all\b/i.test(uiPrimitivesCode), 'ui-primitives.css 严禁使用 transition: all')
+  assert.ok(!uiPrimitivesCode.includes('@layer components'), 'ui-primitives.css 不得使用 @layer components')
+  for (const cls of [
+    '.dhl-btn-primary',
+    '.dhl-btn-secondary',
+    '.dhl-btn-ghost',
+    '.dhl-btn-danger',
+    '.dhl-btn-sm',
+    '.dhl-btn-md',
+    '.dhl-btn-lg',
+    '.dhl-btn-icon',
+    '.dhl-btn-pill',
+    '.is-active',
+    '.dhl-seg-sm',
+    '.dhl-seg-md',
+    '.dhl-subwin-chrome',
+    '.dhl-page-toolbar',
+  ]) {
+    assert.ok(uiPrimitives.includes(cls), `ui-primitives.css 缺少公共类: ${cls}`)
+  }
+  assert.ok(uiButton.includes("export const UiButton") && uiButton.includes('UI_BUTTON_ICON_SIZE'))
+  assert.ok(segCtrl.includes("size = 'md'") && segCtrl.includes('var(--r-inner, 6px)'))
+
+  // theme-custom.css 断层核销
+  for (const v of ['--custom-bg-image-pos', '--custom-bg-image-repeat', '--custom-bg-image-tint']) {
+    assert.ok(customCss.includes(v), `theme-custom.css 应消费全局图片变量: ${v}`)
+  }
+  assert.ok(!customCss.includes('button.lg-glass-chip:not(.lg-glass-selected):not([data-theme-reset-safe'), '不应再对 button.lg-glass-chip 宽泛拍扁圆角')
+  assert.ok(customCss.includes('.dhl-btn-primary') && customCss.includes('--btn-primary-rest-bg'))
+  assert.ok(customCss.includes('.dhl-btn-secondary') && customCss.includes('--btn-secondary-rest-bg'))
+  assert.ok(customCss.includes('.dhl-btn-ghost') && customCss.includes('--btn-ghost-rest-bg'))
+  assert.ok(customCss.includes('.dhl-btn-danger') && customCss.includes('--btn-danger-rest-bg'))
+  assert.ok(customCss.includes(':is(.dhl-btn-pill, .rounded-full)') && customCss.includes('var(--r-pill, 9999px) !important'))
+  assert.ok(customCss.includes('acrylic-sheet .island-content') && customCss.includes('margin-left: 0;'))
+  assert.ok(customCss.includes(".lg-glass-card:not([data-surface-variant='shell'])"))
+  assert.ok(customCss.includes("[data-surface-variant='shell']") && customCss.includes('border-style: solid !important;'))
+  assert.ok(customCss.includes(':is(.seg, .dhl-seg) > .glass-lens-host') && !customCss.includes('.seg:not(:has(> .glass-lens-host)) .seg-thumb'))
+  for (const target of [
+    '.translation-window',
+    '.sticky-win-root',
+    '.ql-window-root',
+    '.imgprev-root',
+    '.themed-select-menu',
+    '.overflow-chip-menu',
+    '.row-ctx-menu',
+    '.app-name-tip',
+  ]) {
+    assert.ok(customCss.includes(target), `theme-custom.css 应覆盖副窗/Portal: ${target}`)
+  }
+  assert.ok(customCss.includes(":has(> .glass-lens-host):has(:is([data-page='applications']"))
+
+  // acrylic-theme.css 彻底清理旧版自定义主题与右键菜单覆写
+  assert.ok(!acrylicCss.includes("[data-theme-custom='1']"), 'acrylic-theme.css 不得残留旧版 data-theme-custom 覆写')
+  assert.ok(!/data-theme-custom[\s\S]*\.island-ctx-menu/.test(acrylicCss), 'acrylic-theme.css 不得残留自定义右键菜单覆写')
+
+  // audio.css & TrafficChartView.tsx 局部硬编码清理
+  assert.ok(audioCss.includes('var(--scrollbar-w') && audioCss.includes('var(--scrollbar-thumb'))
+  assert.ok(trafficChart.includes('var(--chart-track, var(--glass-chip-bg))'))
+})

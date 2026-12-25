@@ -13,6 +13,7 @@ import { useShallow } from 'zustand/react/shallow'
 import GsapPresence from '@/components/GsapPresence'
 import MotionSwitch from '@/components/MotionSwitch'
 import SegmentedControl, { type SegmentedOption } from '@/components/SegmentedControl'
+import UiButton from '@/components/UiButton'
 import { GlassRangeSlider } from '@/components/liquid-glass'
 import type { InstrumentZoneId } from './settingsSections'
 import {
@@ -636,9 +637,9 @@ const DesktopFeatures = forwardRef<DesktopFeaturesHandle, DesktopFeaturesProps>(
             <div className="set-row relative min-h-[44px] py-2 px-3 flex items-center justify-between gap-3">
               <span className="set-label text-base font-medium text-ink whitespace-nowrap">开机汇聚动画</span>
               <div className="flex items-center gap-2 shrink-0">
-                <button
-                  type="button"
-                  className="inline-flex h-7 items-center rounded-chip border border-line bg-[var(--glass-chip-bg)] px-2.5 text-xs font-medium text-ink-2 transition-colors hover:border-line-strong hover:text-ink"
+                <UiButton
+                  variant="secondary"
+                  size="md"
                   onClick={() => {
                     void invokeHost('preview_startup_splash').catch((err) => {
                       pushToast(err instanceof Error ? err.message : '预览启动动画失败', 'error')
@@ -646,7 +647,7 @@ const DesktopFeatures = forwardRef<DesktopFeaturesHandle, DesktopFeaturesProps>(
                   }}
                 >
                   预览一次
-                </button>
+                </UiButton>
                 <MotionSwitch
                   checked={appearance.startupSplash}
                   label="开机汇聚动画"
@@ -749,16 +750,17 @@ const DesktopFeatures = forwardRef<DesktopFeaturesHandle, DesktopFeaturesProps>(
                           }}
                           placeholder="城市名"
                           aria-label="天气城市"
-                          className="control control-sm flex-1 min-w-0 min-h-[28px] py-1 px-2 border border-line-strong rounded-tile bg-[var(--glass-chip-bg)] text-ink text-sm placeholder:text-ink-3"
+                          className="control control-sm rounded-control flex-1 min-w-0"
                         />
-                        <button
-                          type="button"
-                          className="btn btn-sm min-h-[28px] py-1 px-2.5 shrink-0 text-ink text-sm font-medium border border-line-strong rounded-chip bg-surface-2 cursor-pointer disabled:opacity-50"
+                        <UiButton
+                          variant="secondary"
+                          size="md"
+                          loading={weatherSearching}
                           disabled={weatherSearching || !weatherQuery.trim()}
                           onClick={() => void handleSearchWeatherCities()}
                         >
                           {weatherSearching ? '搜索中…' : '搜索'}
-                        </button>
+                        </UiButton>
                       </div>
                       {appearance.weatherCity && weatherCandidates.length === 0 && (
                         <span className="text-xs text-ink-2">{appearance.weatherCity}</span>
@@ -766,14 +768,14 @@ const DesktopFeatures = forwardRef<DesktopFeaturesHandle, DesktopFeaturesProps>(
                       {weatherCandidates.length > 0 && (
                         <div className="flex flex-wrap gap-1.5">
                           {weatherCandidates.map((item, idx) => (
-                            <button
+                            <UiButton
                               key={`${item.name}-${item.latitude}-${item.longitude}-${idx}`}
-                              type="button"
-                              className="inline-flex h-6 items-center rounded-chip border border-line bg-[var(--glass-chip-bg)] px-2 text-xs text-ink-2 hover:border-line-strong hover:text-ink cursor-pointer"
+                              variant="secondary"
+                              size="sm"
                               onClick={() => handleSelectWeatherCity(item)}
                             >
                               {[item.name, item.admin1 || item.country].filter(Boolean).join(' · ')}
-                            </button>
+                            </UiButton>
                           ))}
                         </div>
                       )}
@@ -866,7 +868,7 @@ const DesktopFeatures = forwardRef<DesktopFeaturesHandle, DesktopFeaturesProps>(
                           options={telemetryStyleOptions}
                           name="telemetry-style"
                           label="仪表样式"
-                          className="!grid w-full grid-cols-4 gap-1 !rounded-tile !p-1"
+                          className="!grid !h-auto w-full grid-cols-4 gap-1 !rounded-control !p-1"
                           onChange={(val) =>
                             setAppearance((prev) => ({
                               ...prev,
@@ -886,13 +888,13 @@ const DesktopFeatures = forwardRef<DesktopFeaturesHandle, DesktopFeaturesProps>(
               {!validTelemetry && (
                 <div className="sub-drawer-alert flex items-center justify-between gap-2 flex-wrap py-2 px-3 border-t border-line text-sm text-danger" role="alert">
                   <span>开启硬件微读数时，请至少选择一项指标。</span>
-                  <button
-                    type="button"
-                    className="btn btn-sm min-h-[30px] py-1 px-3 inline-flex items-center justify-center gap-1 shrink-0 text-ink text-sm font-medium border border-line-strong rounded-tile bg-surface-2 shadow-none cursor-pointer transition-[background,border-color,color,transform] duration-[var(--dur-fast)] ease-[var(--ease)] hover:enabled:bg-[var(--hover)] hover:enabled:border-line-strong active:enabled:scale-[0.98] !min-h-[26px] !py-1 !px-2 !rounded-chip"
+                  <UiButton
+                    variant="secondary"
+                    size="sm"
                     onClick={() => rollbackInvalidDraft(false)}
                   >
                     恢复已生效值
-                  </button>
+                  </UiButton>
                 </div>
               )}
             </div>
@@ -926,14 +928,15 @@ const DesktopFeatures = forwardRef<DesktopFeaturesHandle, DesktopFeaturesProps>(
                       ))
                     )}
                   </div>
-                  <button
-                    type="button"
-                    className="btn btn-sm min-h-[30px] py-1 px-3 inline-flex items-center justify-center gap-1 shrink-0 text-ink text-sm font-medium border border-line-strong rounded-tile bg-surface-2 shadow-none cursor-pointer transition-[background,border-color,color,transform] duration-[var(--dur-fast)] ease-[var(--ease)] hover:enabled:bg-[var(--hover)] hover:enabled:border-line-strong active:enabled:scale-[0.98] !min-h-[26px] !py-1 !px-2 !rounded-chip"
+                  <UiButton
+                    variant="secondary"
+                    size="md"
+                    loading={peripheralsBusy}
                     disabled={peripheralsBusy}
                     onClick={() => void refreshPeripherals()}
                   >
                     {peripheralsBusy ? '读取中…' : '立即检测'}
-                  </button>
+                  </UiButton>
                 </div>
               )}
             </div>

@@ -3,6 +3,7 @@ import type { DragEvent, FormEvent } from 'react'
 import GsapPresence from '@/components/GsapPresence'
 import Icon from '@/components/Icon'
 import ThemedSelect from '@/components/ThemedSelect'
+import UiButton from '@/components/UiButton'
 import SystemAppPicker from './SystemAppPicker'
 import { captureFlipSnapshot, playFlipSnapshot } from '@/lib/gsapMotion'
 import { INSTANT_TRANSITION } from '@/lib/motionPresets'
@@ -593,31 +594,32 @@ export default function AppManagement({ onDirtyChange }: AppManagementProps) {
       <header className="page-heading flex justify-between items-center gap-3">
         <div className="sec-title flex items-baseline justify-between gap-2 text-sm font-semibold text-ink-3 mb-2 ml-1 tracking-[0.01em]">应用管理</div>
         <div className="heading-actions flex items-center gap-2 flex-wrap">
-          <button
-            className="btn btn-sm min-h-[30px] py-1 px-3 inline-flex items-center justify-center gap-1 shrink-0 text-ink text-sm font-medium border border-line-strong rounded-tile bg-surface-2 shadow-none cursor-pointer transition-[background,border-color,color,transform] duration-[var(--dur-fast)] ease-[var(--ease)] hover:enabled:bg-[var(--hover)] hover:enabled:border-line-strong active:enabled:scale-[0.98] !min-h-[26px] !py-1 !px-2 !rounded-chip"
-            type="button"
+          <UiButton
+            variant="secondary"
+            size="md"
+            loading={discovery.scanning}
             disabled={busy || discovery.scanning}
             onClick={() => void scanDiscoveredApps(true)}
           >
             {discovery.scanning ? '检查中…' : '检查新装应用'}
-          </button>
-          <button
-            className="btn btn-sm btn-primary min-h-[30px] py-1 px-3 inline-flex items-center justify-center gap-1 shrink-0 text-ink text-sm font-medium border border-line-strong rounded-tile bg-surface-2 shadow-none cursor-pointer transition-[background,border-color,color,transform] duration-[var(--dur-fast)] ease-[var(--ease)] hover:enabled:bg-[var(--hover)] hover:enabled:border-line-strong active:enabled:scale-[0.98] !min-h-[26px] !py-1 !px-2 !rounded-chip !text-accent-text !bg-accent !border-transparent !font-semibold hover:enabled:!bg-accent-hover disabled:!opacity-100 disabled:!bg-[var(--glass-chip-bg)] disabled:!text-ink-3 disabled:!border-line-strong"
-            type="button"
+          </UiButton>
+          <UiButton
+            variant="primary"
+            size="md"
             disabled={busy}
             aria-expanded={adding}
             aria-controls="add-app-options"
             onClick={() => setAdding((v) => !v)}
           >
             {adding ? '收起添加' : '＋ 添加应用'}
-          </button>
+          </UiButton>
         </div>
       </header>
 
       {/* 新安装应用待分类高亮引导卡片（仅增量新装，绝不倾倒系统预装） */}
       {(discovery.pending.length > 0 || discovery.dismissed.length > 0) && (
         <section
-          className={`discovery-card lg-glass-card mt-4 mb-1 p-3 rounded-tile flex flex-col gap-2 ${discovery.pending.length > 0 ? 'has-pending border-[color-mix(in_srgb,var(--accent)_45%,var(--line-strong))] bg-[color-mix(in_srgb,var(--accent-weak)_45%,var(--surface-2))] shadow-[inset_3px_0_0_var(--accent)]' : 'border-line bg-surface-2'}`}
+          className={`discovery-card lg-glass-card mt-4 mb-1 p-3 rounded-card flex flex-col gap-2 ${discovery.pending.length > 0 ? 'has-pending border-[color-mix(in_srgb,var(--accent)_45%,var(--line-strong))] bg-[color-mix(in_srgb,var(--accent-weak)_45%,var(--surface-2))]' : 'border-line bg-surface-2'}`}
           aria-label="新安装应用待分类引导"
         >
           <div className="discovery-head flex items-center justify-between gap-2 flex-wrap">
@@ -632,21 +634,21 @@ export default function AppManagement({ onDirtyChange }: AppManagementProps) {
             <div className="discovery-head-actions inline-flex items-center gap-1">
               {discovery.pending.length > 0 && (
                 <>
-                  <button
-                    type="button"
-                    className="btn btn-sm min-h-[30px] py-1 px-3 inline-flex items-center justify-center gap-1 shrink-0 text-ink text-sm font-medium border border-line-strong rounded-tile bg-surface-2 shadow-none cursor-pointer transition-[background,border-color,color,transform] duration-[var(--dur-fast)] ease-[var(--ease)] hover:enabled:bg-[var(--hover)] hover:enabled:border-line-strong active:enabled:scale-[0.98] !min-h-[26px] !py-1 !px-2 !rounded-chip"
+                  <UiButton
+                    variant="secondary"
+                    size="sm"
                     disabled={discovery.scanning}
                     onClick={() => void dismissAllDiscoveredApps()}
                   >
                     全部忽略
-                  </button>
-                  <button
-                    type="button"
-                    className="btn btn-sm min-h-[30px] py-1 px-3 inline-flex items-center justify-center gap-1 shrink-0 text-ink text-sm font-medium border border-line-strong rounded-tile bg-surface-2 shadow-none cursor-pointer transition-[background,border-color,color,transform] duration-[var(--dur-fast)] ease-[var(--ease)] hover:enabled:bg-[var(--hover)] hover:enabled:border-line-strong active:enabled:scale-[0.98] !min-h-[26px] !py-1 !px-2 !rounded-chip"
+                  </UiButton>
+                  <UiButton
+                    variant="secondary"
+                    size="sm"
                     onClick={() => setDiscoveryExpanded((v) => !v)}
                   >
                     {discoveryExpanded ? '折叠' : '展开'}
-                  </button>
+                  </UiButton>
                 </>
               )}
             </div>
@@ -657,11 +659,11 @@ export default function AppManagement({ onDirtyChange }: AppManagementProps) {
               {discovery.pending.map((item) => {
                 const iconSrc = iconFor(item.target)
                 return (
-                  <li key={item.target} className="discovery-row flex items-center gap-2 p-2 rounded-tile border border-line bg-[var(--glass-chip-bg)] flex-wrap">
+                  <li key={item.target} className="discovery-row flex items-center gap-2 p-2 rounded-control border border-line bg-[var(--glass-chip-bg)] flex-wrap">
                     {iconSrc ? (
                       <img src={iconSrc} alt="" className="discovery-icon w-[26px] h-[26px] shrink-0 object-contain text-sm" />
                     ) : (
-                      <span className="app-initials discovery-icon shrink-0 w-8 h-8 grid place-items-center bg-[var(--glass-chip-bg)] text-ink border border-line rounded-tile text-base w-[26px] h-[26px] object-contain text-sm" aria-hidden="true">
+                      <span className="app-initials discovery-icon shrink-0 grid place-items-center bg-[var(--glass-chip-bg)] text-ink border border-line rounded-control w-[26px] h-[26px] object-contain text-sm" aria-hidden="true">
                         {item.name.slice(0, 1).toUpperCase()}
                       </span>
                     )}
@@ -685,22 +687,22 @@ export default function AppManagement({ onDirtyChange }: AppManagementProps) {
                         }
                       />
                     </div>
-                    <button
-                      type="button"
-                      className="btn btn-sm btn-primary min-h-[30px] py-1 px-3 inline-flex items-center justify-center gap-1 shrink-0 text-ink text-sm font-medium border border-line-strong rounded-tile bg-surface-2 shadow-none cursor-pointer transition-[background,border-color,color,transform] duration-[var(--dur-fast)] ease-[var(--ease)] hover:enabled:bg-[var(--hover)] hover:enabled:border-line-strong active:enabled:scale-[0.98] !min-h-[26px] !py-1 !px-2 !rounded-chip !text-accent-text !bg-accent !border-transparent !font-semibold hover:enabled:!bg-accent-hover disabled:!opacity-100 disabled:!bg-[var(--glass-chip-bg)] disabled:!text-ink-3 disabled:!border-line-strong"
+                    <UiButton
+                      variant="primary"
+                      size="sm"
                       disabled={discoveryBusyTarget === item.target}
                       onClick={() => void handleAcceptDiscovered(item.target, item.name)}
                     >
                       加入分类
-                    </button>
-                    <button
-                      type="button"
-                      className="btn btn-sm min-h-[30px] py-1 px-3 inline-flex items-center justify-center gap-1 shrink-0 text-ink text-sm font-medium border border-line-strong rounded-tile bg-surface-2 shadow-none cursor-pointer transition-[background,border-color,color,transform] duration-[var(--dur-fast)] ease-[var(--ease)] hover:enabled:bg-[var(--hover)] hover:enabled:border-line-strong active:enabled:scale-[0.98] !min-h-[26px] !py-1 !px-2 !rounded-chip"
+                    </UiButton>
+                    <UiButton
+                      variant="secondary"
+                      size="sm"
                       disabled={discoveryBusyTarget === item.target}
                       onClick={() => void handleDismissDiscovered(item.target)}
                     >
                       忽略
-                    </button>
+                    </UiButton>
                   </li>
                 )
               })}
@@ -709,25 +711,26 @@ export default function AppManagement({ onDirtyChange }: AppManagementProps) {
 
           {discovery.dismissed.length > 0 && (
             <div className="discovery-dismissed-wrap border-t border-dashed border-line pt-2 flex flex-col gap-1">
-              <button
-                type="button"
-                className="dismissed-toggle self-start text-sm text-ink-2 p-1 rounded-chip border-0 bg-transparent cursor-pointer hover:text-ink hover:bg-[var(--hover)]"
+              <UiButton
+                variant="ghost"
+                size="sm"
+                className="dismissed-toggle self-start"
                 onClick={() => setShowDismissed((v) => !v)}
               >
                 {showDismissed ? '收起' : '查看'}已忽略的新应用（{discovery.dismissed.length}）
-              </button>
+              </UiButton>
               {showDismissed && (
                 <ul className="dismissed-list list-none m-0 p-0 flex flex-col gap-1">
                   {discovery.dismissed.map((item) => (
-                    <li key={item.target} className="dismissed-row flex items-center justify-between gap-2 text-sm text-ink-2 py-1 px-1.5 rounded-chip bg-surface-2">
-                      <span title={item.target}>{item.name}</span>
-                      <button
-                        type="button"
-                        className="btn btn-sm min-h-[30px] py-1 px-3 inline-flex items-center justify-center gap-1 shrink-0 text-ink text-sm font-medium border border-line-strong rounded-tile bg-surface-2 shadow-none cursor-pointer transition-[background,border-color,color,transform] duration-[var(--dur-fast)] ease-[var(--ease)] hover:enabled:bg-[var(--hover)] hover:enabled:border-line-strong active:enabled:scale-[0.98] !min-h-[26px] !py-1 !px-2 !rounded-chip"
+                    <li key={item.target} className="dismissed-row flex items-center justify-between gap-2 text-sm text-ink-2 py-1 px-2 rounded-control bg-surface-2">
+                      <span title={item.target} className="min-w-0 truncate">{item.name}</span>
+                      <UiButton
+                        variant="secondary"
+                        size="sm"
                         onClick={() => void restoreDismissedApp(item.target)}
                       >
                         恢复到待分类
-                      </button>
+                      </UiButton>
                     </li>
                   ))}
                 </ul>
@@ -738,29 +741,30 @@ export default function AppManagement({ onDirtyChange }: AppManagementProps) {
       )}
 
       {hiddenApps.length > 0 && (filter === '__hidden__' || hiddenPanelOpen) && (
-        <section className="hidden-apps-card lg-glass-card mt-3 mb-1 p-3 rounded-tile flex flex-col gap-2" aria-label="已隐藏应用管理">
+        <section className="hidden-apps-card lg-glass-card mt-3 mb-1 p-3 rounded-card flex flex-col gap-2" aria-label="已隐藏应用管理">
           <div className="hidden-apps-head flex items-center justify-between gap-2 flex-wrap">
             <div className="hidden-apps-title flex flex-col gap-1 min-w-0">
               <strong>已隐藏 {hiddenApps.length} 个应用</strong>
             </div>
             <div className="hidden-apps-actions inline-flex items-center gap-1 flex-wrap">
-              <button
-                type="button"
-                className={`btn btn-sm min-h-[26px] py-1 px-2 inline-flex items-center justify-center gap-1 shrink-0 text-sm border rounded-chip cursor-pointer transition-[background,border-color,color] duration-[var(--dur-fast)] ease-[var(--ease)] ${filter === '__hidden__' ? 'is-active bg-accent-weak text-accent-ink font-semibold border-transparent' : 'font-medium text-ink border-line-strong bg-surface-2 hover:enabled:bg-[var(--hover)]'}`}
+              <UiButton
+                variant="secondary"
+                size="sm"
+                active={filter === '__hidden__'}
                 aria-pressed={filter === '__hidden__'}
                 onClick={() => selectFilter('__hidden__')}
               >
                 仅看已隐藏
-              </button>
-              <button
-                type="button"
-                className="btn btn-sm min-h-[30px] py-1 px-3 inline-flex items-center justify-center gap-1 shrink-0 text-ink text-sm font-medium border border-line-strong rounded-tile bg-surface-2 shadow-none cursor-pointer transition-[background,border-color,color,transform] duration-[var(--dur-fast)] ease-[var(--ease)] hover:enabled:bg-[var(--hover)] hover:enabled:border-line-strong active:enabled:scale-[0.98] !min-h-[26px] !py-1 !px-2 !rounded-chip"
+              </UiButton>
+              <UiButton
+                variant="secondary"
+                size="sm"
                 aria-expanded={hiddenPanelOpen}
                 aria-controls="hidden-apps-list"
                 onClick={() => setHiddenPanelOpen((v) => !v)}
               >
                 {hiddenPanelOpen ? '收起' : '展开查看'}
-              </button>
+              </UiButton>
             </div>
           </div>
 
@@ -769,11 +773,11 @@ export default function AppManagement({ onDirtyChange }: AppManagementProps) {
               {hiddenApps.map((app) => {
                 const iconSrc = iconFor(app.target)
                 return (
-                  <li key={app.id} className="hidden-apps-row flex items-center gap-2 p-2 rounded-tile border border-line bg-[var(--glass-chip-bg)] flex-wrap">
+                  <li key={app.id} className="hidden-apps-row flex items-center gap-2 p-2 rounded-control border border-line bg-[var(--glass-chip-bg)] flex-wrap">
                     {iconSrc ? (
                       <img src={iconSrc} alt="" className="hidden-apps-icon w-[26px] h-[26px] shrink-0 object-contain text-sm" draggable={false} />
                     ) : (
-                      <span className="app-initials hidden-apps-icon shrink-0 w-8 h-8 grid place-items-center bg-[var(--glass-chip-bg)] text-ink border border-line rounded-tile text-base w-[26px] h-[26px] object-contain text-sm" aria-hidden="true">
+                      <span className="app-initials hidden-apps-icon shrink-0 grid place-items-center bg-[var(--glass-chip-bg)] text-ink border border-line rounded-control w-[26px] h-[26px] object-contain text-sm" aria-hidden="true">
                         {app.initials}
                       </span>
                     )}
@@ -783,14 +787,14 @@ export default function AppManagement({ onDirtyChange }: AppManagementProps) {
                       </span>
                       <small className="hidden-apps-meta text-xs text-ink-2 truncate">{categoryName(categoryKey(app))}</small>
                     </div>
-                    <button
-                      type="button"
-                      className="btn btn-sm btn-primary min-h-[30px] py-1 px-3 inline-flex items-center justify-center gap-1 shrink-0 text-ink text-sm font-medium border border-line-strong rounded-tile bg-surface-2 shadow-none cursor-pointer transition-[background,border-color,color,transform] duration-[var(--dur-fast)] ease-[var(--ease)] hover:enabled:bg-[var(--hover)] hover:enabled:border-line-strong active:enabled:scale-[0.98] !min-h-[26px] !py-1 !px-2 !rounded-chip !text-accent-text !bg-accent !border-transparent !font-semibold hover:enabled:!bg-accent-hover disabled:!opacity-100 disabled:!bg-[var(--glass-chip-bg)] disabled:!text-ink-3 disabled:!border-line-strong"
+                    <UiButton
+                      variant="primary"
+                      size="sm"
                       disabled={busy}
                       onClick={() => void action(() => toggleAppHidden(app.id), `已恢复显示「${app.name}」`)}
                     >
                       恢复显示
-                    </button>
+                    </UiButton>
                   </li>
                 )
               })}
@@ -811,31 +815,34 @@ export default function AppManagement({ onDirtyChange }: AppManagementProps) {
                 pendingFlipRef.current = captureFlipSnapshot(rootRef.current, '.managed-app', islandReducedMotion, 48)
                 setQuery(e.target.value)
               }}
-              className="control w-full min-w-0 min-h-[32px] py-1 px-2 border border-line-strong rounded-tile bg-[var(--glass-chip-bg)] text-ink text-base placeholder:text-ink-3 transition-[border-color,box-shadow,background] duration-[var(--dur-fast)] ease-[var(--ease)] hover:enabled:border-ink-3 focus-visible:border-accent focus-visible:bg-[var(--glass-chip-bg)] focus-visible:outline-none focus-visible:shadow-[var(--glass-focus-ring)]"
+              className="control rounded-control"
               type="search"
               placeholder="名称、目标或分类"
             />
             {query && (
-              <button
-                className="search-clear absolute right-[7px] top-1/2 -translate-y-1/2 grid place-items-center w-[22px] h-[22px] rounded-full border-0 bg-transparent text-ink-3 cursor-pointer hover:bg-[var(--hover)] hover:text-ink"
-                type="button"
+              <UiButton
+                variant="ghost"
+                size="sm"
+                iconOnly
+                pill
+                className="search-clear absolute right-[6px] top-1/2 -translate-y-1/2"
                 aria-label="清空搜索"
                 onClick={() => setQuery('')}
               >
                 <Icon name="close" size={12} />
-              </button>
+              </UiButton>
             )}
           </span>
         </label>
-        <button
-          className="btn min-h-[30px] py-1 px-3 inline-flex items-center justify-center gap-1 shrink-0 text-ink text-sm font-medium border border-line-strong rounded-tile bg-surface-2 shadow-none cursor-pointer transition-[background,border-color,color,transform] duration-[var(--dur-fast)] ease-[var(--ease)] hover:enabled:bg-[var(--hover)] hover:enabled:border-line-strong active:enabled:scale-[0.98]"
-          type="button"
+        <UiButton
+          variant="secondary"
+          size="lg"
           aria-expanded={managing}
           aria-controls="category-manager"
           onClick={() => setManaging((v) => !v)}
         >
           管理分类
-        </button>
+        </UiButton>
       </div>
 
       <GsapPresence
@@ -849,26 +856,26 @@ export default function AppManagement({ onDirtyChange }: AppManagementProps) {
           <section id="add-app-options" className="disclosure-body lg-glass-card p-3 my-2 rounded-card" aria-label="添加应用">
             <p className="hint my-1 text-sm text-ink-3 leading-[1.5] break-words">添加到「{categoryName(activeCategoryId)}」</p>
             <div className="actions flex flex-wrap items-center gap-2">
-              <button className="btn min-h-[30px] py-1 px-3 inline-flex items-center justify-center gap-1 shrink-0 text-ink text-sm font-medium border border-line-strong rounded-tile bg-surface-2 shadow-none cursor-pointer transition-[background,border-color,color,transform] duration-[var(--dur-fast)] ease-[var(--ease)] hover:enabled:bg-[var(--hover)] hover:enabled:border-line-strong active:enabled:scale-[0.98]" type="button" disabled={busy} onClick={() => void pickApp('file')}>
+              <UiButton variant="secondary" size="md" disabled={busy} onClick={() => void pickApp('file')}>
                 选择文件
-              </button>
-              <button className="btn min-h-[30px] py-1 px-3 inline-flex items-center justify-center gap-1 shrink-0 text-ink text-sm font-medium border border-line-strong rounded-tile bg-surface-2 shadow-none cursor-pointer transition-[background,border-color,color,transform] duration-[var(--dur-fast)] ease-[var(--ease)] hover:enabled:bg-[var(--hover)] hover:enabled:border-line-strong active:enabled:scale-[0.98]" type="button" disabled={busy} onClick={() => void pickApp('folder')}>
+              </UiButton>
+              <UiButton variant="secondary" size="md" disabled={busy} onClick={() => void pickApp('folder')}>
                 选择文件夹
-              </button>
-              <button className="btn min-h-[30px] py-1 px-3 inline-flex items-center justify-center gap-1 shrink-0 text-ink text-sm font-medium border border-line-strong rounded-tile bg-surface-2 shadow-none cursor-pointer transition-[background,border-color,color,transform] duration-[var(--dur-fast)] ease-[var(--ease)] hover:enabled:bg-[var(--hover)] hover:enabled:border-line-strong active:enabled:scale-[0.98]" type="button" disabled={busy} onClick={() => void importApps()}>
+              </UiButton>
+              <UiButton variant="secondary" size="md" disabled={busy} onClick={() => void importApps()}>
                 导入桌面快捷方式
-              </button>
-              <button
+              </UiButton>
+              <UiButton
                 ref={systemAppsTriggerRef}
-                className="btn min-h-[30px] py-1 px-3 inline-flex items-center justify-center gap-1 shrink-0 text-ink text-sm font-medium border border-line-strong rounded-tile bg-surface-2 shadow-none cursor-pointer transition-[background,border-color,color,transform] duration-[var(--dur-fast)] ease-[var(--ease)] hover:enabled:bg-[var(--hover)] hover:enabled:border-line-strong active:enabled:scale-[0.98]"
-                type="button"
+                variant="secondary"
+                size="md"
                 aria-expanded={showSystemApps}
                 aria-controls={showSystemApps ? 'system-app-picker' : undefined}
                 disabled={busy}
                 onClick={() => setShowSystemApps((v) => !v)}
               >
                 导入系统应用
-              </button>
+              </UiButton>
             </div>
             <GsapPresence
               presentKey={showSystemApps ? 'system-apps' : null}
@@ -894,7 +901,7 @@ export default function AppManagement({ onDirtyChange }: AppManagementProps) {
                 <input
                   value={linkTarget}
                   onChange={(e) => setLinkTarget(e.target.value)}
-                  className="control w-full min-w-0 min-h-[32px] py-1 px-2 border border-line-strong rounded-tile bg-[var(--glass-chip-bg)] text-ink text-base placeholder:text-ink-3 transition-[border-color,box-shadow,background] duration-[var(--dur-fast)] ease-[var(--ease)] hover:enabled:border-ink-3 focus-visible:border-accent focus-visible:bg-[var(--glass-chip-bg)] focus-visible:outline-none focus-visible:shadow-[var(--glass-focus-ring)]"
+                  className="control rounded-control"
                   type="url"
                   required
                   placeholder="https://example.com"
@@ -905,12 +912,12 @@ export default function AppManagement({ onDirtyChange }: AppManagementProps) {
                 <input
                   value={linkName}
                   onChange={(e) => setLinkName(e.target.value)}
-                  className="control w-full min-w-0 min-h-[32px] py-1 px-2 border border-line-strong rounded-tile bg-[var(--glass-chip-bg)] text-ink text-base placeholder:text-ink-3 transition-[border-color,box-shadow,background] duration-[var(--dur-fast)] ease-[var(--ease)] hover:enabled:border-ink-3 focus-visible:border-accent focus-visible:bg-[var(--glass-chip-bg)] focus-visible:outline-none focus-visible:shadow-[var(--glass-focus-ring)]"
+                  className="control rounded-control"
                 />
               </label>
-              <button className="btn min-h-[30px] py-1 px-3 inline-flex items-center justify-center gap-1 shrink-0 text-ink text-sm font-medium border border-line-strong rounded-tile bg-surface-2 shadow-none cursor-pointer transition-[background,border-color,color,transform] duration-[var(--dur-fast)] ease-[var(--ease)] hover:enabled:bg-[var(--hover)] hover:enabled:border-line-strong active:enabled:scale-[0.98]" type="submit" disabled={busy || !linkTarget.trim()}>
+              <UiButton variant="secondary" size="lg" type="submit" disabled={busy || !linkTarget.trim()}>
                 添加网址
-              </button>
+              </UiButton>
             </form>
           </section>
         )}
@@ -935,7 +942,7 @@ export default function AppManagement({ onDirtyChange }: AppManagementProps) {
                     onChange={(e) =>
                       setCategoryDrafts((prev) => ({ ...prev, [cat.id]: e.target.value }))
                     }
-                    className="control w-full min-w-0 min-h-[32px] py-1 px-2 border border-line-strong rounded-tile bg-[var(--glass-chip-bg)] text-ink text-base placeholder:text-ink-3 transition-[border-color,box-shadow,background] duration-[var(--dur-fast)] ease-[var(--ease)] hover:enabled:border-ink-3 focus-visible:border-accent focus-visible:bg-[var(--glass-chip-bg)] focus-visible:outline-none focus-visible:shadow-[var(--glass-focus-ring)]"
+                    className="control rounded-control"
                     maxLength={40}
                     aria-label={`${cat.name} 分类名称`}
                     onKeyDown={(e) => {
@@ -948,29 +955,30 @@ export default function AppManagement({ onDirtyChange }: AppManagementProps) {
                     }}
                   />
                 </label>
-                <button
-                  className="btn min-h-[30px] py-1 px-3 inline-flex items-center justify-center gap-1 shrink-0 text-ink text-sm font-medium border border-line-strong rounded-tile bg-surface-2 shadow-none cursor-pointer transition-[background,border-color,color,transform] duration-[var(--dur-fast)] ease-[var(--ease)] hover:enabled:bg-[var(--hover)] hover:enabled:border-line-strong active:enabled:scale-[0.98]"
-                  type="button"
+                <UiButton
+                  variant="secondary"
+                  size="lg"
                   disabled={busy || !categoryDrafts[cat.id]?.trim() || categoryDrafts[cat.id] === cat.name}
                   onClick={() =>
                     void action(() => saveAppCategory(cat.id, categoryDrafts[cat.id]), '分类名称已保存')
                   }
                 >
                   保存
-                </button>
-                <button
-                  className={`btn min-h-[30px] py-1 px-3 inline-flex items-center justify-center gap-1 shrink-0 text-sm font-medium border border-line-strong rounded-tile bg-surface-2 cursor-pointer transition-[background,border-color,color] duration-[var(--dur-fast)] ease-[var(--ease)] ${confirmCategory === cat.id ? 'btn-danger text-danger hover:enabled:bg-danger-weak hover:enabled:border-transparent' : 'text-ink hover:enabled:bg-[var(--hover)]'}`}
-                  type="button"
+                </UiButton>
+                <UiButton
+                  variant={confirmCategory === cat.id ? 'danger' : 'secondary'}
+                  size="lg"
+                  className={confirmCategory === cat.id ? 'is-confirming' : ''}
                   disabled={busy}
                   aria-label={`${confirmCategory === cat.id ? '确认删除' : '删除'}分类 ${cat.name}`}
                   onClick={() => void removeCategory(cat.id)}
                 >
                   {confirmCategory === cat.id ? '确认删除' : '删除'}
-                </button>
+                </UiButton>
                 {confirmCategory === cat.id && (
-                  <button className="btn min-h-[30px] py-1 px-3 inline-flex items-center justify-center gap-1 shrink-0 text-ink text-sm font-medium border border-line-strong rounded-tile bg-surface-2 shadow-none cursor-pointer transition-[background,border-color,color,transform] duration-[var(--dur-fast)] ease-[var(--ease)] hover:enabled:bg-[var(--hover)] hover:enabled:border-line-strong active:enabled:scale-[0.98]" type="button" onClick={() => setConfirmCategory(null)}>
+                  <UiButton variant="secondary" size="lg" onClick={() => setConfirmCategory(null)}>
                     取消
-                  </button>
+                  </UiButton>
                 )}
               </div>
             ))}
@@ -980,13 +988,13 @@ export default function AppManagement({ onDirtyChange }: AppManagementProps) {
                 <input
                   value={newCategory}
                   onChange={(e) => setNewCategory(e.target.value)}
-                  className="control w-full min-w-0 min-h-[32px] py-1 px-2 border border-line-strong rounded-tile bg-[var(--glass-chip-bg)] text-ink text-base placeholder:text-ink-3 transition-[border-color,box-shadow,background] duration-[var(--dur-fast)] ease-[var(--ease)] hover:enabled:border-ink-3 focus-visible:border-accent focus-visible:bg-[var(--glass-chip-bg)] focus-visible:outline-none focus-visible:shadow-[var(--glass-focus-ring)]"
+                  className="control rounded-control"
                   maxLength={40}
                 />
               </label>
-              <button className="btn min-h-[30px] py-1 px-3 inline-flex items-center justify-center gap-1 shrink-0 text-ink text-sm font-medium border border-line-strong rounded-tile bg-surface-2 shadow-none cursor-pointer transition-[background,border-color,color,transform] duration-[var(--dur-fast)] ease-[var(--ease)] hover:enabled:bg-[var(--hover)] hover:enabled:border-line-strong active:enabled:scale-[0.98]" type="submit" disabled={busy || !newCategory.trim()}>
+              <UiButton variant="secondary" size="lg" type="submit" disabled={busy || !newCategory.trim()}>
                 添加分类
-              </button>
+              </UiButton>
             </form>
           </section>
         )}
@@ -1032,24 +1040,25 @@ export default function AppManagement({ onDirtyChange }: AppManagementProps) {
         <div className="summary-right inline-flex items-center gap-2 flex-wrap">
           {brokenApps.length > 0 && (
             <>
-              <button
-                type="button"
-                className={`btn btn-sm btn-danger min-h-[26px] py-1 px-2 inline-flex items-center justify-center gap-1 shrink-0 text-sm font-medium border rounded-chip cursor-pointer text-danger transition-[background,border-color,color] duration-[var(--dur-fast)] ease-[var(--ease)] ${confirmCleanBroken ? 'is-confirming bg-danger-weak border-transparent' : 'border-line-strong bg-surface-2 hover:enabled:bg-danger-weak hover:enabled:border-transparent'}`}
+              <UiButton
+                variant="danger"
+                size="sm"
+                className={confirmCleanBroken ? 'is-confirming' : ''}
                 disabled={cleaningBroken}
                 onClick={() => void handleCleanBroken()}
               >
                 {confirmCleanBroken
                   ? `确认清理 ${brokenApps.length} 个失效项`
                   : `一键清理失效项 (${brokenApps.length})`}
-              </button>
+              </UiButton>
               {confirmCleanBroken && (
-                <button
-                  type="button"
-                  className="btn btn-sm min-h-[30px] py-1 px-3 inline-flex items-center justify-center gap-1 shrink-0 text-ink text-sm font-medium border border-line-strong rounded-tile bg-surface-2 shadow-none cursor-pointer transition-[background,border-color,color,transform] duration-[var(--dur-fast)] ease-[var(--ease)] hover:enabled:bg-[var(--hover)] hover:enabled:border-line-strong active:enabled:scale-[0.98] !min-h-[26px] !py-1 !px-2 !rounded-chip"
+                <UiButton
+                  variant="secondary"
+                  size="sm"
                   onClick={() => setConfirmCleanBroken(false)}
                 >
                   取消
-                </button>
+                </UiButton>
               )}
             </>
           )}
@@ -1057,7 +1066,7 @@ export default function AppManagement({ onDirtyChange }: AppManagementProps) {
       </div>
 
       {feedback && (
-        <p className={`inline-feedback my-2 py-2 px-3 bg-[var(--glass-chip-bg)] border border-line border-l-2 border-l-current rounded-chip text-sm break-words ${failed ? 'error text-danger' : 'text-ink-2'}`} role="status">
+        <p className={`inline-feedback my-2 py-2 px-3 bg-[var(--glass-chip-bg)] border border-line border-l-2 border-l-current rounded-control text-sm break-words ${failed ? 'error text-danger' : 'text-ink-2'}`} role="status">
           {feedback}
         </p>
       )}
@@ -1067,13 +1076,13 @@ export default function AppManagement({ onDirtyChange }: AppManagementProps) {
           <strong>{query.trim() ? '没有匹配的应用' : '这个分类还没有应用'}</strong>
           <p>{query.trim() ? '试试其他名称、目标或分类。' : '添加应用，或将已有应用移到这里。'}</p>
           {query.trim() ? (
-            <button className="btn min-h-[30px] py-1 px-3 inline-flex items-center justify-center gap-1 shrink-0 text-ink text-sm font-medium border border-line-strong rounded-tile bg-surface-2 shadow-none cursor-pointer transition-[background,border-color,color,transform] duration-[var(--dur-fast)] ease-[var(--ease)] hover:enabled:bg-[var(--hover)] hover:enabled:border-line-strong active:enabled:scale-[0.98]" type="button" onClick={() => setQuery('')}>
+            <UiButton variant="secondary" size="md" onClick={() => setQuery('')}>
               清空搜索
-            </button>
+            </UiButton>
           ) : (
-            <button className="btn min-h-[30px] py-1 px-3 inline-flex items-center justify-center gap-1 shrink-0 text-ink text-sm font-medium border border-line-strong rounded-tile bg-surface-2 shadow-none cursor-pointer transition-[background,border-color,color,transform] duration-[var(--dur-fast)] ease-[var(--ease)] hover:enabled:bg-[var(--hover)] hover:enabled:border-line-strong active:enabled:scale-[0.98]" type="button" onClick={() => setAdding(true)}>
+            <UiButton variant="secondary" size="md" onClick={() => setAdding(true)}>
               添加应用
-            </button>
+            </UiButton>
           )}
         </div>
       )}
@@ -1089,10 +1098,10 @@ export default function AppManagement({ onDirtyChange }: AppManagementProps) {
               const iconSrc = iconFor(app.target)
               const isSelected = selected === app.id
               return (
-                <li key={app.id} className={`managed-app border-b border-line [content-visibility:auto] [contain-intrinsic-size:auto_60px]${isSelected ? ' selected bg-accent-weak rounded-tile' : ''}`}>
+                <li key={app.id} className={`managed-app border-b border-line [content-visibility:auto] [contain-intrinsic-size:auto_60px]${isSelected ? ' selected bg-accent-weak rounded-control' : ''}`}>
                   <button
                     type="button"
-                    className={`app-summary flex items-center gap-3 py-3 px-2 min-h-[60px] w-full text-left border-0 bg-transparent rounded-tile cursor-pointer transition-[background] duration-[var(--dur-fast)] ease-[var(--ease)] hover:bg-[var(--hover)]${dropTarget === app.id ? ' drop-target outline-2 outline-dashed outline-ink -outline-offset-2' : ''}`}
+                    className={`app-summary flex items-center gap-3 py-3 px-2 min-h-[60px] w-full text-left border-0 bg-transparent rounded-control cursor-pointer transition-[background-color] duration-[var(--dur-fast)] ease-[var(--ease)] hover:bg-[var(--hover)]${dropTarget === app.id ? ' drop-target outline-2 outline-dashed outline-ink -outline-offset-2' : ''}`}
                     draggable={!busy}
                     aria-expanded={isSelected}
                     aria-controls={`details-${app.id}`}
@@ -1111,9 +1120,9 @@ export default function AppManagement({ onDirtyChange }: AppManagementProps) {
                     }}
                   >
                     {iconSrc ? (
-                      <img src={iconSrc} alt="" draggable={false} loading="lazy" decoding="async" className="w-8 h-8 object-contain shrink-0 rounded-chip" />
+                      <img src={iconSrc} alt="" draggable={false} loading="lazy" decoding="async" className="w-8 h-8 object-contain shrink-0 rounded-control" />
                     ) : (
-                      <span className="app-initials shrink-0 w-8 h-8 grid place-items-center bg-[var(--glass-chip-bg)] text-ink border border-line rounded-tile text-base" aria-hidden="true">
+                      <span className="app-initials shrink-0 w-8 h-8 grid place-items-center bg-[var(--glass-chip-bg)] text-ink border border-line rounded-control text-base" aria-hidden="true">
                         {app.initials}
                       </span>
                     )}
@@ -1121,7 +1130,7 @@ export default function AppManagement({ onDirtyChange }: AppManagementProps) {
                       <span className="app-row-top flex items-center justify-between gap-2 min-w-0">
                         <span className="managed-name text-base font-semibold text-ink truncate">{app.name}</span>
                         <span
-                          className={`app-status shrink-0 font-mono text-xs tabular-nums py-px px-1 rounded-chip whitespace-nowrap ${app.broken ? 'is-broken text-danger bg-danger-weak' : app.hidden ? 'is-hidden text-ink-3 opacity-85 bg-[var(--glass-chip-bg)]' : 'text-ink-3 bg-[var(--glass-chip-bg)]'}`}
+                          className={`app-status shrink-0 font-mono text-xs tabular-nums py-px px-1.5 rounded-badge whitespace-nowrap ${app.broken ? 'is-broken text-danger bg-danger-weak' : app.hidden ? 'is-hidden text-ink-3 opacity-85 bg-[var(--glass-chip-bg)]' : 'text-ink-3 bg-[var(--glass-chip-bg)]'}`}
                         >
                           {app.broken ? '目标失效' : app.hidden ? '已隐藏' : '显示中'}
                         </span>
@@ -1161,9 +1170,9 @@ export default function AppManagement({ onDirtyChange }: AppManagementProps) {
                               />
                             </div>
                             <div className="actions app-actions flex flex-wrap items-center gap-2 my-3">
-                              <button
-                                className="btn min-h-[30px] py-1 px-3 inline-flex items-center justify-center gap-1 shrink-0 text-ink text-sm font-medium border border-line-strong rounded-tile bg-surface-2 shadow-none cursor-pointer transition-[background,border-color,color,transform] duration-[var(--dur-fast)] ease-[var(--ease)] hover:enabled:bg-[var(--hover)] hover:enabled:border-line-strong active:enabled:scale-[0.98]"
-                                type="button"
+                              <UiButton
+                                variant="secondary"
+                                size="md"
                                 disabled={busy}
                                 onClick={() =>
                                   void action(
@@ -1173,49 +1182,50 @@ export default function AppManagement({ onDirtyChange }: AppManagementProps) {
                                 }
                               >
                                 {app.hidden ? '恢复显示' : '隐藏应用'}
-                              </button>
-                              <button
-                                className="btn min-h-[30px] py-1 px-3 inline-flex items-center justify-center gap-1 shrink-0 text-ink text-sm font-medium border border-line-strong rounded-tile bg-surface-2 shadow-none cursor-pointer transition-[background,border-color,color,transform] duration-[var(--dur-fast)] ease-[var(--ease)] hover:enabled:bg-[var(--hover)] hover:enabled:border-line-strong active:enabled:scale-[0.98]"
-                                type="button"
+                              </UiButton>
+                              <UiButton
+                                variant="secondary"
+                                size="md"
                                 disabled={busy}
                                 onClick={() => startEdit(app)}
                               >
                                 编辑
-                              </button>
-                              <button
-                                className="btn min-h-[30px] py-1 px-3 inline-flex items-center justify-center gap-1 shrink-0 text-ink text-sm font-medium border border-line-strong rounded-tile bg-surface-2 shadow-none cursor-pointer transition-[background,border-color,color,transform] duration-[var(--dur-fast)] ease-[var(--ease)] hover:enabled:bg-[var(--hover)] hover:enabled:border-line-strong active:enabled:scale-[0.98]"
-                                type="button"
+                              </UiButton>
+                              <UiButton
+                                variant="secondary"
+                                size="md"
                                 disabled={busy || !neighbor(app, -1)}
                                 aria-label={`上移 ${app.name}`}
                                 onClick={() => void reorder(app, neighbor(app, -1))}
                               >
                                 上移
-                              </button>
-                              <button
-                                className="btn min-h-[30px] py-1 px-3 inline-flex items-center justify-center gap-1 shrink-0 text-ink text-sm font-medium border border-line-strong rounded-tile bg-surface-2 shadow-none cursor-pointer transition-[background,border-color,color,transform] duration-[var(--dur-fast)] ease-[var(--ease)] hover:enabled:bg-[var(--hover)] hover:enabled:border-line-strong active:enabled:scale-[0.98]"
-                                type="button"
+                              </UiButton>
+                              <UiButton
+                                variant="secondary"
+                                size="md"
                                 disabled={busy || !neighbor(app, 1)}
                                 aria-label={`下移 ${app.name}`}
                                 onClick={() => void reorder(app, neighbor(app, 1))}
                               >
                                 下移
-                              </button>
-                              <button
-                                className="btn btn-danger min-h-[30px] py-1 px-3 inline-flex items-center justify-center gap-1 shrink-0 text-ink text-sm font-medium border border-line-strong rounded-tile bg-surface-2 shadow-none cursor-pointer transition-[background,border-color,color,transform] duration-[var(--dur-fast)] ease-[var(--ease)] hover:enabled:bg-[var(--hover)] hover:enabled:border-line-strong active:enabled:scale-[0.98] !text-danger hover:enabled:!bg-danger-weak hover:enabled:!border-transparent hover:enabled:!text-danger"
-                                type="button"
+                              </UiButton>
+                              <UiButton
+                                variant="danger"
+                                size="md"
+                                className={confirmApp === app.id ? 'is-confirming' : ''}
                                 disabled={busy}
                                 onClick={() => void removeApp(app.id)}
                               >
                                 {confirmApp === app.id ? '确认移除应用' : '移除'}
-                              </button>
+                              </UiButton>
                               {confirmApp === app.id && (
-                                <button
-                                  className="btn min-h-[30px] py-1 px-3 inline-flex items-center justify-center gap-1 shrink-0 text-ink text-sm font-medium border border-line-strong rounded-tile bg-surface-2 shadow-none cursor-pointer transition-[background,border-color,color,transform] duration-[var(--dur-fast)] ease-[var(--ease)] hover:enabled:bg-[var(--hover)] hover:enabled:border-line-strong active:enabled:scale-[0.98]"
-                                  type="button"
+                                <UiButton
+                                  variant="secondary"
+                                  size="md"
                                   onClick={() => setConfirmApp(null)}
                                 >
                                   取消
-                                </button>
+                                </UiButton>
                               )}
                             </div>
                             <p className="hint my-1 text-sm text-ink-3 leading-[1.5] break-words">移除不删原文件</p>
@@ -1238,7 +1248,7 @@ export default function AppManagement({ onDirtyChange }: AppManagementProps) {
                                 id="app-edit-name"
                                 value={editName}
                                 onChange={(e) => setEditName(e.target.value)}
-                                className="control w-full min-w-0 min-h-[32px] py-1 px-2 border border-line-strong rounded-tile bg-[var(--glass-chip-bg)] text-ink text-base placeholder:text-ink-3 transition-[border-color,box-shadow,background] duration-[var(--dur-fast)] ease-[var(--ease)] hover:enabled:border-ink-3 focus-visible:border-accent focus-visible:bg-[var(--glass-chip-bg)] focus-visible:outline-none focus-visible:shadow-[var(--glass-focus-ring)]"
+                                className="control rounded-control"
                                 required
                               />
                             </label>
@@ -1247,26 +1257,28 @@ export default function AppManagement({ onDirtyChange }: AppManagementProps) {
                               <input
                                 value={editTarget}
                                 onChange={(e) => setEditTarget(e.target.value)}
-                                className="control w-full min-w-0 min-h-[32px] py-1 px-2 border border-line-strong rounded-tile bg-[var(--glass-chip-bg)] text-ink text-base placeholder:text-ink-3 transition-[border-color,box-shadow,background] duration-[var(--dur-fast)] ease-[var(--ease)] hover:enabled:border-ink-3 focus-visible:border-accent focus-visible:bg-[var(--glass-chip-bg)] focus-visible:outline-none focus-visible:shadow-[var(--glass-focus-ring)]"
+                                className="control rounded-control"
                                 required
                               />
                             </label>
                             <div className="actions flex flex-wrap items-center gap-2">
-                              <button
-                                className="btn btn-primary min-h-[30px] py-1 px-3 inline-flex items-center justify-center gap-1 shrink-0 text-ink text-sm font-medium border border-line-strong rounded-tile bg-surface-2 shadow-none cursor-pointer transition-[background,border-color,color,transform] duration-[var(--dur-fast)] ease-[var(--ease)] hover:enabled:bg-[var(--hover)] hover:enabled:border-line-strong active:enabled:scale-[0.98] !text-accent-text !bg-accent !border-transparent !font-semibold hover:enabled:!bg-accent-hover disabled:!opacity-100 disabled:!bg-[var(--glass-chip-bg)] disabled:!text-ink-3 disabled:!border-line-strong"
+                              <UiButton
+                                variant="primary"
+                                size="md"
                                 type="submit"
+                                loading={busy}
                                 disabled={busy || !editName.trim() || !editTarget.trim()}
                               >
                                 {busy ? '保存中…' : '保存修改'}
-                              </button>
-                              <button
-                                type="button"
-                                className="btn min-h-[30px] py-1 px-3 inline-flex items-center justify-center gap-1 shrink-0 text-ink text-sm font-medium border border-line-strong rounded-tile bg-surface-2 shadow-none cursor-pointer transition-[background,border-color,color,transform] duration-[var(--dur-fast)] ease-[var(--ease)] hover:enabled:bg-[var(--hover)] hover:enabled:border-line-strong active:enabled:scale-[0.98]"
+                              </UiButton>
+                              <UiButton
+                                variant="secondary"
+                                size="md"
                                 disabled={busy}
                                 onClick={finishEdit}
                               >
                                 取消
-                              </button>
+                              </UiButton>
                             </div>
                           </form>
                         )}
@@ -1281,13 +1293,13 @@ export default function AppManagement({ onDirtyChange }: AppManagementProps) {
       ))}
       {remainingCount > 0 && (
         <div ref={loadMoreRef} className="flex justify-center py-3">
-          <button
-            type="button"
-            className="btn min-h-[30px] py-1 px-4 inline-flex items-center justify-center gap-1 text-ink-2 text-sm font-medium border border-line-strong rounded-tile bg-[var(--glass-chip-bg)] cursor-pointer transition-[background,border-color,color] duration-[var(--dur-fast)] ease-[var(--ease)] hover:bg-[var(--hover)] hover:text-ink"
+          <UiButton
+            variant="secondary"
+            size="md"
             onClick={() => setRenderLimit((prev) => prev + RENDER_BATCH_STEP)}
           >
             加载更多（剩余 {remainingCount} 个）
-          </button>
+          </UiButton>
         </div>
       )}
     </div>

@@ -14,6 +14,7 @@ import { createPortal } from 'react-dom'
 import Icon from '@/components/Icon'
 import OverflowChipBar from '@/components/OverflowChipBar'
 import { PagedStrip, useContainerPageSize, usePagedItems } from '@/components/PagedStrip'
+import UiButton from '@/components/UiButton'
 import { GlassLens, GlassSearch, LiquidSurface } from '@/components/liquid-glass'
 import type { HubApp } from '@/lib/desktop/types'
 import { useGsapHover, useGsapPress } from '@/lib/gsapMotion'
@@ -181,13 +182,13 @@ function AppTileButton({
       onClick={(e) => onClick(app.id, e)}
     >
       {categoryLabel && (
-        <span className="app-cat-badge lg-glass-chip absolute right-1 top-1 rounded px-1 text-[9px] font-medium text-ink-3" aria-hidden="true">
+        <span className="app-cat-badge lg-glass-chip absolute right-1 top-1 rounded-badge px-1 text-[9px] font-medium text-ink-3" aria-hidden="true">
           {categoryLabel}
         </span>
       )}
       {app.broken && <span className="broken-dot absolute right-1 top-1 h-1.5 w-1.5 rounded-full bg-danger" aria-hidden="true" />}
       {!iconUrl || iconBad ? (
-        <span className="fallback inline-flex h-6 w-6 items-center justify-center rounded-[5px] bg-[var(--glass-chip-bg)] text-[11px] font-semibold text-ink">
+        <span className="fallback inline-flex h-6 w-6 items-center justify-center rounded-inner bg-[var(--glass-chip-bg)] text-[11px] font-semibold text-ink">
           {app.initials}
         </span>
       ) : (
@@ -426,21 +427,20 @@ const IslandAppLauncher = forwardRef<IslandAppLauncherHandle, IslandAppLauncherP
     return (
       <>
         <div className="applications flex min-h-0 flex-1 flex-col gap-2 text-ink">
-          <div className="app-toolbar flex items-center justify-between gap-2">
-            <div ref={launcherSegRef} className="launcher-mode-seg lg-glass-trough relative inline-flex flex-none items-center gap-0.5 rounded-tile p-0.5" role="tablist" aria-label="应用面板视图切换">
-              {!reducedMotion && (
-                <GlassLens
-                  containerRef={launcherSegRef}
-                  activeKey={activeTab}
-                  activeSelector=".launcher-mode-btn.is-active"
-                  radius="var(--r-chip, 10px)"
-                />
-              )}
+          <div className="app-toolbar dhl-page-toolbar flex items-center justify-between gap-2">
+            <div ref={launcherSegRef} className="launcher-mode-seg seg dhl-seg dhl-seg-md has-thumb relative" role="tablist" aria-label="应用面板视图切换">
+              <GlassLens
+                containerRef={launcherSegRef}
+                activeKey={activeTab}
+                activeSelector=".launcher-mode-btn.is-on"
+                radius="var(--r-inner, 6px)"
+                disabled={reducedMotion}
+              />
               <PressButton
                 pressPose={actionTapPose}
                 type="button"
                 role="tab"
-                className={`launcher-mode-btn relative z-[1] inline-flex h-6 items-center gap-1 rounded-chip px-2.5 text-xs font-medium transition-colors ${activeTab === 'apps' ? (reducedMotion ? 'is-active lg-glass-selected text-ink font-semibold' : 'is-active text-ink font-semibold') : 'text-ink-2 hover:bg-[var(--hover)] hover:text-ink'}`}
+                className={`launcher-mode-btn seg-item gap-1${activeTab === 'apps' ? ' is-on is-active' : ''}`}
                 aria-selected={activeTab === 'apps'}
                 onClick={() => setActiveTab('apps')}
               >
@@ -451,7 +451,7 @@ const IslandAppLauncher = forwardRef<IslandAppLauncherHandle, IslandAppLauncherP
                 pressPose={actionTapPose}
                 type="button"
                 role="tab"
-                className={`launcher-mode-btn relative z-[1] inline-flex h-6 items-center gap-1 rounded-chip px-2.5 text-xs font-medium transition-colors ${activeTab === 'files' ? (reducedMotion ? 'is-active lg-glass-selected text-ink font-semibold' : 'is-active text-ink font-semibold') : 'text-ink-2 hover:bg-[var(--hover)] hover:text-ink'}`}
+                className={`launcher-mode-btn seg-item gap-1${activeTab === 'files' ? ' is-on is-active' : ''}`}
                 aria-selected={activeTab === 'files'}
                 onClick={() => setActiveTab('files')}
               >
@@ -502,15 +502,15 @@ const IslandAppLauncher = forwardRef<IslandAppLauncherHandle, IslandAppLauncherP
                   <strong className="empty-guide-title">
                     {modelValue ? '未找到匹配的应用' : '当前分类暂无应用'}
                   </strong>
-                  <PressButton
-                    pressPose={actionTapPose}
-                    type="button"
+                  <UiButton
+                    variant="primary"
+                    size="md"
                     className="empty-guide-cta"
+                    leadingIcon={<Icon name={modelValue ? 'close' : 'plus'} size={13} />}
                     onClick={() => (modelValue ? onUpdateModelValue('') : onOpenAppsSettings())}
                   >
-                    <Icon name={modelValue ? 'close' : 'plus'} size={13} />
                     <span>{modelValue ? '清空筛选' : '添加常用应用'}</span>
-                  </PressButton>
+                  </UiButton>
                 </LiquidSurface>
               ) : (
                 <div
@@ -563,7 +563,7 @@ const IslandAppLauncher = forwardRef<IslandAppLauncherHandle, IslandAppLauncherP
           appDrag.active &&
           createPortal(
             <div
-              className="app-drag-ghost lg-glass-panel pointer-events-none fixed z-[90] flex items-center gap-1.5 rounded-tile px-2.5 py-1.5 text-xs font-medium text-ink shadow-pop"
+              className="app-drag-ghost lg-glass-panel pointer-events-none fixed z-[90] flex items-center gap-1.5 rounded-control px-2.5 py-1.5 text-xs font-medium text-ink shadow-pop"
               style={{ left: `${appDrag.ghostX}px`, top: `${appDrag.ghostY}px` }}
               aria-hidden="true"
             >
@@ -585,7 +585,7 @@ const IslandAppLauncher = forwardRef<IslandAppLauncherHandle, IslandAppLauncherP
           typeof document !== 'undefined' &&
           createPortal(
             <div
-              className="app-name-tip lg-glass-chip pointer-events-none fixed z-[95] rounded-chip px-2 py-0.5 text-2xs font-medium text-ink shadow-card"
+              className="app-name-tip lg-glass-chip pointer-events-none fixed z-[95] rounded-control px-2 py-0.5 text-2xs font-medium text-ink shadow-card"
               style={{ left: `${appNameTip.x}px`, top: `${appNameTip.y}px` }}
               aria-hidden="true"
             >

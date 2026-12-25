@@ -39,7 +39,7 @@
 .settings-ui .lg-glass-card {
   background: var(--surface-2);
   border: 1px solid var(--w-line);
-  border-radius: 12px;
+  border-radius: var(--r-card, 12px);
   box-shadow: var(--card-shadow);
 }
 :root[data-theme='dark'] .settings-ui .main {
@@ -65,7 +65,45 @@
 .settings-ui .card > .group-row + .group-row { border-top: 1px solid var(--w-line); }
 .settings-ui .secret-edit > .control,
 .settings-ui .secret-edit > .field { flex: 1; min-width: 140px; }
-.settings-ui .search-control > svg { position: absolute; left: 12px; top: 9px; color: var(--w-text-3); pointer-events: none; }
+.settings-ui .control {
+  width: 100%;
+  min-width: 0;
+  min-height: 32px;
+  padding: 4px 8px;
+  border: 1px solid var(--input-bd, var(--w-line-strong));
+  border-radius: var(--r-control, 8px);
+  background: var(--input-bg, var(--w-well));
+  color: var(--w-text);
+  font-size: 13px;
+  caret-color: var(--caret-color, var(--w-accent));
+  transition: border-color var(--dur-fast) var(--ease), box-shadow var(--dur-fast) var(--ease), background-color var(--dur-fast) var(--ease);
+}
+.settings-ui .control::placeholder {
+  color: var(--placeholder, var(--w-text-3));
+}
+.settings-ui .control:hover:enabled {
+  border-color: var(--w-text-3);
+}
+.settings-ui .control:focus-visible {
+  border-color: var(--input-bd-focus, var(--w-accent));
+  background: var(--input-bg, var(--w-well));
+  outline: none;
+  box-shadow: var(--glass-focus-ring);
+}
+.settings-ui .control-sm {
+  min-height: 28px;
+  height: 28px;
+  font-size: 12px;
+}
+.settings-ui .control-textarea {
+  min-height: 72px;
+  padding: 8px;
+  font-family: var(--font-mono);
+  font-size: 12px;
+  line-height: 1.5;
+  resize: vertical;
+}
+.settings-ui .search-control > svg { position: absolute; left: 12px; top: 50%; transform: translateY(-50%); color: var(--w-text-3); pointer-events: none; }
 .settings-ui .search-control .control { padding-left: 36px; padding-right: 28px; }
 .settings-ui .app-summary > img { flex: none; width: 32px; height: 32px; object-fit: contain; }
 .settings-ui .discovery-card:not(.has-pending) .discovery-dot { background: var(--w-text-3); }
@@ -83,17 +121,18 @@
   align-items: center;
   justify-content: center;
   gap: 4px;
-  min-height: 26px;
-  padding: 4px 11px;
-  border: 1px solid var(--w-line);
-  border-radius: 9px;
+  min-height: 28px;
+  height: 28px;
+  padding: 0 12px;
+  border: var(--btn-bw, 1px) solid var(--w-line);
+  border-radius: var(--r-control, 8px);
   background: var(--glass-chip-bg);
   color: var(--w-text);
-  font-size: 11.5px;
+  font-size: 12px;
   font-weight: 500;
-  line-height: 1.3;
+  line-height: 1;
   cursor: pointer;
-  transition: background var(--dur-fast) var(--ease), border-color var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease);
+  transition: background-color var(--dur-fast) var(--ease), border-color var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease), box-shadow var(--dur-fast) var(--ease), transform var(--dur-fast) var(--ease);
 }
 .settings-ui .btn-motion-stateful:hover:enabled {
   background: var(--glass-chip-hover-bg);
@@ -141,7 +180,7 @@
 .settings-ui input:disabled,
 .settings-ui select:disabled { opacity: 0.62; cursor: not-allowed; }
 .settings-ui[data-input-modality='pointer'] :is(button, input, select, summary):focus-visible { outline: none; box-shadow: none; }
-.settings-ui[data-input-modality='keyboard'] :is(button, input, select, summary):focus-visible { outline: 2px solid color-mix(in srgb, var(--w-accent) 55%, transparent); outline-offset: 2px; }
+.settings-ui[data-input-modality='keyboard'] :is(button, input, select, summary):focus-visible { outline: var(--focus-ring-w, 1.5px) solid var(--focus-ring, var(--accent-ring)); outline-offset: var(--focus-ring-offset, 1px); }
 
 /* 开关伪元素点击热区与 :has 联动（与画板 32×18 无边框轨道 + 14px 滑块统一） */
 .settings-ui .switch,
@@ -175,10 +214,10 @@
 .settings-ui .switch.is-on .switch-knob,
 .settings-ui .motion-switch.switch.is-on .switch-knob { left: 16px; background: var(--w-accent-text); }
 .settings-ui .switch-row { cursor: pointer; }
-.settings-ui .switch-row:has(input:focus-visible) .switch { outline: 2px solid color-mix(in srgb, var(--w-accent) 55%, transparent); outline-offset: 2px; }
+.settings-ui .switch-row:has(input:focus-visible) .switch { outline: var(--focus-ring-w, 1.5px) solid var(--focus-ring, var(--accent-ring)); outline-offset: var(--focus-ring-offset, 1px); }
 .settings-ui .switch-row:has(input:disabled) .switch { opacity: 0.5; cursor: not-allowed; }
 
-/* 分段器与 GSAP Flip 滑块联动（与画板全圆角药丸凹槽 1:1 统一） */
+/* 分段器与 GlassLens 滑块联动（统一同心圆角与 28/24px 基准高度） */
 .settings-ui .seg {
   position: relative;
   display: inline-flex;
@@ -187,19 +226,20 @@
   flex: none;
   gap: 2px;
   padding: 2px;
-  border: 1px solid var(--w-line);
-  border-radius: 999px;
-  background: var(--w-well);
-  box-shadow: var(--well-shadow);
+  border: 0;
+  border-radius: var(--r-control, 8px);
+  background: var(--seg-track, var(--w-well));
+  box-shadow: inset 0 0 0 1px var(--w-line), var(--well-shadow);
+  box-sizing: border-box;
 }
 .settings-ui .seg-wrap { flex-wrap: wrap; }
 .settings-ui .seg-thumb {
   position: absolute;
   inset: 0;
   z-index: 0;
-  border-radius: 999px;
-  background: var(--glass-selected-bg, #ffffff);
-  box-shadow: var(--glass-selected-shadow, 0 1px 2px rgba(0, 0, 0, 0.1));
+  border-radius: var(--r-inner, 6px);
+  background: var(--seg-thumb, var(--glass-selected-bg, #ffffff));
+  box-shadow: var(--seg-thumb-shadow, var(--glass-selected-shadow, 0 1px 2px rgba(0, 0, 0, 0.1)));
   pointer-events: none;
 }
 .settings-ui .seg-item {
@@ -208,10 +248,11 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  height: 22px;
-  padding: 0 9px;
-  border-radius: 999px;
-  font-size: 11px;
+  height: 24px;
+  min-height: 24px;
+  padding: 0 10px;
+  border-radius: var(--r-inner, 6px);
+  font-size: 11.5px;
   font-weight: 500;
   color: var(--w-text-2);
   white-space: nowrap;
@@ -221,13 +262,13 @@
 .settings-ui .seg-text { position: relative; z-index: 1; }
 .settings-ui .seg-item:hover:not(.is-on) { color: var(--w-text); }
 .settings-ui .seg-item.is-on {
-  background: var(--glass-selected-bg, #ffffff);
-  color: var(--w-text);
+  background: var(--seg-thumb, var(--glass-selected-bg, #ffffff));
+  color: var(--seg-thumb-fg, var(--w-text));
   font-weight: 600;
-  box-shadow: var(--glass-selected-shadow, 0 1px 2px rgba(0, 0, 0, 0.1));
+  box-shadow: var(--seg-thumb-shadow, var(--glass-selected-shadow, 0 1px 2px rgba(0, 0, 0, 0.1)));
 }
-.settings-ui .seg.has-thumb .seg-item.is-on { background: transparent; color: var(--w-text); box-shadow: none; }
-.settings-ui .seg-item:has(input:focus-visible) { outline: 2px solid color-mix(in srgb, var(--w-accent) 55%, transparent); outline-offset: 2px; }
+.settings-ui .seg.has-thumb .seg-item.is-on { background: transparent; color: var(--seg-thumb-fg, var(--w-text)); box-shadow: none; }
+.settings-ui .seg-item:has(input:focus-visible) { outline: var(--focus-ring-w, 1.5px) solid var(--focus-ring, color-mix(in srgb, var(--w-accent) 55%, transparent)); outline-offset: var(--focus-ring-offset, 1px); }
 
 /* 缩放滑块轨道与 Thumb 伪元素：墨色进度 + 白滑块 */
 .settings-ui .scale-range {
@@ -287,11 +328,11 @@
   min-height: 28px;
   padding: 3px 8px;
   border: 1px solid var(--w-line);
-  border-radius: var(--r-tile, 10px);
+  border-radius: var(--r-control, 8px);
   background: var(--glass-chip-bg, rgba(255, 255, 255, 0.74));
   color: var(--w-text);
   cursor: pointer;
-  transition: background var(--dur-fast) var(--ease), border-color var(--dur-fast) var(--ease);
+  transition: background-color var(--dur-fast) var(--ease), border-color var(--dur-fast) var(--ease);
 }
 .settings-ui .keycap-stage:hover:not(:disabled) {
   background: var(--glass-chip-hover-bg, rgba(255, 255, 255, 0.92));
@@ -306,7 +347,7 @@
   height: 22px;
   padding: 0 7px;
   border: 1px solid var(--w-line-strong);
-  border-radius: 6px;
+  border-radius: var(--r-inner, 6px);
   background: var(--glass-chip-bg, #ffffff);
   color: var(--w-text);
   font-family: var(--font-mono, ui-monospace, monospace);
@@ -416,8 +457,8 @@
   right: 46px;
   display: grid;
   place-items: center;
-  width: 20px;
-  height: 20px;
+  width: 24px;
+  height: 24px;
   border: 0;
   border-radius: 999px;
   background: transparent;
@@ -433,7 +474,7 @@
   max-height: 220px;
   overflow-y: auto;
   padding: 4px;
-  border-radius: var(--r-tile, 10px);
+  border-radius: var(--r-control, 8px);
   border: 1px solid var(--w-line);
   background: var(--w-well);
 }
@@ -442,7 +483,7 @@
   align-items: center;
   gap: 8px;
   padding: 5px 8px;
-  border-radius: 7px;
+  border-radius: var(--r-inner, 6px);
   font-size: 12.5px;
   color: var(--w-text);
   cursor: pointer;
@@ -476,7 +517,7 @@
 .settings-ui .agy-row-status { font-size: 11.5px; color: var(--w-text-3); }
 .settings-ui .agy-quota-empty { padding: 12px; font-size: 12px; color: var(--w-text-3); }
 .settings-ui .agy-refresh-status { font-size: 11px; color: var(--w-text-3); }
-.settings-ui .agy-retry-btn { border: 1px solid var(--w-line-strong); border-radius: 6px; padding: 2px 8px; background: var(--surface-2); color: var(--w-text); font-size: 11px; cursor: pointer; }
+.settings-ui .agy-retry-btn { border: 1px solid var(--w-line-strong); border-radius: var(--r-control, 8px); padding: 2px 8px; background: var(--surface-2); color: var(--w-text); font-size: 11px; cursor: pointer; }
 .settings-ui .orca-accounts-panel { display: flex; flex-direction: column; gap: 8px; padding: 10px 12px; border-top: 1px solid var(--w-line); }
 .settings-ui .orca-accounts-toolbar { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .settings-ui .orca-accounts-actions { display: flex; align-items: center; gap: 6px; }
@@ -486,7 +527,7 @@
   align-items: flex-start;
   gap: 8px;
   padding: 7px 9px;
-  border-radius: 8px;
+  border-radius: var(--r-control, 8px);
   border: 1px solid var(--w-line);
   background: var(--w-well);
   cursor: pointer;
@@ -510,7 +551,7 @@
 .settings-ui .mail-error-detail {
   margin: 0 12px 8px;
   padding: 8px 10px;
-  border-radius: var(--r-chip, 10px);
+  border-radius: var(--r-control, 8px);
   border: 1px solid var(--w-line);
   background: var(--w-well);
   font-size: 11px;
@@ -559,7 +600,7 @@
 .settings-ui .release-notes {
   margin: 8px 0 0;
   padding: 10px 12px;
-  border-radius: var(--r-tile, 10px);
+  border-radius: var(--r-control, 8px);
   border: 1px solid var(--w-line);
   background: var(--w-well);
   color: var(--w-text-2);

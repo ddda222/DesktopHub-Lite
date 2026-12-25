@@ -2,6 +2,7 @@
  * 文字、字体栈与文字阴影专项分组（含压底防糊字、微浮雕、柔和发光与自定义三层阴影）。
  */
 import MotionSwitch from '@/components/MotionSwitch'
+import UiButton from '@/components/UiButton'
 import {
   FONT_MONO_OPTIONS,
   FONT_SANS_OPTIONS,
@@ -37,7 +38,7 @@ function TextShadowLayerControls({
   onChange: (next: ThemeTextShadowLayer) => void
 }) {
   return (
-    <div className="p-2 rounded-chip border border-line bg-[var(--well-bg)] flex flex-col gap-1">
+    <div className="p-2 rounded-control border border-line bg-[var(--well-bg)] flex flex-col gap-1">
       <div className="flex items-center justify-between">
         <span className="text-xs font-semibold text-ink">{title}</span>
       </div>
@@ -127,9 +128,12 @@ export function ThemeTypographySection({
                 vars.textSecondary === preset.secondary &&
                 vars.textTertiary === preset.tertiary
               return (
-                <button
+                <UiButton
                   key={preset.label}
-                  type="button"
+                  variant="secondary"
+                  size="sm"
+                  active={active}
+                  aria-pressed={active}
                   onClick={() =>
                     onUpdateVars({
                       textPrimary: preset.primary,
@@ -137,18 +141,13 @@ export function ThemeTypographySection({
                       textTertiary: preset.tertiary,
                     })
                   }
-                  className={`inline-flex items-center gap-1.5 px-2 py-1 rounded-chip border text-xs cursor-pointer transition-colors duration-150 active:scale-[0.97] ${
-                    active
-                      ? 'border-[var(--accent)] bg-[var(--accent-weak)] text-ink'
-                      : 'border-line bg-[var(--well-bg)] hover:bg-[var(--hover)] text-ink-2'
-                  }`}
                 >
                   <span
                     className="w-2.5 h-2.5 rounded-full border border-black/30"
                     style={{ backgroundColor: preset.primary }}
                   />
                   <span>{preset.label}</span>
-                </button>
+                </UiButton>
               )
             })}
           </div>
@@ -186,18 +185,16 @@ export function ThemeTypographySection({
           <span className="text-sm font-medium text-ink">正文字体</span>
           <div className="flex items-center gap-1.5 flex-wrap">
             {FONT_SANS_OPTIONS.map((opt) => (
-              <button
+              <UiButton
                 key={opt.id}
-                type="button"
+                variant="secondary"
+                size="sm"
+                active={typo.fontSans === opt.id}
+                aria-pressed={typo.fontSans === opt.id}
                 onClick={() => patchTypo({ fontSans: opt.id as ThemeFontSansId })}
-                className={`px-2 py-1 rounded-chip border text-xs cursor-pointer transition-colors ${
-                  typo.fontSans === opt.id
-                    ? 'border-[var(--accent)] bg-[var(--accent-weak)] text-ink font-semibold'
-                    : 'border-line bg-[var(--well-bg)] text-ink-2 hover:bg-[var(--hover)]'
-                }`}
               >
                 {opt.label}
-              </button>
+              </UiButton>
             ))}
           </div>
           {typo.fontSans === 'custom' && (
@@ -208,7 +205,7 @@ export function ThemeTypographySection({
               placeholder="例如：HarmonyOS Sans SC"
               aria-label="自定义正文字体"
               onChange={(e) => patchTypo({ fontSansCustom: e.target.value })}
-              className="h-[28px] px-2.5 rounded-chip border border-line bg-[var(--well-bg)] text-xs text-ink outline-none focus-visible:border-[var(--accent)]"
+              className="control control-sm rounded-control"
             />
           )}
         </div>
@@ -216,18 +213,16 @@ export function ThemeTypographySection({
           <span className="text-sm font-medium text-ink">等宽字体</span>
           <div className="flex items-center gap-1.5 flex-wrap">
             {FONT_MONO_OPTIONS.map((opt) => (
-              <button
+              <UiButton
                 key={opt.id}
-                type="button"
+                variant="secondary"
+                size="sm"
+                active={typo.fontMono === opt.id}
+                aria-pressed={typo.fontMono === opt.id}
                 onClick={() => patchTypo({ fontMono: opt.id as ThemeFontMonoId })}
-                className={`px-2 py-1 rounded-chip border text-xs cursor-pointer transition-colors ${
-                  typo.fontMono === opt.id
-                    ? 'border-[var(--accent)] bg-[var(--accent-weak)] text-ink font-semibold'
-                    : 'border-line bg-[var(--well-bg)] text-ink-2 hover:bg-[var(--hover)]'
-                }`}
               >
                 {opt.label}
-              </button>
+              </UiButton>
             ))}
           </div>
         </div>
@@ -274,23 +269,21 @@ export function ThemeTypographySection({
             <span className="text-sm font-semibold text-ink">文字阴影</span>
             <div className="flex items-center gap-1.5 flex-wrap">
               {TEXT_SHADOW_PRESETS.map((p) => (
-                <button
+                <UiButton
                   key={p.value}
-                  type="button"
+                  variant="secondary"
+                  size="sm"
+                  active={ts.preset === p.value}
+                  aria-pressed={ts.preset === p.value}
                   onClick={() => patchTs({ preset: p.value })}
-                  className={`px-2 py-1 rounded-chip border text-xs cursor-pointer transition-colors ${
-                    ts.preset === p.value
-                      ? 'border-[var(--accent)] bg-[var(--accent-weak)] text-ink font-semibold'
-                      : 'border-line bg-[var(--well-bg)] text-ink-2 hover:bg-[var(--hover)]'
-                  }`}
                 >
                   {p.label}
-                </button>
+                </UiButton>
               ))}
             </div>
           </div>
 
-          <div className="flex items-center justify-between gap-3 px-3 py-2 rounded-chip border border-line bg-[var(--well-bg)]">
+          <div className="flex items-center justify-between gap-3 px-3 py-2 rounded-control border border-line bg-[var(--well-bg)]">
             <span
               className="text-sm font-semibold text-ink"
               style={{ textShadow: shadowSet.heading }}

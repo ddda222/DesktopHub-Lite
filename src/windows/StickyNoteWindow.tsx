@@ -6,6 +6,7 @@ import type { PointerEvent as ReactPointerEvent } from 'react'
 import { getCurrentWindow } from '@tauri-apps/api/window'
 import HubMotionConfig from '@/components/HubMotionConfig'
 import Icon from '@/components/Icon'
+import UiButton from '@/components/UiButton'
 import { LiquidAmbientBackdrop, LiquidSurface } from '@/components/liquid-glass'
 import StickyNotesView, { type StickyNotesViewHandle } from '@/features/sticky/StickyNotesView'
 import { invokeHost, onUiState, readUiState } from '@/lib/desktop/desktop'
@@ -20,19 +21,7 @@ interface StickyWindowTarget {
   archiveId?: string | null
 }
 
-type StickyReaderTheme = 'auto' | 'light'
-
 const OPACITY_STEPS = [100, 90, 78, 65] as const
-const READER_THEME_KEY = 'desktophub-lite-sticky-reader-theme'
-
-function loadInitialReaderTheme(): StickyReaderTheme {
-  try {
-    const raw = window.localStorage.getItem(READER_THEME_KEY)
-    return raw === 'light' ? 'light' : 'auto'
-  } catch {
-    return 'auto'
-  }
-}
 
 export function StickyNoteWindow() {
   const [targetReady, setTargetReady] = useState(false)
@@ -41,7 +30,6 @@ export function StickyNoteWindow() {
   const [windowTitle, setWindowTitle] = useState('便利贴')
   const [alwaysOnTop, setAlwaysOnTop] = useState(true)
   const [opacityPercent, setOpacityPercent] = useState<number>(100)
-  const [readerTheme, setReaderTheme] = useState<StickyReaderTheme>(loadInitialReaderTheme)
   const [closeError, setCloseError] = useState('')
   const [closing, setClosing] = useState(false)
 
@@ -65,18 +53,6 @@ export function StickyNoteWindow() {
     setOpacityPercent((prev) => {
       const idx = OPACITY_STEPS.indexOf(prev as (typeof OPACITY_STEPS)[number])
       return OPACITY_STEPS[(idx + 1) % OPACITY_STEPS.length]
-    })
-  }, [])
-
-  const handleToggleReaderTheme = useCallback(() => {
-    setReaderTheme((prev) => {
-      const next: StickyReaderTheme = prev === 'auto' ? 'light' : 'auto'
-      try {
-        window.localStorage.setItem(READER_THEME_KEY, next)
-      } catch {
-        // ignore storage errors
-      }
-      return next
     })
   }, [])
 
@@ -210,10 +186,6 @@ export function StickyNoteWindow() {
     }
   }, [])
 
-  const stickyBtnBase =
-    'sticky-win-btn inline-flex items-center justify-center min-w-6 h-6 px-1.5 rounded-chip border text-xs font-medium cursor-pointer transition-[background-color,border-color,color,transform] duration-[var(--dur-fast)] ease-[var(--ease-out)] active:enabled:scale-[0.97]'
-  const stickyBtnDefault = `${stickyBtnBase} lg-glass-chip text-ink-2 hover:enabled:bg-[var(--hover)] hover:enabled:text-ink`
-
   return (
     <HubMotionConfig>
       <main
@@ -223,132 +195,124 @@ export function StickyNoteWindow() {
         <LiquidAmbientBackdrop intensity="vivid" inset={6} radius={18} />
         <LiquidSurface
           variant="shell"
-          className="relative z-10 flex flex-col flex-1 min-h-0 w-full rounded-[18px] overflow-hidden"
+          className="relative z-10 flex flex-col flex-1 min-h-0 w-full rounded-shell overflow-hidden"
         >
         <header
-          className="sticky-win-chrome lg-glass-panel shrink-0 flex items-center justify-between gap-2 h-9 pr-1.5 pl-3 border-x-0 border-t-0 border-b border-line select-none"
+          className="sticky-win-chrome dhl-subwin-chrome bg-transparent"
           onPointerDown={handleStartDrag}
         >
           <div className="sticky-win-drag flex-1 min-w-0 flex items-center gap-1.5 h-full">
-            <span className="sticky-win-title text-[12.5px] font-semibold text-ink truncate" title={windowTitle}>
+            <span className="sticky-win-title dhl-subwin-title" title={windowTitle}>
               {windowTitle}
             </span>
             {privacy.effectiveHidden && (
-              <span className="sticky-win-badge is-privacy shrink-0 px-[5px] py-px rounded-full bg-[color-mix(in_srgb,var(--success)_16%,transparent)] text-success text-[10.5px] font-semibold">
+              <span className="sticky-win-badge is-privacy shrink-0 px-1.5 py-px rounded-full bg-[color-mix(in_srgb,var(--success)_16%,transparent)] text-success text-[10.5px] font-semibold">
                 防录屏
               </span>
             )}
           </div>
 
-          <div className="sticky-win-tools shrink-0 inline-flex items-center gap-1">
-            <button
-              type="button"
-              className={stickyBtnDefault}
+          <div className="sticky-win-tools dhl-subwin-actions">
+            <UiButton
+              variant="ghost"
+              size="md"
+              className="px-2 tabular-nums"
               title={`切换不透明度（当前 ${opacityPercent}%）`}
+              aria-label={`切换不透明度，当前 ${opacityPercent}%`}
               onClick={handleCycleOpacity}
             >
               {opacityPercent}%
-            </button>
+            </UiButton>
 
-            <button
-              type="button"
-              className={
-                readerTheme === 'light'
-                  ? `${stickyBtnBase} is-active bg-accent-weak border-[color-mix(in_srgb,var(--accent)_50%,var(--line))] text-accent`
-                  : stickyBtnDefault
-              }
-              title={readerTheme === 'light' ? '阅读底色：纯亮纸感' : '阅读底色：跟随主题'}
-              onClick={handleToggleReaderTheme}
-            >
-              {readerTheme === 'light' ? '纸感' : '自动'}
-            </button>
-
-            <button
-              type="button"
-              className={
-                alwaysOnTop
-                  ? `${stickyBtnBase} is-pinned bg-accent border-accent text-accent-text`
-                  : stickyBtnDefault
-              }
+            <UiButton
+              variant="ghost"
+              size="md"
+              iconOnly
+              active={alwaysOnTop}
+              aria-pressed={alwaysOnTop}
               title={alwaysOnTop ? '取消置顶' : '窗口置顶'}
               aria-label={alwaysOnTop ? '取消置顶' : '窗口置顶'}
               onClick={() => void handleToggleAlwaysOnTop()}
             >
-              <Icon name="pin" size={12} />
-            </button>
+              <Icon name="pin" size={14} />
+            </UiButton>
 
-            <button
-              type="button"
-              className={
-                privacy.effectiveHidden
-                  ? `${stickyBtnBase} is-privacy-on bg-[color-mix(in_srgb,var(--success)_18%,var(--surface))] border-[color-mix(in_srgb,var(--success)_55%,var(--line))] text-success`
-                  : stickyBtnDefault
-              }
+            <UiButton
+              variant="ghost"
+              size="md"
+              iconOnly
+              active={privacy.effectiveHidden}
+              aria-pressed={privacy.effectiveHidden}
               title={privacy.privacyTitle}
               aria-label={privacy.privacyAriaLabel}
               disabled={privacy.togglingPrivacy}
               onClick={() => void privacy.togglePrivacy()}
             >
-              <Icon name={privacy.effectiveHidden ? 'eye-off' : 'eye'} size={12} />
-            </button>
+              <Icon name={privacy.effectiveHidden ? 'eye-off' : 'eye'} size={14} />
+            </UiButton>
 
+            <span className="h-4 w-px bg-line mx-0.5 shrink-0" aria-hidden="true" />
             <div
-              className="sticky-win-controls inline-flex items-center gap-0.5 ml-1 pl-1 border-l border-line"
+              className="sticky-win-controls inline-flex items-center gap-1"
               role="group"
               aria-label="窗口控制"
             >
-              <button
-                type="button"
-                className="sticky-win-ctrl-btn grid place-items-center w-[26px] h-6 border-0 rounded-chip bg-transparent text-ink-2 cursor-pointer transition-[background-color,color,transform] duration-[var(--dur-fast)] ease-[var(--ease-out)] hover:bg-[var(--hover)] hover:text-ink active:enabled:scale-[0.97]"
+              <UiButton
+                variant="ghost"
+                size="md"
+                iconOnly
                 title="最小化"
                 aria-label="最小化窗口"
                 onClick={() => void handleMinimize()}
               >
-                <Icon name="minimize" size={12} />
-              </button>
-              <button
-                type="button"
-                className="sticky-win-ctrl-btn is-close grid place-items-center w-[26px] h-6 border-0 rounded-chip bg-transparent text-ink-2 cursor-pointer transition-[background-color,color,transform] duration-[var(--dur-fast)] ease-[var(--ease-out)] hover:bg-[var(--danger-solid)] hover:text-[var(--danger-solid-text)] active:enabled:scale-[0.97]"
+                <Icon name="minimize" size={14} />
+              </UiButton>
+              <UiButton
+                variant="ghost"
+                size="md"
+                iconOnly
+                className="hover:!bg-[var(--danger-solid)] hover:!text-[var(--danger-solid-text)]"
                 title="保存并关闭"
                 aria-label="关闭窗口"
                 disabled={closing}
                 onClick={() => void persistAndDestroy()}
               >
-                <Icon name="close" size={12} />
-              </button>
+                <Icon name="close" size={14} />
+              </UiButton>
             </div>
           </div>
         </header>
 
         {closeError && (
           <div
-            className="sticky-win-error-bar shrink-0 flex flex-wrap items-center justify-between gap-2 px-2.5 py-1.5 bg-[color-mix(in_srgb,var(--danger)_10%,var(--surface))] border-b border-[color-mix(in_srgb,var(--danger)_32%,var(--line))] text-sm"
+            className="sticky-win-error-bar shrink-0 flex flex-wrap items-center justify-between gap-2 px-3 py-1.5 bg-[color-mix(in_srgb,var(--danger)_10%,var(--surface))] border-b border-[color-mix(in_srgb,var(--danger)_32%,var(--line))] text-sm"
             role="alert"
           >
             <span className="sticky-win-error-text text-danger font-medium">{closeError}</span>
             <div className="sticky-win-error-actions inline-flex items-center gap-1">
-              <button
-                type="button"
-                className="sticky-win-err-btn is-primary h-6 px-2 rounded-chip border border-accent bg-accent text-[var(--accent-text)] font-medium hover:bg-accent-hover text-[11.5px] cursor-pointer transition-[background-color,border-color,color,transform] duration-[var(--dur-fast)] ease-[var(--ease-out)] active:enabled:scale-[0.97]"
+              <UiButton
+                variant="primary"
+                size="sm"
+                loading={closing}
                 disabled={closing}
                 onClick={() => void persistAndDestroy()}
               >
                 重试保存
-              </button>
-              <button
-                type="button"
-                className="sticky-win-err-btn is-danger h-6 px-2 rounded-chip border border-[color-mix(in_srgb,var(--danger)_55%,var(--line))] bg-surface text-danger text-[11.5px] cursor-pointer transition-[background-color,border-color,color,transform] duration-[var(--dur-fast)] ease-[var(--ease-out)] active:enabled:scale-[0.97]"
+              </UiButton>
+              <UiButton
+                variant="danger"
+                size="sm"
                 onClick={() => void handleForceClose()}
               >
                 强制关闭
-              </button>
-              <button
-                type="button"
-                className="sticky-win-err-btn h-6 px-2 rounded-chip border border-line bg-surface text-ink text-[11.5px] cursor-pointer transition-[background-color,border-color,color,transform] duration-[var(--dur-fast)] ease-[var(--ease-out)] active:enabled:scale-[0.97]"
+              </UiButton>
+              <UiButton
+                variant="secondary"
+                size="sm"
                 onClick={() => setCloseError('')}
               >
                 取消
-              </button>
+              </UiButton>
             </div>
           </div>
         )}
@@ -360,7 +324,6 @@ export function StickyNoteWindow() {
               standalone
               initialCategoryId={initialCategoryId}
               initialArchiveId={initialArchiveId}
-              readerTheme={readerTheme}
               onClose={() => void persistAndDestroy()}
               onHeadingChange={setWindowTitle}
             />

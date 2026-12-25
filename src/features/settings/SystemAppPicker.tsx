@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import Icon from '@/components/Icon'
+import UiButton from '@/components/UiButton'
 import { invokeHost } from '@/lib/desktop/desktop'
 import { importSelectedSystemApps, useHubStore } from '@/store'
 
@@ -104,22 +105,25 @@ export function SystemAppPicker({
           ref={searchInputRef}
           value={query}
           onChange={(e) => setQuery(e.target.value)}
-          className="control w-full min-w-0 min-h-[32px] py-1 px-2 border border-line-strong rounded-tile bg-[var(--glass-chip-bg)] text-ink text-base placeholder:text-ink-3 transition-[border-color,box-shadow,background] duration-[var(--dur-fast)] ease-[var(--ease)] hover:enabled:border-ink-3 focus-visible:border-accent focus-visible:bg-[var(--glass-chip-bg)] focus-visible:outline-none focus-visible:shadow-[var(--glass-focus-ring)]"
+          className="control rounded-control"
           type="search"
           aria-label="搜索系统应用"
           placeholder="搜索 Windows 应用"
         />
         {query ? (
-          <button
+          <UiButton
+            variant="ghost"
+            size="sm"
+            iconOnly
+            pill
             className="system-search-clear"
-            type="button"
             aria-label="清空系统应用搜索"
             onClick={() => setQuery('')}
           >
             <Icon name="close" size={12} />
-          </button>
+          </UiButton>
         ) : null}
-        {!loading && apps.length ? <span className="result-count">{visible.length} 项</span> : null}
+        {!loading && apps.length ? <span className="result-count tabular-nums">{visible.length} 项</span> : null}
       </div>
 
       {loading ? (
@@ -127,11 +131,11 @@ export function SystemAppPicker({
           正在读取 Windows 应用列表…
         </p>
       ) : error ? (
-        <p className="inline-feedback error my-2 py-2 px-3 bg-[var(--glass-chip-bg)] border border-line border-l-2 border-l-current rounded-chip text-sm text-danger break-words" role="alert">
+        <p className="inline-feedback error my-2 py-2 px-3 bg-[var(--glass-chip-bg)] border border-line border-l-2 border-l-current rounded-control text-sm text-danger break-words" role="alert">
           {error}{' '}
-          <button className="btn min-h-[30px] py-1 px-3 inline-flex items-center justify-center gap-1 shrink-0 text-ink text-sm font-medium border border-line-strong rounded-tile bg-surface-2 shadow-none cursor-pointer transition-[background,border-color,color,transform] duration-[var(--dur-fast)] ease-[var(--ease)] hover:enabled:bg-[var(--hover)] hover:enabled:border-line-strong active:enabled:scale-[0.98]" type="button" onClick={() => void load()}>
+          <UiButton variant="secondary" size="sm" onClick={() => void load()}>
             刷新列表
-          </button>
+          </UiButton>
         </p>
       ) : !visible.length ? (
         <p className="hint my-1 text-sm text-ink-3 leading-[1.5] break-words">{apps.length ? '没有匹配的应用' : 'Windows 没有返回可导入的应用'}</p>
@@ -159,17 +163,18 @@ export function SystemAppPicker({
       ) : null}
 
       <div className="actions picker-actions flex flex-wrap items-center gap-2">
-        <button
-          type="button"
-          className="btn btn-primary min-h-[30px] py-1 px-3 inline-flex items-center justify-center gap-1 shrink-0 text-ink text-sm font-medium border border-line-strong rounded-tile bg-surface-2 shadow-none cursor-pointer transition-[background,border-color,color,transform] duration-[var(--dur-fast)] ease-[var(--ease)] hover:enabled:bg-[var(--hover)] hover:enabled:border-line-strong active:enabled:scale-[0.98] !text-accent-text !bg-accent !border-transparent !font-semibold hover:enabled:!bg-accent-hover disabled:!opacity-100 disabled:!bg-[var(--glass-chip-bg)] disabled:!text-ink-3 disabled:!border-line-strong"
+        <UiButton
+          variant="primary"
+          size="md"
+          loading={saving}
           disabled={loading || saving || !toImport.length}
           onClick={() => void save()}
         >
           {saving ? '导入中…' : `导入所选（${toImport.length}）`}
-        </button>
-        <button type="button" className="btn min-h-[30px] py-1 px-3 inline-flex items-center justify-center gap-1 shrink-0 text-ink text-sm font-medium border border-line-strong rounded-tile bg-surface-2 shadow-none cursor-pointer transition-[background,border-color,color,transform] duration-[var(--dur-fast)] ease-[var(--ease)] hover:enabled:bg-[var(--hover)] hover:enabled:border-line-strong active:enabled:scale-[0.98]" disabled={saving} onClick={() => onClose?.()}>
+        </UiButton>
+        <UiButton variant="secondary" size="md" disabled={saving} onClick={() => onClose?.()}>
           取消
-        </button>
+        </UiButton>
       </div>
     </section>
   )

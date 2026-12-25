@@ -10,6 +10,7 @@ import MotionSaveButton from '@/components/MotionSaveButton'
 import MotionSwitch from '@/components/MotionSwitch'
 import SegmentedControl, { type SegmentedOption } from '@/components/SegmentedControl'
 import ThemedSelect, { hasOpenThemedSelect } from '@/components/ThemedSelect'
+import UiButton from '@/components/UiButton'
 import { THEME_LABELS, type ThemeMode } from '@/lib/themes'
 import { gsap } from '@/lib/gsapMotion'
 import { INSTANT_TRANSITION } from '@/lib/motionPresets'
@@ -664,14 +665,14 @@ export default function SettingsWindow({ standalone = false }: SettingsWindowPro
 
       <div
         ref={windowElRef}
-        className="win relative z-10 min-w-0 min-h-0 grid grid-cols-[172px_minmax(0,1fr)] grid-rows-[minmax(0,1fr)] overflow-clip bg-transparent text-ink border-0 rounded-[20px]"
+        className="win relative z-10 min-w-0 min-h-0 grid grid-cols-[172px_minmax(0,1fr)] grid-rows-[minmax(0,1fr)] overflow-clip bg-transparent text-ink border-0 rounded-shell"
         role="dialog"
         aria-modal={!standalone}
         aria-labelledby="settings-title"
       >
         <LiquidSurface
           variant="shell"
-          className="col-span-full row-span-full grid grid-cols-[inherit] grid-rows-[inherit] w-full h-full rounded-[20px] overflow-hidden"
+          className="col-span-full row-span-full grid grid-cols-[inherit] grid-rows-[inherit] w-full h-full rounded-shell overflow-hidden"
         >
         <InnerLitLayer
           ref={innerLitLayerRef}
@@ -706,7 +707,7 @@ export default function SettingsWindow({ standalone = false }: SettingsWindowPro
                 {group.items.map((item) => (
                   <button
                     key={item.id}
-                    className={`nav-item relative border-0 h-[29px] px-2.5 rounded-[8px] flex items-center gap-2 cursor-pointer text-left text-sm transition-[background,color] duration-[var(--dur-fast)] ease-[var(--ease)] ${activeSection === item.id ? 'is-active bg-accent-weak text-ink font-semibold' : 'bg-transparent text-ink-2 font-medium hover:bg-[var(--hover)] hover:text-ink'}`}
+                    className={`nav-item relative border-0 h-7 px-2.5 rounded-control flex items-center gap-2 cursor-pointer text-left text-sm transition-[background-color,color] duration-[var(--dur-fast)] ease-[var(--ease)] ${activeSection === item.id ? 'is-active bg-accent-weak text-ink font-semibold' : 'bg-transparent text-ink-2 font-medium hover:bg-[var(--hover)] hover:text-ink'}`}
                     type="button"
                     aria-current={activeSection === item.id ? 'page' : undefined}
                     onClick={() => pickSection(item.id)}
@@ -752,27 +753,31 @@ export default function SettingsWindow({ standalone = false }: SettingsWindowPro
 
             <div className="win-head-actions inline-flex items-center gap-1 shrink-0">
               {standalone && (
-                <button
-                  className="close-btn w-[26px] h-[26px] border-0 rounded-chip bg-transparent text-ink-3 grid place-items-center cursor-pointer transition-[background,color] duration-[var(--dur-fast)] ease-[var(--ease)] hover:bg-[var(--hover)] hover:text-ink"
-                  type="button"
+                <UiButton
+                  variant="ghost"
+                  size="md"
+                  iconOnly
+                  className="close-btn"
                   aria-label="最小化设置"
                   title="最小化设置"
                   onPointerDown={(e) => e.stopPropagation()}
                   onClick={() => void minimizeSettingsWindow()}
                 >
-                  <Icon name="minimize" size={13} />
-                </button>
+                  <Icon name="minimize" size={14} />
+                </UiButton>
               )}
-              <button
-                className="close-btn w-[26px] h-[26px] border-0 rounded-chip bg-transparent text-ink-3 grid place-items-center cursor-pointer transition-[background,color] duration-[var(--dur-fast)] ease-[var(--ease)] hover:bg-[var(--hover)] hover:text-ink"
-                type="button"
+              <UiButton
+                variant="ghost"
+                size="md"
+                iconOnly
+                className="close-btn"
                 aria-label="关闭设置"
                 title="关闭设置"
                 onPointerDown={(e) => e.stopPropagation()}
                 onClick={handleCloseSettings}
               >
                 <Icon name="close" size={14} />
-              </button>
+              </UiButton>
             </div>
           </header>
 
@@ -780,7 +785,7 @@ export default function SettingsWindow({ standalone = false }: SettingsWindowPro
             {/* 1. 外观 */}
             <div
               data-section="appearance"
-              className="panel pt-4 px-5 pb-8 flex flex-col gap-4"
+              className="panel pt-4 px-5 pb-6 flex flex-col gap-4"
               style={{ display: activeSection === 'appearance' ? undefined : 'none' }}
             >
               <GsapPresence
@@ -792,7 +797,7 @@ export default function SettingsWindow({ standalone = false }: SettingsWindowPro
               >
                 {dataStoragePrompt && (
                   <div
-                    className="general-quick-banner lg-glass-card py-2 px-3 rounded-tile flex items-center justify-between gap-3 flex-wrap"
+                    className="general-quick-banner lg-glass-card py-2 px-3 rounded-card flex items-center justify-between gap-3 flex-wrap"
                     role="region"
                     aria-label="数据迁移快捷引导"
                   >
@@ -800,13 +805,9 @@ export default function SettingsWindow({ standalone = false }: SettingsWindowPro
                       <strong>{dataStoragePrompt.title}</strong>
                       <span className="hint my-1 text-sm text-ink-3 leading-[1.5] break-words">{dataStoragePrompt.detail}</span>
                     </div>
-                    <button
-                      className="btn btn-primary btn-sm min-h-[30px] py-1 px-3 inline-flex items-center justify-center gap-1 shrink-0 text-ink text-sm font-medium border border-line-strong rounded-tile bg-surface-2 shadow-none cursor-pointer transition-[background,border-color,color,transform] duration-[var(--dur-fast)] ease-[var(--ease)] hover:enabled:bg-[var(--hover)] hover:enabled:border-line-strong active:enabled:scale-[0.98] !text-accent-text !bg-accent !border-transparent !font-semibold hover:enabled:!bg-accent-hover disabled:!opacity-100 disabled:!bg-[var(--glass-chip-bg)] disabled:!text-ink-3 disabled:!border-line-strong !min-h-[26px] !py-1 !px-2 !rounded-chip"
-                      type="button"
-                      onClick={jumpToDataMigration}
-                    >
+                    <UiButton variant="primary" size="md" onClick={jumpToDataMigration}>
                       {dataStoragePrompt.buttonLabel}
-                    </button>
+                    </UiButton>
                   </div>
                 )}
               </GsapPresence>
@@ -855,14 +856,15 @@ export default function SettingsWindow({ standalone = false }: SettingsWindowPro
                         ['pulse-orca', 'Orca 动态'],
                       ] as const
                     ).map(([action, label]) => (
-                      <button
+                      <UiButton
                         key={action}
-                        type="button"
-                        className="h-[26px] px-2.5 rounded-full border border-line bg-[var(--glass-chip-bg)] text-xs font-medium text-ink cursor-pointer transition-colors hover:bg-[var(--glass-chip-hover-bg)] active:scale-[0.98]"
+                        variant="secondary"
+                        size="sm"
+                        pill
                         onClick={() => void emitHost('island-preview-state', { action })}
                       >
                         {label}
-                      </button>
+                      </UiButton>
                     ))}
                   </div>
                   <div className="flex flex-wrap items-center gap-1.5">
@@ -875,32 +877,35 @@ export default function SettingsWindow({ standalone = false }: SettingsWindowPro
                         ['receipt-done', '任务完成'],
                       ] as const
                     ).map(([action, label]) => (
-                      <button
+                      <UiButton
                         key={action}
-                        type="button"
-                        className="h-[26px] px-2.5 rounded-full border border-line bg-[var(--glass-chip-bg)] text-xs font-medium text-ink cursor-pointer transition-colors hover:bg-[var(--glass-chip-hover-bg)] active:scale-[0.98]"
+                        variant="secondary"
+                        size="sm"
+                        pill
                         onClick={() => void emitHost('island-preview-state', { action })}
                       >
                         {label}
-                      </button>
+                      </UiButton>
                     ))}
                   </div>
                   <div className="flex flex-wrap items-center gap-1.5">
                     <span className="text-xs text-ink-3 w-[56px] shrink-0">形态变化</span>
-                    <button
-                      type="button"
-                      className="h-[26px] px-2.5 rounded-full border border-line bg-[var(--glass-chip-bg)] text-xs font-medium text-ink cursor-pointer transition-colors hover:bg-[var(--glass-chip-hover-bg)] active:scale-[0.98]"
+                    <UiButton
+                      variant="secondary"
+                      size="sm"
+                      pill
                       onClick={() => void emitHost('island-preview-state', { action: 'drop-zone' })}
                     >
                       拖放暂存（靠近 → 悬停）
-                    </button>
-                    <button
-                      type="button"
-                      className="h-[26px] px-2.5 rounded-full border border-transparent bg-transparent text-xs font-medium text-ink-2 cursor-pointer transition-colors hover:bg-[var(--hover)] hover:text-ink active:scale-[0.98]"
+                    </UiButton>
+                    <UiButton
+                      variant="ghost"
+                      size="sm"
+                      pill
                       onClick={() => void emitHost('island-preview-state', { action: 'reset' })}
                     >
                       恢复常态
-                    </button>
+                    </UiButton>
                   </div>
                 </div>
               </div>
@@ -1020,7 +1025,7 @@ export default function SettingsWindow({ standalone = false }: SettingsWindowPro
                     <div className="limit-inline inline-flex items-center gap-2 shrink-0">
                       <input
                         id="history-limit"
-                        className="control control-sm limit-input w-full min-w-0 min-h-[32px] py-1 px-2 border border-line-strong rounded-tile bg-[var(--glass-chip-bg)] text-ink text-base placeholder:text-ink-3 transition-[border-color,box-shadow,background] duration-[var(--dur-fast)] ease-[var(--ease)] hover:enabled:border-ink-3 focus-visible:border-accent focus-visible:bg-[var(--glass-chip-bg)] focus-visible:outline-none focus-visible:shadow-[var(--glass-focus-ring)] !min-h-[28px] !text-sm !w-[84px] text-right font-mono tabular-nums"
+                        className="control control-sm limit-input rounded-control !w-[84px] text-right font-mono tabular-nums"
                         type="number"
                         min={10}
                         max={5000}
@@ -1030,9 +1035,9 @@ export default function SettingsWindow({ standalone = false }: SettingsWindowPro
                           setHistoryLimitPrompt(null)
                         }}
                       />
-                      <button
-                        className="btn btn-sm min-h-[30px] py-1 px-3 inline-flex items-center justify-center gap-1 shrink-0 text-ink text-sm font-medium border border-line-strong rounded-tile bg-surface-2 shadow-none cursor-pointer transition-[background,border-color,color,transform] duration-[var(--dur-fast)] ease-[var(--ease)] hover:enabled:bg-[var(--hover)] hover:enabled:border-line-strong active:enabled:scale-[0.98] !min-h-[26px] !py-1 !px-2 !rounded-chip"
-                        type="button"
+                      <UiButton
+                        variant="secondary"
+                        size="md"
                         disabled={
                           savingClipboardPreferences ||
                           !Number.isInteger(proposedHistoryLimit) ||
@@ -1042,7 +1047,7 @@ export default function SettingsWindow({ standalone = false }: SettingsWindowPro
                         onClick={() => void applyHistoryLimit()}
                       >
                         {historyLimitPrompt ? '确认应用' : '应用上限'}
-                      </button>
+                      </UiButton>
                     </div>
                   </div>
                   {(historyLimitDraft !== null && !historyLimitPrompt) ||
@@ -1067,13 +1072,9 @@ export default function SettingsWindow({ standalone = false }: SettingsWindowPro
                           <span>
                             将删除最旧的 {historyLimitPrompt.removed} 条普通记录，不会删除收藏。
                           </span>
-                          <button
-                            className="btn btn-sm min-h-[30px] py-1 px-3 inline-flex items-center justify-center gap-1 shrink-0 text-ink text-sm font-medium border border-line-strong rounded-tile bg-surface-2 shadow-none cursor-pointer transition-[background,border-color,color,transform] duration-[var(--dur-fast)] ease-[var(--ease)] hover:enabled:bg-[var(--hover)] hover:enabled:border-line-strong active:enabled:scale-[0.98] !min-h-[26px] !py-1 !px-2 !rounded-chip"
-                            type="button"
-                            onClick={() => setHistoryLimitPrompt(null)}
-                          >
+                          <UiButton variant="secondary" size="sm" onClick={() => setHistoryLimitPrompt(null)}>
                             取消
-                          </button>
+                          </UiButton>
                         </p>
                       )}
                     </div>
@@ -1093,7 +1094,7 @@ export default function SettingsWindow({ standalone = false }: SettingsWindowPro
                       id="new-clip-group"
                       value={newGroup}
                       onChange={(e) => setNewGroup(e.target.value)}
-                      className="control control-sm w-full min-w-0 min-h-[32px] py-1 px-2 border border-line-strong rounded-tile bg-[var(--glass-chip-bg)] text-ink text-base placeholder:text-ink-3 transition-[border-color,box-shadow,background] duration-[var(--dur-fast)] ease-[var(--ease)] hover:enabled:border-ink-3 focus-visible:border-accent focus-visible:bg-[var(--glass-chip-bg)] focus-visible:outline-none focus-visible:shadow-[var(--glass-focus-ring)] !min-h-[28px] !text-sm"
+                      className="control control-sm rounded-control flex-1"
                       maxLength={40}
                       placeholder="新分组名称，例如：工作资料"
                       aria-label="新分组名称"
@@ -1104,31 +1105,27 @@ export default function SettingsWindow({ standalone = false }: SettingsWindowPro
                         }
                       }}
                     />
-                    <button
-                      className="btn btn-sm min-h-[30px] py-1 px-3 inline-flex items-center justify-center gap-1 shrink-0 text-ink text-sm font-medium border border-line-strong rounded-tile bg-surface-2 shadow-none cursor-pointer transition-[background,border-color,color,transform] duration-[var(--dur-fast)] ease-[var(--ease)] hover:enabled:bg-[var(--hover)] hover:enabled:border-line-strong active:enabled:scale-[0.98] !min-h-[26px] !py-1 !px-2 !rounded-chip"
-                      type="button"
-                      disabled={!newGroup.trim()}
-                      onClick={addGroup}
-                    >
+                    <UiButton variant="secondary" size="md" disabled={!newGroup.trim()} onClick={addGroup}>
                       添加分组
-                    </button>
+                    </UiButton>
                   </div>
-                  <div className="group-list-inner mx-[-14px] mb-[-12px] border-t border-line divide-y divide-line">
+                  <div className="group-list-inner border-t border-line divide-y divide-line">
                     {groups.map((group) => (
-                      <div key={group} className="group-row flex items-center gap-2 min-h-[40px] py-1 px-3">
+                      <div key={group} className="group-row flex items-center gap-2 min-h-[40px] py-1 px-0">
                         <span className="group-name flex-1 min-w-0 text-base text-ink break-words">{group}</span>
                         {group === '未分组' && <span className="tag tag-muted border border-transparent rounded-full py-1 px-2 shrink-0 text-xs font-medium tabular-nums text-ink-2 bg-[var(--glass-chip-bg)] !text-ink-3">默认组</span>}
                         <span className="count shrink-0 min-w-[20px] px-1 text-sm text-ink-3 tabular-nums">{groupCount(group)}</span>
-                        <button
-                          className={`icon-btn sm min-h-[26px] px-1.5 inline-flex items-center justify-center gap-1 shrink-0 border border-transparent rounded-tile bg-transparent cursor-pointer transition-[background,border-color,color,transform] duration-[var(--dur-fast)] ease-[var(--ease)] hover:enabled:bg-[var(--hover)] active:enabled:scale-[0.98] ${confirmDangerKey === `clip-group:${group}` ? 'text-danger text-xs font-semibold' : 'w-[26px] text-ink-2 hover:enabled:text-ink'}`}
-                          type="button"
+                        <UiButton
+                          variant={confirmDangerKey === `clip-group:${group}` ? 'danger' : 'ghost'}
+                          size="sm"
+                          iconOnly={confirmDangerKey !== `clip-group:${group}`}
                           disabled={group === '未分组'}
                           aria-label={confirmDangerKey === `clip-group:${group}` ? `确认删除分组 ${group}` : `删除分组 ${group}`}
                           title={group === '未分组' ? '默认组不可删除' : confirmDangerKey === `clip-group:${group}` ? '再次点击确认删除' : '删除分组'}
                           onClick={() => removeGroup(group)}
                         >
                           {confirmDangerKey === `clip-group:${group}` ? '确认' : <Icon name="trash" size={13} />}
-                        </button>
+                        </UiButton>
                       </div>
                     ))}
                   </div>
@@ -1145,7 +1142,7 @@ export default function SettingsWindow({ standalone = false }: SettingsWindowPro
                       id="new-snippet-group"
                       value={newSnippetGroup}
                       onChange={(e) => setNewSnippetGroup(e.target.value)}
-                      className="control control-sm w-full min-w-0 min-h-[32px] py-1 px-2 border border-line-strong rounded-tile bg-[var(--glass-chip-bg)] text-ink text-base placeholder:text-ink-3 transition-[border-color,box-shadow,background] duration-[var(--dur-fast)] ease-[var(--ease)] hover:enabled:border-ink-3 focus-visible:border-accent focus-visible:bg-[var(--glass-chip-bg)] focus-visible:outline-none focus-visible:shadow-[var(--glass-focus-ring)] !min-h-[28px] !text-sm"
+                      className="control control-sm rounded-control flex-1"
                       maxLength={40}
                       placeholder="新短语分组名称，例如：常用脚本"
                       aria-label="新短语分组名称"
@@ -1156,18 +1153,13 @@ export default function SettingsWindow({ standalone = false }: SettingsWindowPro
                         }
                       }}
                     />
-                    <button
-                      className="btn btn-sm min-h-[30px] py-1 px-3 inline-flex items-center justify-center gap-1 shrink-0 text-ink text-sm font-medium border border-line-strong rounded-tile bg-surface-2 shadow-none cursor-pointer transition-[background,border-color,color,transform] duration-[var(--dur-fast)] ease-[var(--ease)] hover:enabled:bg-[var(--hover)] hover:enabled:border-line-strong active:enabled:scale-[0.98] !min-h-[26px] !py-1 !px-2 !rounded-chip"
-                      type="button"
-                      disabled={!newSnippetGroup.trim()}
-                      onClick={() => void addSnippetGroup()}
-                    >
+                    <UiButton variant="secondary" size="md" disabled={!newSnippetGroup.trim()} onClick={() => void addSnippetGroup()}>
                       添加分组
-                    </button>
+                    </UiButton>
                   </div>
-                  <div className="group-list-inner mx-[-14px] mb-[-12px] border-t border-line divide-y divide-line">
+                  <div className="group-list-inner border-t border-line divide-y divide-line">
                     {snippetGroups.map((group) => (
-                      <div key={group} className="group-row flex items-center gap-2 min-h-[40px] py-1 px-3">
+                      <div key={group} className="group-row flex items-center gap-2 min-h-[40px] py-1 px-0">
                         <span className="group-name flex-1 min-w-0 text-base text-ink break-words">{group}</span>
                         {group === '未分组' ? (
                           <span className="tag tag-muted border border-transparent rounded-full py-1 px-2 shrink-0 text-xs font-medium tabular-nums text-ink-2 bg-[var(--glass-chip-bg)] !text-ink-3">默认组</span>
@@ -1175,9 +1167,10 @@ export default function SettingsWindow({ standalone = false }: SettingsWindowPro
                           <span className="tag tag-muted border border-transparent rounded-full py-1 px-2 shrink-0 text-xs font-medium tabular-nums text-ink-2 bg-[var(--glass-chip-bg)] !text-ink-3">内置类别</span>
                         ) : null}
                         <span className="count shrink-0 min-w-[20px] px-1 text-sm text-ink-3 tabular-nums">{snippetGroupCount(group)}</span>
-                        <button
-                          className={`icon-btn sm min-h-[26px] px-1.5 inline-flex items-center justify-center gap-1 shrink-0 border border-transparent rounded-tile bg-transparent cursor-pointer transition-[background,border-color,color,transform] duration-[var(--dur-fast)] ease-[var(--ease)] hover:enabled:bg-[var(--hover)] active:enabled:scale-[0.98] ${confirmDangerKey === `snippet-group:${group}` ? 'text-danger text-xs font-semibold' : 'w-[26px] text-ink-2 hover:enabled:text-ink'}`}
-                          type="button"
+                        <UiButton
+                          variant={confirmDangerKey === `snippet-group:${group}` ? 'danger' : 'ghost'}
+                          size="sm"
+                          iconOnly={confirmDangerKey !== `snippet-group:${group}`}
                           disabled={group === '未分组' || group === '账密'}
                           aria-label={confirmDangerKey === `snippet-group:${group}` ? `确认删除短语分组 ${group}` : `删除短语分组 ${group}`}
                           title={
@@ -1192,7 +1185,7 @@ export default function SettingsWindow({ standalone = false }: SettingsWindowPro
                           onClick={() => onRemoveSnippetGroup(group)}
                         >
                           {confirmDangerKey === `snippet-group:${group}` ? '确认' : <Icon name="trash" size={13} />}
-                        </button>
+                        </UiButton>
                       </div>
                     ))}
                   </div>
@@ -1250,7 +1243,7 @@ export default function SettingsWindow({ standalone = false }: SettingsWindowPro
                         onChange={(e) =>
                           setTranslationDraft((prev) => ({ ...prev, model: e.target.value }))
                         }
-                        className="control w-full min-w-0 min-h-[32px] py-1 px-2 border border-line-strong rounded-tile bg-[var(--glass-chip-bg)] text-ink text-base placeholder:text-ink-3 transition-[border-color,box-shadow,background] duration-[var(--dur-fast)] ease-[var(--ease)] hover:enabled:border-ink-3 focus-visible:border-accent focus-visible:bg-[var(--glass-chip-bg)] focus-visible:outline-none focus-visible:shadow-[var(--glass-focus-ring)]"
+                        className="control rounded-control"
                         type="text"
                         spellCheck={false}
                         placeholder="填写服务商提供的模型名"
@@ -1258,17 +1251,13 @@ export default function SettingsWindow({ standalone = false }: SettingsWindowPro
                     </label>
 
                     {isPresetProvider && !showBaseUrlInput ? (
-                      <div className="field field-wide preset-endpoint-row flex flex-col gap-1 min-w-0 col-span-full !flex-row items-center justify-between p-2 rounded-tile border border-dashed border-line-strong bg-[var(--glass-chip-bg)] gap-2 flex-wrap">
+                      <div className="field field-wide preset-endpoint-row flex flex-col gap-1 min-w-0 col-span-full !flex-row items-center justify-between p-2 rounded-control border border-dashed border-line-strong bg-[var(--glass-chip-bg)] gap-2 flex-wrap">
                         <span className="preset-endpoint-text text-sm text-ink-2">
                           接口：<code>{compactBaseUrlHost}</code>
                         </span>
-                        <button
-                          type="button"
-                          className="btn btn-sm min-h-[30px] py-1 px-3 inline-flex items-center justify-center gap-1 shrink-0 text-ink text-sm font-medium border border-line-strong rounded-tile bg-surface-2 shadow-none cursor-pointer transition-[background,border-color,color,transform] duration-[var(--dur-fast)] ease-[var(--ease)] hover:enabled:bg-[var(--hover)] hover:enabled:border-line-strong active:enabled:scale-[0.98] !min-h-[26px] !py-1 !px-2 !rounded-chip"
-                          onClick={() => setCustomBaseUrlOpen(true)}
-                        >
+                        <UiButton variant="secondary" size="sm" onClick={() => setCustomBaseUrlOpen(true)}>
                           修改接口
-                        </button>
+                        </UiButton>
                       </div>
                     ) : (
                       <label className="field field-wide flex flex-col gap-1 min-w-0 col-span-full">
@@ -1289,7 +1278,7 @@ export default function SettingsWindow({ standalone = false }: SettingsWindowPro
                           onChange={(e) =>
                             setTranslationDraft((prev) => ({ ...prev, baseUrl: e.target.value }))
                           }
-                          className="control w-full min-w-0 min-h-[32px] py-1 px-2 border border-line-strong rounded-tile bg-[var(--glass-chip-bg)] text-ink text-base placeholder:text-ink-3 transition-[border-color,box-shadow,background] duration-[var(--dur-fast)] ease-[var(--ease)] hover:enabled:border-ink-3 focus-visible:border-accent focus-visible:bg-[var(--glass-chip-bg)] focus-visible:outline-none focus-visible:shadow-[var(--glass-focus-ring)]"
+                          className="control rounded-control"
                           type="text"
                           spellCheck={false}
                           placeholder="https://api.example.com/v1"
@@ -1334,29 +1323,17 @@ export default function SettingsWindow({ standalone = false }: SettingsWindowPro
                       </span>
                       {secretSaved ? (
                         <>
-                          <button
-                            className="btn btn-sm min-h-[30px] py-1 px-3 inline-flex items-center justify-center gap-1 shrink-0 text-ink text-sm font-medium border border-line-strong rounded-tile bg-surface-2 shadow-none cursor-pointer transition-[background,border-color,color,transform] duration-[var(--dur-fast)] ease-[var(--ease)] hover:enabled:bg-[var(--hover)] hover:enabled:border-line-strong active:enabled:scale-[0.98] !min-h-[26px] !py-1 !px-2 !rounded-chip"
-                            type="button"
-                            onClick={() => setSecretEditing(true)}
-                          >
+                          <UiButton variant="secondary" size="md" onClick={() => setSecretEditing(true)}>
                             替换密钥
-                          </button>
-                          <button
-                            className="btn btn-sm btn-quiet-danger min-h-[30px] py-1 px-3 inline-flex items-center justify-center gap-1 shrink-0 text-ink text-sm font-medium border border-line-strong rounded-tile bg-surface-2 shadow-none cursor-pointer transition-[background,border-color,color,transform] duration-[var(--dur-fast)] ease-[var(--ease)] hover:enabled:bg-[var(--hover)] hover:enabled:border-line-strong active:enabled:scale-[0.98] !min-h-[26px] !py-1 !px-2 !rounded-chip !text-danger"
-                            type="button"
-                            onClick={removeSecret}
-                          >
+                          </UiButton>
+                          <UiButton variant="danger" size="md" onClick={removeSecret}>
                             {confirmDangerKey === 'translation-secret' ? '确认删除' : '删除'}
-                          </button>
+                          </UiButton>
                         </>
                       ) : (
-                        <button
-                          className="btn btn-sm btn-accent min-h-[30px] py-1 px-3 inline-flex items-center justify-center gap-1 shrink-0 text-ink text-sm font-medium border border-line-strong rounded-tile bg-surface-2 shadow-none cursor-pointer transition-[background,border-color,color,transform] duration-[var(--dur-fast)] ease-[var(--ease)] hover:enabled:bg-[var(--hover)] hover:enabled:border-line-strong active:enabled:scale-[0.98] !min-h-[26px] !py-1 !px-2 !rounded-chip !text-accent-text !bg-accent !border-transparent !font-semibold hover:enabled:!bg-accent-hover disabled:!opacity-100 disabled:!bg-[var(--glass-chip-bg)] disabled:!text-ink-3 disabled:!border-line-strong"
-                          type="button"
-                          onClick={() => setSecretEditing(true)}
-                        >
+                        <UiButton variant="primary" size="md" onClick={() => setSecretEditing(true)}>
                           设置密钥
-                        </button>
+                        </UiButton>
                       )}
                     </div>
                   </div>
@@ -1375,7 +1352,7 @@ export default function SettingsWindow({ standalone = false }: SettingsWindowPro
                           <input
                             value={secretDraft}
                             onChange={(e) => setSecretDraft(e.target.value)}
-                            className="control control-sm w-full min-w-0 min-h-[32px] py-1 px-2 border border-line-strong rounded-tile bg-[var(--glass-chip-bg)] text-ink text-base placeholder:text-ink-3 transition-[border-color,box-shadow,background] duration-[var(--dur-fast)] ease-[var(--ease)] hover:enabled:border-ink-3 focus-visible:border-accent focus-visible:bg-[var(--glass-chip-bg)] focus-visible:outline-none focus-visible:shadow-[var(--glass-focus-ring)] !min-h-[28px] !text-sm"
+                            className="control control-sm rounded-control"
                             type="password"
                             aria-label="API 密钥"
                             placeholder="粘贴密钥"
@@ -1396,14 +1373,9 @@ export default function SettingsWindow({ standalone = false }: SettingsWindowPro
                           disabled={secretDraft.trim().length === 0 || secretBusy}
                           onClick={() => void saveSecret()}
                         />
-                        <button
-                          className="btn btn-sm min-h-[30px] py-1 px-3 inline-flex items-center justify-center gap-1 shrink-0 text-ink text-sm font-medium border border-line-strong rounded-tile bg-surface-2 shadow-none cursor-pointer transition-[background,border-color,color,transform] duration-[var(--dur-fast)] ease-[var(--ease)] hover:enabled:bg-[var(--hover)] hover:enabled:border-line-strong active:enabled:scale-[0.98] !min-h-[26px] !py-1 !px-2 !rounded-chip"
-                          type="button"
-                          disabled={secretBusy}
-                          onClick={cancelSecret}
-                        >
+                        <UiButton variant="secondary" size="md" disabled={secretBusy} onClick={cancelSecret}>
                           取消
-                        </button>
+                        </UiButton>
                       </div>
                     )}
                   </GsapPresence>
@@ -1426,7 +1398,7 @@ export default function SettingsWindow({ standalone = false }: SettingsWindowPro
               >
                 {dataStoragePrompt && (
                   <div
-                    className="general-quick-banner lg-glass-card py-2 px-3 rounded-tile flex items-center justify-between gap-3 flex-wrap"
+                    className="general-quick-banner lg-glass-card py-2 px-3 rounded-card flex items-center justify-between gap-3 flex-wrap"
                     role="region"
                     aria-label="数据迁移快捷引导"
                   >
@@ -1434,13 +1406,9 @@ export default function SettingsWindow({ standalone = false }: SettingsWindowPro
                       <strong>{dataStoragePrompt.title}</strong>
                       <span className="hint my-1 text-sm text-ink-3 leading-[1.5] break-words">{dataStoragePrompt.detail}</span>
                     </div>
-                    <button
-                      className="btn btn-primary btn-sm min-h-[30px] py-1 px-3 inline-flex items-center justify-center gap-1 shrink-0 text-ink text-sm font-medium border border-line-strong rounded-tile bg-surface-2 shadow-none cursor-pointer transition-[background,border-color,color,transform] duration-[var(--dur-fast)] ease-[var(--ease)] hover:enabled:bg-[var(--hover)] hover:enabled:border-line-strong active:enabled:scale-[0.98] !text-accent-text !bg-accent !border-transparent !font-semibold hover:enabled:!bg-accent-hover disabled:!opacity-100 disabled:!bg-[var(--glass-chip-bg)] disabled:!text-ink-3 disabled:!border-line-strong !min-h-[26px] !py-1 !px-2 !rounded-chip"
-                      type="button"
-                      onClick={jumpToDataMigration}
-                    >
+                    <UiButton variant="primary" size="md" onClick={jumpToDataMigration}>
                       {dataStoragePrompt.buttonLabel}
-                    </button>
+                    </UiButton>
                   </div>
                 )}
               </GsapPresence>
@@ -1483,13 +1451,9 @@ export default function SettingsWindow({ standalone = false }: SettingsWindowPro
                         <span className="set-label text-base font-medium text-ink whitespace-nowrap">开发者与打包联调</span>
                         <span className="set-desc text-xs font-normal text-ink-3 leading-[1.45]">本地构建、打包日志与联调工具</span>
                       </span>
-                      <button
-                        type="button"
-                        className="btn btn-sm min-h-[28px] py-1 px-3 inline-flex items-center justify-center gap-1 shrink-0 text-ink text-sm font-medium border border-line-strong rounded-chip bg-surface-2 cursor-pointer transition-[background,border-color] duration-[var(--dur-fast)] ease-[var(--ease)] hover:bg-[var(--hover)]"
-                        onClick={() => pickSection('pack')}
-                      >
+                      <UiButton variant="secondary" size="md" onClick={() => pickSection('pack')}>
                         打开联调
-                      </button>
+                      </UiButton>
                     </div>
                   </div>
                 )}

@@ -47,7 +47,7 @@ export function SettingsDisclosure({
     >
       <button
         type="button"
-        className="disclosure-trigger w-full min-h-[42px] py-2 px-3.5 border-0 bg-transparent text-ink flex items-center justify-between gap-2.5 cursor-pointer text-left hover:bg-[var(--hover)]"
+        className="disclosure-trigger w-full min-h-[42px] py-2 px-3 border-0 bg-transparent text-ink flex items-center justify-between gap-2 cursor-pointer text-left hover:bg-[var(--hover)]"
         aria-expanded={isOpen}
         aria-controls={bodyId}
         onClick={toggle}
@@ -56,7 +56,7 @@ export function SettingsDisclosure({
           <span className="disclosure-title-row inline-flex items-center gap-2 min-w-0">
             <span className="disclosure-title text-base font-semibold text-ink">{title}</span>
             {badge ? (
-              <span className="disclosure-badge text-xs font-medium py-0.5 px-[7px] rounded-full bg-accent-weak text-accent-ink">
+              <span className="disclosure-badge text-xs font-medium py-0.5 px-2 rounded-full bg-accent-weak text-accent-ink">
                 {badge}
               </span>
             ) : null}
@@ -86,7 +86,7 @@ export function SettingsDisclosure({
         }`}
       >
         <div className="overflow-hidden min-h-0">
-          <div className="disclosure-panel pt-2.5 px-3.5 pb-3 border-t border-line">
+          <div className="disclosure-panel pt-2 px-3 pb-3 border-t border-line">
             {children}
           </div>
         </div>

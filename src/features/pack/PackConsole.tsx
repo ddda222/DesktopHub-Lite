@@ -11,9 +11,10 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import GsapPresence from '@/components/GsapPresence'
 import Icon from '@/components/Icon'
 import { PagedStrip, usePagedItems } from '@/components/PagedStrip'
-import { LiquidSurface } from '@/components/liquid-glass'
+import { GlassLens, LiquidSurface } from '@/components/liquid-glass'
 import MotionSwitch from '@/components/MotionSwitch'
 import ThemedSelect from '@/components/ThemedSelect'
+import { UiButton } from '@/components/UiButton'
 import PortSentinel from './PortSentinel'
 import { gsap, startPulseLoop } from '@/lib/gsapMotion'
 import { INSTANT_TRANSITION } from '@/lib/motionPresets'
@@ -100,6 +101,7 @@ export function PackConsole() {
   const [portSummary, setPortSummary] = useState('')
 
   const progressFillRef = useRef<HTMLSpanElement | null>(null)
+  const subTabSegRef = useRef<HTMLDivElement | null>(null)
   const runDotRef = useRef<HTMLSpanElement | null>(null)
   const logRef = useRef<HTMLPreElement | null>(null)
   const logFollowRef = useRef(true)
@@ -596,48 +598,48 @@ export function PackConsole() {
           ? 'bg-[var(--glass-chip-bg)] text-ink-2'
           : 'bg-accent-weak text-accent-ink'
 
-  const btnInline =
-    'btn-inline lg-glass-chip inline-flex items-center justify-center gap-1 h-6 px-2 rounded-chip text-ink-2 text-xs font-medium whitespace-nowrap transition-colors hover:text-ink disabled:opacity-45 disabled:pointer-events-none'
-  const btnInlineDanger =
-    'btn-inline danger inline-flex items-center justify-center gap-1 h-6 px-2 rounded-chip border border-danger/30 bg-danger-weak text-danger text-xs font-semibold whitespace-nowrap transition-colors hover:bg-[var(--danger-solid)] hover:text-[var(--danger-solid-text)] disabled:opacity-45 disabled:pointer-events-none'
-  const iconAction =
-    'icon-action inline-flex items-center justify-center w-6 h-6 rounded-chip text-ink-2 transition-colors hover:bg-[var(--hover)] hover:text-ink disabled:opacity-40 disabled:pointer-events-none'
   const fieldInput =
-    'lg-glass-input w-full h-7 px-2 rounded-chip text-ink text-xs placeholder:text-ink-2'
+    'lg-glass-input w-full h-7 px-2 rounded-control text-ink text-xs placeholder:text-ink-2'
 
   return (
-    <div className="pack-console flex flex-col gap-2 h-[420px] max-h-[420px] min-h-0 min-w-0 overflow-hidden text-ink">
-      <div
-        className="console-subtabs lg-glass-trough shrink-0 inline-flex self-start items-center gap-0.5 p-0.5 rounded-tile"
-        role="tablist"
-        aria-label="控制台视图"
-      >
-        <button
-          type="button"
-          role="tab"
-          className={`subtab-btn inline-flex h-6 items-center gap-1.5 px-2.5 rounded-chip border border-transparent text-xs whitespace-nowrap transition-colors ${
-            subTab === 'scripts'
-              ? 'is-active lg-glass-selected text-ink font-semibold'
-              : 'text-ink-2 font-medium hover:bg-[var(--hover)] hover:text-ink'
-          }`}
-          aria-selected={subTab === 'scripts'}
-          onClick={() => setSubTab('scripts')}
+    <div className="pack-console flex flex-1 h-full min-h-0 flex-col gap-2 min-w-0 overflow-hidden text-ink">
+      <div className="dhl-page-toolbar min-w-0">
+        <div
+          ref={subTabSegRef}
+          className="console-subtabs seg dhl-seg dhl-seg-md has-thumb relative shrink-0 inline-flex items-center"
+          role="tablist"
+          aria-label="控制台视图"
         >
-          脚本任务
-        </button>
-        <button
-          type="button"
-          role="tab"
-          className={`subtab-btn inline-flex h-6 items-center gap-1.5 px-2.5 rounded-chip border border-transparent text-xs whitespace-nowrap transition-colors ${
-            subTab === 'ports'
-              ? 'is-active lg-glass-selected text-ink font-semibold'
-              : 'text-ink-2 font-medium hover:bg-[var(--hover)] hover:text-ink'
-          }`}
-          aria-selected={subTab === 'ports'}
-          onClick={() => setSubTab('ports')}
-        >
-          端口哨兵
-        </button>
+          <GlassLens
+            containerRef={subTabSegRef}
+            activeKey={subTab}
+            activeSelector=".subtab-btn.is-on"
+            radius="var(--r-inner, 6px)"
+            disabled={reduced}
+          />
+          <button
+            type="button"
+            role="tab"
+            className={`subtab-btn seg-item relative z-[1] inline-flex items-center gap-1.5 whitespace-nowrap${
+              subTab === 'scripts' ? ' is-on is-active' : ''
+            }`}
+            aria-selected={subTab === 'scripts'}
+            onClick={() => setSubTab('scripts')}
+          >
+            脚本任务
+          </button>
+          <button
+            type="button"
+            role="tab"
+            className={`subtab-btn seg-item relative z-[1] inline-flex items-center gap-1.5 whitespace-nowrap${
+              subTab === 'ports' ? ' is-on is-active' : ''
+            }`}
+            aria-selected={subTab === 'ports'}
+            onClick={() => setSubTab('ports')}
+          >
+            端口哨兵
+          </button>
+        </div>
       </div>
 
       {subTab === 'ports' ? (
@@ -667,7 +669,7 @@ export function PackConsole() {
                     aria-hidden="true"
                   />
                   <span
-                    className={`phase-pill is-${task.stage} flex-none px-1.5 py-0.5 rounded-chip text-2xs font-semibold ${stagePillClass}`}
+                    className={`phase-pill is-${task.stage} flex-none px-1.5 py-0.5 rounded-pill text-2xs font-semibold ${stagePillClass}`}
                   >
                     {heroStatusText}
                   </span>
@@ -675,7 +677,7 @@ export function PackConsole() {
                     {task.name || '任务'}
                   </strong>
                   {task.env === 'remote' ? (
-                    <span className="risk-tag flex-none px-1.5 py-0.5 rounded bg-warning-weak text-warning text-2xs font-semibold">
+                    <span className="risk-tag flex-none px-1.5 py-0.5 rounded-badge bg-warning-weak text-warning text-2xs font-semibold">
                       正式
                     </span>
                   ) : null}
@@ -687,17 +689,22 @@ export function PackConsole() {
                       : `总耗时 ${doneDurationText}`}
                   </span>
                   {running ? (
-                    <button className={btnInlineDanger} type="button" onClick={() => void stopTask()}>
-                      <Icon name="stop" size={11} />
+                    <UiButton
+                      variant="danger"
+                      size="sm"
+                      leadingIcon={<Icon name="stop" size={11} />}
+                      onClick={() => void stopTask()}
+                    >
                       取消
-                    </button>
+                    </UiButton>
                   ) : (
                     <>
                       {task.apkPath ? (
-                        <button
-                          className={btnInline}
-                          type="button"
+                        <UiButton
+                          variant="secondary"
+                          size="sm"
                           disabled={installingApk}
+                          leadingIcon={<Icon name="download" size={11} />}
                           title={
                             task.env === 'local'
                               ? '覆盖安装到手机并自动转发端口'
@@ -705,29 +712,29 @@ export function PackConsole() {
                           }
                           onClick={() => void installCurrentApk()}
                         >
-                          <Icon name="download" size={11} />
                           {installingApk ? '安装中…' : '装到手机'}
-                        </button>
+                        </UiButton>
                       ) : null}
                       {task.kind === 'pack' || task.apkPath ? (
-                        <button
-                          className={btnInline}
-                          type="button"
+                        <UiButton
+                          variant="secondary"
+                          size="sm"
+                          leadingIcon={<Icon name="folder" size={11} />}
                           onClick={() => void openApkDir()}
                         >
-                          <Icon name="folder" size={11} />
                           打开目录
-                        </button>
+                        </UiButton>
                       ) : null}
-                      <button
-                        className={iconAction}
-                        type="button"
+                      <UiButton
+                        variant="ghost"
+                        size="sm"
+                        iconOnly
                         title="收起任务状态"
                         aria-label="收起任务状态"
                         onClick={dismissRunCard}
                       >
                         <Icon name="close" size={12} />
-                      </button>
+                      </UiButton>
                     </>
                   )}
                 </div>
@@ -813,9 +820,9 @@ export function PackConsole() {
               </div>
 
               <div
-                className={`run-summary-card lg-glass-card is-${summaryTag.toLowerCase()} flex items-center gap-2 px-2.5 py-1.5 rounded-tile text-xs`}
+                className={`run-summary-card lg-glass-card is-${summaryTag.toLowerCase()} flex items-center gap-2 px-3 py-1.5 rounded-control text-xs`}
               >
-                <span className="summary-badge flex-none px-1.5 py-0.5 rounded bg-[var(--glass-chip-bg)] border border-[var(--glass-chip-border)] text-2xs font-mono font-semibold text-ink-2">
+                <span className="summary-badge flex-none px-1.5 py-0.5 rounded-badge bg-[var(--glass-chip-bg)] border border-[var(--glass-chip-border)] text-2xs font-mono font-semibold text-ink-2">
                   {summaryTag}
                 </span>
                 <span className="summary-text flex-1 min-w-0 text-ink-2 truncate" title={keySummary}>
@@ -825,16 +832,17 @@ export function PackConsole() {
 
               {logLines.length ? (
                 <div className="log-box flex flex-col gap-1.5">
-                  <button
-                    className="log-toggle flex items-center justify-between gap-2 w-full px-2 py-1 rounded-chip bg-transparent text-xs text-ink-2 transition-colors hover:bg-[var(--hover)] hover:text-ink"
-                    type="button"
+                  <UiButton
+                    variant="ghost"
+                    size="sm"
+                    className="log-toggle justify-between w-full"
                     aria-expanded={logExpanded}
                     onClick={() => setLogExpanded((v) => !v)}
                   >
                     <span className="log-preview truncate">
                       {task.kind === 'pack' ? '构建日志' : '运行日志'}
                     </span>
-                    <span className="log-count flex-none inline-flex items-center gap-1 font-medium text-ink-2">
+                    <span className="log-count flex-none inline-flex items-center gap-1 font-medium text-ink-2 tabular-nums">
                       {logExpanded ? '收起' : `展开 (${log.length})`}
                       <Icon
                         name="chevron-down"
@@ -842,7 +850,7 @@ export function PackConsole() {
                         className={logExpanded ? 'rotated' : undefined}
                       />
                     </span>
-                  </button>
+                  </UiButton>
                   {logExpanded ? (
                     <pre
                       ref={logRef}
@@ -853,7 +861,7 @@ export function PackConsole() {
                         logFollowRef.current =
                           el.scrollHeight - el.scrollTop - el.clientHeight < 24
                       }}
-                      className="log scroll-y m-0 p-2.5 pr-3 max-h-[160px] overflow-auto rounded-tile lg-glass-chip font-mono text-xs leading-relaxed text-ink-2 whitespace-pre-wrap break-all select-text"
+                      className="log scroll-y m-0 p-2.5 pr-3 max-h-[160px] overflow-auto rounded-control lg-glass-chip font-mono text-xs leading-relaxed text-ink-2 whitespace-pre-wrap break-all select-text"
                     >
                       {logLines.join('\n')}
                     </pre>
@@ -866,7 +874,7 @@ export function PackConsole() {
           <LiquidSurface
             flat
             variant="card"
-            className={`adb-strip px-2.5 py-1.5 rounded-card${
+            className={`adb-strip px-3 py-2 rounded-card${
               adbReady ? ' is-ok' : ''
             }`}
             aria-label="设备连接状态"
@@ -908,7 +916,7 @@ export function PackConsole() {
               {adbReady ? (
                 <div className="adb-port flex-none inline-flex items-center gap-1">
                   <label
-                    className="port-box lg-glass-chip inline-flex items-center h-6 px-1.5 rounded-chip font-mono text-xs text-ink-2"
+                    className="port-box lg-glass-chip inline-flex items-center h-6 px-1.5 rounded-control font-mono text-xs text-ink-2"
                     title="本地反向转发端口（1～65535）"
                   >
                     <span className="port-prefix text-ink-2">:</span>
@@ -930,42 +938,46 @@ export function PackConsole() {
                       }}
                     />
                   </label>
-                  <button
-                    className={btnInline}
-                    type="button"
+                  <UiButton
+                    variant="secondary"
+                    size="sm"
                     disabled={adbBusy}
                     onClick={() => void reversePortNow()}
                   >
                     转发
-                  </button>
+                  </UiButton>
                 </div>
               ) : null}
 
-              <button
-                className={`${iconAction} status-refresh`}
-                type="button"
+              <UiButton
+                variant="ghost"
+                size="sm"
+                iconOnly
+                className="status-refresh"
                 disabled={adbBusy}
                 title="重新检测设备"
                 aria-label="重新检测设备"
                 onClick={() => void loadAdb()}
               >
                 <Icon name="refresh" size={13} className={adbBusy ? 'spin' : undefined} />
-              </button>
+              </UiButton>
             </div>
           </LiquidSurface>
 
           <section className="scripts-section flex flex-col gap-1.5 min-w-0" aria-label="脚本">
             <header className="section-head flex items-center justify-between px-0.5">
               <h3 className="m-0 text-xs font-semibold text-ink-2 tracking-wide">脚本</h3>
-              <button
-                className={`${iconAction} add-script`}
-                type="button"
+              <UiButton
+                variant="ghost"
+                size="sm"
+                iconOnly
+                className="add-script"
                 title="新增脚本"
                 aria-label="新增脚本"
                 onClick={newScript}
               >
                 <Icon name="plus" size={14} />
-              </button>
+              </UiButton>
             </header>
 
             {editing ? (
@@ -978,14 +990,15 @@ export function PackConsole() {
                   <strong className="text-sm font-semibold text-ink">
                     {editing.id ? '编辑脚本' : '新增脚本'}
                   </strong>
-                  <button
-                    className={iconAction}
-                    type="button"
+                  <UiButton
+                    variant="ghost"
+                    size="sm"
+                    iconOnly
                     aria-label="关闭编辑"
                     onClick={cancelEdit}
                   >
                     <Icon name="close" size={12} />
-                  </button>
+                  </UiButton>
                 </div>
 
                 <label className="field flex flex-col gap-1 text-xs text-ink-2">
@@ -1087,13 +1100,13 @@ export function PackConsole() {
                           placeholder="脚本路径"
                           className={`${fieldInput} flex-1 font-mono`}
                         />
-                        <button
-                          className={btnInline}
-                          type="button"
+                        <UiButton
+                          variant="secondary"
+                          size="md"
                           onClick={() => void pickScriptFile()}
                         >
                           选择
-                        </button>
+                        </UiButton>
                       </span>
                     </label>
                     <label className="field flex flex-col gap-1 text-xs text-ink-2">
@@ -1110,13 +1123,13 @@ export function PackConsole() {
                           placeholder="工作目录"
                           className={`${fieldInput} flex-1 font-mono`}
                         />
-                        <button
-                          className={btnInline}
-                          type="button"
+                        <UiButton
+                          variant="secondary"
+                          size="md"
                           onClick={() => void pickWorkDir()}
                         >
                           选择
-                        </button>
+                        </UiButton>
                       </span>
                     </label>
                     <label className="field flex flex-col gap-1 text-xs text-ink-2">
@@ -1136,28 +1149,28 @@ export function PackConsole() {
                   </>
                 ) : null}
 
-                <div className="editor-actions flex items-center gap-1.5 pt-1">
-                  <button
-                    className="btn-primary inline-flex items-center justify-center h-7 px-3 rounded-chip bg-accent text-accent-text text-xs font-semibold hover:bg-accent-hover disabled:opacity-55"
-                    type="button"
-                    disabled={savingScript}
+                <div className="editor-actions flex items-center gap-2 pt-1">
+                  <UiButton
+                    variant="primary"
+                    size="md"
+                    loading={savingScript}
                     onClick={() => void saveScript()}
                   >
                     {savingScript ? '保存中…' : '保存'}
-                  </button>
+                  </UiButton>
                   {editing.id && editing.history.length ? (
-                    <button
-                      className={btnInline}
-                      type="button"
+                    <UiButton
+                      variant="secondary"
+                      size="md"
                       title="清空已记录的历史耗时样本，消除偶发卡顿导致的预估偏差"
                       onClick={() => void resetScriptHistory(editing.id)}
                     >
                       清空历史耗时 ({editing.history.length}次)
-                    </button>
+                    </UiButton>
                   ) : null}
-                  <button className={btnInline} type="button" onClick={cancelEdit}>
+                  <UiButton variant="secondary" size="md" onClick={cancelEdit}>
                     取消
-                  </button>
+                  </UiButton>
                 </div>
               </div>
             ) : null}
@@ -1183,12 +1196,12 @@ export function PackConsole() {
                             {script.name}
                           </strong>
                           {script.env === 'remote' ? (
-                            <span className="risk-tag flex-none px-1.5 py-0.5 rounded bg-warning-weak text-warning text-2xs font-semibold">
+                            <span className="risk-tag flex-none px-1.5 py-0.5 rounded-badge bg-warning-weak text-warning text-2xs font-semibold">
                               正式
                             </span>
                           ) : null}
                           {script.kind === 'pack' ? (
-                            <span className="kind-tag flex-none px-1.5 py-0.5 rounded bg-[var(--glass-chip-bg)] text-ink-2 text-2xs font-medium">
+                            <span className="kind-tag flex-none px-1.5 py-0.5 rounded-badge bg-[var(--glass-chip-bg)] text-ink-2 text-2xs font-medium">
                               云打包
                             </span>
                           ) : null}
@@ -1225,33 +1238,37 @@ export function PackConsole() {
 
                       <div className="script-ops flex-none inline-flex items-center gap-1.5">
                         <div className="script-secondary inline-flex items-center gap-0.5 opacity-60 transition-opacity group-hover:opacity-100 group-focus-within:opacity-100">
-                          <button
-                            className={iconAction}
-                            type="button"
+                          <UiButton
+                            variant="ghost"
+                            size="sm"
+                            iconOnly
                             title="编辑"
                             aria-label={`编辑 ${script.name}`}
                             onClick={() => editScript(script)}
                           >
                             <Icon name="edit" size={12} />
-                          </button>
-                          <button
-                            className={`${iconAction} danger hover:bg-danger-weak hover:text-danger`}
-                            type="button"
+                          </UiButton>
+                          <UiButton
+                            variant="ghost"
+                            size="sm"
+                            iconOnly
+                            className="hover:!bg-danger-weak hover:!text-danger"
                             title="删除"
                             aria-label={`删除 ${script.name}`}
                             onClick={() => setConfirmDelete(script.id)}
                           >
                             <Icon name="trash" size={12} />
-                          </button>
+                          </UiButton>
                         </div>
-                        <button
-                          className="btn-run lg-glass-chip inline-flex items-center justify-center h-6 px-2.5 rounded-chip text-xs font-semibold text-ink transition-colors disabled:opacity-45 disabled:pointer-events-none"
-                          type="button"
+                        <UiButton
+                          variant="secondary"
+                          size="sm"
+                          className="btn-run"
                           disabled={running || runner.busy}
                           onClick={() => startScript(script)}
                         >
                           运行
-                        </button>
+                        </UiButton>
                         <span className="run-arrow hidden" aria-hidden="true">
                           <svg
                             viewBox="0 0 24 24"
@@ -1277,24 +1294,24 @@ export function PackConsole() {
                       {confirmDelete === script.id ? (
                         <div
                           key={`del-${script.id}`}
-                          className="confirm-bar flex items-center justify-between gap-2 px-3 py-2 lg-glass-chip rounded-chip text-xs text-ink-2"
+                          className="confirm-bar flex items-center justify-between gap-2 px-3 py-2 lg-glass-chip rounded-control text-xs text-ink-2"
                         >
                           <span>删除「{script.name}」？</span>
                           <div className="confirm-actions flex-none inline-flex items-center gap-1.5">
-                            <button
-                              className={btnInlineDanger}
-                              type="button"
+                            <UiButton
+                              variant="danger"
+                              size="sm"
                               onClick={() => void removeScript(script.id)}
                             >
                               删除
-                            </button>
-                            <button
-                              className={btnInline}
-                              type="button"
+                            </UiButton>
+                            <UiButton
+                              variant="secondary"
+                              size="sm"
                               onClick={() => setConfirmDelete(null)}
                             >
                               取消
-                            </button>
+                            </UiButton>
                           </div>
                         </div>
                       ) : confirmRun?.id === script.id ? (
@@ -1306,7 +1323,7 @@ export function PackConsole() {
                             {remoteIgnoreFiles.length ? (
                               <>
                                 <span>
-                                  忽略 <b>{remoteIgnoreFiles.length}</b> 个文件
+                                  忽略 <b className="tabular-nums">{remoteIgnoreFiles.length}</b> 个文件
                                 </span>
                                 <span
                                   className="confirm-files font-mono text-xs text-ink-2 truncate"
@@ -1323,32 +1340,33 @@ export function PackConsole() {
                           </div>
                           <div className="confirm-actions flex-none inline-flex items-center gap-1.5">
                             {!remoteIgnoreFiles.length ? (
-                              <button
-                                className={btnInline}
-                                type="button"
+                              <UiButton
+                                variant="secondary"
+                                size="sm"
                                 onClick={() => {
                                   setConfirmRun(null)
                                   openPackSettings()
                                 }}
                               >
                                 去配置
-                              </button>
+                              </UiButton>
                             ) : null}
-                            <button
-                              className="btn-run is-remote inline-flex items-center justify-center h-6 px-2.5 rounded-chip bg-warning text-white text-xs font-semibold hover:opacity-90 disabled:opacity-45 disabled:pointer-events-none"
-                              type="button"
+                            <UiButton
+                              variant="primary"
+                              size="sm"
+                              className="btn-run is-remote"
                               disabled={running || runner.busy}
                               onClick={() => void doStart(script)}
                             >
                               继续
-                            </button>
-                            <button
-                              className={btnInline}
-                              type="button"
+                            </UiButton>
+                            <UiButton
+                              variant="secondary"
+                              size="sm"
                               onClick={() => setConfirmRun(null)}
                             >
                               取消
-                            </button>
+                            </UiButton>
                           </div>
                         </div>
                       ) : null}

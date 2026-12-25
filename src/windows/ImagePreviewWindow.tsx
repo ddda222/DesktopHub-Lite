@@ -5,11 +5,14 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import type { PointerEvent as ReactPointerEvent } from 'react'
 import { LogicalPosition, LogicalSize } from '@tauri-apps/api/dpi'
 import { getCurrentWindow } from '@tauri-apps/api/window'
+import HubMotionConfig from '@/components/HubMotionConfig'
 import Icon from '@/components/Icon'
+import UiButton from '@/components/UiButton'
 import { LiquidAmbientBackdrop, LiquidSurface } from '@/components/liquid-glass'
 import { invokeHost, onUiState, readUiState } from '@/lib/desktop/desktop'
 import { initThemeCustomVarsSync, syncThemeCustomVarsForTheme } from '@/lib/themeCustomVars'
 import { normalizeThemeMode } from '@/lib/themes'
+import { useHubStore } from '@/store'
 import './windows.css'
 
 interface ImagePreviewContent {
@@ -52,13 +55,18 @@ export function ImagePreviewWindow() {
   const syncReducedMotion = useCallback((reduced?: boolean) => {
     if (typeof reduced === 'boolean') {
       document.documentElement.dataset.reducedMotion = reduced ? '1' : '0'
+      useHubStore.setState((prev) =>
+        prev.ui.islandReducedMotion === reduced
+          ? prev
+          : { ui: { ...prev.ui, islandReducedMotion: reduced } },
+      )
     }
   }, [])
 
   const resizeTo = useCallback(async (targetW: number, targetH: number) => {
     try {
       const win = getCurrentWindow()
-      const chromeH = chromeRef.current?.offsetHeight ?? 40
+      const chromeH = chromeRef.current?.offsetHeight ?? 36
       const screenAvailW = Math.max(360, window.screen?.availWidth ?? 1440)
       const screenAvailH = Math.max(280, window.screen?.availHeight ?? 900)
       const availW = Math.max(360, Math.floor(screenAvailW * 0.92))
@@ -87,7 +95,7 @@ export function ImagePreviewWindow() {
     if (!naturalWidth || !naturalHeight) return
     const availW = Math.max(360, Math.floor((window.screen?.availWidth ?? 1440) * 0.84))
     const availH = Math.max(260, Math.floor((window.screen?.availHeight ?? 900) * 0.82))
-    const chromeH = chromeRef.current?.offsetHeight ?? 40
+    const chromeH = chromeRef.current?.offsetHeight ?? 36
     const ratio = Math.min(
       1,
       (availW - STAGE_CHROME_PAD) / naturalWidth,
@@ -124,6 +132,14 @@ export function ImagePreviewWindow() {
     }
   }, [pinned])
 
+  const handleMinimize = useCallback(async () => {
+    try {
+      await getCurrentWindow().minimize()
+    } catch {
+      // 忽略最小化异常
+    }
+  }, [])
+
   const handleClose = useCallback(async () => {
     try {
       await getCurrentWindow().close()
@@ -140,7 +156,6 @@ export function ImagePreviewWindow() {
   }, [])
 
   useEffect(() => {
-    syncTheme()
     initThemeCustomVarsSync()
     let active = true
     let offUi: (() => void) | null = null
@@ -206,7 +221,7 @@ export function ImagePreviewWindow() {
     if (nw > 0 && nh > 0) {
       const availW = Math.max(360, Math.floor((window.screen?.availWidth ?? 1440) * 0.84))
       const availH = Math.max(260, Math.floor((window.screen?.availHeight ?? 900) * 0.82))
-      const chromeH = chromeRef.current?.offsetHeight ?? 40
+      const chromeH = chromeRef.current?.offsetHeight ?? 36
       const ratio = Math.min(
         1,
         (availW - STAGE_CHROME_PAD) / nw,
@@ -224,118 +239,131 @@ export function ImagePreviewWindow() {
   const displayWidth = naturalWidth > 0 ? Math.round((naturalWidth * zoomPercent) / 100) : undefined
   const displayHeight = naturalHeight > 0 ? Math.round((naturalHeight * zoomPercent) / 100) : undefined
 
-  const imgBtnCls =
-    'imgprev-btn lg-glass-chip inline-flex items-center justify-center min-w-[26px] h-[26px] px-[7px] rounded-chip text-ink-2 text-sm font-medium cursor-pointer transition-colors duration-[var(--dur-fast)] ease-[var(--ease)] hover:bg-[var(--hover)] hover:text-ink'
-
   return (
-    <div className="imgprev-root relative flex flex-col w-screen h-screen bg-transparent text-ink p-1.5 box-border overflow-hidden">
-      <LiquidAmbientBackdrop intensity="vivid" inset={6} radius={18} />
-      <LiquidSurface
-        variant="shell"
-        className="relative z-10 flex flex-col flex-1 min-h-0 w-full rounded-[18px] overflow-hidden"
-      >
-      <header
-        ref={chromeRef}
-        className="imgprev-chrome lg-glass-panel shrink-0 flex items-center justify-between gap-2 h-10 pr-2 pl-3 border-x-0 border-t-0 border-b border-line select-none"
-        onPointerDown={handleStartDrag}
-      >
-        <div className="imgprev-title-group flex items-center gap-2 min-w-0 flex-1">
-          <span className="imgprev-title text-base font-semibold text-ink truncate" title={name}>
-            {name}
-          </span>
-          {naturalWidth > 0 && naturalHeight > 0 && (
-            <span className="imgprev-dims shrink-0 text-xs text-ink-3 tabular-nums">
-              {naturalWidth} × {naturalHeight}
+    <HubMotionConfig>
+      <div className="imgprev-root relative flex flex-col w-screen h-screen bg-transparent text-ink p-1.5 box-border overflow-hidden">
+        <LiquidAmbientBackdrop intensity="vivid" inset={6} radius={18} />
+        <LiquidSurface
+          variant="shell"
+          className="relative z-10 flex flex-col flex-1 min-h-0 w-full rounded-shell overflow-hidden"
+        >
+        <header
+          ref={chromeRef}
+          className="imgprev-chrome dhl-subwin-chrome bg-transparent"
+          onPointerDown={handleStartDrag}
+        >
+          <div className="imgprev-title-group flex items-center gap-2 min-w-0 flex-1">
+            <span className="imgprev-title dhl-subwin-title" title={name}>
+              {name}
             </span>
+            {naturalWidth > 0 && naturalHeight > 0 && (
+              <span className="imgprev-dims shrink-0 text-xs text-ink-3 tabular-nums">
+                {naturalWidth} × {naturalHeight}
+              </span>
+            )}
+          </div>
+
+          <div className="imgprev-controls dhl-subwin-actions">
+            <UiButton
+              variant="ghost"
+              size="md"
+              iconOnly
+              title="缩小 (-)"
+              aria-label="缩小"
+              onClick={() => applyZoom(zoomPercent - ZOOM_STEP)}
+            >
+              −
+            </UiButton>
+            <span className="imgprev-zoom-label min-w-[42px] text-center text-xs font-semibold text-ink-2 tabular-nums">
+              {zoomPercent}%
+            </span>
+            <UiButton
+              variant="ghost"
+              size="md"
+              iconOnly
+              title="放大 (+)"
+              aria-label="放大"
+              onClick={() => applyZoom(zoomPercent + ZOOM_STEP)}
+            >
+              +
+            </UiButton>
+            <UiButton
+              variant="ghost"
+              size="md"
+              title="原始尺寸 (0)"
+              onClick={() => applyZoom(100)}
+            >
+              1:1
+            </UiButton>
+            <UiButton
+              variant="ghost"
+              size="md"
+              title="适应屏幕"
+              onClick={fitScreen}
+            >
+              适应
+            </UiButton>
+            <UiButton
+              variant="ghost"
+              size="md"
+              iconOnly
+              active={pinned}
+              aria-pressed={pinned}
+              title={pinned ? '取消置顶' : '窗口置顶'}
+              aria-label={pinned ? '取消置顶' : '窗口置顶'}
+              onClick={() => void handleTogglePin()}
+            >
+              <Icon name="pin" size={14} />
+            </UiButton>
+            <span className="h-4 w-px bg-line mx-0.5 shrink-0" aria-hidden="true" />
+            <UiButton
+              variant="ghost"
+              size="md"
+              iconOnly
+              title="最小化"
+              aria-label="最小化窗口"
+              onClick={() => void handleMinimize()}
+            >
+              <Icon name="minimize" size={14} />
+            </UiButton>
+            <UiButton
+              variant="ghost"
+              size="md"
+              iconOnly
+              className="hover:!bg-[var(--danger-solid)] hover:!text-[var(--danger-solid-text)]"
+              title="关闭 (Esc)"
+              aria-label="关闭窗口"
+              onClick={() => void handleClose()}
+            >
+              <Icon name="close" size={14} />
+            </UiButton>
+          </div>
+        </header>
+
+        <div ref={stageRef} className="imgprev-stage scroll-y flex-1 min-h-0 grid place-items-center p-3 overflow-auto bg-transparent">
+          {loading ? (
+            <div className="imgprev-status text-base text-ink-2">正在加载图片…</div>
+          ) : errorText ? (
+            <div className="imgprev-status is-error text-base text-danger">{errorText}</div>
+          ) : dataUri ? (
+            <img
+              className="imgprev-image block max-w-none rounded-control shadow-[0_4px_18px_rgba(0,0,0,0.1)] select-none"
+              src={dataUri}
+              alt={name}
+              draggable={false}
+              style={{
+                width: displayWidth ? `${displayWidth}px` : undefined,
+                height: displayHeight ? `${displayHeight}px` : undefined,
+              }}
+              onLoad={handleImageLoad}
+            />
+          ) : (
+            <div className="imgprev-status text-base text-ink-2">暂无可预览图片</div>
           )}
         </div>
-
-        <div className="imgprev-controls shrink-0 inline-flex items-center gap-1">
-          <button
-            type="button"
-            className={imgBtnCls}
-            title="缩小 (-)"
-            aria-label="缩小"
-            onClick={() => applyZoom(zoomPercent - ZOOM_STEP)}
-          >
-            −
-          </button>
-          <span className="imgprev-zoom-label min-w-[42px] text-center text-xs font-semibold text-ink-2 tabular-nums">
-            {zoomPercent}%
-          </span>
-          <button
-            type="button"
-            className={imgBtnCls}
-            title="放大 (+)"
-            aria-label="放大"
-            onClick={() => applyZoom(zoomPercent + ZOOM_STEP)}
-          >
-            +
-          </button>
-          <button
-            type="button"
-            className={imgBtnCls}
-            title="原始尺寸 (0)"
-            onClick={() => applyZoom(100)}
-          >
-            1:1
-          </button>
-          <button
-            type="button"
-            className={imgBtnCls}
-            title="适应屏幕"
-            onClick={fitScreen}
-          >
-            适应
-          </button>
-          <button
-            type="button"
-            className={
-              pinned
-                ? 'imgprev-btn is-active inline-flex items-center justify-center min-w-[26px] h-[26px] px-[7px] rounded-chip border border-accent bg-accent text-accent-text text-sm font-medium cursor-pointer transition-colors duration-[var(--dur-fast)] ease-[var(--ease)]'
-                : imgBtnCls
-            }
-            title={pinned ? '取消置顶' : '窗口置顶'}
-            aria-label={pinned ? '取消置顶' : '窗口置顶'}
-            onClick={() => void handleTogglePin()}
-          >
-            <Icon name="pin" size={13} />
-          </button>
-          <button
-            type="button"
-            className="imgprev-btn imgprev-close inline-flex items-center justify-center min-w-[26px] h-[26px] px-[7px] rounded-chip border border-line bg-surface text-ink-2 text-sm font-medium cursor-pointer transition-colors duration-[var(--dur-fast)] ease-[var(--ease)] hover:bg-[var(--danger-solid)] hover:border-[var(--danger-solid)] hover:text-[var(--danger-solid-text)]"
-            title="关闭 (Esc)"
-            aria-label="关闭窗口"
-            onClick={() => void handleClose()}
-          >
-            <Icon name="close" size={13} />
-          </button>
-        </div>
-      </header>
-
-      <div ref={stageRef} className="imgprev-stage scroll-y flex-1 min-h-0 grid place-items-center p-3 overflow-auto bg-transparent">
-        {loading ? (
-          <div className="imgprev-status text-base text-ink-2">正在加载图片…</div>
-        ) : errorText ? (
-          <div className="imgprev-status is-error text-base text-danger">{errorText}</div>
-        ) : dataUri ? (
-          <img
-            className="imgprev-image block max-w-none rounded-chip shadow-[0_4px_18px_rgba(0,0,0,0.1)] select-none"
-            src={dataUri}
-            alt={name}
-            draggable={false}
-            style={{
-              width: displayWidth ? `${displayWidth}px` : undefined,
-              height: displayHeight ? `${displayHeight}px` : undefined,
-            }}
-            onLoad={handleImageLoad}
-          />
-        ) : (
-          <div className="imgprev-status text-base text-ink-2">暂无可预览图片</div>
-        )}
+        </LiquidSurface>
       </div>
-      </LiquidSurface>
-    </div>
+    </HubMotionConfig>
   )
 }
 

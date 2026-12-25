@@ -8,6 +8,8 @@ import { getCurrentWindow } from '@tauri-apps/api/window'
 import AppLogo from '@/components/AppLogo'
 import HubMotionConfig from '@/components/HubMotionConfig'
 import Icon from '@/components/Icon'
+import SegmentedControl, { type SegmentedOption } from '@/components/SegmentedControl'
+import UiButton from '@/components/UiButton'
 import { LiquidAmbientBackdrop, LiquidSurface } from '@/components/liquid-glass'
 import {
   QL_READER_THEME_STORAGE_KEY,
@@ -84,6 +86,13 @@ const LAYOUT_SLOT_COUNTS: Record<QuickLookLayout, number> = {
   'split-h': 2,
   'grid-4': 4,
 }
+
+const LAYOUT_OPTIONS: SegmentedOption<QuickLookLayout>[] = [
+  { value: 'single', label: '单栏' },
+  { value: 'split-v', label: '左右' },
+  { value: 'split-h', label: '上下' },
+  { value: 'grid-4', label: '四格' },
+]
 
 function readStoredReaderTheme(): QuickLookReaderTheme {
   try {
@@ -686,25 +695,14 @@ export function QuickLookWindow() {
     return '当前预览窗格有未保存修改，切换文件前是否先保存？'
   }, [pendingGuard])
 
-  const qlLayoutBtn = (active: boolean) =>
-    [
-      'ql-chrome-btn inline-flex items-center justify-center gap-1 h-6 min-w-6 px-1 rounded-[6px] border text-xs cursor-pointer transition-[background-color,border-color,color,transform] duration-[var(--dur-fast)] ease-[var(--ease-out)] active:enabled:scale-[0.97] disabled:opacity-[0.42] disabled:cursor-default',
-      active
-        ? 'is-active bg-accent-weak border-[color-mix(in_srgb,var(--accent)_55%,var(--line))] text-accent font-semibold'
-        : 'border-transparent bg-transparent text-ink-2 font-medium hover:enabled:bg-[var(--hover)] hover:enabled:text-ink'
-    ].join(' ')
-
   const qlPaneGridLayout =
     layout === 'single'
       ? 'grid-cols-1 grid-rows-1 gap-0 bg-transparent'
       : layout === 'split-v'
-        ? 'grid-cols-2 grid-rows-1 gap-1 bg-line'
+        ? 'grid-cols-2 grid-rows-1 gap-1.5 p-1.5 bg-transparent'
         : layout === 'split-h'
-          ? 'grid-cols-1 grid-rows-2 gap-1 bg-line'
-          : 'grid-cols-2 grid-rows-2 gap-1 bg-line'
-
-  const qlEmptyBtnCls =
-    'px-3 py-1 rounded-chip lg-glass-chip text-ink cursor-pointer'
+          ? 'grid-cols-1 grid-rows-2 gap-1.5 p-1.5 bg-transparent'
+          : 'grid-cols-2 grid-rows-2 gap-1.5 p-1.5 bg-transparent'
 
   return (
     <HubMotionConfig>
@@ -712,145 +710,119 @@ export function QuickLookWindow() {
         <LiquidAmbientBackdrop intensity="vivid" inset={6} radius={18} />
         <LiquidSurface
           variant="shell"
-          className="relative z-10 flex flex-col flex-1 min-h-0 w-full rounded-[18px] overflow-hidden"
+          className="relative z-10 flex flex-col flex-1 min-h-0 w-full rounded-shell overflow-hidden"
         >
-        <header className="ql-chrome lg-glass-panel shrink-0 flex items-center justify-between gap-2 h-[38px] pr-1 pl-3 border-x-0 border-t-0 border-b border-line select-none">
+        <header className="ql-chrome dhl-subwin-chrome bg-transparent">
           <div
             className="ql-chrome-drag flex items-center gap-2 flex-1 min-w-0 h-full cursor-default"
             onPointerDown={handleStartDrag}
             onDoubleClick={() => void handleToggleMaximize()}
           >
-            <span className="ql-chrome-mark shrink-0 grid place-items-center w-[22px] h-[22px] rounded-chip bg-transparent pointer-events-none">
+            <span className="ql-chrome-mark shrink-0 grid place-items-center w-[22px] h-[22px] rounded-control bg-transparent pointer-events-none">
               <AppLogo size={18} />
             </span>
-            <span className="ql-chrome-title text-base font-semibold text-ink truncate" title={headerTitle}>
+            <span className="ql-chrome-title dhl-subwin-title" title={headerTitle}>
               {headerTitle}
             </span>
             {alwaysOnTop && (
-              <span className="ql-pin-badge shrink-0 px-1 py-px rounded-full bg-accent-weak border border-[color-mix(in_srgb,var(--accent)_45%,var(--line))] text-accent text-xs font-semibold">
+              <span className="ql-pin-badge shrink-0 px-1.5 py-px rounded-full bg-accent-weak border border-[color-mix(in_srgb,var(--accent)_45%,var(--line))] text-accent text-xs font-semibold">
                 置顶
               </span>
             )}
             {privacy.effectiveHidden && (
-              <span className="ql-privacy-badge shrink-0 px-1 py-px rounded-full bg-[color-mix(in_srgb,var(--success)_16%,transparent)] border border-[color-mix(in_srgb,var(--success)_45%,var(--line))] text-success text-xs font-semibold">
+              <span className="ql-privacy-badge shrink-0 px-1.5 py-px rounded-full bg-[color-mix(in_srgb,var(--success)_16%,transparent)] border border-[color-mix(in_srgb,var(--success)_45%,var(--line))] text-success text-xs font-semibold">
                 防录屏
               </span>
             )}
           </div>
 
-          <div className="ql-chrome-tools shrink-0 flex items-center gap-1">
-            <div
-              className="ql-layout-group lg-glass-chip inline-flex items-center gap-1 p-1 rounded-chip"
-              role="group"
-              aria-label="分屏布局"
-            >
-              <button
-                type="button"
-                className={qlLayoutBtn(layout === 'single')}
-                title="单栏预览"
-                onClick={() => requestLayoutChange('single')}
-              >
-                单栏
-              </button>
-              <button
-                type="button"
-                className={qlLayoutBtn(layout === 'split-v')}
-                title="左右并排对比"
-                onClick={() => requestLayoutChange('split-v')}
-              >
-                左右
-              </button>
-              <button
-                type="button"
-                className={qlLayoutBtn(layout === 'split-h')}
-                title="上下分屏对比"
-                onClick={() => requestLayoutChange('split-h')}
-              >
-                上下
-              </button>
-              <button
-                type="button"
-                className={qlLayoutBtn(layout === 'grid-4')}
-                title="四格网格预览"
-                onClick={() => requestLayoutChange('grid-4')}
-              >
-                四格
-              </button>
-            </div>
+          <div className="ql-chrome-tools dhl-subwin-actions">
+            <SegmentedControl
+              size="sm"
+              value={layout}
+              options={LAYOUT_OPTIONS}
+              name="ql-layout"
+              label="分屏布局"
+              onChange={requestLayoutChange}
+            />
 
-            <button
-              type="button"
-              className="ql-chrome-btn ql-chrome-text-btn inline-flex items-center justify-center gap-1 h-[26px] min-w-6 px-2 rounded-chip border border-line bg-surface text-ink-2 text-xs font-medium cursor-pointer transition-[background-color,border-color,color,transform] duration-[var(--dur-fast)] ease-[var(--ease-out)] hover:enabled:bg-[var(--hover)] hover:enabled:text-ink active:enabled:scale-[0.97] disabled:opacity-[0.42] disabled:cursor-default"
-              title="切换预览内容阅读皮肤（自动 / 浅色 / 深色）"
+            <UiButton
+              variant="ghost"
+              size="md"
+              className="ql-chrome-text-btn"
+              title="切换预览内容阅读皮肤（浅色 / 深色）"
               onClick={handleCycleReaderTheme}
             >
               {readerThemeLabel}
-            </button>
+            </UiButton>
 
-            <button
-              type="button"
-              className={
-                alwaysOnTop
-                  ? 'ql-chrome-btn ql-pin-btn is-pinned inline-flex items-center justify-center w-7 h-[26px] p-0 rounded-chip border border-accent bg-accent text-accent-text text-xs font-medium cursor-pointer transition-[background-color,border-color,color,transform] duration-[var(--dur-fast)] ease-[var(--ease-out)] hover:enabled:bg-accent-hover active:enabled:scale-[0.97]'
-                  : 'ql-chrome-btn ql-pin-btn inline-flex items-center justify-center w-7 h-[26px] p-0 rounded-chip border border-line bg-surface text-ink-2 text-xs font-medium cursor-pointer transition-[background-color,border-color,color,transform] duration-[var(--dur-fast)] ease-[var(--ease-out)] hover:enabled:bg-[var(--hover)] hover:enabled:text-ink active:enabled:scale-[0.97]'
-              }
+            <UiButton
+              variant="ghost"
+              size="md"
+              iconOnly
+              active={alwaysOnTop}
+              aria-pressed={alwaysOnTop}
+              className="ql-pin-btn"
               title={alwaysOnTop ? '取消置顶' : '窗口置顶'}
               aria-label={alwaysOnTop ? '取消置顶' : '窗口置顶'}
               onClick={() => void handleToggleAlwaysOnTop()}
             >
-              <Icon name="pin" size={13} />
-            </button>
+              <Icon name="pin" size={14} />
+            </UiButton>
 
-            <button
-              type="button"
-              className={[
-                'ql-chrome-btn ql-privacy-btn inline-flex items-center justify-center w-7 h-[26px] p-0 rounded-chip border text-xs font-medium transition-[background-color,border-color,color,transform] duration-[var(--dur-fast)] ease-[var(--ease-out)] active:enabled:scale-[0.97] disabled:opacity-[0.42] disabled:cursor-default',
-                privacy.effectiveHidden
-                  ? 'is-hidden-capture bg-[color-mix(in_srgb,var(--success)_20%,var(--surface))] border-[color-mix(in_srgb,var(--success)_62%,var(--line))] text-success hover:enabled:bg-[color-mix(in_srgb,var(--success)_28%,var(--surface))]'
-                  : 'border-line bg-surface text-ink-2 hover:enabled:bg-[var(--hover)] hover:enabled:text-ink',
-                privacy.globalHidden ? 'is-global-locked cursor-default' : 'cursor-pointer'
-              ].join(' ')}
+            <UiButton
+              variant="ghost"
+              size="md"
+              iconOnly
+              active={privacy.effectiveHidden}
+              aria-pressed={privacy.effectiveHidden}
+              className="ql-privacy-btn"
               title={privacy.privacyTitle}
               aria-label={privacy.privacyAriaLabel}
               disabled={privacy.togglingPrivacy}
               onClick={() => void privacy.togglePrivacy()}
             >
-              <Icon name={privacy.effectiveHidden ? 'eye-off' : 'eye'} size={13} />
-            </button>
-          </div>
+              <Icon name={privacy.effectiveHidden ? 'eye-off' : 'eye'} size={14} />
+            </UiButton>
 
-          <div
-            className="ql-win-controls shrink-0 inline-flex items-center gap-1 ml-1 pl-1 border-l border-line"
-            role="group"
-            aria-label="窗口控制"
-          >
-            <button
-              type="button"
-              className="ql-win-btn grid place-items-center w-8 h-7 rounded-chip border-0 bg-transparent text-ink-2 cursor-pointer transition-[background-color,color,transform] duration-[var(--dur-fast)] ease-[var(--ease-out)] hover:bg-[var(--hover)] hover:text-ink active:enabled:scale-[0.97]"
-              title="最小化"
-              aria-label="最小化窗口"
-              onClick={() => void handleMinimize()}
+            <span className="h-4 w-px bg-line mx-0.5 shrink-0" aria-hidden="true" />
+            <div
+              className="ql-win-controls shrink-0 inline-flex items-center gap-1"
+              role="group"
+              aria-label="窗口控制"
             >
-              <Icon name="minimize" size={13} />
-            </button>
-            <button
-              type="button"
-              className="ql-win-btn grid place-items-center w-8 h-7 rounded-chip border-0 bg-transparent text-ink-2 cursor-pointer transition-[background-color,color,transform] duration-[var(--dur-fast)] ease-[var(--ease-out)] hover:bg-[var(--hover)] hover:text-ink active:enabled:scale-[0.97]"
-              title={isMaximized ? '还原窗口' : '最大化'}
-              aria-label={isMaximized ? '还原窗口' : '最大化窗口'}
-              onClick={() => void handleToggleMaximize()}
-            >
-              <Icon name={isMaximized ? 'restore' : 'maximize'} size={12} />
-            </button>
-            <button
-              type="button"
-              className="ql-win-btn ql-win-close grid place-items-center w-8 h-7 rounded-chip border-0 bg-transparent text-ink-2 cursor-pointer transition-[background-color,color,transform] duration-[var(--dur-fast)] ease-[var(--ease-out)] hover:bg-[var(--danger-solid)] hover:text-[var(--danger-solid-text)] active:enabled:scale-[0.97]"
-              title="关闭窗口 (Esc)"
-              aria-label="关闭窗口"
-              onClick={() => void handleClose()}
-            >
-              <Icon name="close" size={13} />
-            </button>
+              <UiButton
+                variant="ghost"
+                size="md"
+                iconOnly
+                title="最小化"
+                aria-label="最小化窗口"
+                onClick={() => void handleMinimize()}
+              >
+                <Icon name="minimize" size={14} />
+              </UiButton>
+              <UiButton
+                variant="ghost"
+                size="md"
+                iconOnly
+                title={isMaximized ? '还原窗口' : '最大化'}
+                aria-label={isMaximized ? '还原窗口' : '最大化窗口'}
+                onClick={() => void handleToggleMaximize()}
+              >
+                <Icon name={isMaximized ? 'restore' : 'maximize'} size={13} />
+              </UiButton>
+              <UiButton
+                variant="ghost"
+                size="md"
+                iconOnly
+                className="hover:!bg-[var(--danger-solid)] hover:!text-[var(--danger-solid-text)]"
+                title="关闭窗口 (Esc)"
+                aria-label="关闭窗口"
+                onClick={() => void handleClose()}
+              >
+                <Icon name="close" size={14} />
+              </UiButton>
+            </div>
           </div>
         </header>
 
@@ -864,30 +836,31 @@ export function QuickLookWindow() {
               <span>{pendingGuardSummary}</span>
             </span>
             <div className="ql-guard-actions inline-flex items-center gap-1">
-              <button
-                type="button"
-                className="ql-guard-btn is-primary h-6 px-2 rounded-chip border border-accent bg-accent text-accent-text text-sm font-medium cursor-pointer disabled:opacity-45 disabled:cursor-default"
+              <UiButton
+                variant="primary"
+                size="sm"
+                loading={guardBusy}
                 disabled={guardBusy}
                 onClick={() => void resolveGuardSaveAndContinue()}
               >
                 {guardBusy ? '保存中…' : '保存并继续'}
-              </button>
-              <button
-                type="button"
-                className="ql-guard-btn is-danger h-6 px-2 rounded-chip border border-[color-mix(in_srgb,var(--danger)_55%,var(--line))] bg-[var(--fill-2)] text-danger text-sm font-medium cursor-pointer hover:enabled:bg-[var(--hover)] disabled:opacity-45 disabled:cursor-default"
+              </UiButton>
+              <UiButton
+                variant="danger"
+                size="sm"
                 disabled={guardBusy}
                 onClick={() => void resolveGuardDiscard()}
               >
                 放弃修改
-              </button>
-              <button
-                type="button"
-                className="ql-guard-btn h-6 px-2 rounded-chip border border-transparent bg-[var(--fill-2)] text-ink text-sm font-medium cursor-pointer hover:enabled:bg-[var(--hover)] disabled:opacity-45 disabled:cursor-default"
+              </UiButton>
+              <UiButton
+                variant="secondary"
+                size="sm"
                 disabled={guardBusy}
                 onClick={cancelGuard}
               >
                 取消
-              </button>
+              </UiButton>
             </div>
           </div>
         )}
@@ -914,27 +887,34 @@ export function QuickLookWindow() {
                 {initError || shelfError}
               </p>
               <div className="ql-window-actions flex items-center gap-2">
-                <button type="button" className={qlEmptyBtnCls} onClick={() => void bootstrapQuickLook()}>
+                <UiButton variant="secondary" size="md" onClick={() => void bootstrapQuickLook()}>
                   重新加载
-                </button>
-                <button type="button" className={qlEmptyBtnCls} onClick={() => void handleClose()}>
+                </UiButton>
+                <UiButton variant="secondary" size="md" onClick={() => void handleClose()}>
                   关闭窗口
-                </button>
+                </UiButton>
               </div>
             </div>
           ) : !activeEntries.length ? (
             <div className="ql-window-empty h-full flex flex-col items-center justify-center gap-3 p-6 text-center text-base text-ink-2">
               <p>{source === 'desktop' ? '桌面暂无可预览文件' : '中转站暂无可预览文件'}</p>
-              <button type="button" className={qlEmptyBtnCls} onClick={() => void handleClose()}>
+              <UiButton variant="secondary" size="md" onClick={() => void handleClose()}>
                 关闭窗口
-              </button>
+              </UiButton>
             </div>
           ) : (
             <div className={`ql-pane-grid layout-${layout} flex-1 min-h-0 grid ${qlPaneGridLayout}`}>
               {panes.map((pane, idx) => {
                 const entry = findEntry(pane.itemId)
                 return (
-                  <div key={idx} className="ql-pane-slot lg-glass-card min-w-0 min-h-0 flex flex-col">
+                  <div
+                    key={idx}
+                    className={
+                      layout === 'single'
+                        ? 'ql-pane-slot min-w-0 min-h-0 flex flex-col bg-transparent border-0 rounded-none'
+                        : 'ql-pane-slot lg-glass-card min-w-0 min-h-0 flex flex-col rounded-card overflow-hidden'
+                    }
+                  >
                     {entry ? (
                       <QuickLookViewer
                         ref={(el) => bindViewerRef(idx, el)}

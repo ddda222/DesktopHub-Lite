@@ -6,6 +6,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { version as appVersion } from '../../../package.json'
 import MotionSwitch from '@/components/MotionSwitch'
+import UiButton from '@/components/UiButton'
 import { invokeHost } from '@/lib/desktop/desktop'
 import { pushToast, saveIslandAppearancePatch, useHubStore } from '@/store'
 
@@ -174,14 +175,15 @@ export function SystemStartupUpdatePanel() {
                 ? `Windows 开机自启当前已开启，但指向另一目录的程序：${startup.configuredPath || '未知路径'}。`
                 : `发现另一目录的自启项（已在系统启动应用/任务管理器中禁用）：${startup.configuredPath || '未知路径'}。`}
             </p>
-            <button
-              type="button"
-              className="btn btn-sm min-h-[30px] py-1 px-3 inline-flex items-center justify-center gap-1 shrink-0 text-ink text-sm font-medium border border-line-strong rounded-tile bg-surface-2 shadow-none cursor-pointer transition-[background,border-color,color,transform] duration-[var(--dur-fast)] ease-[var(--ease)] hover:enabled:bg-[var(--hover)] hover:enabled:border-line-strong active:enabled:scale-[0.98] !min-h-[26px] !py-1 !px-2 !rounded-chip"
+            <UiButton
+              variant="secondary"
+              size="md"
+              loading={startupBusy}
               disabled={startupBusy}
               onClick={() => void takeoverStartupForCurrent()}
             >
               {startupBusy ? '切换中…' : '改为当前程序自启'}
-            </button>
+            </UiButton>
           </div>
         ) : startup?.stale ? (
           <p className="inline-feedback my-2 py-2 px-3 bg-[var(--glass-chip-bg)] border border-line border-l-2 border-l-current rounded-chip text-sm text-ink-2 break-words" role="status">
@@ -209,17 +211,18 @@ export function SystemStartupUpdatePanel() {
           <div className="set-row relative min-h-[44px] py-2 px-3 flex items-center justify-between gap-3">
             <span className="set-label text-base font-medium text-ink whitespace-nowrap">DesktopHub Lite v{appVersion}</span>
             <div className="actions flex flex-wrap items-center gap-2">
-              <button
-                className="btn btn-sm min-h-[30px] py-1 px-3 inline-flex items-center justify-center gap-1 shrink-0 text-ink text-sm font-medium border border-line-strong rounded-tile bg-surface-2 shadow-none cursor-pointer transition-[background,border-color,color,transform] duration-[var(--dur-fast)] ease-[var(--ease)] hover:enabled:bg-[var(--hover)] hover:enabled:border-line-strong active:enabled:scale-[0.98] !min-h-[26px] !py-1 !px-2 !rounded-chip"
-                type="button"
+              <UiButton
+                variant="secondary"
+                size="md"
+                loading={updateBusy}
                 disabled={updateBusy}
                 onClick={() => void checkUpdate()}
               >
                 {updateBusy ? '检查中…' : update?.state === 'error' ? '重试检查' : '检查更新'}
-              </button>
-              <button className="btn btn-sm min-h-[30px] py-1 px-3 inline-flex items-center justify-center gap-1 shrink-0 text-ink text-sm font-medium border border-line-strong rounded-tile bg-surface-2 shadow-none cursor-pointer transition-[background,border-color,color,transform] duration-[var(--dur-fast)] ease-[var(--ease)] hover:enabled:bg-[var(--hover)] hover:enabled:border-line-strong active:enabled:scale-[0.98] !min-h-[26px] !py-1 !px-2 !rounded-chip" type="button" onClick={openReleases}>
+              </UiButton>
+              <UiButton variant="secondary" size="md" onClick={openReleases}>
                 查看发布页
-              </button>
+              </UiButton>
             </div>
           </div>
         </div>

@@ -6,6 +6,7 @@
  */
 import { forwardRef, useCallback, useEffect, useImperativeHandle, useMemo, useRef, useState } from 'react'
 import { gsap } from '@/lib/gsapMotion'
+import UiButton from '@/components/UiButton'
 import { useHubStore } from '@/store'
 
 export interface ShortcutModel {
@@ -320,25 +321,25 @@ export const ShortcutDeck = forwardRef<ShortcutDeckHandle, ShortcutDeckProps>(fu
                   )}
                 </button>
 
-                <button
-                  type="button"
-                  className={`btn btn-sm min-h-[26px] py-1 px-2 inline-flex items-center justify-center gap-1 shrink-0 text-sm border rounded-chip cursor-pointer transition-[background,border-color,color] duration-[var(--dur-fast)] ease-[var(--ease)] ${isRecording ? 'btn-accent bg-accent text-accent-text border-transparent font-semibold hover:enabled:bg-accent-hover' : 'font-medium text-ink border-line-strong bg-surface-2 hover:enabled:bg-[var(--hover)]'}`}
+                <UiButton
+                  variant={isRecording ? 'primary' : 'secondary'}
+                  size="md"
                   disabled={disabled}
                   onClick={() => startRecording(item.key)}
                 >
                   {isRecording ? '取消' : '录制'}
-                </button>
+                </UiButton>
 
-                <button
-                  type="button"
-                  className="btn btn-sm min-h-[30px] py-1 px-3 inline-flex items-center justify-center gap-1 shrink-0 text-ink text-sm font-medium border border-line-strong rounded-tile bg-surface-2 shadow-none cursor-pointer transition-[background,border-color,color,transform] duration-[var(--dur-fast)] ease-[var(--ease)] hover:enabled:bg-[var(--hover)] hover:enabled:border-line-strong active:enabled:scale-[0.98] !min-h-[26px] !py-1 !px-2 !rounded-chip"
+                <UiButton
+                  variant="secondary"
+                  size="md"
                   disabled={disabled || !combo?.trim()}
                   aria-label={`清空并禁用${item.title}快捷键`}
                   title="清空以禁用此快捷键"
                   onClick={() => clearShortcut(item.key)}
                 >
                   清空
-                </button>
+                </UiButton>
               </div>
             </div>
           )
@@ -346,14 +347,14 @@ export const ShortcutDeck = forwardRef<ShortcutDeckHandle, ShortcutDeckProps>(fu
       </div>
 
       <div className="deck-footer">
-        <button
-          type="button"
-          className="btn btn-sm min-h-[30px] py-1 px-3 inline-flex items-center justify-center gap-1 shrink-0 text-ink text-sm font-medium border border-line-strong rounded-tile bg-surface-2 shadow-none cursor-pointer transition-[background,border-color,color,transform] duration-[var(--dur-fast)] ease-[var(--ease)] hover:enabled:bg-[var(--hover)] hover:enabled:border-line-strong active:enabled:scale-[0.98] !min-h-[26px] !py-1 !px-2 !rounded-chip"
+        <UiButton
+          variant="secondary"
+          size="md"
           disabled={disabled || isDefaultShortcuts}
           onClick={restoreDefaults}
         >
           恢复默认
-        </button>
+        </UiButton>
       </div>
     </div>
   )

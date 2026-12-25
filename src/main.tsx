@@ -41,7 +41,7 @@ function pickRoot(label: string): RouteTarget {
     return {
       shell: 'image-preview',
       loader: () => import('@/windows/ImagePreviewWindow'),
-      bootstrapMode: 'none',
+      bootstrapMode: 'light',
     }
   }
   if (label.startsWith('pin-image-')) {
@@ -127,10 +127,10 @@ async function syncLightUiState(): Promise<void> {
 }
 
 async function mountApp(): Promise<void> {
-  // 先用同步初始 label 立即写入 shell 与 dark 主题，避免异步 IPC 前出现浅色/白屏闪烁。
+  // 先用同步初始 label 立即写入 shell 与默认 dark 主题，避免异步 IPC 前出现浅色/白屏闪烁。
   const initialTarget = pickRoot(windowLabel)
   document.documentElement.dataset.shell = initialTarget.shell
-  document.documentElement.dataset.theme = 'dark'
+  document.documentElement.dataset.theme = document.documentElement.dataset.theme || 'dark'
 
   let target = initialTarget
   try {
@@ -146,17 +146,17 @@ async function mountApp(): Promise<void> {
       ? import('./styles/light')
       : import('./styles/global')
 
-  const [{ default: RootComponent }] = await Promise.all([
-    target.loader(),
-    styleLoader,
-  ])
+  // 轻量独立副窗在首帧挂载前并行同步真实主题与自定义主题 v3 变量，避免首帧闪黑
+  const [{ default: RootComponent }] =
+    target.bootstrapMode === 'light'
+      ? await Promise.all([target.loader(), styleLoader, syncLightUiState()])
+      : await Promise.all([target.loader(), styleLoader])
+
   initThemeCustomVarsSync()
   initInnerLitConfigSync()
 
   if (target.bootstrapMode === 'full') {
     void import('@/store').then(({ bootstrap }) => bootstrap())
-  } else if (target.bootstrapMode === 'light') {
-    void syncLightUiState()
   }
 
   const container = document.getElementById('app')

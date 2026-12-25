@@ -91,7 +91,7 @@ export function TrafficChartView({
     <div className="routing-view traffic-chart-view flex flex-1 min-h-0 flex-col gap-1.5 overflow-hidden">
       {visibleDownloads.length > 0 && (
         <div
-          className="traffic-dl-strip lg-glass-card flex h-7 flex-none items-center gap-2 overflow-hidden rounded-tile px-2.5"
+          className="traffic-dl-strip lg-glass-card flex h-7 flex-none items-center gap-2 overflow-hidden rounded-card px-3"
           style={{
             borderColor: 'color-mix(in srgb, var(--success) 28%, var(--glass-surface-border))'
           }}
@@ -111,7 +111,7 @@ export function TrafficChartView({
               return (
                 <div
                   key={`${app.processName}|${app.exitTarget}`}
-                  className="inline-flex h-5 min-w-0 max-w-[168px] flex-none items-center gap-1 rounded-[6px] border border-[var(--glass-chip-border)] bg-[var(--glass-chip-bg)] px-1.5 text-[10.5px]"
+                  className="inline-flex h-5 min-w-0 max-w-[168px] flex-none items-center gap-1 rounded-inner border border-[var(--glass-chip-border)] bg-[var(--glass-chip-bg)] px-1.5 text-[10.5px]"
                   title={tip}
                 >
                   <span className="max-w-[64px] truncate font-medium text-ink">
@@ -121,7 +121,7 @@ export function TrafficChartView({
                     ↓{formatDownloadSpeed(app.downloadBytesPerSec, true)}
                   </span>
                   <span
-                    className={`max-w-[48px] flex-none truncate rounded px-1 text-[9px] font-medium leading-[14px] ${
+                    className={`max-w-[48px] flex-none truncate rounded-badge px-1 text-[9px] font-medium leading-[14px] ${
                       isDirect
                         ? 'bg-success-weak text-success'
                         : 'bg-[var(--glass-selected-bg)] text-ink-2'
@@ -137,7 +137,7 @@ export function TrafficChartView({
       )}
 
       {/* 总览与三维切换栏 */}
-      <div className="lg-glass-card flex flex-none items-center justify-between gap-2 rounded-tile px-2.5 py-1.5 text-[11px]">
+      <div className="lg-glass-card flex flex-none items-center justify-between gap-2 rounded-card px-3 py-1.5 text-[11px]">
         <div className="flex min-w-0 items-center gap-1.5 whitespace-nowrap leading-tight">
           <span
             className="h-1.5 w-1.5 flex-none rounded-full"
@@ -154,7 +154,7 @@ export function TrafficChartView({
             {traffic.totalConnections} 连接
           </span>
           {currentDownloadBps > 0 && (
-            <span className="ml-0.5 inline-flex h-[18px] flex-none items-center rounded-[5px] bg-success-weak px-1.5 font-mono text-[10px] font-semibold text-success tabular-nums">
+            <span className="ml-0.5 inline-flex h-[18px] flex-none items-center rounded-badge bg-success-weak px-1.5 font-mono text-[10px] font-semibold text-success tabular-nums">
               ↓{formatDownloadSpeed(currentDownloadBps)}
             </span>
           )}
@@ -162,15 +162,15 @@ export function TrafficChartView({
 
         <div
           ref={dimSegRef}
-          className="lg-glass-trough relative inline-flex flex-none items-center gap-0.5 rounded-[8px] p-0.5"
+          className="seg dhl-seg dhl-seg-sm has-thumb relative inline-flex flex-none items-center"
           role="tablist"
           aria-label="流量统计维度"
         >
           <GlassLens
             containerRef={dimSegRef}
             activeKey={trafficDim}
-            activeSelector=".traffic-dim-btn.is-active"
-            radius="6px"
+            activeSelector=".traffic-dim-btn.is-on"
+            radius="var(--r-inner, 6px)"
             disabled={motionReduced}
           />
           {DIM_TABS.map(([dim, label]) => {
@@ -181,10 +181,8 @@ export function TrafficChartView({
                 type="button"
                 role="tab"
                 aria-selected={selected}
-                className={`traffic-dim-btn relative z-[1] h-5 whitespace-nowrap rounded-[6px] px-2 text-[10.5px] transition-colors ${
-                  selected
-                    ? `is-active font-semibold text-ink${motionReduced ? ' lg-glass-selected' : ''}`
-                    : 'font-medium text-ink-2 hover:text-ink'
+                className={`traffic-dim-btn seg-item relative z-[1] whitespace-nowrap${
+                  selected ? ' is-on is-active' : ''
                 }`}
                 onClick={() => onChangeDim(dim)}
               >
@@ -197,7 +195,7 @@ export function TrafficChartView({
 
       {/* 主体双栏交互式统计图表 */}
       {model.slices.length === 0 ? (
-        <div className="lg-glass-card flex flex-1 min-h-0 flex-col items-center justify-center gap-2 rounded-tile px-3 py-4">
+        <div className="lg-glass-card flex flex-1 min-h-0 flex-col items-center justify-center gap-2 rounded-card px-3 py-4">
           <svg
             width="64"
             height="64"
@@ -219,7 +217,7 @@ export function TrafficChartView({
         </div>
       ) : (
         <div
-          className="lg-glass-card flex flex-1 min-h-0 items-stretch gap-3 overflow-hidden rounded-tile p-2.5"
+          className="lg-glass-card flex flex-1 min-h-0 items-stretch gap-3 overflow-hidden rounded-card px-3 py-2.5"
           onMouseLeave={() => setHoveredKey(null)}
         >
           {/* 左栏：纯原生 SVG 环形占比图 */}
@@ -236,7 +234,7 @@ export function TrafficChartView({
                   cy="66"
                   r={model.radius}
                   fill="none"
-                  stroke="var(--glass-chip-bg)"
+                  stroke="var(--chart-track, var(--glass-chip-bg))"
                   strokeWidth="12"
                 />
                 {model.slices.map((slice) => {
@@ -309,7 +307,7 @@ export function TrafficChartView({
               return (
                 <div
                   key={item.key}
-                  className={`traffic-legend-row relative flex h-[30px] flex-none items-center justify-between gap-2 overflow-hidden rounded-[7px] px-2 transition-colors ${
+                  className={`traffic-legend-row relative flex h-[30px] flex-none items-center justify-between gap-2 overflow-hidden rounded-inner px-2 transition-colors ${
                     isActive
                       ? 'bg-[var(--glass-chip-hover-bg)]'
                       : 'bg-[var(--glass-chip-bg)] hover:bg-[var(--glass-chip-hover-bg)]'
@@ -326,7 +324,7 @@ export function TrafficChartView({
                     />
                     {trafficDim === 'outlets' && (item.isDirect || item.isReject) ? (
                       <span
-                        className={`inline-flex h-[18px] max-w-[104px] flex-none items-center truncate rounded-[5px] border px-1.5 text-[10.5px] font-semibold ${
+                        className={`inline-flex h-[18px] max-w-[104px] flex-none items-center truncate rounded-pill border px-1.5 text-[10.5px] font-semibold ${
                           item.isDirect
                             ? 'border-success/35 bg-success-weak text-success'
                             : 'border-danger/35 bg-danger-weak text-danger'
@@ -341,7 +339,7 @@ export function TrafficChartView({
                     )}
                     {item.subLabel && (
                       <span
-                        className={`max-w-[54px] flex-none truncate rounded px-1 text-[9px] font-medium leading-[14px] ${
+                        className={`max-w-[54px] flex-none truncate rounded-badge px-1 text-[9px] font-medium leading-[14px] ${
                           item.isDirect
                             ? 'bg-success-weak text-success'
                             : item.isReject
