@@ -5,6 +5,7 @@ export type MorphIconKind =
   | 'copy-done'
   | 'task-done'
   | 'route'
+  | 'route-alert'
   | 'speaker'
   | 'peripheral'
 
@@ -35,6 +36,10 @@ export function MorphIconSwap({
         ? waiting
           ? 'is-amber'
           : 'is-accent'
+        : kind === 'route-alert'
+          ? waiting
+            ? 'is-warning'
+            : 'is-danger'
         : kind === 'speaker'
           ? muted || volume <= 0
             ? 'is-muted'
@@ -158,6 +163,21 @@ export function MorphIconSwap({
           <circle cx="6" cy="18.5" r="2.2" />
           <circle cx="18" cy="5.5" r="2.2" fill="var(--success)" stroke="var(--success)" />
           <path className="morph-stroke-draw" d="M8.2 18.5H13a5 5 0 0 0 5-5V8" />
+        </svg>
+      ) : kind === 'route-alert' ? (
+        <svg
+          width={iconPx}
+          height={iconPx}
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          strokeWidth="2.2"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+        >
+          <path d="M12 4.2 21 19.6H3L12 4.2Z" />
+          <line x1="12" y1="10" x2="12" y2="14.2" />
+          <circle cx="12" cy="17" r="0.9" fill="currentColor" stroke="none" />
         </svg>
       ) : kind === 'speaker' ? (
         muted || volume <= 0 ? (

@@ -26,6 +26,8 @@ import {
   ensureNotificationsReady,
   useNotificationsStore
 } from '@/features/notifications/notificationsStore'
+import type { NotificationsTab } from '@/features/notifications/notificationFormat'
+import { useRoutingHealthStore } from '@/features/routing/routingHealthStore'
 import { clock, useTaskRunner } from '@/features/pack/useTaskRunner'
 import { invokeHost, listenHost } from '@/lib/desktop/desktop'
 import {
@@ -38,6 +40,7 @@ import {
   closeOcrPanel,
   openSettings,
   pushToast,
+  releaseClipImageCache,
   selectIslandPage,
   selectVisibleApps,
   setCategory,
@@ -51,7 +54,6 @@ import IslandAppLauncher, { type IslandAppLauncherHandle } from './components/Is
 import IslandCapsuleBar from './components/IslandCapsuleBar'
 import IslandContextMenu from './components/IslandContextMenu'
 import IslandDropZoneMorph from './components/IslandDropZoneMorph'
-import IslandParticleLayer from './components/IslandParticleLayer'
 import IslandInnerLitLayer, {
   type IslandInnerLitLayerHandle
 } from './components/IslandInnerLitLayer'
@@ -108,24 +110,24 @@ const VARIANT: IslandVariant = 'standard'
 const loadAudioMixer = () => import('@/features/audio/AudioMixer')
 const loadClipboardPopover = () => import('@/features/clipboard/ClipboardPopover')
 const loadFileShelf = () => import('@/features/files/FileShelf')
-const loadMailNotices = () => import('@/features/mail/MailNotices')
 const loadNotificationsCenter = () => import('@/features/notifications/NotificationsCenter')
 const loadOcrResultPanel = () => import('@/features/ocr/OcrResultPanel')
 const loadPackConsole = () => import('@/features/pack/PackConsole')
 const loadFlClashRoutingPanel = () => import('@/features/routing/FlClashRoutingPanel')
 const loadStickyNotesView = () => import('@/features/sticky/StickyNotesView')
 const loadTranslationPanel = () => import('@/features/translation/TranslationPanel')
+const loadExpensesPanel = () => import('@/features/expenses/ExpensesPanel')
 
 const AudioMixer = lazy(loadAudioMixer)
 const ClipboardPopover = lazy(loadClipboardPopover)
 const FileShelf = lazy(loadFileShelf)
-const MailNotices = lazy(loadMailNotices)
 const NotificationsCenter = lazy(loadNotificationsCenter)
 const OcrResultPanel = lazy(loadOcrResultPanel)
 const PackConsole = lazy(loadPackConsole)
 const FlClashRoutingPanel = lazy(loadFlClashRoutingPanel)
 const StickyNotesView = lazy(loadStickyNotesView)
 const TranslationPanel = lazy(loadTranslationPanel)
+const ExpensesPanel = lazy(loadExpensesPanel)
 
 export default function IslandEntry() {
   // Store 订阅（纯 Tauri 桌面端单浅色主题）
@@ -159,7 +161,6 @@ export default function IslandEntry() {
   const coalesceCanvasRef = useRef<HTMLCanvasElement | null>(null)
   const topShellElRef = useRef<HTMLDivElement | null>(null)
   const cardShellElRef = useRef<HTMLDivElement | null>(null)
-  const attentionElRef = useRef<HTMLDivElement | null>(null)
   const capsuleTextElRef = useRef<HTMLElement | null>(null)
   const capsuleStatusLabelElRef = useRef<HTMLElement | null>(null)
   const quickCodeTextElRef = useRef<HTMLElement | null>(null)
@@ -240,7 +241,6 @@ export default function IslandEntry() {
   const [paneDir, setPaneDir] = useState<1 | -1>(1)
   const [contentHeight, setContentHeight] = useState(330)
   const [chromeHeight, setChromeHeight] = useState(56)
-  const [attentionHeight, setAttentionHeight] = useState(0)
   const [availableWidth, setAvailableWidth] = useState(() =>
     typeof window !== 'undefined' ? window.screen.availWidth : 1920
   )
@@ -299,8 +299,6 @@ export default function IslandEntry() {
     'mail-notices-changed',
     reportToastError
   )
-  const [mailSelected, setMailSelected] = useState(false)
-  const viewingMail = mailSelected && mailNotices.length > 0
   const [seenMail, setSeenMail] = useState<string[]>([])
   const newMail = useMemo(
     () => mailNotices.filter((item) => !seenMail.includes(item.id)),
@@ -409,7 +407,7 @@ export default function IslandEntry() {
   const [selectedOrcaActivityId, setSelectedOrcaActivityId] = useState<string | null>(null)
   const [orcaActivityOpen, setOrcaActivityOpen] = useState(false)
   const [notifTabRequest, setNotifTabRequest] = useState<{
-    tab: 'system' | 'agent'
+    tab: NotificationsTab
     seq: number
   }>({ tab: 'system', seq: 0 })
   const unreadOrcaActivityCount = useMemo(
@@ -429,10 +427,21 @@ export default function IslandEntry() {
         enableSystemNotifications,
         systemUnread: sysNotifUnread,
         pendingPromptCount,
-        unreadAgentFeedCount
+        unreadAgentFeedCount,
+        wechatAttention: Boolean(wechatEnabled && wechatAttention),
+        unreadMailCount: newMail.length
       }),
-    [enableSystemNotifications, sysNotifUnread, pendingPromptCount, unreadAgentFeedCount]
+    [
+      enableSystemNotifications,
+      sysNotifUnread,
+      pendingPromptCount,
+      unreadAgentFeedCount,
+      wechatEnabled,
+      wechatAttention,
+      newMail.length
+    ]
   )
+  const routingHasDot = useRoutingHealthStore((s) => Boolean(s.health?.hasSevereAlert))
   const { task: runTask, log: runLog, elapsedMs: runElapsed } = useTaskRunner(
     reportToastError,
     { withLog: true }
@@ -481,9 +490,8 @@ export default function IslandEntry() {
   const keepTaskOpen =
     ocrPanelOpen ||
     viewingOrcaActivity ||
-    (!viewingMail &&
-      ((page === 'translation' && keepTranslationOpen) ||
-        (page === 'clipboard' && readingExplanation)))
+    (page === 'translation' && keepTranslationOpen) ||
+    (page === 'clipboard' && readingExplanation)
 
   /* ==================== 1. 通知脉冲、遥测与 Orca 双账号 Hooks ==================== */
   const [urgentFeedback, setUrgentFeedback] = useState(false)
@@ -500,8 +508,6 @@ export default function IslandEntry() {
     blockingApproval,
     mailNotices,
     newMail,
-    viewingMail,
-    setMailSelected,
     seenMail,
     setSeenMail,
     approvalItems,
@@ -509,6 +515,13 @@ export default function IslandEntry() {
     setOrcaActivities,
     setSelectedOrcaActivityId
   })
+
+  const openMailInNotifications = useCallback(() => {
+    setOrcaActivityOpen(false)
+    closeOcrPanel()
+    setNotifTabRequest((prev) => ({ tab: 'messages', seq: prev.seq + 1 }))
+    void selectIslandPage('notifications', true)
+  }, [])
 
   const dropZoneMorphActive =
     !expanded && !blockingApproval && (dropZoneProximityActive || dropZoneOleActive)
@@ -661,12 +674,12 @@ export default function IslandEntry() {
     paneDir,
     contentHeight,
     chromeHeight,
-    attentionHeight,
+    attentionHeight: 0,
     modeNavRef,
     blockingApproval,
     pendingPromptCount,
     questionCapsulePrompt,
-    viewingMail,
+    viewingMail: false,
     viewingOrcaActivity,
     ocrPanelOpen,
     mailNotices,
@@ -752,7 +765,7 @@ export default function IslandEntry() {
     capsuleReceipt: activeReceipt,
     capsuleStatus: capsule.capsuleStatus,
     activePulseBanner: pulse.activePulseBanner,
-    suppressNotificationPulse: islandAppearance.particleEffects === true && !motionReduced
+    suppressNotificationPulse: false
   })
 
   const visibleWidthRef = useRef(layout.visibleWidth)
@@ -972,7 +985,7 @@ export default function IslandEntry() {
     page,
     appSearch,
     blockingApproval,
-    viewingMail,
+    viewingMail: false,
     viewingOrcaActivity,
     ocrPanelOpen,
     setPeripheralDevices: capsule.setPeripheralDevices,
@@ -999,7 +1012,7 @@ export default function IslandEntry() {
     cardShellRef: cardShellElRef,
     expanded,
     page,
-    viewingMail,
+    viewingMail: false,
     viewingOrcaActivity,
     ocrPanelOpen,
     blockingApproval,
@@ -1078,9 +1091,7 @@ export default function IslandEntry() {
     closeOrcaQuickCard: () => livingMotion.closeOrcaQuickCard(),
     hasLivingReceipt: () => Boolean(livingReceipt),
     onLivingWheelVolume: (deltaY) => livingMotion.adjustMasterVolumeByStep(deltaY),
-    mailSelected,
-    setMailSelected,
-    viewingMail,
+    openMailNotifications: openMailInNotifications,
     seenMail,
     setSeenMail,
     newMail,
@@ -1136,7 +1147,6 @@ export default function IslandEntry() {
     innerLitRef,
     topShellElRef,
     cardShellElRef,
-    attentionElRef,
     capsuleTextElRef,
     capsuleStatusLabelElRef,
     quickCodeTextElRef,
@@ -1188,11 +1198,8 @@ export default function IslandEntry() {
     contentHeight,
     setContentHeight,
     setChromeHeight,
-    setAttentionHeight,
     page,
     blockingApproval,
-    viewingMail,
-    setMailSelected,
     viewingOrcaActivity,
     setOrcaActivityOpen,
     ocrPanelOpen,
@@ -1829,69 +1836,53 @@ export default function IslandEntry() {
     !blockingApproval &&
     !viewingOrcaActivity &&
     !ocrPanelOpen &&
-    !viewingMail &&
     !(page === 'clipboard' && detailId)
       ? 'fixed-search'
       : '',
-    !blockingApproval && !viewingOrcaActivity && !ocrPanelOpen && !viewingMail && page === 'audio'
+    !blockingApproval && !viewingOrcaActivity && !ocrPanelOpen && page === 'audio'
       ? 'has-audio-pane'
       : '',
-    !blockingApproval && !viewingOrcaActivity && !ocrPanelOpen && !viewingMail && page === 'routing'
+    !blockingApproval && !viewingOrcaActivity && !ocrPanelOpen && page === 'routing'
       ? 'has-routing-pane'
       : '',
-    !blockingApproval && !viewingOrcaActivity && !ocrPanelOpen && !viewingMail && page === 'notifications'
+    !blockingApproval && !viewingOrcaActivity && !ocrPanelOpen && page === 'notifications'
       ? 'has-notifications-pane'
+      : '',
+    !blockingApproval && !viewingOrcaActivity && !ocrPanelOpen && page === 'expenses'
+      ? 'has-expenses-pane'
       : ''
   ]
     .filter(Boolean)
     .join(' ')
 
   const showOrdinaryPane =
-    !blockingApproval && !viewingOrcaActivity && !ocrPanelOpen && !viewingMail
+    !blockingApproval && !viewingOrcaActivity && !ocrPanelOpen
 
-  // 首次展开灵动岛后在空闲时段分两批静默预热其余面板，兼顾收起态首屏体积与切页瞬开
-  const panelsPreloadedRef = useRef(false)
+  // 收起态保持静置超过 10 秒后卸载重型展开业务面板并释放剪贴板图片引用，降低常驻 DOM 与堆内存；
+  // 展开、动画过渡与刚收起的短窗口内继续保留容器以保证快开零闪烁。
+  const [bodyKeepAlive, setBodyKeepAlive] = useState(false)
+  const shouldMountBody = expanded || geometryMoving || closingFromExpanded || bodyKeepAlive
   useEffect(() => {
-    if (!expanded || panelsPreloadedRef.current) return
-    panelsPreloadedRef.current = true
-
-    const win = window as Window & {
-      requestIdleCallback?: (cb: () => void, options?: { timeout?: number }) => number
-      cancelIdleCallback?: (id: number) => void
+    if (expanded || geometryMoving || closingFromExpanded) {
+      setBodyKeepAlive(true)
+      return
     }
-    let idleHandle: number | null = null
-    let firstTimer: number | null = null
-    let secondTimer: number | null = null
+    const timer = window.setTimeout(() => {
+      setBodyKeepAlive(false)
+      releaseClipImageCache()
+    }, 10_000)
+    return () => window.clearTimeout(timer)
+  }, [expanded, geometryMoving, closingFromExpanded])
 
-    const runWarmup = () => {
-      void loadClipboardPopover().catch(() => {})
-      void loadTranslationPanel().catch(() => {})
-      void loadNotificationsCenter().catch(() => {})
-      void loadAudioMixer().catch(() => {})
-      secondTimer = window.setTimeout(() => {
-        void loadFileShelf().catch(() => {})
-        void loadStickyNotesView().catch(() => {})
-        void loadFlClashRoutingPanel().catch(() => {})
-        void loadPackConsole().catch(() => {})
-        void loadOcrResultPanel().catch(() => {})
-        void loadMailNotices().catch(() => {})
-      }, 120)
+  // 切离剪贴板页立即释放未显示的图片 base64 / 解码位图引用
+  const prevPageForCacheRef = useRef(page)
+  useEffect(() => {
+    const prev = prevPageForCacheRef.current
+    prevPageForCacheRef.current = page
+    if (prev === 'clipboard' && page !== 'clipboard') {
+      releaseClipImageCache()
     }
-
-    if (typeof win.requestIdleCallback === 'function') {
-      idleHandle = win.requestIdleCallback(runWarmup, { timeout: 600 })
-    } else {
-      firstTimer = window.setTimeout(runWarmup, 280)
-    }
-
-    return () => {
-      if (idleHandle !== null && typeof win.cancelIdleCallback === 'function') {
-        win.cancelIdleCallback(idleHandle)
-      }
-      if (firstTimer !== null) window.clearTimeout(firstTimer)
-      if (secondTimer !== null) window.clearTimeout(secondTimer)
-    }
-  }, [expanded])
+  }, [page])
 
   return (
     <div
@@ -1994,8 +1985,7 @@ export default function IslandEntry() {
             customPath={isNotch ? effectiveTopOrbitPath : ''}
             active={
               capsule.orbitActive &&
-              !dropZoneMorphActive &&
-              !(islandAppearance.particleEffects === true && capsule.orcaStatus.phase !== 'idle')
+              !dropZoneMorphActive
             }
             tone={capsule.orbitTone}
             speed={capsule.orbitSpeed}
@@ -2067,7 +2057,6 @@ export default function IslandEntry() {
               showInlineWechatAttention={showInlineWechatAttention}
               showInlineMailAttention={showInlineMailAttention}
               ordinaryMailTooltip={ordinaryMailTooltip}
-              suppressReceiptSheen={islandAppearance.particleEffects === true && !motionReduced}
               pillTransition={layout.pillTransition}
               actionTapPose={layout.actionTapPose}
               bindCapsuleTextEl={(el) => {
@@ -2259,7 +2248,8 @@ export default function IslandEntry() {
               page={page}
               hoveredSection={hoveredNavSection}
               notificationsHasDot={notificationsHasDot}
-              viewingMail={viewingMail}
+              routingHasDot={routingHasDot}
+              viewingMail={false}
               viewingOrcaActivity={viewingOrcaActivity}
               ocrPanelOpen={ocrPanelOpen}
               hasToolbarSignals={layout.hasToolbarSignals}
@@ -2290,11 +2280,7 @@ export default function IslandEntry() {
                 if (viewingOrcaActivity) setOrcaActivityOpen(false)
                 else interaction.openOrcaActivityCard()
               }}
-              onToggleMail={() => {
-                setOrcaActivityOpen(false)
-                closeOcrPanel()
-                setMailSelected(!viewingMail)
-              }}
+              onToggleMail={openMailInNotifications}
               onOcrClick={interaction.handleOcrToolbarClick}
               onOcrContextMenu={() => {
                 void startScreenOcr()
@@ -2320,34 +2306,10 @@ export default function IslandEntry() {
             >
               <div className="island-body-frame">
                 <div className="island-body-main">
-
-                  {wechatAttention && !blockingApproval && (
-                    <div ref={attentionElRef} className="attention-strip flex items-center justify-between gap-2 rounded-tile border border-warning/35 bg-warning-weak/80 px-2.5 py-1.5 text-xs text-ink" role="status">
-                      <span>微信有新提醒</span>
-                      <button type="button" className="ml-auto inline-flex h-6 items-center rounded-chip border border-[var(--glass-chip-border)] bg-[var(--glass-chip-bg)] px-2 text-xs font-medium text-ink transition-colors hover:bg-[var(--glass-chip-hover-bg)] active:scale-[0.97]" onClick={interaction.openWechat}>
-                        打开微信
-                      </button>
-                      <button
-                        type="button"
-                        className="inline-flex h-6 items-center rounded-chip px-2 text-xs font-medium text-ink-2 transition-colors hover:bg-[var(--hover)] hover:text-ink active:scale-[0.97]"
-                        onClick={() => {
-                          void invokeHost('clear_wechat_attention')
-                        }}
-                      >
-                        清除待关注
-                      </button>
-                    </div>
-                  )}
-
                   <div ref={contentRef} className="island-content relative min-h-0 flex-none">
                     <Suspense fallback={null}>
                       {ocrPanelOpen && (expanded || geometryMoving) ? (
                         <OcrResultPanel />
-                      ) : viewingMail && (expanded || geometryMoving) ? (
-                        <MailNotices
-                          notices={mailNotices}
-                          onError={(msg) => pushToast(msg, 'error')}
-                        />
                       ) : null}
                     </Suspense>
 
@@ -2361,7 +2323,7 @@ export default function IslandEntry() {
                         } as CSSProperties
                       }
                     >
-                      {page === 'applications' ? (
+                      {shouldMountBody && (page === 'applications' ? (
                         <IslandAppLauncher
                           key="applications"
                           ref={appLauncherRef}
@@ -2410,7 +2372,9 @@ export default function IslandEntry() {
                                 ? ' feature-pane--routing'
                                 : page === 'notifications'
                                   ? ' feature-pane--notifications'
-                                  : ''
+                                  : page === 'expenses'
+                                    ? ' feature-pane--expenses'
+                                    : ''
                           }`}
                           onScroll={ctx.closeContextMenu}
                         >
@@ -2424,6 +2388,22 @@ export default function IslandEntry() {
                                 busyAnswering={answering}
                                 pillTransition={layout.pillTransition}
                                 actionTapPose={layout.actionTapPose}
+                                mailNotices={mailNotices}
+                                onOpenWechat={interaction.openWechat}
+                                onMarkMailSeen={(ids) => {
+                                  setSeenMail((prev) => {
+                                    const nextSet = new Set(prev)
+                                    let changed = false
+                                    for (const id of ids) {
+                                      if (!nextSet.has(id)) {
+                                        nextSet.add(id)
+                                        changed = true
+                                      }
+                                    }
+                                    return changed ? Array.from(nextSet) : prev
+                                  })
+                                  pulse.clearPulse('mail')
+                                }}
                                 onAnswerApproval={interaction.handleApprovalAnswer}
                               />
                             )}
@@ -2436,9 +2416,10 @@ export default function IslandEntry() {
                             {page === 'pack' && <PackConsole />}
                             {page === 'routing' && <FlClashRoutingPanel active={expanded} />}
                             {page === 'sticky' && <StickyNotesView embedded />}
+                            {page === 'expenses' && <ExpensesPanel active={expanded} />}
                           </Suspense>
                         </div>
-                      )}
+                      ))}
                     </div>
                   </div>
                 </div>
@@ -2481,66 +2462,6 @@ export default function IslandEntry() {
               </button>
             )}
           </div>
-
-          {(() => {
-            const safePadLeft = layout.isFloating
-              ? Math.round(12 * layout.scale)
-              : Math.round(topEarMetrics.earLeft + 14 * layout.scale)
-            const safePadRight = layout.isFloating
-              ? Math.round(12 * layout.scale)
-              : Math.round(topEarMetrics.earRight + 14 * layout.scale)
-            return (
-              <IslandParticleLayer
-                enabled={revealed && !tucked && islandAppearance.particleEffects === true && !motionReduced}
-                reducedMotion={motionReduced}
-                windowVisible={barWindowVisible}
-                coalesceActive={coalesceActive}
-                theme={activeTheme}
-                shape={islandShape}
-                anchor={notchAnchor}
-                expanded={expanded}
-                tucked={tucked}
-                directJump={directJumpHold}
-                width={topShellWidth}
-                height={effectiveVisibleHeight}
-                topShellHeight={effectiveTopShellHeight}
-                cornerRadius={cornerRadius}
-                safeRect={{
-                  left: safePadLeft,
-                  top: 0,
-                  width: Math.max(24, topShellWidth - safePadLeft - safePadRight),
-                  height: Math.max(18, effectiveTopShellHeight)
-                }}
-                activePage={page}
-                paneDir={paneDir}
-                auxiliaryViewActive={viewingMail || viewingOrcaActivity || ocrPanelOpen}
-                pageSwitchDurationMs={Math.max(240, layout.pageSwitchDuration())}
-                getChromeEl={() => chromeRef.current}
-                getPaneEl={() => ordinaryPaneElRef.current}
-                getPanelEl={() => panelRef.current}
-                getTopShellEl={() => topShellElRef.current}
-                getCardShellEl={() => cardShellElRef.current}
-                livingReceipt={livingReceipt}
-                showQuickOcr={capsule.showQuickOcr}
-                showQuickCode={capsule.showQuickCode}
-                copyingQuickCode={copyingQuickCode}
-                dropZoneMorphActive={dropZoneMorphActive}
-                receivingFiles={receivingFiles || dropZoneOleActive}
-                dropZoneRect={dropZoneParticleRect}
-                dropZoneFrameRadius={dropZoneFrameRadius}
-                volumeFillPercent={livingMotion.volFill}
-                volumeDragging={livingMotion.volumeDragging}
-                audioMuted={livingMotion.audioMuted}
-                activePulseBanner={pulse.activePulseBanner}
-                showInlineMailAttention={showInlineMailAttention}
-                ordinaryMailCount={ordinaryNewMail.length}
-                showInlineWechatAttention={showInlineWechatAttention}
-                sysNotifToastSeq={enableSystemNotifications !== false ? sysNotifToastSeq : 0}
-                pendingPromptCount={pendingPromptCount}
-                orcaPhase={capsule.orcaStatus.phase}
-              />
-            )
-          })()}
 
           <IslandContextMenu
             expanded={expanded}

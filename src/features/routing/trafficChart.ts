@@ -12,18 +12,18 @@ import {
 
 export type TrafficChartDimension = 'outlets' | 'domains' | 'apps'
 
-/** 极简石墨单色调色阶梯（严禁黑蓝调或彩虹色）。 */
+/** 流量统计五级调色阶梯（接入 schema v3 图表色板 CSS 变量，默认回落极简石墨阶梯）。 */
 export const GRAPHITE_CHART_PALETTE = [
-  '#e4e4e7',
-  '#a1a1aa',
-  '#71717a',
-  '#52525b',
-  '#3f3f46'
+  'var(--chart-ramp-1, #e4e4e7)',
+  'var(--chart-ramp-2, #a1a1aa)',
+  'var(--chart-ramp-3, #71717a)',
+  'var(--chart-ramp-4, #52525b)',
+  'var(--chart-ramp-5, #3f3f46)'
 ] as const
 
 export const DIRECT_SLICE_COLOR = 'var(--success)'
 export const REJECT_SLICE_COLOR = 'var(--danger)'
-export const OTHER_SLICE_COLOR = '#3f3f46'
+export const OTHER_SLICE_COLOR = 'var(--chart-ramp-5, #3f3f46)'
 
 const OTHER_SLICE_KEY = '__other__'
 const DEFAULT_DONUT_RADIUS = 50

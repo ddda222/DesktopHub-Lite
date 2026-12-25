@@ -2,50 +2,78 @@ import {
   useEffect,
   useRef,
   useState,
-  type CSSProperties,
   type ChangeEvent,
   type DragEvent,
 } from 'react'
 import MotionSwitch from '@/components/MotionSwitch'
 import SegmentedControl, { type SegmentedOption } from '@/components/SegmentedControl'
 import { invokeHost } from '@/lib/desktop/desktop'
-import { useHubStore } from '@/store'
 import {
+  compressZoneImageFile,
+  listThemeAssets,
+  saveThemeAssetFromDataUrl,
+  type ThemeAssetRecord,
+} from '@/lib/themeAssets'
+import {
+  DEFAULT_THEME_CUSTOM_V3,
+  DEFAULT_THEME_CUSTOM_VARS,
+  DEFAULT_TINT_SEMANTIC_HEX,
   THEME_ACCENT_PRESETS,
   THEME_BASE_TEMPLATES,
   THEME_BG_PRESETS,
   THEME_BORDER_PRESETS,
   THEME_CUSTOM_BG_IMAGE_STORAGE_KEY,
+  THEME_CUSTOM_PRESETS_STORAGE_KEY,
+  THEME_CUSTOM_V3_STORAGE_KEY,
   THEME_CUSTOM_VARS_STORAGE_KEY,
   THEME_GRADIENT_PRESETS,
-  THEME_PARAM_REGISTRY,
-  THEME_TEXT_PRESETS,
   buildGradientCss,
   buildThemeExportFileName,
-  compressBackgroundImageFile,
+  deleteThemeCustomPreset,
   estimateDataUrlBytes,
   exportThemeCustomVarsJson,
   flushPendingThemeCustomVars,
+  loadThemeCustomPresets,
+  loadThemeCustomV3,
   loadThemeCustomVars,
-  normalizeHex,
-  parseImportedThemeCustomVarsJson,
   resetThemeCustomVars,
-  saveThemeCustomVarsWithStatus,
-  type ThemeBgImageFit,
+  saveCurrentAsThemePreset,
+  saveThemeCustomState,
+  selectThemeCustomPreset,
+  setActiveThemeCustomPresetId,
+  upsertImportedThemePresetAsync,
   type ThemeBgMode,
+  type ThemeCustomPresetStore,
+  type ThemeCustomV3,
   type ThemeCustomVars,
+  type ThemeZoneId,
 } from '@/lib/themeCustomVars'
+import { useHubStore } from '@/store'
 import SettingsDisclosure from './SettingsDisclosure'
+import { ThemeButtonsSection } from './theme-custom/ThemeButtonsSection'
+import {
+  AutoColorRow,
+  ColorHexControl,
+  ColorOpacityRow,
+  ColorRow,
+  GradientEditor,
+  RangeRow,
+  RegistryRangeRow,
+  ZONE_FIT_OPTIONS,
+  formatBytes,
+} from './theme-custom/ThemeCustomControls'
+import {
+  ThemeControlsSection,
+  ThemeElevationFields,
+  ThemeIconsChartsSection,
+} from './theme-custom/ThemeElevationControlsSection'
+import { ThemeTypographySection } from './theme-custom/ThemeTypographySection'
+import { ThemeZonesSection } from './theme-custom/ThemeZonesSection'
 
 const BG_MODE_OPTIONS: SegmentedOption<ThemeBgMode>[] = [
   { value: 'solid', label: '纯色' },
   { value: 'gradient', label: '渐变' },
   { value: 'image', label: '图片' },
-]
-
-const IMAGE_FIT_OPTIONS: SegmentedOption<ThemeBgImageFit>[] = [
-  { value: 'cover', label: '铺满' },
-  { value: 'contain', label: '完整' },
 ]
 
 const SUCCESS_PRESETS = [
@@ -75,224 +103,23 @@ const BG_MODE_LABEL: Record<ThemeBgMode, string> = {
   image: '图片',
 }
 
-type NumericParamKey = {
-  [K in keyof ThemeCustomVars]: ThemeCustomVars[K] extends number ? K : never
-}[keyof ThemeCustomVars]
-
-type HexParamKey = {
-  [K in keyof ThemeCustomVars]: ThemeCustomVars[K] extends string ? K : never
-}[keyof ThemeCustomVars]
-
-function progressStyle(value: number, min: number, max: number): CSSProperties {
-  const pct = max > min ? Math.max(0, Math.min(100, ((value - min) / (max - min)) * 100)) : 0
-  return { '--range-progress': `${pct}%` } as CSSProperties
-}
-
-function formatBytes(bytes: number): string {
-  if (bytes <= 0) return '0 KB'
-  if (bytes < 1024) return `${bytes} B`
-  const kb = bytes / 1024
-  if (kb < 1024) return `${Math.round(kb)} KB`
-  return `${(kb / 1024).toFixed(2)} MB`
-}
-
-interface ColorHexControlProps {
-  value: string
-  label: string
-  presets?: readonly { label: string; color: string }[]
-  onChange: (hex: string) => void
-}
-
-function ColorHexControl({ value, label, presets, onChange }: ColorHexControlProps) {
-  const [draft, setDraft] = useState(value)
-
-  useEffect(() => {
-    setDraft(value)
-  }, [value])
-
-  const handleTextChange = (raw: string) => {
-    setDraft(raw)
-    const trimmed = raw.trim()
-    if (/^#?[0-9a-fA-F]{6}$/.test(trimmed)) {
-      onChange(normalizeHex(trimmed, value))
-    }
-  }
-
-  const handleBlur = () => {
-    const normalized = normalizeHex(draft, value)
-    setDraft(normalized)
-    if (normalized !== value) onChange(normalized)
-  }
-
-  return (
-    <div className="flex items-center gap-1.5 flex-wrap justify-end">
-      {presets &&
-        presets.map((preset) => {
-          const active = value.toLowerCase() === preset.color.toLowerCase()
-          return (
-            <button
-              key={preset.color}
-              type="button"
-              title={preset.label}
-              aria-label={`${label}：${preset.label}`}
-              aria-pressed={active}
-              onClick={() => onChange(preset.color)}
-              className={`w-5 h-5 rounded-full cursor-pointer transition-transform duration-150 active:scale-95 border ${
-                active
-                  ? 'scale-110 border-white/85 ring-1 ring-white/40'
-                  : 'border-white/20 hover:scale-105'
-              }`}
-              style={{ backgroundColor: preset.color }}
-            />
-          )
-        })}
-      <label
-        className="inline-flex items-center gap-1.5 pl-1 pr-1.5 py-0.5 rounded-chip border border-line bg-[var(--well-bg)] cursor-pointer"
-        title={label}
-      >
-        <input
-          type="color"
-          value={value}
-          onChange={(e) => onChange(e.target.value)}
-          className="w-5 h-5 p-0 border-0 rounded bg-transparent cursor-pointer"
-          aria-label={label}
-        />
-        <input
-          type="text"
-          value={draft}
-          onChange={(e) => handleTextChange(e.target.value)}
-          onBlur={handleBlur}
-          spellCheck={false}
-          maxLength={7}
-          aria-label={`${label}色值`}
-          className="w-[62px] bg-transparent border-0 outline-none font-mono text-xs text-ink-2 uppercase tabular-nums"
-        />
-      </label>
-    </div>
-  )
-}
-
-interface RegistryRangeRowProps {
-  paramKey: NumericParamKey
-  label?: string
-  value: number
-  onChange: (next: number) => void
-}
-
-/** 直接消费注册表 range/step/unit 的极简滑块行 */
-function RegistryRangeRow({ paramKey, label, value, onChange }: RegistryRangeRowProps) {
-  const meta = THEME_PARAM_REGISTRY[paramKey]
-  const [min, max] = meta.range ?? [0, 100]
-  const step = meta.step ?? 1
-  const unit = meta.unit ?? ''
-  const id = `theme-param-${paramKey}`
-  return (
-    <div className="set-row relative min-h-[38px] py-1.5 flex items-center justify-between gap-3">
-      <label className="set-label text-sm font-medium text-ink whitespace-nowrap" htmlFor={id}>
-        {label ?? meta.label}
-      </label>
-      <div className="slider-wrap inline-flex items-center gap-2 shrink-0">
-        <input
-          id={id}
-          className="scale-range"
-          type="range"
-          min={min}
-          max={max}
-          step={step}
-          value={value}
-          style={progressStyle(value, min, max)}
-          onChange={(e) => onChange(Number(e.target.value))}
-        />
-        <span className="mono-val font-mono text-xs tabular-nums text-ink-2 min-w-[46px] text-right">
-          {value}
-          {unit}
-        </span>
-      </div>
-    </div>
-  )
-}
-
-interface ColorRowProps {
-  label: string
-  value: string
-  presets?: readonly { label: string; color: string }[]
-  onChange: (hex: string) => void
-}
-
-function ColorRow({ label, value, presets, onChange }: ColorRowProps) {
-  return (
-    <div className="set-row relative min-h-[40px] py-1.5 flex items-center justify-between gap-3">
-      <span className="set-label text-sm font-medium text-ink whitespace-nowrap">{label}</span>
-      <ColorHexControl value={value} label={label} presets={presets} onChange={onChange} />
-    </div>
-  )
-}
-
-interface ColorOpacityRowProps {
-  label: string
-  colorKey: HexParamKey
-  opacityKey: NumericParamKey
-  colorValue: string
-  opacityValue: number
-  presets?: readonly { label: string; color: string }[]
-  onColorChange: (hex: string) => void
-  onOpacityChange: (val: number) => void
-}
-
-function ColorOpacityRow({
-  label,
-  opacityKey,
-  colorValue,
-  opacityValue,
-  presets,
-  onColorChange,
-  onOpacityChange,
-}: ColorOpacityRowProps) {
-  const meta = THEME_PARAM_REGISTRY[opacityKey]
-  const [min, max] = meta.range ?? [0, 100]
-  const step = meta.step ?? 1
-  const unit = meta.unit ?? '%'
-  const id = `theme-param-${opacityKey}`
-  return (
-    <div className="set-row relative py-2 flex flex-col gap-1.5">
-      <div className="flex items-center justify-between gap-3">
-        <span className="set-label text-sm font-medium text-ink whitespace-nowrap">{label}</span>
-        <ColorHexControl value={colorValue} label={label} presets={presets} onChange={onColorChange} />
-      </div>
-      <div className="flex items-center justify-between gap-3">
-        <label className="text-xs text-ink-3 whitespace-nowrap" htmlFor={id}>
-          不透明度
-        </label>
-        <div className="slider-wrap inline-flex items-center gap-2 shrink-0">
-          <input
-            id={id}
-            className="scale-range"
-            type="range"
-            min={min}
-            max={max}
-            step={step}
-            value={opacityValue}
-            style={progressStyle(opacityValue, min, max)}
-            onChange={(e) => onOpacityChange(Number(e.target.value))}
-          />
-          <span className="mono-val font-mono text-xs tabular-nums text-ink-2 min-w-[46px] text-right">
-            {opacityValue}
-            {unit}
-          </span>
-        </div>
-      </div>
-    </div>
-  )
-}
-
 /**
- * 设置页「材质与全量配色」面板：
- * 按 8 大分组收纳全量可调参数，界面仅保留极简短标签与控件；
- * 导出 JSON 弹出原生 Windows 保存文件对话框并逐项标注每个参数的 CSS 变量与落点。
+ * 设置页「自定义预设与参数」面板（Schema v3）：
+ * 8 大简洁折叠分组收纳背景与图片、分区覆盖、表面与阴影、按钮样式、文字与阴影、控件与滚动条、图标与图表、动效与圆角；
+ * 零科普废话、无独立 Toast、保留独立高对比「恢复默认」按钮。
  */
 export function ThemeCustomPanel() {
   const currentTheme = useHubStore((s) => s.settings.theme)
-  const [vars, setVars] = useState<ThemeCustomVars>(() => loadThemeCustomVars())
+  const [vars, setVars] = useState<ThemeCustomVars>(() => ({
+    ...loadThemeCustomVars(),
+    enabled: true,
+  }))
+  const [v3, setV3] = useState<ThemeCustomV3>(() => loadThemeCustomV3())
+  const [assets, setAssets] = useState<ThemeAssetRecord[]>([])
+  const [presetStore, setPresetStore] = useState<ThemeCustomPresetStore>(() =>
+    loadThemeCustomPresets()
+  )
+  const [presetNameDraft, setPresetNameDraft] = useState('')
   const [statusMsg, setStatusMsg] = useState<{ tone: 'info' | 'error'; text: string } | null>(null)
   const [uploadingImage, setUploadingImage] = useState(false)
   const [exporting, setExporting] = useState(false)
@@ -301,12 +128,19 @@ export function ThemeCustomPanel() {
   const jsonInputRef = useRef<HTMLInputElement | null>(null)
 
   useEffect(() => {
+    void listThemeAssets().then((list) => setAssets(list))
     const onStorage = (e: StorageEvent) => {
       if (
         e.key === THEME_CUSTOM_VARS_STORAGE_KEY ||
         e.key === THEME_CUSTOM_BG_IMAGE_STORAGE_KEY
       ) {
-        setVars(loadThemeCustomVars())
+        setVars({ ...loadThemeCustomVars(), enabled: true })
+      }
+      if (e.key === THEME_CUSTOM_V3_STORAGE_KEY) {
+        setV3(loadThemeCustomV3())
+      }
+      if (e.key === THEME_CUSTOM_PRESETS_STORAGE_KEY) {
+        setPresetStore(loadThemeCustomPresets())
       }
     }
     window.addEventListener('storage', onStorage)
@@ -326,52 +160,153 @@ export function ThemeCustomPanel() {
     return () => window.clearTimeout(timer)
   }, [statusMsg])
 
-  const commit = (nextCandidate: ThemeCustomVars, immediate = false) => {
-    const res = saveThemeCustomVarsWithStatus(nextCandidate, {
-      immediate,
-      onStorageWarning: (warning) => flashStatus('error', warning),
-    })
+  const commit = (
+    nextCandidate: ThemeCustomVars,
+    nextV3Candidate: ThemeCustomV3 = v3,
+    immediate = false
+  ) => {
+    const res = saveThemeCustomState(
+      { ...nextCandidate, enabled: true },
+      nextV3Candidate,
+      {
+        immediate,
+        onStorageWarning: (warning) => flashStatus('error', warning),
+      }
+    )
     setVars(res.vars)
+    setV3(res.v3)
     if (res.storageWarning) {
       flashStatus('error', res.storageWarning)
     }
   }
 
   const update = (patch: Partial<ThemeCustomVars>) => {
-    commit({ ...vars, ...patch, enabled: true }, false)
+    commit({ ...vars, ...patch, enabled: true }, v3, false)
   }
 
-  const toggleEnabled = () => {
-    commit({ ...vars, enabled: !vars.enabled }, true)
+  const updateV3 = (nextV3: ThemeCustomV3, immediate = false) => {
+    commit(vars, nextV3, immediate)
   }
 
   const handleReset = () => {
-    setVars(resetThemeCustomVars())
+    resetThemeCustomVars()
+    const nextStore = setActiveThemeCustomPresetId(null)
+    setPresetStore(nextStore)
+    const fallbackVars = { ...DEFAULT_THEME_CUSTOM_VARS, enabled: true }
+    const fallbackV3 = DEFAULT_THEME_CUSTOM_V3
+    saveThemeCustomState(fallbackVars, fallbackV3, { immediate: true })
+    setVars(fallbackVars)
+    setV3(fallbackV3)
     flashStatus('info', '已恢复默认')
   }
 
   const applyBaseTemplate = (key: 'acrylic' | 'graphite') => {
     const tpl = THEME_BASE_TEMPLATES[key]
-    commit({ ...vars, ...tpl.patch, enabled: true }, true)
+    setPresetStore(setActiveThemeCustomPresetId(null))
+    const nextV3: ThemeCustomV3 = { ...v3, baseTemplate: key }
+    commit({ ...vars, ...tpl.patch, enabled: true }, nextV3, true)
     flashStatus('info', `已载入：${tpl.label}`)
   }
 
-  const handleImageFile = async (file: File) => {
+  const handleSelectPreset = (presetId: string) => {
+    const res = selectThemeCustomPreset(presetId)
+    setPresetStore(res.store)
+    if (res.vars && res.preset) {
+      setVars(res.vars)
+      if (res.v3) setV3(res.v3)
+      flashStatus('info', `已切换：${res.preset.name}`)
+    }
+  }
+
+  const handleDeletePreset = (presetId: string, presetName: string) => {
+    const nextStore = deleteThemeCustomPreset(presetId)
+    setPresetStore(nextStore)
+    flashStatus('info', `已删除：${presetName}`)
+  }
+
+  const handleSavePreset = () => {
+    const trimmed = presetNameDraft.trim()
+    if (!trimmed) {
+      flashStatus('error', '请输入预设名称')
+      return
+    }
+    const res = saveCurrentAsThemePreset(trimmed, vars, v3)
+    const nextStore = setActiveThemeCustomPresetId(res.preset.id)
+    setPresetStore(nextStore)
+    setPresetNameDraft('')
+    if (res.storageWarning) flashStatus('error', res.storageWarning)
+    else flashStatus('info', `已保存：${res.preset.name}`)
+  }
+
+  const refreshAssets = async () => {
+    const list = await listThemeAssets()
+    setAssets(list)
+  }
+
+  const handleGlobalImageFile = async (file: File) => {
     setUploadingImage(true)
     try {
-      const compressed = await compressBackgroundImageFile(file)
+      const compressed = await compressZoneImageFile(file, 'global')
+      const saved = await saveThemeAssetFromDataUrl(compressed.dataUrl, {
+        width: compressed.width,
+        height: compressed.height,
+      })
+      await refreshAssets()
       commit(
         {
           ...vars,
           enabled: true,
           bgMode: 'image',
-          bgImageDataUrl: compressed.dataUrl,
+          bgImageDataUrl: saved.record.dataUrl,
+        },
+        { ...v3, backdropAssetId: saved.record.id },
+        true
+      )
+      if (saved.storageWarning) {
+        flashStatus('error', saved.storageWarning)
+      } else {
+        flashStatus(
+          'info',
+          `已应用 ${compressed.width}×${compressed.height} · ${formatBytes(saved.record.bytes)}`
+        )
+      }
+    } catch (err) {
+      flashStatus('error', err instanceof Error ? err.message : '图片导入失败')
+    } finally {
+      setUploadingImage(false)
+    }
+  }
+
+  const handleZoneImageFile = async (file: File, zone: ThemeZoneId) => {
+    setUploadingImage(true)
+    try {
+      const compressed = await compressZoneImageFile(file, zone)
+      const saved = await saveThemeAssetFromDataUrl(compressed.dataUrl, {
+        width: compressed.width,
+        height: compressed.height,
+      })
+      await refreshAssets()
+      updateV3(
+        {
+          ...v3,
+          zones: {
+            ...v3.zones,
+            [zone]: {
+              ...v3.zones[zone],
+              source: 'image',
+              assetId: saved.record.id,
+            },
+          },
         },
         true
       )
-      flashStatus('info', `已应用 ${compressed.width}×${compressed.height} · ${formatBytes(compressed.bytes)}`)
+      if (saved.storageWarning) {
+        flashStatus('error', saved.storageWarning)
+      } else {
+        flashStatus('info', `已应用分区图片 · ${formatBytes(saved.record.bytes)}`)
+      }
     } catch (err) {
-      flashStatus('error', err instanceof Error ? err.message : '图片导入失败')
+      flashStatus('error', err instanceof Error ? err.message : '分区图片导入失败')
     } finally {
       setUploadingImage(false)
     }
@@ -380,33 +315,37 @@ export function ThemeCustomPanel() {
   const handleImageInputChange = (e: ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0]
     e.target.value = ''
-    if (file) void handleImageFile(file)
+    if (file) void handleGlobalImageFile(file)
   }
 
   const handleImageDrop = (e: DragEvent<HTMLDivElement>) => {
     e.preventDefault()
     setDragOver(false)
     const file = e.dataTransfer.files?.[0]
-    if (file) void handleImageFile(file)
+    if (file) void handleGlobalImageFile(file)
   }
+
+  const activePreset =
+    presetStore.presets.find((p) => p.id === presetStore.activePresetId) ?? null
 
   const handleExportJson = async () => {
     if (exporting) return
     setExporting(true)
     try {
       const defaultFileName = buildThemeExportFileName()
-      const content = exportThemeCustomVarsJson(vars, { baseTheme: currentTheme })
+      const content = exportThemeCustomVarsJson(vars, {
+        baseTheme: currentTheme,
+        presetName: activePreset?.name,
+        v3,
+      })
       const isTauri = typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window
       if (isTauri) {
         const savedPath = await invokeHost<string | null>('export_theme_custom_json', {
           content,
           defaultFileName,
         })
-        if (savedPath) {
-          flashStatus('info', `已保存：${savedPath}`)
-        } else {
-          flashStatus('info', '已取消导出')
-        }
+        if (savedPath) flashStatus('info', `已保存：${savedPath}`)
+        else flashStatus('info', '已取消导出')
       } else {
         const blob = new Blob([content], { type: 'application/json;charset=utf-8' })
         const url = URL.createObjectURL(blob)
@@ -432,47 +371,50 @@ export function ThemeCustomPanel() {
     if (!file) return
     try {
       const text = await file.text()
-      const imported = parseImportedThemeCustomVarsJson(text)
-      commit(imported, true)
-      flashStatus('info', `已导入：${file.name}`)
+      const res = await upsertImportedThemePresetAsync(text, file.name)
+      await refreshAssets()
+      setPresetStore(res.store)
+      setVars(res.vars)
+      setV3(res.v3)
+      if (res.storageWarning) flashStatus('error', res.storageWarning)
+      else flashStatus('info', `已导入预设：${res.preset.name}`)
     } catch (err) {
       flashStatus('error', err instanceof Error ? err.message : '导入失败')
     }
   }
 
+  const opacityMin = v3.glass.allowSeeThrough ? 10 : v3.glass.opacityFloor
   const imageBytes = estimateDataUrlBytes(vars.bgImageDataUrl)
 
   return (
-    <div className="sec-group flex flex-col gap-2" role="region" aria-label="材质与全量配色">
+    <div className="sec-group flex flex-col gap-2" role="region" aria-label="自定义预设与参数">
       <div className="sec-title flex items-center justify-between gap-2 text-sm font-semibold text-ink-3 ml-1 tracking-[0.01em]">
-        <span>材质与全量配色</span>
-        {vars.enabled && (
-          <div className="flex items-center gap-1.5">
-            <button
-              type="button"
-              disabled={exporting}
-              className="text-xs font-medium text-ink-2 hover:text-ink px-2 py-0.5 rounded-chip border border-line bg-transparent hover:bg-[var(--hover)] cursor-pointer transition-colors duration-150 active:scale-[0.97] disabled:opacity-50"
-              onClick={() => void handleExportJson()}
-            >
-              {exporting ? '导出中…' : '导出 JSON'}
-            </button>
-            <button
-              type="button"
-              className="text-xs font-medium text-ink-2 hover:text-ink px-2 py-0.5 rounded-chip border border-line bg-transparent hover:bg-[var(--hover)] cursor-pointer transition-colors duration-150 active:scale-[0.97]"
-              onClick={() => jsonInputRef.current?.click()}
-            >
-              导入 JSON
-            </button>
-            <button
-              type="button"
-              data-theme-reset-safe="1"
-              className="text-xs font-semibold px-2.5 py-0.5 rounded-chip border cursor-pointer transition-colors duration-150 active:scale-[0.97] !bg-[#18181b] !text-[#f8fafc] !border-[rgba(248,250,252,0.72)] shadow-[0_0_0_1px_rgba(9,9,11,0.75),0_1px_4px_rgba(0,0,0,0.35)] hover:!bg-[#27272a] hover:!text-white hover:!border-[rgba(255,255,255,0.9)]"
-              onClick={handleReset}
-            >
-              恢复默认
-            </button>
-          </div>
-        )}
+        <span>自定义预设与参数</span>
+        <div className="flex items-center gap-1.5">
+          <button
+            type="button"
+            disabled={exporting}
+            className="text-xs font-medium text-ink-2 hover:text-ink px-2 py-0.5 rounded-chip border border-line bg-transparent hover:bg-[var(--hover)] cursor-pointer transition-colors duration-150 active:scale-[0.97] disabled:opacity-50"
+            onClick={() => void handleExportJson()}
+          >
+            {exporting ? '导出中…' : '导出 JSON'}
+          </button>
+          <button
+            type="button"
+            className="text-xs font-medium text-ink-2 hover:text-ink px-2 py-0.5 rounded-chip border border-line bg-transparent hover:bg-[var(--hover)] cursor-pointer transition-colors duration-150 active:scale-[0.97]"
+            onClick={() => jsonInputRef.current?.click()}
+          >
+            导入 JSON
+          </button>
+          <button
+            type="button"
+            data-theme-reset-safe="1"
+            className="text-xs font-semibold px-2.5 py-0.5 rounded-chip border cursor-pointer transition-colors duration-150 active:scale-[0.97] !bg-[#18181b] !text-[#f8fafc] !border-[rgba(248,250,252,0.72)] shadow-[0_0_0_1px_rgba(9,9,11,0.75),0_1px_4px_rgba(0,0,0,0.35)] hover:!bg-[#27272a] hover:!text-white hover:!border-[rgba(255,255,255,0.9)]"
+            onClick={handleReset}
+          >
+            恢复默认
+          </button>
+        </div>
       </div>
 
       <input
@@ -490,17 +432,68 @@ export function ThemeCustomPanel() {
         onChange={handleImageInputChange}
       />
 
-      {/* 总开关与基准模板 */}
+      {/* 预设库与基准模板 */}
       <div className="list-box lg-glass-card rounded-card overflow-hidden">
-        <div className="set-row relative min-h-[44px] py-2 px-3 flex items-center justify-between gap-3">
-          <span className="set-label text-base font-medium text-ink whitespace-nowrap">
-            启用自定义外观
-          </span>
-          <MotionSwitch
-            checked={vars.enabled}
-            label="启用自定义外观"
-            onToggle={toggleEnabled}
+        <div className="set-row relative min-h-[44px] py-2 px-3 flex items-center justify-between gap-3 flex-wrap">
+          <span className="set-label text-sm font-medium text-ink whitespace-nowrap">预设</span>
+          <div className="flex items-center gap-1.5 flex-wrap justify-end flex-1 min-w-0">
+            {presetStore.presets.length === 0 ? (
+              <span className="text-xs text-ink-3">暂无预设</span>
+            ) : (
+              presetStore.presets.map((preset) => {
+                const isActive = preset.id === presetStore.activePresetId
+                return (
+                  <span
+                    key={preset.id}
+                    className={`inline-flex items-center gap-1 h-[26px] pl-2 pr-1 rounded-chip border text-xs transition-colors ${
+                      isActive
+                        ? 'border-[var(--accent)] bg-[var(--accent-weak)] text-ink font-semibold'
+                        : 'border-line bg-[var(--well-bg)] text-ink-2 hover:bg-[var(--hover)]'
+                    }`}
+                  >
+                    <button
+                      type="button"
+                      className="bg-transparent border-0 p-0 text-inherit cursor-pointer max-w-[140px] truncate"
+                      aria-pressed={isActive}
+                      onClick={() => handleSelectPreset(preset.id)}
+                    >
+                      {preset.name}
+                    </button>
+                    <button
+                      type="button"
+                      aria-label={`删除预设：${preset.name}`}
+                      className="inline-flex h-4 w-4 items-center justify-center rounded-full border-0 bg-transparent text-ink-3 hover:bg-[var(--hover)] hover:text-ink cursor-pointer"
+                      onClick={() => handleDeletePreset(preset.id, preset.name)}
+                    >
+                      ×
+                    </button>
+                  </span>
+                )
+              })
+            )}
+          </div>
+        </div>
+
+        <div className="set-row relative min-h-[42px] py-2 px-3 border-t border-line flex items-center justify-between gap-2">
+          <input
+            type="text"
+            value={presetNameDraft}
+            maxLength={24}
+            placeholder="预设名称"
+            aria-label="预设名称"
+            onChange={(e) => setPresetNameDraft(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter') handleSavePreset()
+            }}
+            className="flex-1 min-w-0 h-[28px] px-2.5 rounded-chip border border-line bg-[var(--well-bg)] text-xs text-ink placeholder:text-ink-3 outline-none focus-visible:border-[var(--accent)]"
           />
+          <button
+            type="button"
+            className="h-[28px] px-2.5 rounded-chip border border-line bg-[var(--glass-chip-bg)] text-xs font-medium text-ink hover:bg-[var(--hover)] cursor-pointer transition-colors active:scale-[0.97] whitespace-nowrap"
+            onClick={handleSavePreset}
+          >
+            保存预设
+          </button>
         </div>
 
         {statusMsg && (
@@ -517,439 +510,132 @@ export function ThemeCustomPanel() {
           </div>
         )}
 
-        {vars.enabled && (
-          <div className="set-row relative min-h-[40px] py-2 px-3 flex items-center justify-between gap-2">
-            <span className="set-label text-sm font-medium text-ink whitespace-nowrap">基准模板</span>
-            <div className="flex items-center gap-1.5">
-              <button
-                type="button"
-                onClick={() => applyBaseTemplate('graphite')}
-                className="text-xs text-ink-2 hover:text-ink px-2 py-1 rounded-chip border border-line bg-[var(--well-bg)] hover:bg-[var(--hover)] cursor-pointer transition-colors duration-150 active:scale-[0.97]"
-              >
-                石墨基准
-              </button>
-              <button
-                type="button"
-                onClick={() => applyBaseTemplate('acrylic')}
-                className="text-xs text-ink-2 hover:text-ink px-2 py-1 rounded-chip border border-line bg-[var(--well-bg)] hover:bg-[var(--hover)] cursor-pointer transition-colors duration-150 active:scale-[0.97]"
-              >
-                亚克力基准
-              </button>
-            </div>
+        <div className="set-row relative min-h-[40px] py-2 px-3 border-t border-line flex items-center justify-between gap-2">
+          <span className="set-label text-sm font-medium text-ink whitespace-nowrap">基准模板</span>
+          <div className="flex items-center gap-1.5">
+            <button
+              type="button"
+              onClick={() => applyBaseTemplate('graphite')}
+              className="text-xs text-ink-2 hover:text-ink px-2 py-1 rounded-chip border border-line bg-[var(--well-bg)] hover:bg-[var(--hover)] cursor-pointer transition-colors duration-150 active:scale-[0.97]"
+            >
+              石墨基准
+            </button>
+            <button
+              type="button"
+              onClick={() => applyBaseTemplate('acrylic')}
+              className="text-xs text-ink-2 hover:text-ink px-2 py-1 rounded-chip border border-line bg-[var(--well-bg)] hover:bg-[var(--hover)] cursor-pointer transition-colors duration-150 active:scale-[0.97]"
+            >
+              亚克力基准
+            </button>
           </div>
-        )}
+        </div>
       </div>
 
-      {vars.enabled && (
-        <div className="flex flex-col gap-2">
-          {/* 1. 表面与材质 */}
-          <SettingsDisclosure
-            title="表面与材质"
-            summary={`${vars.bgColor.toUpperCase()} · ${vars.bgOpacity}%`}
-            defaultOpen
-          >
-            <div className="flex flex-col divide-y divide-line">
-              <ColorOpacityRow
-                label="壳体底色"
-                colorKey="bgColor"
-                opacityKey="bgOpacity"
-                colorValue={vars.bgColor}
-                opacityValue={vars.bgOpacity}
-                presets={THEME_BG_PRESETS}
-                onColorChange={(bgColor) => update({ bgColor })}
-                onOpacityChange={(bgOpacity) => update({ bgOpacity })}
-              />
-              <RegistryRangeRow paramKey="blur" value={vars.blur} onChange={(blur) => update({ blur })} />
-              <RegistryRangeRow
-                paramKey="saturate"
-                value={vars.saturate}
-                onChange={(saturate) => update({ saturate })}
-              />
-              <ColorRow
-                label="页面底色"
-                value={vars.pageBgColor}
-                onChange={(pageBgColor) => update({ pageBgColor })}
-              />
-              <ColorOpacityRow
-                label="卡片底色"
-                colorKey="cardColor"
-                opacityKey="cardOpacity"
-                colorValue={vars.cardColor}
-                opacityValue={vars.cardOpacity}
-                onColorChange={(cardColor) => update({ cardColor })}
-                onOpacityChange={(cardOpacity) => update({ cardOpacity })}
-              />
-              <ColorOpacityRow
-                label="内凹槽底色"
-                colorKey="wellColor"
-                opacityKey="wellOpacity"
-                colorValue={vars.wellColor}
-                opacityValue={vars.wellOpacity}
-                onColorChange={(wellColor) => update({ wellColor })}
-                onOpacityChange={(wellOpacity) => update({ wellOpacity })}
-              />
-              <ColorOpacityRow
-                label="芯片底色"
-                colorKey="chipColor"
-                opacityKey="chipOpacity"
-                colorValue={vars.chipColor}
-                opacityValue={vars.chipOpacity}
-                onColorChange={(chipColor) => update({ chipColor })}
-                onOpacityChange={(chipOpacity) => update({ chipOpacity })}
-              />
-              <ColorOpacityRow
-                label="悬停底色"
-                colorKey="hoverColor"
-                opacityKey="hoverOpacity"
-                colorValue={vars.hoverColor}
-                opacityValue={vars.hoverOpacity}
-                onColorChange={(hoverColor) => update({ hoverColor })}
-                onOpacityChange={(hoverOpacity) => update({ hoverOpacity })}
-              />
-              <ColorOpacityRow
-                label="选中态底色"
-                colorKey="selectedColor"
-                opacityKey="selectedOpacity"
-                colorValue={vars.selectedColor}
-                opacityValue={vars.selectedOpacity}
-                onColorChange={(selectedColor) => update({ selectedColor })}
-                onOpacityChange={(selectedOpacity) => update({ selectedOpacity })}
-              />
-              <ColorOpacityRow
-                label="弹层菜单底色"
-                colorKey="popBgColor"
-                opacityKey="popBgOpacity"
-                colorValue={vars.popBgColor}
-                opacityValue={vars.popBgOpacity}
-                onColorChange={(popBgColor) => update({ popBgColor })}
-                onOpacityChange={(popBgOpacity) => update({ popBgOpacity })}
+      {/* 8 大简洁折叠分组（默认仅展开首组，保持设置窗流畅顺滑） */}
+      <div className="flex flex-col gap-2">
+        {/* 1. 背景与图片 */}
+        <SettingsDisclosure
+          title="背景与图片"
+          summary={`${BG_MODE_LABEL[vars.bgMode]} · ${v3.glass.allowSeeThrough ? '可透底' : `≥${v3.glass.opacityFloor}%`}`}
+          defaultOpen
+        >
+          <div className="flex flex-col divide-y divide-line">
+            <div className="set-row relative min-h-[42px] py-2 flex items-center justify-between gap-3">
+              <span className="set-label text-sm font-medium text-ink whitespace-nowrap">背景模式</span>
+              <SegmentedControl
+                value={vars.bgMode}
+                options={BG_MODE_OPTIONS}
+                name="theme-bg-mode"
+                label="背景模式"
+                onChange={(mode) => update({ bgMode: mode })}
               />
             </div>
-          </SettingsDisclosure>
 
-          {/* 2. 边框、描边与高光阴影 */}
-          <SettingsDisclosure
-            title="边框、描边与高光阴影"
-            summary={`描边 ${vars.borderOpacity}% · 阴影 ${vars.shadowStrength}%`}
-          >
-            <div className="flex flex-col divide-y divide-line">
-              <ColorRow
-                label="边框色"
-                value={vars.borderColor}
-                presets={THEME_BORDER_PRESETS}
-                onChange={(borderColor) => update({ borderColor })}
-              />
-              <RegistryRangeRow
-                paramKey="borderOpacity"
-                value={vars.borderOpacity}
-                onChange={(borderOpacity) => update({ borderOpacity })}
-              />
-              <RegistryRangeRow
-                paramKey="lineOpacity"
-                value={vars.lineOpacity}
-                onChange={(lineOpacity) => update({ lineOpacity })}
-              />
-              <RegistryRangeRow
-                paramKey="lineStrongOpacity"
-                value={vars.lineStrongOpacity}
-                onChange={(lineStrongOpacity) => update({ lineStrongOpacity })}
-              />
-              <ColorRow
-                label="顶部内高光色"
-                value={vars.highlightColor}
-                onChange={(highlightColor) => update({ highlightColor })}
-              />
-              <RegistryRangeRow
-                paramKey="highlightOpacity"
-                value={vars.highlightOpacity}
-                onChange={(highlightOpacity) => update({ highlightOpacity })}
-              />
-              <RegistryRangeRow
-                paramKey="shadowStrength"
-                value={vars.shadowStrength}
-                onChange={(shadowStrength) => update({ shadowStrength })}
+            <ColorOpacityRow
+              label="壳体底色"
+              colorKey="bgColor"
+              opacityKey="bgOpacity"
+              colorValue={vars.bgColor}
+              opacityValue={vars.bgOpacity}
+              minOverride={opacityMin}
+              presets={THEME_BG_PRESETS}
+              onColorChange={(bgColor) => update({ bgColor })}
+              onOpacityChange={(bgOpacity) => update({ bgOpacity })}
+            />
+
+            <div className="set-row min-h-[38px] py-1.5 flex items-center justify-between gap-3">
+              <span className="set-label text-sm font-medium text-ink whitespace-nowrap">允许透底</span>
+              <MotionSwitch
+                checked={v3.glass.allowSeeThrough}
+                label="允许透底"
+                onToggle={() =>
+                  updateV3(
+                    {
+                      ...v3,
+                      glass: { ...v3.glass, allowSeeThrough: !v3.glass.allowSeeThrough },
+                    },
+                    true
+                  )
+                }
               />
             </div>
-          </SettingsDisclosure>
+            {!v3.glass.allowSeeThrough && (
+              <RangeRow
+                id="glass-opacity-floor"
+                label="不透明度下限"
+                value={v3.glass.opacityFloor}
+                min={90}
+                max={100}
+                unit="%"
+                onChange={(opacityFloor) =>
+                  updateV3({ ...v3, glass: { ...v3.glass, opacityFloor } })
+                }
+              />
+            )}
+            <RangeRow
+              id="glass-inner-blur"
+              label="页内弹层模糊"
+              value={v3.glass.innerBlur === 'auto' ? Math.min(24, vars.blur) : v3.glass.innerBlur}
+              min={0}
+              max={24}
+              unit="px"
+              onChange={(innerBlur) => updateV3({ ...v3, glass: { ...v3.glass, innerBlur } })}
+            />
 
-          {/* 3. 文字与排版层级 */}
-          <SettingsDisclosure title="文字与排版层级" summary={vars.textPrimary.toUpperCase()}>
-            <div className="flex flex-col divide-y divide-line">
-              <div className="set-row relative min-h-[40px] py-1.5 flex items-center justify-between gap-3">
-                <span className="set-label text-sm font-medium text-ink whitespace-nowrap">预设</span>
-                <div className="flex items-center gap-1.5 flex-wrap justify-end">
-                  {THEME_TEXT_PRESETS.map((preset) => {
-                    const active =
-                      vars.textPrimary === preset.primary &&
-                      vars.textSecondary === preset.secondary &&
-                      vars.textTertiary === preset.tertiary
-                    return (
-                      <button
-                        key={preset.label}
-                        type="button"
-                        onClick={() =>
-                          update({
-                            textPrimary: preset.primary,
-                            textSecondary: preset.secondary,
-                            textTertiary: preset.tertiary,
-                          })
-                        }
-                        className={`inline-flex items-center gap-1.5 px-2 py-1 rounded-chip border text-xs cursor-pointer transition-colors duration-150 active:scale-[0.97] ${
-                          active
-                            ? 'border-[var(--accent)] bg-[var(--accent-weak)] text-ink'
-                            : 'border-line bg-[var(--well-bg)] hover:bg-[var(--hover)] text-ink-2'
-                        }`}
-                      >
-                        <span
-                          className="w-2.5 h-2.5 rounded-full border border-black/30"
-                          style={{ backgroundColor: preset.primary }}
-                        />
-                        <span>{preset.label}</span>
-                      </button>
-                    )
-                  })}
-                </div>
-              </div>
-              <ColorRow
-                label="主文字"
-                value={vars.textPrimary}
-                onChange={(textPrimary) => update({ textPrimary })}
-              />
-              <ColorRow
-                label="次文字"
-                value={vars.textSecondary}
-                onChange={(textSecondary) => update({ textSecondary })}
-              />
-              <ColorRow
-                label="弱提示文字"
-                value={vars.textTertiary}
-                onChange={(textTertiary) => update({ textTertiary })}
-              />
-            </div>
-          </SettingsDisclosure>
-
-          {/* 4. 强调色与语义状态 */}
-          <SettingsDisclosure title="强调色与语义状态" summary={vars.accentColor.toUpperCase()}>
-            <div className="flex flex-col divide-y divide-line">
-              <ColorRow
-                label="主强调色"
-                value={vars.accentColor}
-                presets={THEME_ACCENT_PRESETS}
-                onChange={(accentColor) => update({ accentColor })}
-              />
-              <ColorRow
-                label="成功色"
-                value={vars.successColor}
-                presets={SUCCESS_PRESETS}
-                onChange={(successColor) => update({ successColor })}
-              />
-              <ColorRow
-                label="警示色"
-                value={vars.warningColor}
-                presets={WARNING_PRESETS}
-                onChange={(warningColor) => update({ warningColor })}
-              />
-              <ColorRow
-                label="危险色"
-                value={vars.dangerColor}
-                presets={DANGER_PRESETS}
-                onChange={(dangerColor) => update({ dangerColor })}
-              />
-              <ColorRow
-                label="音量条填充"
-                value={vars.volumeFillColor}
-                presets={THEME_ACCENT_PRESETS}
-                onChange={(volumeFillColor) => update({ volumeFillColor })}
-              />
-            </div>
-          </SettingsDisclosure>
-
-          {/* 5. 圆角几何体系 */}
-          <SettingsDisclosure
-            title="圆角几何体系"
-            summary={`${vars.radiusPop}/${vars.radiusBar}/${vars.radiusCard}px`}
-          >
-            <div className="flex flex-col divide-y divide-line">
-              <RegistryRangeRow
-                paramKey="radiusPop"
-                value={vars.radiusPop}
-                onChange={(radiusPop) => update({ radiusPop })}
-              />
-              <RegistryRangeRow
-                paramKey="radiusBar"
-                value={vars.radiusBar}
-                onChange={(radiusBar) => update({ radiusBar })}
-              />
-              <RegistryRangeRow
-                paramKey="radiusCard"
-                value={vars.radiusCard}
-                onChange={(radiusCard) => update({ radiusCard })}
-              />
-              <RegistryRangeRow
-                paramKey="radiusTile"
-                value={vars.radiusTile}
-                onChange={(radiusTile) => update({ radiusTile })}
-              />
-              <RegistryRangeRow
-                paramKey="radiusChip"
-                value={vars.radiusChip}
-                onChange={(radiusChip) => update({ radiusChip })}
-              />
-            </div>
-          </SettingsDisclosure>
-
-          {/* 6. 收起态胶囊微件 */}
-          <SettingsDisclosure
-            title="收起态胶囊微件"
-            summary={`轨 ${vars.capsuleTrackOpacity}% · 芯 ${vars.capsuleChipOpacity}%`}
-          >
-            <div className="flex flex-col divide-y divide-line">
-              <ColorOpacityRow
-                label="轨道底色"
-                colorKey="capsuleTrackColor"
-                opacityKey="capsuleTrackOpacity"
-                colorValue={vars.capsuleTrackColor}
-                opacityValue={vars.capsuleTrackOpacity}
-                onColorChange={(capsuleTrackColor) => update({ capsuleTrackColor })}
-                onOpacityChange={(capsuleTrackOpacity) => update({ capsuleTrackOpacity })}
-              />
-              <ColorOpacityRow
-                label="微芯片底色"
-                colorKey="capsuleChipColor"
-                opacityKey="capsuleChipOpacity"
-                colorValue={vars.capsuleChipColor}
-                opacityValue={vars.capsuleChipOpacity}
-                onColorChange={(capsuleChipColor) => update({ capsuleChipColor })}
-                onOpacityChange={(capsuleChipOpacity) => update({ capsuleChipOpacity })}
-              />
-              <ColorOpacityRow
-                label="分隔线"
-                colorKey="capsuleDividerColor"
-                opacityKey="capsuleDividerOpacity"
-                colorValue={vars.capsuleDividerColor}
-                opacityValue={vars.capsuleDividerOpacity}
-                onColorChange={(capsuleDividerColor) => update({ capsuleDividerColor })}
-                onOpacityChange={(capsuleDividerOpacity) => update({ capsuleDividerOpacity })}
-              />
-              <ColorOpacityRow
-                label="底缘拉条"
-                colorKey="capsuleGripColor"
-                opacityKey="capsuleGripOpacity"
-                colorValue={vars.capsuleGripColor}
-                opacityValue={vars.capsuleGripOpacity}
-                onColorChange={(capsuleGripColor) => update({ capsuleGripColor })}
-                onOpacityChange={(capsuleGripOpacity) => update({ capsuleGripOpacity })}
-              />
-              <ColorOpacityRow
-                label="扫光微辉"
-                colorKey="capsuleSheenColor"
-                opacityKey="capsuleSheenOpacity"
-                colorValue={vars.capsuleSheenColor}
-                opacityValue={vars.capsuleSheenOpacity}
-                onColorChange={(capsuleSheenColor) => update({ capsuleSheenColor })}
-                onOpacityChange={(capsuleSheenOpacity) => update({ capsuleSheenOpacity })}
-              />
-              <ColorOpacityRow
-                label="投放舱底色"
-                colorKey="capsuleDropColor"
-                opacityKey="capsuleDropOpacity"
-                colorValue={vars.capsuleDropColor}
-                opacityValue={vars.capsuleDropOpacity}
-                onColorChange={(capsuleDropColor) => update({ capsuleDropColor })}
-                onOpacityChange={(capsuleDropOpacity) => update({ capsuleDropOpacity })}
-              />
-              <ColorOpacityRow
-                label="投放舱边框"
-                colorKey="capsuleDropBorderColor"
-                opacityKey="capsuleDropBorderOpacity"
-                colorValue={vars.capsuleDropBorderColor}
-                opacityValue={vars.capsuleDropBorderOpacity}
-                onColorChange={(capsuleDropBorderColor) => update({ capsuleDropBorderColor })}
-                onOpacityChange={(capsuleDropBorderOpacity) => update({ capsuleDropBorderOpacity })}
-              />
-            </div>
-          </SettingsDisclosure>
-
-          {/* 7. 交互动效手感 */}
-          <SettingsDisclosure
-            title="交互动效手感"
-            summary={`${vars.durFastMs}/${vars.durMs}ms · ${vars.btnPressScale}%`}
-          >
-            <div className="flex flex-col divide-y divide-line">
-              <RegistryRangeRow
-                paramKey="durFastMs"
-                value={vars.durFastMs}
-                onChange={(durFastMs) => update({ durFastMs })}
-              />
-              <RegistryRangeRow
-                paramKey="durMs"
-                value={vars.durMs}
-                onChange={(durMs) => update({ durMs })}
-              />
-              <RegistryRangeRow
-                paramKey="segDurMs"
-                value={vars.segDurMs}
-                onChange={(segDurMs) => update({ segDurMs })}
-              />
-              <RegistryRangeRow
-                paramKey="panelEnterDurMs"
-                value={vars.panelEnterDurMs}
-                onChange={(panelEnterDurMs) => update({ panelEnterDurMs })}
-              />
-              <RegistryRangeRow
-                paramKey="btnPressScale"
-                value={vars.btnPressScale}
-                onChange={(btnPressScale) => update({ btnPressScale })}
-              />
-            </div>
-          </SettingsDisclosure>
-
-          {/* 8. 背景与氛围 */}
-          <SettingsDisclosure title="背景与氛围" summary={BG_MODE_LABEL[vars.bgMode]}>
-            <div className="flex flex-col divide-y divide-line">
-              <div className="set-row relative min-h-[42px] py-2 flex items-center justify-between gap-3">
-                <span className="set-label text-sm font-medium text-ink whitespace-nowrap">背景模式</span>
-                <SegmentedControl
-                  value={vars.bgMode}
-                  options={BG_MODE_OPTIONS}
-                  name="theme-bg-mode"
-                  label="背景模式"
-                  onChange={(mode) => update({ bgMode: mode })}
-                />
-              </div>
-
-              {vars.bgMode === 'gradient' && (
-                <>
-                  <div className="py-2.5 flex flex-col gap-2">
-                    <div
-                      className="h-8 w-full rounded-tile border border-line"
-                      style={{
-                        background: buildGradientCss(vars, Math.max(0.45, vars.gradientOpacity / 100)),
-                      }}
-                      aria-label="渐变预览"
-                    />
-                    <div className="grid grid-cols-3 gap-1.5">
-                      {THEME_GRADIENT_PRESETS.map((preset) => {
-                        const active =
-                          vars.gradientStart === preset.start &&
-                          vars.gradientEnd === preset.end &&
-                          (!preset.mid || (vars.gradientUseMid && vars.gradientMid === preset.mid))
-                        const previewBg = buildGradientCss(
-                          {
-                            gradientStart: preset.start,
-                            gradientUseMid: Boolean(preset.mid),
-                            gradientMid: preset.mid ?? preset.start,
-                            gradientEnd: preset.end,
-                            gradientAngle: preset.angle,
-                          },
-                          0.92
-                        )
-                        return (
-                          <button
-                            key={preset.id}
-                            type="button"
-                            onClick={() =>
-                              update({
+            {vars.bgMode === 'gradient' && (
+              <>
+                <div className="py-2.5 flex flex-col gap-2">
+                  <div
+                    className="h-8 w-full rounded-tile border border-line"
+                    style={{
+                      background: buildGradientCss(vars, Math.max(0.45, vars.gradientOpacity / 100)),
+                    }}
+                    aria-label="渐变预览"
+                  />
+                  <div className="grid grid-cols-3 gap-1.5">
+                    {THEME_GRADIENT_PRESETS.map((preset) => {
+                      const active =
+                        vars.gradientStart === preset.start &&
+                        vars.gradientEnd === preset.end &&
+                        (!preset.mid || (vars.gradientUseMid && vars.gradientMid === preset.mid))
+                      const previewBg = buildGradientCss(
+                        {
+                          gradientStart: preset.start,
+                          gradientUseMid: Boolean(preset.mid),
+                          gradientMid: preset.mid ?? preset.start,
+                          gradientEnd: preset.end,
+                          gradientAngle: preset.angle,
+                        },
+                        0.96
+                      )
+                      return (
+                        <button
+                          key={preset.id}
+                          type="button"
+                          onClick={() =>
+                            commit(
+                              {
+                                ...vars,
                                 bgMode: 'gradient',
                                 gradientStart: preset.start,
                                 gradientUseMid: Boolean(preset.mid),
@@ -957,162 +643,347 @@ export function ThemeCustomPanel() {
                                 gradientEnd: preset.end,
                                 gradientAngle: preset.angle,
                                 gradientOpacity: preset.opacity,
-                              })
-                            }
-                            className={`flex items-center gap-2 px-2 py-1.5 rounded-chip border text-left cursor-pointer transition-colors duration-150 active:scale-[0.97] ${
-                              active
-                                ? 'border-[var(--accent)] bg-[var(--accent-weak)] text-ink'
-                                : 'border-line bg-[var(--well-bg)] hover:bg-[var(--hover)] text-ink-2'
-                            }`}
-                          >
-                            <span
-                              className="w-3.5 h-3.5 rounded-full shrink-0 border border-white/25"
-                              style={{ background: previewBg }}
-                            />
-                            <span className="text-xs font-medium truncate">{preset.label}</span>
-                          </button>
-                        )
-                      })}
-                    </div>
-                  </div>
-                  <ColorRow
-                    label="起始色"
-                    value={vars.gradientStart}
-                    onChange={(gradientStart) => update({ gradientStart })}
-                  />
-                  <div className="set-row relative min-h-[40px] py-1.5 flex items-center justify-between gap-3">
-                    <div className="flex items-center gap-2.5">
-                      <span className="set-label text-sm font-medium text-ink whitespace-nowrap">中间色</span>
-                      <MotionSwitch
-                        checked={vars.gradientUseMid}
-                        label="中间色"
-                        onToggle={() => update({ gradientUseMid: !vars.gradientUseMid })}
-                      />
-                    </div>
-                    {vars.gradientUseMid && (
-                      <ColorHexControl
-                        value={vars.gradientMid}
-                        label="中间色"
-                        onChange={(gradientMid) => update({ gradientMid })}
-                      />
-                    )}
-                  </div>
-                  <ColorRow
-                    label="结束色"
-                    value={vars.gradientEnd}
-                    onChange={(gradientEnd) => update({ gradientEnd })}
-                  />
-                  <RegistryRangeRow
-                    paramKey="gradientAngle"
-                    value={vars.gradientAngle}
-                    onChange={(gradientAngle) => update({ gradientAngle })}
-                  />
-                  <RegistryRangeRow
-                    paramKey="gradientOpacity"
-                    value={vars.gradientOpacity}
-                    onChange={(gradientOpacity) => update({ gradientOpacity })}
-                  />
-                </>
-              )}
-
-              {vars.bgMode === 'image' && (
-                <>
-                  <div className="py-2.5 flex flex-col gap-2">
-                    <div
-                      onDragOver={(e) => {
-                        e.preventDefault()
-                        setDragOver(true)
-                      }}
-                      onDragLeave={() => setDragOver(false)}
-                      onDrop={handleImageDrop}
-                      onClick={() => imageInputRef.current?.click()}
-                      role="button"
-                      tabIndex={0}
-                      onKeyDown={(e) => {
-                        if (e.key === 'Enter' || e.key === ' ') {
-                          e.preventDefault()
-                          imageInputRef.current?.click()
-                        }
-                      }}
-                      className={`relative h-[96px] w-full rounded-tile border border-dashed overflow-hidden cursor-pointer flex items-center justify-center transition-colors ${
-                        dragOver
-                          ? 'border-[var(--accent)] bg-[var(--accent-weak)]'
-                          : 'border-line-strong bg-[var(--well-bg)] hover:border-[var(--accent)]'
-                      }`}
-                    >
-                      {vars.bgImageDataUrl ? (
-                        <>
-                          <div
-                            className="absolute inset-0 pointer-events-none"
-                            style={{
-                              backgroundImage: `linear-gradient(rgba(0,0,0,${(vars.bgImageDim / 100).toFixed(3)}), rgba(0,0,0,${(vars.bgImageDim / 100).toFixed(3)})), url("${vars.bgImageDataUrl}")`,
-                              backgroundSize: vars.bgImageFit,
-                              backgroundPosition: 'center',
-                              backgroundRepeat: 'no-repeat',
-                              opacity: vars.bgImageOpacity / 100,
-                              filter: vars.bgImageBlur > 0 ? `blur(${vars.bgImageBlur}px)` : 'none',
-                            }}
+                              },
+                              {
+                                ...v3,
+                                globalGradient: { ...v3.globalGradient, enabled: false },
+                              },
+                              true
+                            )
+                          }
+                          className={`flex items-center gap-2 px-2 py-1.5 rounded-chip border text-left cursor-pointer transition-colors duration-150 active:scale-[0.97] ${
+                            active
+                              ? 'border-[var(--accent)] bg-[var(--accent-weak)] text-ink'
+                              : 'border-line bg-[var(--well-bg)] hover:bg-[var(--hover)] text-ink-2'
+                          }`}
+                        >
+                          <span
+                            className="w-3.5 h-3.5 rounded-full shrink-0 border border-white/25"
+                            style={{ background: previewBg }}
                           />
-                          <div className="relative z-10 px-2.5 py-1 rounded-full bg-black/55 border border-white/15 text-xs text-white/90">
-                            {uploadingImage ? '压缩中…' : `更换图片 · ${formatBytes(imageBytes)}`}
-                          </div>
-                        </>
-                      ) : (
-                        <span className="text-sm font-medium text-ink">
-                          {uploadingImage ? '压缩中…' : '选择或拖入图片'}
-                        </span>
+                          <span className="text-xs font-medium truncate">{preset.label}</span>
+                        </button>
+                      )
+                    })}
+                  </div>
+                </div>
+                <div className="set-row min-h-[38px] py-1.5 flex items-center justify-between">
+                  <span className="set-label text-sm font-medium text-ink">高级渐变</span>
+                  <MotionSwitch
+                    checked={v3.globalGradient.enabled}
+                    label="高级渐变"
+                    onToggle={() =>
+                      updateV3({
+                        ...v3,
+                        globalGradient: {
+                          ...v3.globalGradient,
+                          enabled: !v3.globalGradient.enabled,
+                        },
+                      })
+                    }
+                  />
+                </div>
+                {v3.globalGradient.enabled ? (
+                  <GradientEditor
+                    idPrefix="global"
+                    spec={v3.globalGradient}
+                    onChange={(globalGradient) =>
+                      updateV3({ ...v3, globalGradient: { ...globalGradient, enabled: true } })
+                    }
+                  />
+                ) : (
+                  <>
+                    <ColorRow
+                      label="起始色"
+                      value={vars.gradientStart}
+                      onChange={(gradientStart) => update({ gradientStart })}
+                    />
+                    <div className="set-row relative min-h-[40px] py-1.5 flex items-center justify-between gap-3">
+                      <div className="flex items-center gap-2.5">
+                        <span className="set-label text-sm font-medium text-ink whitespace-nowrap">中间色</span>
+                        <MotionSwitch
+                          checked={vars.gradientUseMid}
+                          label="中间色"
+                          onToggle={() => update({ gradientUseMid: !vars.gradientUseMid })}
+                        />
+                      </div>
+                      {vars.gradientUseMid && (
+                        <ColorHexControl
+                          value={vars.gradientMid}
+                          label="中间色"
+                          onChange={(gradientMid) => update({ gradientMid })}
+                        />
                       )}
                     </div>
-                    {vars.bgImageDataUrl && (
-                      <div className="flex items-center justify-end gap-1.5">
-                        <button
-                          type="button"
-                          onClick={() => imageInputRef.current?.click()}
-                          className="text-xs text-ink-2 hover:text-ink px-2 py-0.5 rounded-chip border border-line bg-[var(--well-bg)] hover:bg-[var(--hover)] cursor-pointer transition-colors duration-150 active:scale-[0.97]"
-                        >
-                          更换
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => update({ bgImageDataUrl: '', bgMode: 'solid' })}
-                          className="text-xs text-[var(--danger-text)] px-2 py-0.5 rounded-chip border border-line bg-[var(--danger-weak)] cursor-pointer transition-opacity duration-150 hover:opacity-90 active:scale-[0.97]"
-                        >
-                          清除
-                        </button>
-                      </div>
+                    <ColorRow
+                      label="结束色"
+                      value={vars.gradientEnd}
+                      onChange={(gradientEnd) => update({ gradientEnd })}
+                    />
+                    <RegistryRangeRow
+                      paramKey="gradientAngle"
+                      value={vars.gradientAngle}
+                      onChange={(gradientAngle) => update({ gradientAngle })}
+                    />
+                  </>
+                )}
+                <RegistryRangeRow
+                  paramKey="gradientOpacity"
+                  value={vars.gradientOpacity}
+                  minOverride={opacityMin}
+                  onChange={(gradientOpacity) => update({ gradientOpacity })}
+                />
+              </>
+            )}
+
+            {vars.bgMode === 'image' && (
+              <>
+                <div className="py-2.5 flex flex-col gap-2">
+                  <div
+                    onDragOver={(e) => {
+                      e.preventDefault()
+                      setDragOver(true)
+                    }}
+                    onDragLeave={() => setDragOver(false)}
+                    onDrop={handleImageDrop}
+                    onClick={() => imageInputRef.current?.click()}
+                    role="button"
+                    tabIndex={0}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter' || e.key === ' ') {
+                        e.preventDefault()
+                        imageInputRef.current?.click()
+                      }
+                    }}
+                    className={`relative h-[96px] w-full rounded-tile border border-dashed overflow-hidden cursor-pointer flex items-center justify-center transition-colors ${
+                      dragOver
+                        ? 'border-[var(--accent)] bg-[var(--accent-weak)]'
+                        : 'border-line-strong bg-[var(--well-bg)] hover:border-[var(--accent)]'
+                    }`}
+                  >
+                    {vars.bgImageDataUrl ? (
+                      <>
+                        <div
+                          className="absolute inset-0 pointer-events-none"
+                          style={{
+                            backgroundImage: `linear-gradient(rgba(0,0,0,${(vars.bgImageDim / 100).toFixed(3)}), rgba(0,0,0,${(vars.bgImageDim / 100).toFixed(3)})), url("${vars.bgImageDataUrl}")`,
+                            backgroundSize:
+                              v3.globalImage.fit === 'tile'
+                                ? 'auto'
+                                : v3.globalImage.fit === 'stretch'
+                                  ? '100% 100%'
+                                  : v3.globalImage.fit,
+                            backgroundPosition: `${v3.globalImage.posX}% ${v3.globalImage.posY}%`,
+                            backgroundRepeat: v3.globalImage.fit === 'tile' ? 'repeat' : 'no-repeat',
+                            opacity: vars.bgImageOpacity / 100,
+                            filter: vars.bgImageBlur > 0 ? `blur(${vars.bgImageBlur}px)` : 'none',
+                          }}
+                        />
+                        <div className="relative z-10 px-2.5 py-1 rounded-full bg-black/55 border border-white/15 text-xs text-white/90">
+                          {uploadingImage ? '压缩中…' : `更换图片 · ${formatBytes(imageBytes)}`}
+                        </div>
+                      </>
+                    ) : (
+                      <span className="text-sm font-medium text-ink">
+                        {uploadingImage ? '压缩中…' : '选择或拖入图片'}
+                      </span>
                     )}
                   </div>
-                  <div className="set-row relative min-h-[40px] py-1.5 flex items-center justify-between gap-3">
-                    <span className="set-label text-sm font-medium text-ink whitespace-nowrap">填充方式</span>
-                    <SegmentedControl
-                      value={vars.bgImageFit}
-                      options={IMAGE_FIT_OPTIONS}
-                      name="theme-bg-image-fit"
-                      label="填充方式"
-                      onChange={(bgImageFit) => update({ bgImageFit })}
-                    />
-                  </div>
-                  <RegistryRangeRow
-                    paramKey="bgImageOpacity"
-                    value={vars.bgImageOpacity}
-                    onChange={(bgImageOpacity) => update({ bgImageOpacity })}
+                  {vars.bgImageDataUrl && (
+                    <div className="flex items-center justify-end gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => imageInputRef.current?.click()}
+                        className="text-xs text-ink-2 hover:text-ink px-2 py-0.5 rounded-chip border border-line bg-[var(--well-bg)] hover:bg-[var(--hover)] cursor-pointer transition-colors duration-150 active:scale-[0.97]"
+                      >
+                        更换
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          commit(
+                            { ...vars, bgImageDataUrl: '', bgMode: 'solid' },
+                            { ...v3, backdropAssetId: '' },
+                            true
+                          )
+                        }
+                        className="text-xs text-[var(--danger-text)] px-2 py-0.5 rounded-chip border border-line bg-[var(--danger-weak)] cursor-pointer transition-opacity duration-150 hover:opacity-90 active:scale-[0.97]"
+                      >
+                        清除
+                      </button>
+                    </div>
+                  )}
+                </div>
+                <div className="set-row relative min-h-[40px] py-1.5 flex items-center justify-between gap-3">
+                  <span className="set-label text-sm font-medium text-ink whitespace-nowrap">填充模式</span>
+                  <SegmentedControl
+                    value={v3.globalImage.fit}
+                    options={ZONE_FIT_OPTIONS}
+                    name="theme-bg-image-fit"
+                    label="填充模式"
+                    onChange={(fit) =>
+                      commit(
+                        { ...vars, bgImageFit: fit === 'contain' ? 'contain' : 'cover' },
+                        { ...v3, globalImage: { ...v3.globalImage, fit } }
+                      )
+                    }
                   />
-                  <RegistryRangeRow
-                    paramKey="bgImageDim"
-                    value={vars.bgImageDim}
-                    onChange={(bgImageDim) => update({ bgImageDim })}
-                  />
-                  <RegistryRangeRow
-                    paramKey="bgImageBlur"
-                    value={vars.bgImageBlur}
-                    onChange={(bgImageBlur) => update({ bgImageBlur })}
-                  />
-                </>
-              )}
-            </div>
-          </SettingsDisclosure>
-        </div>
-      )}
+                </div>
+                <RangeRow
+                  id="global-img-posx"
+                  label="水平位置"
+                  value={v3.globalImage.posX}
+                  min={0}
+                  max={100}
+                  unit="%"
+                  onChange={(posX) =>
+                    updateV3({ ...v3, globalImage: { ...v3.globalImage, posX } })
+                  }
+                />
+                <RangeRow
+                  id="global-img-posy"
+                  label="垂直位置"
+                  value={v3.globalImage.posY}
+                  min={0}
+                  max={100}
+                  unit="%"
+                  onChange={(posY) =>
+                    updateV3({ ...v3, globalImage: { ...v3.globalImage, posY } })
+                  }
+                />
+                <RangeRow
+                  id="global-img-scale"
+                  label="图片缩放"
+                  value={v3.globalImage.scale}
+                  min={100}
+                  max={200}
+                  unit="%"
+                  onChange={(scale) =>
+                    updateV3({ ...v3, globalImage: { ...v3.globalImage, scale } })
+                  }
+                />
+                <RegistryRangeRow
+                  paramKey="bgImageOpacity"
+                  value={vars.bgImageOpacity}
+                  onChange={(bgImageOpacity) => update({ bgImageOpacity })}
+                />
+                <RegistryRangeRow
+                  paramKey="bgImageDim"
+                  value={vars.bgImageDim}
+                  onChange={(bgImageDim) => update({ bgImageDim })}
+                />
+                <RegistryRangeRow
+                  paramKey="bgImageBlur"
+                  value={vars.bgImageBlur}
+                  onChange={(bgImageBlur) => update({ bgImageBlur })}
+                />
+                <AutoColorRow
+                  label="单色调色罩"
+                  value={v3.globalImage.tintColor}
+                  fallbackHex={vars.accentColor}
+                  onChange={(tintColor) =>
+                    updateV3({ ...v3, globalImage: { ...v3.globalImage, tintColor } })
+                  }
+                />
+                <RangeRow
+                  id="global-img-tint-op"
+                  label="调色罩强度"
+                  value={v3.globalImage.tintOpacity}
+                  min={0}
+                  max={60}
+                  unit="%"
+                  onChange={(tintOpacity) =>
+                    updateV3({ ...v3, globalImage: { ...v3.globalImage, tintOpacity } })
+                  }
+                />
+              </>
+            )}
+          </div>
+        </SettingsDisclosure>
+
+        {/* 2. 分区覆盖 */}
+        <ThemeZonesSection
+          vars={vars}
+          v3={v3}
+          assets={assets}
+          uploading={uploadingImage}
+          onUpdateV3={updateV3}
+          onUploadZoneImage={handleZoneImageFile}
+        />
+
+        {/* 3. 表面与阴影 */}
+        <SettingsDisclosure
+          title="表面与阴影"
+          summary={`描边 ${v3.elevation.shellBorderWidth}px · 阴影 ${vars.shadowStrength}%`}
+        >
+          <div className="flex flex-col divide-y divide-line">
+            <RegistryRangeRow paramKey="blur" label="弹层默认模糊" value={vars.blur} onChange={(blur) => update({ blur })} />
+            <RegistryRangeRow paramKey="saturate" label="弹层饱和度" value={vars.saturate} onChange={(saturate) => update({ saturate })} />
+            <ColorRow label="页面底色" value={vars.pageBgColor} onChange={(pageBgColor) => update({ pageBgColor })} />
+            <ColorOpacityRow label="卡片底色" colorKey="cardColor" opacityKey="cardOpacity" colorValue={vars.cardColor} opacityValue={vars.cardOpacity} onColorChange={(cardColor) => update({ cardColor })} onOpacityChange={(cardOpacity) => update({ cardOpacity })} />
+            <ColorOpacityRow label="内凹槽底色" colorKey="wellColor" opacityKey="wellOpacity" colorValue={vars.wellColor} opacityValue={vars.wellOpacity} onColorChange={(wellColor) => update({ wellColor })} onOpacityChange={(wellOpacity) => update({ wellOpacity })} />
+            <ColorOpacityRow label="芯片底色" colorKey="chipColor" opacityKey="chipOpacity" colorValue={vars.chipColor} opacityValue={vars.chipOpacity} onColorChange={(chipColor) => update({ chipColor })} onOpacityChange={(chipOpacity) => update({ chipOpacity })} />
+            <ColorOpacityRow label="悬停底色" colorKey="hoverColor" opacityKey="hoverOpacity" colorValue={vars.hoverColor} opacityValue={vars.hoverOpacity} onColorChange={(hoverColor) => update({ hoverColor })} onOpacityChange={(hoverOpacity) => update({ hoverOpacity })} />
+            <ColorOpacityRow label="选中态底色" colorKey="selectedColor" opacityKey="selectedOpacity" colorValue={vars.selectedColor} opacityValue={vars.selectedOpacity} onColorChange={(selectedColor) => update({ selectedColor })} onOpacityChange={(selectedOpacity) => update({ selectedOpacity })} />
+            <ColorOpacityRow label="弹层菜单底色" colorKey="popBgColor" opacityKey="popBgOpacity" colorValue={vars.popBgColor} opacityValue={vars.popBgOpacity} onColorChange={(popBgColor) => update({ popBgColor })} onOpacityChange={(popBgOpacity) => update({ popBgOpacity })} />
+            <ColorRow label="边框色" value={vars.borderColor} presets={THEME_BORDER_PRESETS} onChange={(borderColor) => update({ borderColor })} />
+            <RegistryRangeRow paramKey="borderOpacity" value={vars.borderOpacity} onChange={(borderOpacity) => update({ borderOpacity })} />
+            <RegistryRangeRow paramKey="lineOpacity" value={vars.lineOpacity} onChange={(lineOpacity) => update({ lineOpacity })} />
+            <RegistryRangeRow paramKey="lineStrongOpacity" value={vars.lineStrongOpacity} onChange={(lineStrongOpacity) => update({ lineStrongOpacity })} />
+            <ColorRow label="顶部内高光色" value={vars.highlightColor} onChange={(highlightColor) => update({ highlightColor })} />
+            <RegistryRangeRow paramKey="highlightOpacity" value={vars.highlightOpacity} onChange={(highlightOpacity) => update({ highlightOpacity })} />
+            <RegistryRangeRow paramKey="shadowStrength" value={vars.shadowStrength} onChange={(shadowStrength) => update({ shadowStrength })} />
+            <ThemeElevationFields vars={vars} v3={v3} onUpdateV3={updateV3} />
+          </div>
+        </SettingsDisclosure>
+
+        {/* 4. 按钮样式与阴影 */}
+        <ThemeButtonsSection vars={vars} v3={v3} onUpdateV3={updateV3} />
+
+        {/* 5. 文字与阴影 */}
+        <ThemeTypographySection vars={vars} v3={v3} onUpdateVars={update} onUpdateV3={updateV3} />
+
+        {/* 6. 控件与滚动条 */}
+        <ThemeControlsSection vars={vars} v3={v3} onUpdateV3={updateV3} />
+
+        {/* 7. 图标与图表（含语义微色） */}
+        <ThemeIconsChartsSection vars={vars} v3={v3} onUpdateV3={updateV3} />
+
+        {/* 8. 语义、胶囊微件、动效与圆角 */}
+        <SettingsDisclosure
+          title="语义、动效与圆角"
+          summary={`${vars.accentColor.toUpperCase()} · ${vars.radiusPop}/${vars.radiusBar}px`}
+        >
+          <div className="flex flex-col divide-y divide-line">
+            <ColorRow label="主强调色" value={vars.accentColor} presets={THEME_ACCENT_PRESETS} onChange={(accentColor) => update({ accentColor })} />
+            <ColorRow label="成功色" value={vars.successColor} presets={SUCCESS_PRESETS} onChange={(successColor) => update({ successColor })} />
+            <ColorRow label="警示色" value={vars.warningColor} presets={WARNING_PRESETS} onChange={(warningColor) => update({ warningColor })} />
+            <ColorRow label="危险色" value={vars.dangerColor} presets={DANGER_PRESETS} onChange={(dangerColor) => update({ dangerColor })} />
+            <ColorRow label="音量条填充" value={vars.volumeFillColor} presets={THEME_ACCENT_PRESETS} onChange={(volumeFillColor) => update({ volumeFillColor })} />
+            <AutoColorRow label="语义天色" value={v3.semantic.tintSky} fallbackHex={DEFAULT_TINT_SEMANTIC_HEX.tintSky} onChange={(tintSky) => updateV3({ ...v3, semantic: { ...v3.semantic, tintSky } })} />
+            <AutoColorRow label="语义青色" value={v3.semantic.tintTeal} fallbackHex={DEFAULT_TINT_SEMANTIC_HEX.tintTeal} onChange={(tintTeal) => updateV3({ ...v3, semantic: { ...v3.semantic, tintTeal } })} />
+            <AutoColorRow label="语义紫色" value={v3.semantic.tintViolet} fallbackHex={DEFAULT_TINT_SEMANTIC_HEX.tintViolet} onChange={(tintViolet) => updateV3({ ...v3, semantic: { ...v3.semantic, tintViolet } })} />
+            <AutoColorRow label="语义青蓝" value={v3.semantic.tintCyan} fallbackHex={DEFAULT_TINT_SEMANTIC_HEX.tintCyan} onChange={(tintCyan) => updateV3({ ...v3, semantic: { ...v3.semantic, tintCyan } })} />
+            <RegistryRangeRow paramKey="radiusPop" value={vars.radiusPop} onChange={(radiusPop) => update({ radiusPop })} />
+            <RegistryRangeRow paramKey="radiusBar" value={vars.radiusBar} onChange={(radiusBar) => update({ radiusBar })} />
+            <RegistryRangeRow paramKey="radiusCard" value={vars.radiusCard} onChange={(radiusCard) => update({ radiusCard })} />
+            <RegistryRangeRow paramKey="radiusTile" value={vars.radiusTile} onChange={(radiusTile) => update({ radiusTile })} />
+            <RegistryRangeRow paramKey="radiusChip" value={vars.radiusChip} onChange={(radiusChip) => update({ radiusChip })} />
+            <ColorOpacityRow label="胶囊轨道" colorKey="capsuleTrackColor" opacityKey="capsuleTrackOpacity" colorValue={vars.capsuleTrackColor} opacityValue={vars.capsuleTrackOpacity} onColorChange={(capsuleTrackColor) => update({ capsuleTrackColor })} onOpacityChange={(capsuleTrackOpacity) => update({ capsuleTrackOpacity })} />
+            <ColorOpacityRow label="胶囊微芯片" colorKey="capsuleChipColor" opacityKey="capsuleChipOpacity" colorValue={vars.capsuleChipColor} opacityValue={vars.capsuleChipOpacity} onColorChange={(capsuleChipColor) => update({ capsuleChipColor })} onOpacityChange={(capsuleChipOpacity) => update({ capsuleChipOpacity })} />
+            <ColorOpacityRow label="胶囊分隔线" colorKey="capsuleDividerColor" opacityKey="capsuleDividerOpacity" colorValue={vars.capsuleDividerColor} opacityValue={vars.capsuleDividerOpacity} onColorChange={(capsuleDividerColor) => update({ capsuleDividerColor })} onOpacityChange={(capsuleDividerOpacity) => update({ capsuleDividerOpacity })} />
+            <ColorOpacityRow label="底缘拉条" colorKey="capsuleGripColor" opacityKey="capsuleGripOpacity" colorValue={vars.capsuleGripColor} opacityValue={vars.capsuleGripOpacity} onColorChange={(capsuleGripColor) => update({ capsuleGripColor })} onOpacityChange={(capsuleGripOpacity) => update({ capsuleGripOpacity })} />
+            <ColorOpacityRow label="扫光微辉" colorKey="capsuleSheenColor" opacityKey="capsuleSheenOpacity" colorValue={vars.capsuleSheenColor} opacityValue={vars.capsuleSheenOpacity} onColorChange={(capsuleSheenColor) => update({ capsuleSheenColor })} onOpacityChange={(capsuleSheenOpacity) => update({ capsuleSheenOpacity })} />
+            <ColorOpacityRow label="投放舱底色" colorKey="capsuleDropColor" opacityKey="capsuleDropOpacity" colorValue={vars.capsuleDropColor} opacityValue={vars.capsuleDropOpacity} onColorChange={(capsuleDropColor) => update({ capsuleDropColor })} onOpacityChange={(capsuleDropOpacity) => update({ capsuleDropOpacity })} />
+            <ColorOpacityRow label="投放舱边框" colorKey="capsuleDropBorderColor" opacityKey="capsuleDropBorderOpacity" colorValue={vars.capsuleDropBorderColor} opacityValue={vars.capsuleDropBorderOpacity} onColorChange={(capsuleDropBorderColor) => update({ capsuleDropBorderColor })} onOpacityChange={(capsuleDropBorderOpacity) => update({ capsuleDropBorderOpacity })} />
+            <RegistryRangeRow paramKey="durFastMs" value={vars.durFastMs} onChange={(durFastMs) => update({ durFastMs })} />
+            <RegistryRangeRow paramKey="durMs" value={vars.durMs} onChange={(durMs) => update({ durMs })} />
+            <RegistryRangeRow paramKey="segDurMs" value={vars.segDurMs} onChange={(segDurMs) => update({ segDurMs })} />
+            <RegistryRangeRow paramKey="panelEnterDurMs" value={vars.panelEnterDurMs} onChange={(panelEnterDurMs) => update({ panelEnterDurMs })} />
+            <RegistryRangeRow paramKey="btnPressScale" value={vars.btnPressScale} onChange={(btnPressScale) => update({ btnPressScale })} />
+          </div>
+        </SettingsDisclosure>
+      </div>
     </div>
   )
 }

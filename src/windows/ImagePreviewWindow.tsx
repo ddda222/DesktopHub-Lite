@@ -8,7 +8,7 @@ import { getCurrentWindow } from '@tauri-apps/api/window'
 import Icon from '@/components/Icon'
 import { LiquidAmbientBackdrop, LiquidSurface } from '@/components/liquid-glass'
 import { invokeHost, onUiState, readUiState } from '@/lib/desktop/desktop'
-import { initThemeCustomVarsSync } from '@/lib/themeCustomVars'
+import { initThemeCustomVarsSync, syncThemeCustomVarsForTheme } from '@/lib/themeCustomVars'
 import { normalizeThemeMode } from '@/lib/themes'
 import './windows.css'
 
@@ -44,7 +44,9 @@ export function ImagePreviewWindow() {
   const applyZoomRef = useRef<(next: number) => void>(() => {})
 
   const syncTheme = useCallback((theme?: string | null) => {
-    document.documentElement.dataset.theme = normalizeThemeMode(theme)
+    const nextTheme = normalizeThemeMode(theme)
+    document.documentElement.dataset.theme = nextTheme
+    syncThemeCustomVarsForTheme(nextTheme)
   }, [])
 
   const syncReducedMotion = useCallback((reduced?: boolean) => {

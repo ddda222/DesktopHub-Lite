@@ -2,11 +2,53 @@
  * 主题外观全量自定义参数（单一权威元数据注册表 + 跨窗口实时同步 + 自说明 JSON 导出/导入）。
  *
  * 设计要点：
- * 1. THEME_PARAM_REGISTRY 是全部 69 个参数的唯一事实源，统一驱动默认值、范围归一化、UI 控件元数据与导出 JSON 标注。
- * 2. 100% 向后兼容旧版 35 个字段名与 localStorage 存储键（背景图独立存 key 防止拖动滑块卡顿）。
- * 3. 导出格式升级为 schemaVersion: 2 自说明 JSON：groups 按 8 大分组标注每个参数的中文名、当前值、真实写入的 CSS 变量列表与落点说明，并保留顶层平铺 params。
+ * 1. THEME_PARAM_REGISTRY 是全部 69 个基础参数的唯一事实源，统一驱动默认值、范围归一化、UI 控件元数据与导出 JSON 标注。
+ * 2. 100% 向后兼容旧版 v1 / v2 字段名与存储键，并扩展至 schemaVersion: 3（分区背景、按钮四态阴影、文字阴影、立体层次、控件、图标、图表、透底保护）。
+ * 3. 图片资产经 themeAssets.ts 统一校验魔数与 SHA-256 去重：导出 JSON 的 assets 表仅存一份 base64，彻底消除体积翻倍与静默丢图。
  */
 import { emitHost, listenHost } from '@/lib/desktop/desktop'
+import {
+  MAX_THEME_JSON_CHARS,
+  getCachedThemeAssetSync,
+  hydrateThemeAssets,
+  isValidThemeAssetId,
+  parseImageDataUrl,
+  putCachedThemeAssetSync,
+  saveThemeAssetFromDataUrl,
+  saveThemeAssetFromExportEntry,
+  toThemeAssetExportEntry,
+  type ThemeAssetExportEntry,
+} from '@/lib/themeAssets'
+import {
+  DEFAULT_EXPENSE_CHART_COLORS,
+  DEFAULT_GRAPHITE_CHART_RAMP,
+  DEFAULT_THEME_CUSTOM_V3,
+  DEFAULT_TINT_SEMANTIC_HEX,
+  THEME_BUTTON_KINDS,
+  THEME_BUTTON_STATES,
+  THEME_CATEGORY_IDS,
+  THEME_ZONE_IDS,
+  V3_CUSTOM_CSS_KEYS,
+  V3_CUSTOM_DATASET_KEYS,
+  buildAccentChartRamp,
+  buildAdvancedGradientCss,
+  buildButtonShadowCss,
+  buildMultiLayerShadowCss,
+  buildTextShadowSet,
+  collectReferencedAssetIds,
+  createDefaultThemeCustomV3,
+  normalizeThemeCustomV3,
+  resolveFontMonoStack,
+  resolveFontSansStack,
+  resolveImageFitCss,
+  type ThemeButtonKind,
+  type ThemeButtonState,
+  type ThemeCustomV3,
+  type ThemeZoneId,
+} from '@/lib/themeCustomV3'
+
+export * from '@/lib/themeCustomV3'
+export type { ThemeAssetExportEntry } from '@/lib/themeAssets'
 
 export type ThemeBgMode = 'solid' | 'gradient' | 'image'
 export type ThemeBgImageFit = 'cover' | 'contain'
@@ -214,14 +256,22 @@ export interface ThemeExportGroup {
   items: Record<string, ThemeExportItem>
 }
 
-export interface ThemeExportDocumentV2 {
-  schemaVersion: 2
+export interface ThemeExportDocumentV3 {
+  schemaVersion: 3
   app: 'DesktopHub-Lite'
   exportedAt: string
   baseTheme: string
+  origin: string
+  baseTemplate: 'graphite' | 'acrylic'
+  tone: 'dark' | 'light'
+  presetName?: string
   groups: Record<ThemeParamGroupId, ThemeExportGroup>
   params: ThemeCustomVars
+  v3: ThemeCustomV3
+  assets: Record<string, ThemeAssetExportEntry>
 }
+
+export type ThemeExportDocumentV2 = ThemeExportDocumentV3
 
 export const THEME_PARAM_GROUPS: readonly ThemeParamGroupMeta[] = [
   { id: 'surface', label: '表面与材质' },
@@ -1057,24 +1107,49 @@ export const THEME_PARAM_REGISTRY: { [K in keyof ThemeCustomVars]: ThemeParamMet
 }
 
 export const THEME_CUSTOM_VARS_STORAGE_KEY = 'dh-theme-custom-vars-v1'
+export const THEME_CUSTOM_V3_STORAGE_KEY = 'dh-theme-custom-v3-v1'
 export const THEME_CUSTOM_BG_IMAGE_STORAGE_KEY = 'dh-theme-custom-bg-image-v1'
+export const THEME_CUSTOM_PRESETS_STORAGE_KEY = 'desktophub-lite-theme-custom-presets-v1'
+export const THEME_CUSTOM_PRESET_BG_PREFIX = 'desktophub-lite-theme-custom-preset-bg-v1:'
+export const THEME_CUSTOM_MIGRATED_STORAGE_KEY = 'desktophub-lite-theme-custom-migrated-v1'
 export const THEME_CUSTOM_SYNC_DEBOUNCE_MS = 120
 const THEME_CUSTOM_VARS_EVENT = 'theme-custom-vars-changed'
 const WINDOW_SYNC_SENDER_ID = `theme-sync-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`
 
+export type ThemeCustomPresetSource = 'imported' | 'saved' | 'migrated'
+
+export interface ThemeCustomPreset {
+  id: string
+  name: string
+  vars: ThemeCustomVars
+  v3?: ThemeCustomV3
+  updatedAt: number
+  source: ThemeCustomPresetSource
+}
+
+export interface ThemeCustomPresetStore {
+  activePresetId: string | null
+  presets: ThemeCustomPreset[]
+}
+
 interface ThemeCustomSyncPayload {
   senderId: string
   vars: ThemeCustomVars
+  v3?: ThemeCustomV3
   bgImageInStorage: boolean
 }
 
 let lastPersistedBgImage: string | null = null
 let lastAppliedBgImageDataUrl: string | null = null
 let lastAppliedRoot: HTMLElement | null = null
+let lastActiveVars: ThemeCustomVars | null = null
+let lastActiveV3: ThemeCustomV3 | null = null
 let pendingPersistVars: ThemeCustomVars | null = null
+let pendingPersistV3: ThemeCustomV3 | null = null
 let pendingPersistTimer: ReturnType<typeof setTimeout> | null = null
 let pendingStorageWarningHandler: ((warning: string) => void) | undefined
 let pageHideBound = false
+let hydratingKey = ''
 
 function readStoredBgImage(): string {
   if (typeof window === 'undefined') return ''
@@ -1092,6 +1167,7 @@ function clearPendingPersistTimer(): void {
     pendingPersistTimer = null
   }
   pendingPersistVars = null
+  pendingPersistV3 = null
   pendingStorageWarningHandler = undefined
 }
 
@@ -1321,9 +1397,9 @@ export const THEME_BASE_TEMPLATES: Record<
 
 export const THEME_BG_PRESETS = [
   { label: '极简石墨', color: '#19191d' },
-  { label: '冷灰蓝', color: '#222c3c' },
-  { label: '午夜青', color: '#132229' },
-  { label: '深海紫', color: '#211c2e' },
+  { label: '烟灰岩', color: '#242528' },
+  { label: '苔藓深绿', color: '#1c2420' },
+  { label: '梅烟紫', color: '#251e26' },
   { label: '暖炭灰', color: '#23201e' },
 ] as const
 
@@ -1345,25 +1421,25 @@ export const THEME_GRADIENT_PRESETS: readonly ThemeGradientPreset[] = [
     mid: '#19191d',
     end: '#111115',
     angle: 145,
-    opacity: 94,
+    opacity: 96,
   },
   {
-    id: 'aurora-teal',
-    label: '极光蓝青',
-    start: '#0f3d56',
-    mid: '#115e59',
-    end: '#0b192c',
+    id: 'moss-ink',
+    label: '青苔墨林',
+    start: '#24332b',
+    mid: '#1c2421',
+    end: '#121514',
     angle: 135,
-    opacity: 52,
+    opacity: 96,
   },
   {
     id: 'graphite-dusk',
-    label: '石墨暮紫',
-    start: '#2b1e3f',
-    mid: '#1f1c2e',
-    end: '#141418',
+    label: '乌梅暮影',
+    start: '#33222f',
+    mid: '#231b24',
+    end: '#141216',
     angle: 145,
-    opacity: 68,
+    opacity: 96,
   },
   {
     id: 'warm-amber',
@@ -1372,7 +1448,7 @@ export const THEME_GRADIENT_PRESETS: readonly ThemeGradientPreset[] = [
     mid: '#261d19',
     end: '#181615',
     angle: 135,
-    opacity: 66,
+    opacity: 96,
   },
   {
     id: 'emerald-pine',
@@ -1381,22 +1457,22 @@ export const THEME_GRADIENT_PRESETS: readonly ThemeGradientPreset[] = [
     mid: '#142e2a',
     end: '#0d1717',
     angle: 140,
-    opacity: 58,
+    opacity: 96,
   },
   {
     id: 'crimson-twilight',
-    label: '暮光绯红',
-    start: '#3f1828',
-    mid: '#28192a',
-    end: '#15131c',
+    label: '陶土暮红',
+    start: '#3f1e24',
+    mid: '#281a1d',
+    end: '#151213',
     angle: 145,
-    opacity: 64,
+    opacity: 96,
   },
 ] as const
 
 export const THEME_ACCENT_PRESETS = [
   { label: '磨砂银', color: '#d4d4d8' },
-  { label: '天蓝', color: '#38bdf8' },
+  { label: '暖沙金', color: '#d6b47c' },
   { label: '翠绿', color: '#34d399' },
   { label: '淡紫', color: '#a78bfa' },
   { label: '琥珀', color: '#fbbf24' },
@@ -1405,17 +1481,17 @@ export const THEME_ACCENT_PRESETS = [
 
 export const THEME_TEXT_PRESETS = [
   { label: '石墨白', primary: '#ededf0', secondary: '#a1a1aa', tertiary: '#71717a' },
-  { label: '冷白', primary: '#f1f5f9', secondary: '#cbd5e1', tertiary: '#94a3b8' },
+  { label: '象牙白', primary: '#f2f1ed', secondary: '#b9b6ad', tertiary: '#827f77' },
   { label: '暖米白', primary: '#f5f0e8', secondary: '#d6cdc0', tertiary: '#a89f91' },
-  { label: '冰蓝白', primary: '#e0f2fe', secondary: '#bae6fd', tertiary: '#7dd3fc' },
+  { label: '青瓷灰', primary: '#e6ece9', secondary: '#aebab4', tertiary: '#76837d' },
 ] as const
 
 export const THEME_BORDER_PRESETS = [
   { label: '纯白', color: '#ffffff' },
-  { label: '冰蓝白', color: '#bacee8' },
-  { label: '冷银灰', color: '#cbd5e1' },
-  { label: '天蓝光', color: '#7dd3fc' },
+  { label: '烟银灰', color: '#c8cbd0' },
+  { label: '苔灰', color: '#b7c2bc' },
   { label: '暖金白', color: '#fde68a' },
+  { label: '陶雾灰', color: '#cfc3be' },
 ] as const
 
 function clamp(n: number, min: number, max: number, fallback: number): number {
@@ -1538,6 +1614,17 @@ export function buildGradientCss(
   return `linear-gradient(${vars.gradientAngle}deg, ${rgba(vars.gradientStart, a)} 0%, ${rgba(vars.gradientEnd, a)} 100%)`
 }
 
+export function loadThemeCustomV3(): ThemeCustomV3 {
+  if (typeof window === 'undefined') return createDefaultThemeCustomV3()
+  try {
+    const raw = window.localStorage.getItem(THEME_CUSTOM_V3_STORAGE_KEY)
+    if (!raw) return createDefaultThemeCustomV3()
+    return normalizeThemeCustomV3(JSON.parse(raw))
+  } catch {
+    return createDefaultThemeCustomV3()
+  }
+}
+
 export function loadThemeCustomVars(): ThemeCustomVars {
   if (typeof window === 'undefined') return DEFAULT_THEME_CUSTOM_VARS
   try {
@@ -1549,6 +1636,11 @@ export function loadThemeCustomVars(): ThemeCustomVars {
       lastPersistedBgImage = storedBgImage
       if (storedBgImage) {
         return { ...normalized, bgImageDataUrl: storedBgImage }
+      }
+      const v3 = loadThemeCustomV3()
+      if (v3.backdropAssetId) {
+        const cached = getCachedThemeAssetSync(v3.backdropAssetId)
+        if (cached) return { ...normalized, bgImageDataUrl: cached.dataUrl }
       }
       return normalized
     }
@@ -1716,28 +1808,113 @@ export const CUSTOM_CSS_KEYS = [
   '--seg-dur',
   '--panel-enter-dur',
   '--btn-press-transform',
+  /* Schema v3 全量扩展 CSS 变量 */
+  ...V3_CUSTOM_CSS_KEYS,
 ] as const
 
-export function applyThemeCustomVars(vars: ThemeCustomVars): void {
+function resolveZoneColor(val: string, fallback: string): string {
+  return val && val !== 'auto' ? val : fallback
+}
+
+function resolveButtonBg(
+  kind: ThemeButtonKind,
+  state: ThemeButtonState,
+  vars: ThemeCustomVars,
+  accentHover: string,
+  accentText: string,
+  cardColor: string
+): { bg: string; fg: string; bd: string } {
+  const accent = vars.accentColor
+  const danger = vars.dangerColor
+  const chip = vars.chipColor
+  const hover = vars.hoverColor
+  const text = vars.textPrimary
+  const line = rgba(vars.borderColor, vars.lineOpacity / 100)
+  const lineStrong = rgba(vars.borderColor, vars.lineStrongOpacity / 100)
+  if (kind === 'primary') {
+    if (state === 'hover') return { bg: accentHover, fg: accentText, bd: 'transparent' }
+    if (state === 'active') return { bg: shiftRgb(accent, -18), fg: accentText, bd: 'transparent' }
+    if (state === 'disabled') return { bg: rgba(chip, 0.45), fg: vars.textTertiary, bd: line }
+    return { bg: accent, fg: accentText, bd: 'transparent' }
+  }
+  if (kind === 'secondary') {
+    if (state === 'hover') return { bg: rgba(hover, Math.min(1, vars.hoverOpacity / 100)), fg: text, bd: lineStrong }
+    if (state === 'active') return { bg: rgba(vars.selectedColor, Math.min(1, vars.selectedOpacity / 100)), fg: text, bd: lineStrong }
+    if (state === 'disabled') return { bg: rgba(chip, 0.35), fg: vars.textTertiary, bd: line }
+    return { bg: rgba(chip, Math.min(1, vars.chipOpacity / 100)), fg: text, bd: line }
+  }
+  if (kind === 'ghost') {
+    if (state === 'hover') return { bg: rgba(hover, 0.72), fg: text, bd: 'transparent' }
+    if (state === 'active') return { bg: rgba(vars.selectedColor, 0.8), fg: text, bd: 'transparent' }
+    if (state === 'disabled') return { bg: 'transparent', fg: vars.textTertiary, bd: 'transparent' }
+    return { bg: 'transparent', fg: vars.textSecondary, bd: 'transparent' }
+  }
+  // danger
+  if (state === 'hover') return { bg: rgba(danger, 0.2), fg: shiftRgb(danger, 40), bd: rgba(danger, 0.45) }
+  if (state === 'active') return { bg: rgba(danger, 0.28), fg: '#fef2f2', bd: rgba(danger, 0.55) }
+  if (state === 'disabled') return { bg: rgba(cardColor, 0.3), fg: vars.textTertiary, bd: line }
+  return { bg: rgba(danger, 0.12), fg: shiftRgb(danger, 36), bd: rgba(danger, 0.34) }
+}
+
+function resolveAssetDataUrl(assetId: string, fallbackDataUrl: string): string {
+  if (assetId && isValidThemeAssetId(assetId)) {
+    const cached = getCachedThemeAssetSync(assetId)
+    if (cached?.dataUrl) return cached.dataUrl
+  }
+  return fallbackDataUrl
+}
+
+function capitalizeZone(id: ThemeZoneId): string {
+  return id.charAt(0).toUpperCase() + id.slice(1)
+}
+
+function clearAllCustomState(root: HTMLElement): void {
+  delete root.dataset.themeCustom
+  delete root.dataset.themeCustomBg
+  for (const dsKey of V3_CUSTOM_DATASET_KEYS) {
+    delete root.dataset[dsKey]
+  }
+  lastAppliedBgImageDataUrl = null
+  lastAppliedRoot = root
+  for (const key of CUSTOM_CSS_KEYS) {
+    root.style.removeProperty(key)
+  }
+}
+
+export function applyThemeCustomVars(vars: ThemeCustomVars, v3Override?: ThemeCustomV3): void {
   if (typeof document === 'undefined') return
   const root = document.documentElement
-  if (!vars.enabled) {
-    delete root.dataset.themeCustom
-    delete root.dataset.themeCustomBg
-    lastAppliedBgImageDataUrl = null
-    lastAppliedRoot = root
-    for (const key of CUSTOM_CSS_KEYS) {
-      root.style.removeProperty(key)
-    }
+  const domTheme = root.dataset.theme
+  // 与内置主题严格互斥：只要当前文档主题已声明且不是 custom，一律剥离全部自定义覆盖变量与标记。
+  const blockedByBuiltInTheme = typeof domTheme === 'string' && domTheme.length > 0 && domTheme !== 'custom'
+  if (blockedByBuiltInTheme || !vars.enabled) {
+    clearAllCustomState(root)
     return
   }
 
-  const effectiveMode: ThemeBgMode =
-    vars.bgMode === 'image' && !vars.bgImageDataUrl ? 'solid' : vars.bgMode
+  const v3 = v3Override ? normalizeThemeCustomV3(v3Override) : lastActiveV3 ?? loadThemeCustomV3()
+  lastActiveVars = vars
+  lastActiveV3 = v3
 
-  const blurCss = vars.blur > 0 ? `blur(${vars.blur}px) saturate(${vars.saturate}%)` : 'none'
+  // 透底保护：关闭「允许透底」时将外壳不透明度下限钳在 opacityFloor（默认 96%）
+  const applyOpacityFloor = (rawPct: number): number => {
+    if (v3.glass.allowSeeThrough) return Math.max(6, Math.min(100, rawPct))
+    return Math.max(v3.glass.opacityFloor, Math.min(100, rawPct))
+  }
+
+  const globalImageUrl = resolveAssetDataUrl(v3.backdropAssetId, vars.bgImageDataUrl)
+  const effectiveMode: ThemeBgMode =
+    vars.bgMode === 'image' && !globalImageUrl ? 'solid' : vars.bgMode
+
+  // 外壳 backdrop-filter 对透明桌面完全无效，强制 none 省 GPU；仅页内弹层保留 innerBlur
+  const resolvedInnerBlurPx =
+    v3.glass.innerBlur === 'auto' ? Math.min(24, vars.blur) : v3.glass.innerBlur
+  const innerBlurCss =
+    resolvedInnerBlurPx > 0
+      ? `blur(${resolvedInnerBlurPx}px) saturate(${vars.saturate}%)`
+      : 'none'
   const borderAlpha = vars.borderOpacity / 100
-  const collapsedBorderAlpha = Math.min(0.22, borderAlpha * 0.45)
+  const collapsedBorderAlpha = Math.min(0.28, borderAlpha * 0.55)
   const lineAlpha = vars.lineOpacity / 100
   const lineStrongAlpha = vars.lineStrongOpacity / 100
   const highlightAlpha = vars.highlightOpacity / 100
@@ -1745,73 +1922,98 @@ export function applyThemeCustomVars(vars: ThemeCustomVars): void {
 
   root.dataset.themeCustom = '1'
   root.dataset.themeCustomBg = effectiveMode
+  root.dataset.customTone = v3.tone
 
-  /* ---------- 1. 壳体背景层与材质 ---------- */
+  /* ---------- 1. 壳体背景层与材质（含 P0 透底保护与 S8 图片模式不透明度修复） ---------- */
+  let globalShellBgCss = rgba(vars.bgColor, applyOpacityFloor(vars.bgOpacity) / 100)
+  let globalShellGradCss = 'none'
+  let globalPopBgCss = rgba(vars.bgColor, applyOpacityFloor(Math.max(vars.popBgOpacity, vars.bgOpacity)) / 100)
+  let globalPopGradCss = 'none'
+
   if (effectiveMode === 'gradient') {
-    const gAlpha = vars.gradientOpacity / 100
-    const popAlpha = Math.min(0.98, Math.max(0.68, gAlpha + 0.18))
-    const shellBg = rgba(vars.gradientStart, gAlpha)
-    const shellGrad = buildGradientCss(vars, gAlpha)
-    const popBg = rgba(vars.gradientEnd, popAlpha)
-    const popGrad = buildGradientCss(vars, popAlpha)
-    root.style.setProperty('--custom-shell-bg', shellBg)
-    root.style.setProperty('--custom-shell-grad', shellGrad)
-    root.style.setProperty('--custom-shell-pop-bg', popBg)
-    root.style.setProperty('--custom-shell-pop-grad', popGrad)
-    root.style.setProperty('--bar-bg', shellBg)
-    root.style.setProperty('--surface', shellBg)
-    root.style.setProperty('--surface-glass', shellGrad)
-    root.style.setProperty('--glass-outer-bg', shellBg)
-    root.style.setProperty('--glass-ear-bridge-bg', shellBg)
+    const gAlpha = applyOpacityFloor(vars.gradientOpacity) / 100
+    const popAlpha = v3.glass.allowSeeThrough
+      ? Math.min(0.98, Math.max(0.68, gAlpha + 0.18))
+      : Math.max(Math.min(1, v3.glass.opacityFloor / 100 + 0.02), gAlpha)
+    globalShellBgCss = rgba(vars.gradientStart, gAlpha)
+    globalShellGradCss = v3.globalGradient.enabled
+      ? buildAdvancedGradientCss(v3.globalGradient, v3.glass.allowSeeThrough ? undefined : gAlpha)
+      : buildGradientCss(vars, gAlpha)
+    globalPopBgCss = rgba(vars.gradientEnd, popAlpha)
+    globalPopGradCss = v3.globalGradient.enabled
+      ? buildAdvancedGradientCss(v3.globalGradient, v3.glass.allowSeeThrough ? undefined : popAlpha)
+      : buildGradientCss(vars, popAlpha)
+    root.style.setProperty('--custom-shell-bg', globalShellBgCss)
+    root.style.setProperty('--custom-shell-grad', globalShellGradCss)
+    root.style.setProperty('--custom-shell-pop-bg', globalPopBgCss)
+    root.style.setProperty('--custom-shell-pop-grad', globalPopGradCss)
+    root.style.setProperty('--bar-bg', globalShellBgCss)
+    root.style.setProperty('--surface', globalShellBgCss)
+    root.style.setProperty('--surface-glass', globalShellGradCss)
+    root.style.setProperty('--glass-outer-bg', globalShellBgCss)
+    root.style.setProperty('--glass-ear-bridge-bg', globalShellBgCss)
   } else if (effectiveMode === 'image') {
     const imgOpacity = vars.bgImageOpacity / 100
     const imgDim = vars.bgImageDim / 100
-    const baseAlpha = Math.max(0.18, Math.min(0.86, 0.26 + imgDim * 0.45))
-    const shellBg = rgba(vars.bgColor, Math.min(0.94, baseAlpha + 0.24))
-    const imgBase = rgba(vars.bgColor, baseAlpha)
-    root.style.setProperty('--custom-shell-bg', shellBg)
+    // 修复 S8：图片模式下外壳基础底色真实响应 bgOpacity 与透底保护
+    const shellAlpha = applyOpacityFloor(vars.bgOpacity) / 100
+    const popAlpha = v3.glass.allowSeeThrough
+      ? Math.min(0.98, Math.max(0.72, shellAlpha))
+      : Math.max(v3.glass.opacityFloor / 100, shellAlpha)
+    globalShellBgCss = rgba(vars.bgColor, shellAlpha)
+    globalPopBgCss = rgba(vars.bgColor, popAlpha)
+    globalShellGradCss = 'none'
+    globalPopGradCss = 'none'
+    root.style.setProperty('--custom-shell-bg', globalShellBgCss)
     root.style.setProperty('--custom-shell-grad', 'none')
-    root.style.setProperty('--custom-shell-pop-bg', rgba(vars.bgColor, 0.78))
+    root.style.setProperty('--custom-shell-pop-bg', globalPopBgCss)
     root.style.setProperty('--custom-shell-pop-grad', 'none')
-    root.style.setProperty('--bar-bg', shellBg)
-    root.style.setProperty('--surface', imgBase)
-    root.style.setProperty('--surface-glass', shellBg)
-    root.style.setProperty('--glass-outer-bg', shellBg)
-    root.style.setProperty('--glass-ear-bridge-bg', shellBg)
-    if (lastAppliedRoot !== root || lastAppliedBgImageDataUrl !== vars.bgImageDataUrl) {
-      root.style.setProperty('--custom-bg-image-url', `url("${vars.bgImageDataUrl}")`)
-      lastAppliedBgImageDataUrl = vars.bgImageDataUrl
+    root.style.setProperty('--bar-bg', globalShellBgCss)
+    root.style.setProperty('--surface', globalShellBgCss)
+    root.style.setProperty('--surface-glass', globalShellBgCss)
+    root.style.setProperty('--glass-outer-bg', globalShellBgCss)
+    root.style.setProperty('--glass-ear-bridge-bg', globalShellBgCss)
+    if (lastAppliedRoot !== root || lastAppliedBgImageDataUrl !== globalImageUrl) {
+      root.style.setProperty('--custom-bg-image-url', `url("${globalImageUrl}")`)
+      lastAppliedBgImageDataUrl = globalImageUrl
       lastAppliedRoot = root
     }
-    root.style.setProperty('--custom-bg-image-fit', vars.bgImageFit)
+    const giFit = resolveImageFitCss(v3.globalImage.fit || vars.bgImageFit)
+    const giBlur = vars.bgImageBlur
+    const giScale = (v3.globalImage.scale / 100) * (giBlur > 0 ? 1 + Math.min(0.16, giBlur * 0.008) : 1)
+    const giTint =
+      v3.globalImage.tintOpacity > 0
+        ? rgba(resolveZoneColor(v3.globalImage.tintColor, vars.accentColor), v3.globalImage.tintOpacity / 100)
+        : 'transparent'
+    root.style.setProperty('--custom-bg-image-fit', giFit.size)
+    root.style.setProperty('--custom-bg-image-repeat', giFit.repeat)
+    root.style.setProperty('--custom-bg-image-pos', `${v3.globalImage.posX}% ${v3.globalImage.posY}%`)
     root.style.setProperty('--custom-bg-image-opacity', imgOpacity.toFixed(3))
     root.style.setProperty('--custom-bg-image-dim', imgDim.toFixed(3))
-    root.style.setProperty(
-      '--custom-bg-image-filter',
-      vars.bgImageBlur > 0 ? `blur(${vars.bgImageBlur}px)` : 'none'
-    )
-    root.style.setProperty(
-      '--custom-bg-image-scale',
-      vars.bgImageBlur > 0 ? `scale(${(1 + Math.min(0.16, vars.bgImageBlur * 0.008)).toFixed(3)})` : 'none'
-    )
-    root.style.setProperty('--custom-bg-image-base', imgBase)
+    root.style.setProperty('--custom-bg-image-filter', giBlur > 0 ? `blur(${giBlur}px)` : 'none')
+    root.style.setProperty('--custom-bg-image-scale', giScale > 1.001 ? `scale(${giScale.toFixed(3)})` : 'none')
+    root.style.setProperty('--custom-bg-image-tint', giTint)
+    root.style.setProperty('--custom-bg-image-base', globalShellBgCss)
   } else {
-    const alpha = vars.bgOpacity / 100
+    const alpha = applyOpacityFloor(vars.bgOpacity) / 100
     const alphaTop = Math.min(1, alpha + 0.03)
-    const alphaBottom = Math.max(0.06, alpha - 0.03)
-    const popAlpha = Math.min(0.98, Math.max(0.58, alpha + 0.24))
-    const shellBg = rgba(vars.bgColor, alpha)
-    const solidGrad = `linear-gradient(145deg, ${shiftRgb(vars.bgColor, 6, alphaTop)} 0%, ${shiftRgb(vars.bgColor, -5, alphaBottom)} 100%)`
-    const popGrad = `linear-gradient(145deg, ${shiftRgb(vars.bgColor, 5, popAlpha)} 0%, ${shiftRgb(vars.bgColor, -5, Math.max(0.52, popAlpha - 0.05))} 100%)`
-    root.style.setProperty('--custom-shell-bg', shellBg)
-    root.style.setProperty('--custom-shell-grad', solidGrad)
-    root.style.setProperty('--custom-shell-pop-bg', rgba(vars.bgColor, popAlpha))
-    root.style.setProperty('--custom-shell-pop-grad', popGrad)
-    root.style.setProperty('--bar-bg', shellBg)
-    root.style.setProperty('--surface', shellBg)
-    root.style.setProperty('--surface-glass', solidGrad)
-    root.style.setProperty('--glass-outer-bg', shellBg)
-    root.style.setProperty('--glass-ear-bridge-bg', shellBg)
+    const alphaBottom = v3.glass.allowSeeThrough ? Math.max(0.06, alpha - 0.03) : Math.max(v3.glass.opacityFloor / 100, alpha - 0.02)
+    const popAlpha = v3.glass.allowSeeThrough
+      ? Math.min(0.98, Math.max(0.58, alpha + 0.24))
+      : Math.max(Math.min(1, v3.glass.opacityFloor / 100 + 0.02), alpha)
+    globalShellBgCss = rgba(vars.bgColor, alpha)
+    globalShellGradCss = `linear-gradient(145deg, ${shiftRgb(vars.bgColor, 6, alphaTop)} 0%, ${shiftRgb(vars.bgColor, -5, alphaBottom)} 100%)`
+    globalPopBgCss = rgba(vars.bgColor, popAlpha)
+    globalPopGradCss = `linear-gradient(145deg, ${shiftRgb(vars.bgColor, 5, popAlpha)} 0%, ${shiftRgb(vars.bgColor, -5, Math.max(0.52, popAlpha - 0.04))} 100%)`
+    root.style.setProperty('--custom-shell-bg', globalShellBgCss)
+    root.style.setProperty('--custom-shell-grad', globalShellGradCss)
+    root.style.setProperty('--custom-shell-pop-bg', globalPopBgCss)
+    root.style.setProperty('--custom-shell-pop-grad', globalPopGradCss)
+    root.style.setProperty('--bar-bg', globalShellBgCss)
+    root.style.setProperty('--surface', globalShellBgCss)
+    root.style.setProperty('--surface-glass', globalShellGradCss)
+    root.style.setProperty('--glass-outer-bg', globalShellBgCss)
+    root.style.setProperty('--glass-ear-bridge-bg', globalShellBgCss)
   }
 
   if (effectiveMode !== 'image') {
@@ -1819,22 +2021,145 @@ export function applyThemeCustomVars(vars: ThemeCustomVars): void {
     lastAppliedRoot = root
     root.style.removeProperty('--custom-bg-image-url')
     root.style.removeProperty('--custom-bg-image-fit')
+    root.style.removeProperty('--custom-bg-image-repeat')
+    root.style.removeProperty('--custom-bg-image-pos')
     root.style.removeProperty('--custom-bg-image-opacity')
     root.style.removeProperty('--custom-bg-image-dim')
     root.style.removeProperty('--custom-bg-image-filter')
     root.style.removeProperty('--custom-bg-image-scale')
+    root.style.removeProperty('--custom-bg-image-tint')
     root.style.removeProperty('--custom-bg-image-base')
   }
 
-  root.style.setProperty('--custom-shell-blur', blurCss)
-  root.style.setProperty('--glass-backdrop', blurCss)
-  root.style.setProperty('--glass-outer-blur', blurCss)
+  // 外壳模糊强制 none（修 S7），仅页内叠层使用 --custom-inner-blur / --glass-backdrop
+  root.style.setProperty('--custom-shell-blur', 'none')
+  root.style.setProperty('--glass-outer-blur', 'none')
+  root.style.setProperty('--custom-inner-blur', innerBlurCss)
+  root.style.setProperty('--glass-backdrop', innerBlurCss)
   root.style.setProperty('--glass-blur', `${vars.blur}px`)
   root.style.setProperty('--glass-saturate', `${vars.saturate}%`)
 
   root.style.setProperty('--page-bg', vars.pageBgColor)
   root.style.setProperty('--stage-1', shiftRgb(vars.pageBgColor, 6))
   root.style.setProperty('--stage-2', shiftRgb(vars.pageBgColor, -5))
+
+  /* ---------- 1b. 五大分区的独立背景解析 ---------- */
+  const resolvedZoneMode: Record<ThemeZoneId, ThemeBgMode> = {
+    collapsed: effectiveMode,
+    expanded: effectiveMode,
+    settings: effectiveMode,
+    popover: effectiveMode,
+    windows: effectiveMode,
+  }
+  const missingAssetIds: string[] = []
+  if (v3.backdropAssetId && !getCachedThemeAssetSync(v3.backdropAssetId)) {
+    missingAssetIds.push(v3.backdropAssetId)
+  }
+
+  const resolveZoneEntry = (zoneId: ThemeZoneId) => {
+    const spec = v3.zones[zoneId]
+    // 继承链：popover / windows -> expanded -> global；其余 -> global
+    const parentId: ThemeZoneId | null =
+      zoneId === 'popover' || zoneId === 'windows' ? 'expanded' : null
+    const useSelf = spec.source !== 'inherit'
+    const effSpec = useSelf
+      ? spec
+      : parentId && v3.zones[parentId].source !== 'inherit'
+        ? v3.zones[parentId]
+        : null
+
+    let zMode: ThemeBgMode = effectiveMode
+    let zBg = zoneId === 'popover' ? globalPopBgCss : globalShellBgCss
+    let zGrad = zoneId === 'popover' ? globalPopGradCss : globalShellGradCss
+    let zImg = effectiveMode === 'image' ? `url("${globalImageUrl}")` : 'none'
+    let zFit = resolveImageFitCss(v3.globalImage.fit || vars.bgImageFit)
+    let zPos = `${v3.globalImage.posX}% ${v3.globalImage.posY}%`
+    let zOpacity = (vars.bgImageOpacity / 100).toFixed(3)
+    let zDim = (vars.bgImageDim / 100).toFixed(3)
+    let zBlur = vars.bgImageBlur
+    let zScale =
+      (v3.globalImage.scale / 100) * (zBlur > 0 ? 1 + Math.min(0.16, zBlur * 0.008) : 1)
+    let zTint =
+      v3.globalImage.tintOpacity > 0
+        ? rgba(resolveZoneColor(v3.globalImage.tintColor, vars.accentColor), v3.globalImage.tintOpacity / 100)
+        : 'transparent'
+
+    if (effSpec) {
+      const zHex = resolveZoneColor(effSpec.color, vars.bgColor)
+      const zAlphaPct = effSpec.opacity === 'auto' ? vars.bgOpacity : effSpec.opacity
+      const zAlpha = applyOpacityFloor(zAlphaPct) / 100
+
+      if (effSpec.source === 'solid') {
+        zMode = 'solid'
+        zBg = rgba(zHex, zAlpha)
+        zGrad = `linear-gradient(145deg, ${shiftRgb(zHex, 5, Math.min(1, zAlpha + 0.02))} 0%, ${shiftRgb(zHex, -5, zAlpha)} 100%)`
+        zImg = 'none'
+      } else if (effSpec.source === 'gradient') {
+        zMode = 'gradient'
+        zBg = rgba(effSpec.gradient.stops[0]?.color ?? zHex, zAlpha)
+        zGrad = buildAdvancedGradientCss(effSpec.gradient, v3.glass.allowSeeThrough ? undefined : zAlpha)
+        zImg = 'none'
+      } else if (effSpec.source === 'image') {
+        if (effSpec.assetId && !getCachedThemeAssetSync(effSpec.assetId)) {
+          missingAssetIds.push(effSpec.assetId)
+        }
+        const imgUrl = resolveAssetDataUrl(effSpec.assetId, globalImageUrl)
+        if (imgUrl) {
+          zMode = 'image'
+          zBg = rgba(zHex, zAlpha)
+          zGrad = 'none'
+          zImg = `url("${imgUrl}")`
+          zFit = resolveImageFitCss(effSpec.fit)
+          zPos = `${effSpec.posX}% ${effSpec.posY}%`
+          zOpacity = ((effSpec.imageOpacity === 'auto' ? vars.bgImageOpacity : effSpec.imageOpacity) / 100).toFixed(3)
+          zDim = ((effSpec.dim === 'auto' ? vars.bgImageDim : effSpec.dim) / 100).toFixed(3)
+          zBlur = effSpec.imageBlur === 'auto' ? vars.bgImageBlur : effSpec.imageBlur
+          zScale = (effSpec.scale / 100) * (zBlur > 0 ? 1 + Math.min(0.16, zBlur * 0.008) : 1)
+          zTint =
+            effSpec.tintOpacity > 0
+              ? rgba(resolveZoneColor(effSpec.tintColor, vars.accentColor), effSpec.tintOpacity / 100)
+              : 'transparent'
+        } else {
+          zMode = 'solid'
+          zBg = rgba(zHex, zAlpha)
+          zGrad = 'none'
+          zImg = 'none'
+        }
+      }
+    }
+
+    resolvedZoneMode[zoneId] = zMode
+    root.dataset[`zone${capitalizeZone(zoneId)}`] = zMode
+    root.style.setProperty(`--z-${zoneId}-bg`, zBg)
+    root.style.setProperty(`--z-${zoneId}-grad`, zGrad)
+    root.style.setProperty(`--z-${zoneId}-img`, zImg)
+    root.style.setProperty(`--z-${zoneId}-img-size`, zFit.size)
+    root.style.setProperty(`--z-${zoneId}-img-pos`, zPos)
+    root.style.setProperty(`--z-${zoneId}-img-repeat`, zFit.repeat)
+    root.style.setProperty(`--z-${zoneId}-img-opacity`, zOpacity)
+    root.style.setProperty(`--z-${zoneId}-img-dim`, zDim)
+    root.style.setProperty(`--z-${zoneId}-img-filter`, zBlur > 0 ? `blur(${zBlur}px)` : 'none')
+    root.style.setProperty(`--z-${zoneId}-img-scale`, zScale > 1.001 ? `scale(${zScale.toFixed(3)})` : 'none')
+    root.style.setProperty(`--z-${zoneId}-tint`, zTint)
+  }
+
+  for (const zoneId of THEME_ZONE_IDS) {
+    resolveZoneEntry(zoneId)
+  }
+
+  if (missingAssetIds.length > 0 && typeof window !== 'undefined') {
+    const key = [...new Set(missingAssetIds)].sort().join(',')
+    if (key !== hydratingKey) {
+      hydratingKey = key
+      void hydrateThemeAssets(missingAssetIds).then((loadedAny) => {
+        hydratingKey = ''
+        if (loadedAny && document.documentElement.dataset.theme === 'custom' && lastActiveVars?.enabled) {
+          applyThemeCustomVars(lastActiveVars, lastActiveV3 ?? undefined)
+        }
+      })
+    }
+  }
+  void resolvedZoneMode
 
   /* ---------- 2. 表面层级 ---------- */
   const cardBg = rgba(vars.cardColor, vars.cardOpacity / 100)
@@ -1877,19 +2202,46 @@ export function applyThemeCustomVars(vars: ThemeCustomVars): void {
 
   root.style.setProperty('--pop-bg', popSurfaceBg)
 
-  /* ---------- 3. 边框、描边、高光与阴影 ---------- */
+  /* ---------- 3. 边框、描边、高光、多层阴影、内发光与内衬片 ---------- */
+  const elev = v3.elevation
   const shellBorder = rgba(vars.borderColor, borderAlpha)
   const collapsedBorder = rgba(vars.borderColor, collapsedBorderAlpha)
   const softLine = rgba(vars.borderColor, lineAlpha)
   const strongLine = rgba(vars.borderColor, lineStrongAlpha)
-  const highlight = rgba(vars.highlightColor, highlightAlpha)
+  const topSheenAlpha =
+    elev.topSheenOpacity === 'auto' ? highlightAlpha : elev.topSheenOpacity / 100
+  const highlight = rgba(vars.highlightColor, topSheenAlpha)
   const cardHighlight = rgba(vars.highlightColor, Math.min(1, highlightAlpha * 0.65))
   const selectedHighlight = rgba(vars.highlightColor, Math.min(1, highlightAlpha * 1.15))
 
-  const outerShadow = `inset 0 1px 0 ${highlight}, 0 0 0 1px ${shellBorder}, 0 22px 48px rgba(0, 0, 0, ${shadowAlpha.toFixed(3)}), 0 6px 16px rgba(0, 0, 0, ${(shadowAlpha * 0.62).toFixed(3)})`
-  const collapsedShadow = `inset 0 1px 0 ${highlight}, inset 0 0 0 1px ${collapsedBorder}, 0 12px 28px rgba(0, 0, 0, ${(shadowAlpha * 0.68).toFixed(3)})`
-  const popShadow = `inset 0 1px 0 ${highlight}, 0 16px 38px rgba(0, 0, 0, ${Math.min(0.95, shadowAlpha * 1.05).toFixed(3)})`
+  const innerGlowCss =
+    elev.innerGlowSize > 0 && elev.innerGlowOpacity > 0
+      ? `inset 0 0 ${elev.innerGlowSize}px ${rgba(resolveZoneColor(elev.innerGlowColor, vars.accentColor), elev.innerGlowOpacity / 100)}`
+      : 'none'
+  const glowPrefix = innerGlowCss !== 'none' ? `${innerGlowCss}, ` : ''
 
+  const baseOuterShadow = `${glowPrefix}inset 0 1px 0 ${highlight}, 0 0 0 1px ${shellBorder}, 0 22px 48px rgba(0, 0, 0, ${shadowAlpha.toFixed(3)}), 0 6px 16px rgba(0, 0, 0, ${(shadowAlpha * 0.62).toFixed(3)})`
+  const outerShadow = elev.shellShadowCustom
+    ? [innerGlowCss !== 'none' ? innerGlowCss : '', buildMultiLayerShadowCss(elev.shellShadowLayers)]
+        .filter((s) => s && s !== 'none')
+        .join(', ') || 'none'
+    : baseOuterShadow
+  const collapsedShadow = `${glowPrefix}inset 0 1px 0 ${highlight}, inset 0 0 0 1px ${collapsedBorder}, 0 12px 28px rgba(0, 0, 0, ${(shadowAlpha * 0.68).toFixed(3)})`
+  const popShadow = elev.popShadowCustom
+    ? buildMultiLayerShadowCss(elev.popShadowLayers)
+    : `inset 0 1px 0 ${highlight}, 0 16px 38px rgba(0, 0, 0, ${Math.min(0.95, shadowAlpha * 1.05).toFixed(3)})`
+  const cardShadow = elev.cardShadowCustom
+    ? buildMultiLayerShadowCss(elev.cardShadowLayers)
+    : `inset 0 1px 0 ${cardHighlight}`
+  const tileStrength =
+    elev.tileShadowStrength === 'auto' ? Math.min(1, shadowAlpha * 0.25) : elev.tileShadowStrength / 100
+  const tileShadow = `inset 0 1px 0 ${cardHighlight}, 0 4px 12px rgba(0, 0, 0, ${(tileStrength * 0.5).toFixed(3)})`
+  const tileHoverShadow = `inset 0 1px 0 ${selectedHighlight}, 0 8px 20px rgba(0, 0, 0, ${(tileStrength * 0.72).toFixed(3)})`
+
+  root.style.setProperty('--shell-bw', `${elev.shellBorderWidth}px`)
+  root.style.setProperty('--card-bw', `${elev.cardBorderWidth}px`)
+  root.style.setProperty('--card-bs', elev.cardBorderStyle)
+  root.style.setProperty('--inner-glow', innerGlowCss)
   root.style.setProperty('--custom-shell-border', shellBorder)
   root.style.setProperty('--custom-shell-border-collapsed', collapsedBorder)
   root.style.setProperty('--pop-border', shellBorder)
@@ -1909,10 +2261,14 @@ export function applyThemeCustomVars(vars: ThemeCustomVars): void {
   root.style.setProperty('--thumb-bg', rgba(vars.borderColor, Math.min(0.85, Math.max(0.08, lineStrongAlpha * 1.1))))
 
   root.style.setProperty('--custom-shell-highlight', highlight)
+  root.style.setProperty('--custom-highlight-color', vars.highlightColor)
+  root.style.setProperty('--custom-top-sheen-alpha', topSheenAlpha.toFixed(3))
   root.style.setProperty('--island-top-sheen', highlight)
   root.style.setProperty('--glass-outer-highlight', highlight)
-  root.style.setProperty('--card-shadow', `inset 0 1px 0 ${cardHighlight}`)
-  root.style.setProperty('--glass-surface-shadow', `inset 0 1px 0 ${cardHighlight}`)
+  root.style.setProperty('--card-shadow', cardShadow)
+  root.style.setProperty('--glass-surface-shadow', cardShadow)
+  root.style.setProperty('--tile-shadow', tileShadow)
+  root.style.setProperty('--tile-hover-shadow', tileHoverShadow)
   root.style.setProperty('--glass-selected-shadow', `inset 0 1px 0 ${selectedHighlight}`)
   root.style.setProperty('--seg-thumb-shadow', `inset 0 1px 0 ${selectedHighlight}`)
 
@@ -1923,21 +2279,54 @@ export function applyThemeCustomVars(vars: ThemeCustomVars): void {
   root.style.setProperty('--bar-shadow', outerShadow)
   root.style.setProperty('--pop-shadow', popShadow)
 
-  /* ---------- 4. 文字层级 ---------- */
+  const sheetActive = elev.sheetInset > 0 && elev.sheetOpacity > 0
+  if (sheetActive) {
+    root.dataset.sheetActive = '1'
+  } else {
+    delete root.dataset.sheetActive
+  }
+  root.style.setProperty('--sheet-inset', `${elev.sheetInset}px`)
+  root.style.setProperty(
+    '--sheet-bg',
+    sheetActive
+      ? rgba(resolveZoneColor(elev.sheetColor, vars.cardColor), elev.sheetOpacity / 100)
+      : 'transparent'
+  )
+  root.style.setProperty('--sheet-radius', `${Math.max(4, vars.radiusPop - elev.sheetInset)}px`)
+
+  /* ---------- 4. 文字层级、字体栈与文字阴影 ---------- */
+  const typo = v3.typography
+  const accentHover = shiftRgb(vars.accentColor, 20)
+  const accentInk = shiftRgb(vars.accentColor, 36)
+  const accentWeak = rgba(vars.accentColor, 0.16)
+  const accentRing = rgba(vars.accentColor, 0.38)
+  const autoAccentText = relativeLuminance(vars.accentColor) > 0.52 ? '#141417' : '#f8fafc'
+  const accentText = resolveZoneColor(typo.textOnAccent, autoAccentText)
+  const textShadowSet = buildTextShadowSet(typo.textShadow, vars.accentColor)
+
   root.style.setProperty('--text', vars.textPrimary)
   root.style.setProperty('--text-2', vars.textSecondary)
   root.style.setProperty('--text-3', vars.textTertiary)
   root.style.setProperty('--glass-text-1', vars.textPrimary)
   root.style.setProperty('--glass-text-2', vars.textSecondary)
   root.style.setProperty('--glass-text-3', vars.textTertiary)
+  root.style.setProperty('--font-sans', resolveFontSansStack(typo.fontSans, typo.fontSansCustom))
+  root.style.setProperty('--font-mono', resolveFontMonoStack(typo.fontMono))
+  root.style.setProperty('--fw-base', String(typo.fontWeightBase))
+  root.style.setProperty('--fw-strong', String(typo.fontWeightStrong))
+  root.style.setProperty('--tracking', `${(typo.letterSpacing * 0.01).toFixed(3)}em`)
+  root.style.setProperty('--text-link', resolveZoneColor(typo.textLink, accentInk))
+  root.style.setProperty('--custom-text-shadow', textShadowSet.body)
+  root.style.setProperty('--custom-heading-shadow', textShadowSet.heading)
+  root.style.setProperty('--custom-metric-shadow', textShadowSet.metric)
+  if (textShadowSet.active) {
+    root.dataset.textShadowActive = '1'
+  } else {
+    delete root.dataset.textShadowActive
+  }
+  root.dataset.tabularNums = typo.numericTabular ? '1' : '0'
 
-  /* ---------- 5. 强调与语义色 ---------- */
-  const accentHover = shiftRgb(vars.accentColor, 20)
-  const accentInk = shiftRgb(vars.accentColor, 36)
-  const accentWeak = rgba(vars.accentColor, 0.16)
-  const accentRing = rgba(vars.accentColor, 0.38)
-  const accentText = relativeLuminance(vars.accentColor) > 0.52 ? '#141417' : '#f8fafc'
-
+  /* ---------- 5. 强调与语义色（含 P0 补齐 sky / teal / violet / cyan） ---------- */
   root.style.setProperty('--custom-accent', vars.accentColor)
   root.style.setProperty('--custom-accent-hover', accentHover)
   root.style.setProperty('--custom-accent-weak', accentWeak)
@@ -1948,7 +2337,6 @@ export function applyThemeCustomVars(vars: ThemeCustomVars): void {
   root.style.setProperty('--accent-weak', accentWeak)
   root.style.setProperty('--accent-ring', accentRing)
   root.style.setProperty('--accent-text', accentText)
-  root.style.setProperty('--glass-focus-ring', `0 0 0 2px ${vars.pageBgColor}, 0 0 0 3.5px ${accentRing}`)
 
   root.style.setProperty('--volume-fill', vars.volumeFillColor)
   root.style.setProperty('--volume-progress', vars.volumeFillColor)
@@ -1976,6 +2364,19 @@ export function applyThemeCustomVars(vars: ThemeCustomVars): void {
   root.style.setProperty('--tint-coral', vars.dangerColor)
   root.style.setProperty('--tint-coral-weak', rgba(vars.dangerColor, 0.16))
   root.style.setProperty('--tint-coral-border', rgba(vars.dangerColor, 0.34))
+
+  // P0 修复 S4：补齐剩余 4 个语义微色
+  const tintPairs: Array<['sky' | 'teal' | 'violet' | 'cyan', string]> = [
+    ['sky', resolveZoneColor(v3.semantic.tintSky, DEFAULT_TINT_SEMANTIC_HEX.tintSky)],
+    ['teal', resolveZoneColor(v3.semantic.tintTeal, DEFAULT_TINT_SEMANTIC_HEX.tintTeal)],
+    ['violet', resolveZoneColor(v3.semantic.tintViolet, DEFAULT_TINT_SEMANTIC_HEX.tintViolet)],
+    ['cyan', resolveZoneColor(v3.semantic.tintCyan, DEFAULT_TINT_SEMANTIC_HEX.tintCyan)],
+  ]
+  for (const [name, hex] of tintPairs) {
+    root.style.setProperty(`--tint-${name}`, hex)
+    root.style.setProperty(`--tint-${name}-weak`, rgba(hex, 0.16))
+    root.style.setProperty(`--tint-${name}-border`, rgba(hex, 0.34))
+  }
 
   /* ---------- 6. 圆角几何体系 ---------- */
   const rPop = `${vars.radiusPop}px`
@@ -2005,6 +2406,188 @@ export function applyThemeCustomVars(vars: ThemeCustomVars): void {
   root.style.setProperty('--glass-radius-tag', rTag)
   root.style.setProperty('--custom-r-chip', rChip)
 
+  /* ---------- 6b. 按钮四类四态与独立阴影 ---------- */
+  root.style.setProperty('--btn-bw', `${v3.buttons.borderWidth}px`)
+  root.style.setProperty(
+    '--btn-radius',
+    v3.buttons.radius === 'auto' ? rChip : `${v3.buttons.radius}px`
+  )
+  for (const kind of THEME_BUTTON_KINDS) {
+    for (const state of THEME_BUTTON_STATES) {
+      const spec = v3.buttons.kinds[kind][state]
+      const fallback = resolveButtonBg(kind, state, vars, accentHover, accentText, vars.cardColor)
+      const bgCss =
+        spec.bg === 'auto'
+          ? fallback.bg
+          : spec.bg === 'transparent'
+            ? 'transparent'
+            : rgba(spec.bg, (spec.bgOpacity === 'auto' ? 100 : spec.bgOpacity) / 100)
+      const fgCss =
+        spec.fg === 'auto'
+          ? spec.bg !== 'auto' && spec.bg !== 'transparent'
+            ? relativeLuminance(spec.bg) > 0.52
+              ? '#141417'
+              : '#f8fafc'
+            : fallback.fg
+          : spec.fg
+      const bdCss =
+        spec.border === 'auto'
+          ? fallback.bd
+          : spec.border === 'transparent'
+            ? 'transparent'
+            : rgba(spec.border, (spec.borderOpacity === 'auto' ? 100 : spec.borderOpacity) / 100)
+      const shCss = buildButtonShadowCss(
+        spec.shadow,
+        vars.accentColor,
+        vars.dangerColor,
+        kind,
+        vars.highlightColor,
+        highlightAlpha
+      )
+      root.style.setProperty(`--btn-${kind}-${state}-bg`, bgCss)
+      root.style.setProperty(`--btn-${kind}-${state}-fg`, fgCss)
+      root.style.setProperty(`--btn-${kind}-${state}-bd`, bdCss)
+      root.style.setProperty(`--btn-${kind}-${state}-sh`, shCss)
+    }
+  }
+
+  /* ---------- 6c. 全控件精细定制 ---------- */
+  const ctrl = v3.controls
+  const focusRingColor =
+    ctrl.focusRingColor === 'auto' ? accentRing : rgba(ctrl.focusRingColor, 0.55)
+  root.style.setProperty('--focus-ring', focusRingColor)
+  root.style.setProperty('--focus-ring-w', `${ctrl.focusRingWidth}px`)
+  root.style.setProperty('--focus-ring-offset', `${ctrl.focusRingOffset}px`)
+  root.style.setProperty(
+    '--glass-focus-ring',
+    `0 0 0 2px ${vars.pageBgColor}, 0 0 0 ${(2 + ctrl.focusRingWidth).toFixed(1)}px ${focusRingColor}`
+  )
+  root.style.setProperty(
+    '--switch-track-off',
+    ctrl.switchTrackOff === 'auto'
+      ? rgba(vars.capsuleTrackColor, vars.capsuleTrackOpacity / 100)
+      : rgba(
+          ctrl.switchTrackOff,
+          (ctrl.switchTrackOffOpacity === 'auto' ? 100 : ctrl.switchTrackOffOpacity) / 100
+        )
+  )
+  root.style.setProperty('--switch-track-on', resolveZoneColor(ctrl.switchTrackOn, vars.accentColor))
+  root.style.setProperty('--switch-knob-off', resolveZoneColor(ctrl.switchKnobOff, vars.textSecondary))
+  root.style.setProperty('--switch-knob-on', resolveZoneColor(ctrl.switchKnobOn, accentText))
+  root.style.setProperty(
+    '--switch-glow',
+    ctrl.switchGlow > 0
+      ? `0 0 10px ${rgba(resolveZoneColor(ctrl.switchTrackOn, vars.accentColor), ctrl.switchGlow / 100)}`
+      : 'none'
+  )
+  root.style.setProperty('--slider-track', resolveZoneColor(ctrl.sliderTrack, wellBg))
+  root.style.setProperty('--slider-fill', resolveZoneColor(ctrl.sliderFill, vars.volumeFillColor))
+  root.style.setProperty('--slider-knob-bg', resolveZoneColor(ctrl.sliderThumbBg, '#e4e4e7'))
+  root.style.setProperty('--slider-knob-border', resolveZoneColor(ctrl.sliderThumbBorder, vars.accentColor))
+  root.style.setProperty(
+    '--slider-glow',
+    ctrl.sliderGlow > 0
+      ? `0 0 8px ${rgba(resolveZoneColor(ctrl.sliderThumbBorder, vars.accentColor), ctrl.sliderGlow / 100)}, 0 2px 6px rgba(0, 0, 0, 0.45)`
+      : '0 1px 4px rgba(0, 0, 0, 0.35)'
+  )
+  root.style.setProperty('--seg-track', resolveZoneColor(ctrl.segTrack, wellBg))
+  root.style.setProperty('--seg-thumb', resolveZoneColor(ctrl.segThumb, selectedBg))
+  root.style.setProperty('--seg-thumb-fg', resolveZoneColor(ctrl.segThumbText, vars.textPrimary))
+  root.style.setProperty('--input-bg', resolveZoneColor(ctrl.inputBg, wellBg))
+  root.style.setProperty('--input-bd', resolveZoneColor(ctrl.inputBorder, softLine))
+  root.style.setProperty('--input-bd-focus', resolveZoneColor(ctrl.inputBorderFocus, vars.accentColor))
+  root.style.setProperty('--placeholder', resolveZoneColor(ctrl.placeholderColor, vars.textTertiary))
+  root.style.setProperty('--caret-color', resolveZoneColor(ctrl.caretColor, vars.accentColor))
+  root.style.setProperty('--checkbox-accent', resolveZoneColor(ctrl.checkboxAccent, vars.accentColor))
+  root.style.setProperty(
+    '--scrollbar-thumb',
+    ctrl.scrollbarThumb === 'auto'
+      ? rgba(vars.borderColor, Math.min(0.85, Math.max(0.12, lineStrongAlpha * 1.2)))
+      : rgba(
+          ctrl.scrollbarThumb,
+          (ctrl.scrollbarThumbOpacity === 'auto' ? 42 : ctrl.scrollbarThumbOpacity) / 100
+        )
+  )
+  root.style.setProperty(
+    '--scrollbar-thumb-hover',
+    ctrl.scrollbarThumbHover === 'auto'
+      ? rgba(vars.borderColor, Math.min(0.95, Math.max(0.24, lineStrongAlpha * 1.8)))
+      : rgba(
+          ctrl.scrollbarThumbHover,
+          (ctrl.scrollbarThumbHoverOpacity === 'auto' ? 68 : ctrl.scrollbarThumbHoverOpacity) / 100
+        )
+  )
+  root.style.setProperty('--scrollbar-w', `${ctrl.scrollbarWidth}px`)
+  root.style.setProperty(
+    '--selection-bg',
+    ctrl.selectionBg === 'auto'
+      ? accentWeak
+      : rgba(ctrl.selectionBg, (ctrl.selectionBgOpacity === 'auto' ? 28 : ctrl.selectionBgOpacity) / 100)
+  )
+  root.style.setProperty('--selection-fg', resolveZoneColor(ctrl.selectionFg, 'inherit'))
+
+  /* ---------- 6d. 图标与 10 分类强调色 ---------- */
+  const icons = v3.icons
+  root.style.setProperty('--icon', resolveZoneColor(icons.color, 'currentColor'))
+  root.style.setProperty('--icon-active', resolveZoneColor(icons.activeColor, vars.textPrimary))
+  root.style.setProperty('--icon-stroke-scale', (icons.strokeScale / 100).toFixed(3))
+  if (icons.color !== 'auto' || icons.activeColor !== 'auto') {
+    root.dataset.iconColorCustom = '1'
+  } else {
+    delete root.dataset.iconColorCustom
+  }
+  if (icons.strokeScale !== 100) {
+    root.dataset.iconStrokeCustom = '1'
+  } else {
+    delete root.dataset.iconStrokeCustom
+  }
+  root.dataset.catAccent = icons.categoryAccentScope
+  for (const catId of THEME_CATEGORY_IDS) {
+    const catHex = resolveZoneColor(icons.categoryAccents[catId], vars.accentColor)
+    root.style.setProperty(`--cat-${catId}`, catHex)
+    root.style.setProperty(`--cat-${catId}-weak`, rgba(catHex, 0.16))
+  }
+
+  /* ---------- 6e. 图表色板接管 ---------- */
+  const charts = v3.charts
+  const semanticDefaults = [
+    vars.warningColor,
+    tintPairs[1][1],
+    vars.dangerColor,
+    tintPairs[2][1],
+    vars.successColor,
+    vars.accentColor,
+    tintPairs[3][1],
+    vars.textSecondary,
+    vars.textTertiary,
+    strongLine,
+  ]
+  const accentRamp10 = buildAccentChartRamp(vars.accentColor)
+  for (let i = 0; i < 10; i++) {
+    let colorVal: string
+    if (charts.mode === 'accent-ramp') {
+      colorVal = accentRamp10[i]
+    } else if (charts.mode === 'custom') {
+      colorVal = resolveZoneColor(charts.colors[i] ?? 'auto', DEFAULT_EXPENSE_CHART_COLORS[i])
+    } else {
+      colorVal = resolveZoneColor(charts.colors[i] ?? 'auto', semanticDefaults[i])
+    }
+    root.style.setProperty(`--chart-${i + 1}`, colorVal)
+  }
+  for (let i = 0; i < 5; i++) {
+    const rampVal =
+      charts.mode === 'accent-ramp'
+        ? accentRamp10[i * 2]
+        : charts.mode === 'custom'
+          ? charts.ramp[i] ?? DEFAULT_GRAPHITE_CHART_RAMP[i]
+          : DEFAULT_GRAPHITE_CHART_RAMP[i]
+    root.style.setProperty(`--chart-ramp-${i + 1}`, rampVal)
+  }
+  root.style.setProperty('--chart-track', resolveZoneColor(charts.track, chipBg))
+  root.style.setProperty('--chart-grid', resolveZoneColor(charts.grid, strongLine))
+  root.style.setProperty('--chart-bar', resolveZoneColor(charts.bar, vars.accentColor))
+  root.style.setProperty('--chart-bar-dim', resolveZoneColor(charts.barDim, rgba(vars.accentColor, 0.52)))
+
   /* ---------- 7. 收起态胶囊微件 ---------- */
   const capChipAlpha = vars.capsuleChipOpacity / 100
   const capDropAlpha = vars.capsuleDropOpacity / 100
@@ -2032,17 +2615,20 @@ export function applyThemeCustomVars(vars: ThemeCustomVars): void {
 
 export interface SaveThemeCustomResult {
   vars: ThemeCustomVars
+  v3: ThemeCustomV3
   storageWarning?: string
 }
 
 export interface SaveThemeCustomOptions {
   /** 为 true 时立即持久化并跨窗广播（用于开关、模板、图片上传、导入等离散操作） */
   immediate?: boolean
+  /** 同步写入的 v3 扩展状态（缺省沿用当前内存态） */
+  v3?: ThemeCustomV3
   /** 延迟防抖落盘时若触发存储配额警告的回调 */
   onStorageWarning?: (warning: string) => void
 }
 
-function persistAndBroadcastNow(normalized: ThemeCustomVars): SaveThemeCustomResult {
+function persistAndBroadcastNow(normalized: ThemeCustomVars, normalizedV3: ThemeCustomV3): SaveThemeCustomResult {
   let storageWarning: string | undefined
   let bgImageInStorage = false
   if (typeof window !== 'undefined') {
@@ -2058,6 +2644,7 @@ function persistAndBroadcastNow(normalized: ThemeCustomVars): SaveThemeCustomRes
       }
       const lightVars: ThemeCustomVars = { ...normalized, bgImageDataUrl: '' }
       window.localStorage.setItem(THEME_CUSTOM_VARS_STORAGE_KEY, JSON.stringify(lightVars))
+      window.localStorage.setItem(THEME_CUSTOM_V3_STORAGE_KEY, JSON.stringify(normalizedV3))
       bgImageInStorage = true
     } catch {
       storageWarning = '本地存储空间不足，已仅应用于当前窗口'
@@ -2066,19 +2653,21 @@ function persistAndBroadcastNow(normalized: ThemeCustomVars): SaveThemeCustomRes
   const payload: ThemeCustomSyncPayload = {
     senderId: WINDOW_SYNC_SENDER_ID,
     vars: bgImageInStorage ? { ...normalized, bgImageDataUrl: '' } : normalized,
+    v3: normalizedV3,
     bgImageInStorage,
   }
   void emitHost(THEME_CUSTOM_VARS_EVENT, payload).catch(() => {})
-  return { vars: normalized, storageWarning }
+  return { vars: normalized, v3: normalizedV3, storageWarning }
 }
 
 /** 立即冲刷待防抖的持久化与跨窗广播（关窗或组件卸载前调用防丢改动）。 */
 export function flushPendingThemeCustomVars(): void {
   if (!pendingPersistVars) return
   const next = pendingPersistVars
+  const nextV3 = pendingPersistV3 ?? lastActiveV3 ?? createDefaultThemeCustomV3()
   const warnCb = pendingStorageWarningHandler
   clearPendingPersistTimer()
-  const res = persistAndBroadcastNow(next)
+  const res = persistAndBroadcastNow(next, nextV3)
   if (res.storageWarning && warnCb) {
     warnCb(res.storageWarning)
   }
@@ -2090,8 +2679,8 @@ function ensurePageHideFlush(): void {
   window.addEventListener('pagehide', () => flushPendingThemeCustomVars())
 }
 
-export function saveAndBroadcastThemeCustomVars(vars: ThemeCustomVars): ThemeCustomVars {
-  return saveThemeCustomVarsWithStatus(vars, { immediate: true }).vars
+export function saveAndBroadcastThemeCustomVars(vars: ThemeCustomVars, v3?: ThemeCustomV3): ThemeCustomVars {
+  return saveThemeCustomVarsWithStatus(vars, { immediate: true, v3 }).vars
 }
 
 export function saveThemeCustomVarsWithStatus(
@@ -2099,16 +2688,20 @@ export function saveThemeCustomVarsWithStatus(
   options?: SaveThemeCustomOptions
 ): SaveThemeCustomResult {
   const normalized = normalizeThemeCustomVars(vars)
+  const normalizedV3 = options?.v3
+    ? normalizeThemeCustomV3(options.v3)
+    : lastActiveV3 ?? loadThemeCustomV3()
   // 当前窗口立即应用 CSS 变量保证跟手，持久化与跨窗广播支持 120ms 尾触发合并防抖
-  applyThemeCustomVars(normalized)
+  applyThemeCustomVars(normalized, normalizedV3)
 
   if (options?.immediate) {
     clearPendingPersistTimer()
-    return persistAndBroadcastNow(normalized)
+    return persistAndBroadcastNow(normalized, normalizedV3)
   }
 
   ensurePageHideFlush()
   pendingPersistVars = normalized
+  pendingPersistV3 = normalizedV3
   pendingStorageWarningHandler = options?.onStorageWarning
   if (pendingPersistTimer !== null) {
     clearTimeout(pendingPersistTimer)
@@ -2117,24 +2710,37 @@ export function saveThemeCustomVarsWithStatus(
     flushPendingThemeCustomVars()
   }, THEME_CUSTOM_SYNC_DEBOUNCE_MS)
 
-  return { vars: normalized }
+  return { vars: normalized, v3: normalizedV3 }
+}
+
+export function saveThemeCustomState(
+  vars: ThemeCustomVars,
+  v3: ThemeCustomV3,
+  options?: Omit<SaveThemeCustomOptions, 'v3'>
+): SaveThemeCustomResult {
+  return saveThemeCustomVarsWithStatus(vars, { ...options, v3 })
 }
 
 export function resetThemeCustomVars(): ThemeCustomVars {
   clearPendingPersistTimer()
   lastPersistedBgImage = ''
+  const defaultV3 = createDefaultThemeCustomV3()
+  lastActiveVars = DEFAULT_THEME_CUSTOM_VARS
+  lastActiveV3 = defaultV3
   if (typeof window !== 'undefined') {
     try {
       window.localStorage.removeItem(THEME_CUSTOM_VARS_STORAGE_KEY)
+      window.localStorage.removeItem(THEME_CUSTOM_V3_STORAGE_KEY)
       window.localStorage.removeItem(THEME_CUSTOM_BG_IMAGE_STORAGE_KEY)
     } catch {
       // 忽略清理异常
     }
   }
-  applyThemeCustomVars(DEFAULT_THEME_CUSTOM_VARS)
+  applyThemeCustomVars(DEFAULT_THEME_CUSTOM_VARS, defaultV3)
   const payload: ThemeCustomSyncPayload = {
     senderId: WINDOW_SYNC_SENDER_ID,
     vars: DEFAULT_THEME_CUSTOM_VARS,
+    v3: defaultV3,
     bgImageInStorage: true,
   }
   void emitHost(THEME_CUSTOM_VARS_EVENT, payload).catch(() => {})
@@ -2165,16 +2771,88 @@ export function buildThemeExportFileName(date = new Date()): string {
 
 export interface ExportThemeJsonOptions {
   baseTheme?: string
+  presetName?: string
   now?: Date
+  v3?: ThemeCustomV3
+  assets?: Record<string, ThemeAssetExportEntry>
 }
 
-/** 导出自说明 v2 JSON（按 8 大分组逐项标注中文名、当前值、真实写入的 CSS 变量与落点，并保留顶层平铺 params） */
+/** 构造导出文档的去重 assets 表，确保任意图片 base64 仅出现一次。 */
+function buildExportAssetsMap(
+  vars: ThemeCustomVars,
+  v3: ThemeCustomV3,
+  extraAssets?: Record<string, ThemeAssetExportEntry>
+): { assets: Record<string, ThemeAssetExportEntry>; mainAssetId: string } {
+  const assets: Record<string, ThemeAssetExportEntry> = {}
+  const registerEntry = (id: string, entry: ThemeAssetExportEntry) => {
+    if (isValidThemeAssetId(id) && !(id in assets)) {
+      assets[id] = entry
+    }
+  }
+  if (extraAssets) {
+    for (const [id, entry] of Object.entries(extraAssets)) {
+      registerEntry(id, entry)
+    }
+  }
+
+  let mainAssetId = isValidThemeAssetId(v3.backdropAssetId) ? v3.backdropAssetId : ''
+  if (vars.bgImageDataUrl) {
+    try {
+      const parsed = parseImageDataUrl(vars.bgImageDataUrl)
+      mainAssetId = parsed.id
+      registerEntry(parsed.id, {
+        mime: parsed.mime,
+        width: 0,
+        height: 0,
+        bytes: parsed.bytes,
+        sha256: parsed.sha256,
+        data: parsed.base64,
+      })
+    } catch {
+      // 忽略异常无效数据 URL
+    }
+  }
+
+  for (const assetId of collectReferencedAssetIds(v3)) {
+    if (assetId in assets) continue
+    const cached = getCachedThemeAssetSync(assetId)
+    if (cached) {
+      registerEntry(cached.id, toThemeAssetExportEntry(cached))
+    }
+  }
+  return { assets, mainAssetId }
+}
+
+/**
+ * 导出自说明 v3 JSON：
+ * - 保留顶层平铺 params（69 项，兼容旧版导入忽略新字段）；
+ * - 图片统一去重存入顶层 assets 表（每张图仅出现 1 次，彻底消除双写体积翻倍）；
+ * - 完整携带 v3 分区背景、按钮四态阴影、文字阴影、立体层次、控件、图标与图表配置。
+ */
 export function exportThemeCustomVarsDocument(
   vars: ThemeCustomVars,
   options?: ExportThemeJsonOptions
-): ThemeExportDocumentV2 {
+): ThemeExportDocumentV3 {
   const normalized = normalizeThemeCustomVars(vars)
-  const baseTheme = options?.baseTheme === 'acrylic' ? 'acrylic' : 'dark'
+  const rawV3 = options?.v3 ? normalizeThemeCustomV3(options.v3) : lastActiveV3 ?? loadThemeCustomV3()
+  const { assets, mainAssetId } = buildExportAssetsMap(normalized, rawV3, options?.assets)
+  const exportV3: ThemeCustomV3 = {
+    ...rawV3,
+    backdropAssetId: mainAssetId || rawV3.backdropAssetId,
+  }
+  const exportParams: ThemeCustomVars = {
+    ...normalized,
+    bgImageDataUrl: '',
+  }
+
+  const baseTheme =
+    options?.baseTheme === 'acrylic'
+      ? 'acrylic'
+      : options?.baseTheme === 'lumina'
+        ? 'lumina'
+        : options?.baseTheme === 'custom'
+          ? 'custom'
+          : 'dark'
   const groups = {} as Record<ThemeParamGroupId, ThemeExportGroup>
 
   for (const groupMeta of THEME_PARAM_GROUPS) {
@@ -2186,7 +2864,7 @@ export function exportThemeCustomVarsDocument(
 
   for (const key of Object.keys(THEME_PARAM_REGISTRY) as Array<keyof ThemeCustomVars>) {
     const meta = THEME_PARAM_REGISTRY[key]
-    const value = normalized[key]
+    const value = key === 'bgImageDataUrl' ? (mainAssetId ? `asset:${mainAssetId}` : '') : exportParams[key]
     const item: ThemeExportItem = {
       label: meta.label,
       value,
@@ -2197,21 +2875,32 @@ export function exportThemeCustomVarsDocument(
     if (meta.unit) item.unit = meta.unit
     if (meta.range) item.range = meta.range
     if (meta.options) item.options = meta.options
-    if (key === 'bgImageDataUrl' && typeof value === 'string' && value) {
-      const bytes = estimateDataUrlBytes(value)
-      item.note = `已内嵌压缩图片 Data URL（约 ${Math.max(1, Math.round(bytes / 1024))} KB），可直接随 JSON 迁移复现`
+    if (key === 'bgImageDataUrl' && mainAssetId) {
+      const entry = assets[mainAssetId]
+      const kb = entry ? Math.max(1, Math.round(entry.bytes / 1024)) : 0
+      item.note = `已去重存入顶层 assets['${mainAssetId}']（约 ${kb} KB），仅内嵌一份`
     }
     groups[meta.group].items[key] = item
   }
 
-  return {
-    schemaVersion: 2,
+  const doc: ThemeExportDocumentV3 = {
+    schemaVersion: 3,
     app: 'DesktopHub-Lite',
     exportedAt: formatLocalIsoTimestamp(options?.now),
     baseTheme,
+    origin: baseTheme,
+    baseTemplate: exportV3.baseTemplate,
+    tone: exportV3.tone,
     groups,
-    params: normalized,
+    params: exportParams,
+    v3: exportV3,
+    assets,
   }
+  const cleanName = typeof options?.presetName === 'string' ? options.presetName.trim() : ''
+  if (cleanName) {
+    doc.presetName = cleanName
+  }
+  return doc
 }
 
 export function exportThemeCustomVarsJson(
@@ -2221,13 +2910,24 @@ export function exportThemeCustomVarsJson(
   return JSON.stringify(exportThemeCustomVarsDocument(vars, options), null, 2)
 }
 
+export interface ParsedThemeImportDocument {
+  schemaVersion: 1 | 2 | 3
+  vars: ThemeCustomVars
+  v3: ThemeCustomV3
+  assets: Record<string, ThemeAssetExportEntry>
+}
+
 /**
- * 解析并规范化导入的 JSON 配置。
- * 优先级：① v2 groups.*.items.*.value（支持手工只改标注区 value）
- *        > ② v2 顶层 params.*
- *        > ③ 旧版 v1 theme.* 或纯扁平键值对 JSON
+ * 解析并严格校验导入的主题 JSON（支持 v3 / v2 / v1）：
+ * - 校验 JSON 文本体积上限（4.5 MB），防止恶意超大文件卡死；
+ * - 校验所有 assets 条目与内嵌 bgImageDataUrl 的魔数、体积上限（1.5 MB）与 SHA-256 完整性，拒绝静默丢图；
+ * - v2 / v1 带图 JSON 自动去重升格至 v3.backdropAssetId + assets 表；
+ * - v3 文档优先按 baseTemplate 叠加基础模板再应用参数覆盖。
  */
-export function parseImportedThemeCustomVarsJson(rawText: string): ThemeCustomVars {
+export function parseImportedThemeDocument(rawText: string): ParsedThemeImportDocument {
+  if (rawText.length > MAX_THEME_JSON_CHARS) {
+    throw new Error('主题文件体积超过上限（最大 4.5 MB）')
+  }
   let parsed: unknown
   try {
     parsed = JSON.parse(rawText)
@@ -2239,9 +2939,22 @@ export function parseImportedThemeCustomVarsJson(rawText: string): ThemeCustomVa
   }
 
   const obj = parsed as Record<string, unknown>
+  const versionRaw = obj.schemaVersion
+  const schemaVersion: 1 | 2 | 3 = versionRaw === 3 ? 3 : versionRaw === 2 ? 2 : 1
   const knownKeys = new Set<string>(Object.keys(THEME_PARAM_REGISTRY))
   const merged: Record<string, unknown> = {}
   let matchedCount = 0
+
+  // v3 支持基于 baseTemplate（graphite / acrylic）铺设底座
+  const baseTplKey =
+    obj.baseTemplate === 'acrylic'
+      ? 'acrylic'
+      : obj.baseTemplate === 'graphite'
+        ? 'graphite'
+        : null
+  if (schemaVersion === 3 && baseTplKey) {
+    Object.assign(merged, THEME_BASE_TEMPLATES[baseTplKey].patch)
+  }
 
   const applyRecord = (source: Record<string, unknown>) => {
     for (const [key, val] of Object.entries(source)) {
@@ -2259,12 +2972,13 @@ export function parseImportedThemeCustomVarsJson(rawText: string): ThemeCustomVa
     applyRecord(obj)
   }
 
-  // ② v2 顶层 params
+  // ② v2/v3 顶层 params
   if (obj.params && typeof obj.params === 'object' && !Array.isArray(obj.params)) {
     applyRecord(obj.params as Record<string, unknown>)
   }
 
-  // ① v2 groups.*.items.*.value（最高优先级，支持用户只修改标注区里的 value）
+  // ① v2/v3 groups.*.items.*.value（最高优先级，支持手工修改标注区 value）
+  let assetRefFromGroup = ''
   if (obj.groups && typeof obj.groups === 'object' && !Array.isArray(obj.groups)) {
     for (const groupVal of Object.values(obj.groups as Record<string, unknown>)) {
       if (!groupVal || typeof groupVal !== 'object' || Array.isArray(groupVal)) continue
@@ -2275,19 +2989,108 @@ export function parseImportedThemeCustomVarsJson(rawText: string): ThemeCustomVa
         if (entry && typeof entry === 'object' && !Array.isArray(entry) && 'value' in entry) {
           const val = (entry as Record<string, unknown>).value
           if (val !== undefined) {
-            merged[key] = val
-            matchedCount++
+            if (key === 'bgImageDataUrl' && typeof val === 'string' && val.startsWith('asset:')) {
+              const id = val.slice(6).trim()
+              if (isValidThemeAssetId(id)) assetRefFromGroup = id
+              matchedCount++
+            } else {
+              merged[key] = val
+              matchedCount++
+            }
           }
         }
       }
     }
   }
 
-  if (matchedCount === 0) {
+  if (matchedCount === 0 && !obj.v3) {
     throw new Error('未在 JSON 中找到有效的主题外观参数')
   }
 
-  return normalizeThemeCustomVars({ ...merged, enabled: true })
+  // 解析并校验顶层 assets 表（若有）
+  const assets: Record<string, ThemeAssetExportEntry> = {}
+  if (obj.assets && typeof obj.assets === 'object' && !Array.isArray(obj.assets)) {
+    for (const [assetId, rawEntry] of Object.entries(obj.assets as Record<string, unknown>)) {
+      if (!rawEntry || typeof rawEntry !== 'object' || Array.isArray(rawEntry)) {
+        throw new Error(`图片资产条目 ${assetId} 格式无效`)
+      }
+      const entry = rawEntry as Record<string, unknown>
+      if (typeof entry.data !== 'string' || typeof entry.mime !== 'string') {
+        throw new Error(`图片资产 ${assetId} 缺少 data 或 mime`)
+      }
+      const expectedSha = typeof entry.sha256 === 'string' ? entry.sha256 : undefined
+      const dataUrl = `data:${entry.mime};base64,${entry.data}`
+      const verified = parseImageDataUrl(dataUrl)
+      if (expectedSha && expectedSha.trim().toLowerCase() !== verified.sha256) {
+        throw new Error(`图片资产 ${assetId} 完整性校验失败（SHA-256 不一致）`)
+      }
+      if (isValidThemeAssetId(assetId) && assetId !== verified.id && assetId !== verified.sha256) {
+        throw new Error(`图片资产 ${assetId} 与内容哈希不匹配`)
+      }
+      assets[verified.id] = {
+        mime: verified.mime,
+        width: typeof entry.width === 'number' && Number.isFinite(entry.width) ? Math.max(0, Math.round(entry.width)) : 0,
+        height: typeof entry.height === 'number' && Number.isFinite(entry.height) ? Math.max(0, Math.round(entry.height)) : 0,
+        bytes: verified.bytes,
+        sha256: verified.sha256,
+        data: verified.base64,
+      }
+    }
+  }
+
+  const normalizedV3 = normalizeThemeCustomV3(obj.v3)
+  if (baseTplKey) normalizedV3.baseTemplate = baseTplKey
+  if (obj.tone === 'light' || obj.tone === 'dark') normalizedV3.tone = obj.tone
+
+  // 若旧 v1/v2 内嵌了 bgImageDataUrl，严格校验魔数并自动去重升格至 assets
+  let inlineDataUrl = ''
+  if (typeof merged.bgImageDataUrl === 'string' && merged.bgImageDataUrl.trim()) {
+    const rawBg = merged.bgImageDataUrl.trim()
+    if (rawBg.startsWith('asset:')) {
+      const id = rawBg.slice(6).trim()
+      if (isValidThemeAssetId(id)) normalizedV3.backdropAssetId = id
+      merged.bgImageDataUrl = ''
+    } else {
+      const verified = parseImageDataUrl(rawBg)
+      inlineDataUrl = verified.dataUrl
+      normalizedV3.backdropAssetId = verified.id
+      if (!(verified.id in assets)) {
+        assets[verified.id] = {
+          mime: verified.mime,
+          width: 0,
+          height: 0,
+          bytes: verified.bytes,
+          sha256: verified.sha256,
+          data: verified.base64,
+        }
+      }
+      merged.bgImageDataUrl = inlineDataUrl
+    }
+  }
+
+  if (!normalizedV3.backdropAssetId && assetRefFromGroup) {
+    normalizedV3.backdropAssetId = assetRefFromGroup
+  }
+
+  const normalizedVars = normalizeThemeCustomVars({ ...merged, enabled: true })
+  if (!normalizedVars.bgImageDataUrl && normalizedV3.backdropAssetId) {
+    const hit = assets[normalizedV3.backdropAssetId]
+    if (hit) {
+      normalizedVars.bgImageDataUrl = `data:${hit.mime};base64,${hit.data}`
+    }
+  }
+
+  return {
+    schemaVersion,
+    vars: normalizedVars,
+    v3: normalizedV3,
+    assets,
+  }
+}
+
+/** 解析并规范化导入的 JSON 配置（返回兼容的 ThemeCustomVars）。 */
+export function parseImportedThemeCustomVarsJson(rawText: string): ThemeCustomVars {
+  return parseImportedThemeDocument(rawText).vars
 }
 
 export interface CompressedBgImage {
@@ -2372,35 +3175,407 @@ export function estimateDataUrlBytes(dataUrl: string): number {
   return Math.round((base64Part.length * 3) / 4)
 }
 
+function sanitizePresetName(raw: string, fallback = '导入预设'): string {
+  const cleaned = raw.trim().replace(/\s+/g, ' ')
+  if (!cleaned) return fallback
+  const chars = [...cleaned]
+  return chars.length > 24 ? chars.slice(0, 24).join('') : cleaned
+}
+
+function makeUniquePresetName(baseName: string, existing: readonly ThemeCustomPreset[]): string {
+  const taken = new Set(existing.map((p) => p.name))
+  if (!taken.has(baseName)) return baseName
+  for (let i = 2; i < 999; i++) {
+    const suffix = ` (${i})`
+    const maxBase = Math.max(1, 24 - suffix.length)
+    const truncated = [...baseName].slice(0, maxBase).join('')
+    const candidate = `${truncated}${suffix}`
+    if (!taken.has(candidate)) return candidate
+  }
+  return `${[...baseName].slice(0, 18).join('')}-${Date.now().toString(36)}`
+}
+
+/** 从导入 JSON 或文件名推导预设名称（优先 JSON 内 presetName / name）。 */
+export function extractImportedPresetName(rawText: string, fileName?: string): string {
+  try {
+    const parsed = JSON.parse(rawText) as Record<string, unknown>
+    if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+      if (typeof parsed.presetName === 'string' && parsed.presetName.trim()) {
+        return sanitizePresetName(parsed.presetName)
+      }
+      if (typeof parsed.name === 'string' && parsed.name.trim()) {
+        return sanitizePresetName(parsed.name)
+      }
+    }
+  } catch {
+    // 交由后续解析器抛错
+  }
+  if (fileName && fileName.trim()) {
+    const stripped = fileName
+      .trim()
+      .replace(/^.*[\\/]/, '')
+      .replace(/\.json$/i, '')
+      .replace(/^desktophub-theme-/i, '')
+    if (stripped.trim()) return sanitizePresetName(stripped)
+  }
+  return '导入预设'
+}
+
+function readPresetBgImage(presetId: string): string {
+  if (typeof window === 'undefined') return ''
+  try {
+    return window.localStorage.getItem(`${THEME_CUSTOM_PRESET_BG_PREFIX}${presetId}`) ?? ''
+  } catch {
+    return ''
+  }
+}
+
+function writePresetBgImage(presetId: string, dataUrl: string): void {
+  if (typeof window === 'undefined') return
+  try {
+    const key = `${THEME_CUSTOM_PRESET_BG_PREFIX}${presetId}`
+    if (dataUrl) window.localStorage.setItem(key, dataUrl)
+    else window.localStorage.removeItem(key)
+  } catch {
+    // 忽略存储空间不足
+  }
+}
+
+function removePresetBgImage(presetId: string): void {
+  if (typeof window === 'undefined') return
+  try {
+    window.localStorage.removeItem(`${THEME_CUSTOM_PRESET_BG_PREFIX}${presetId}`)
+  } catch {
+    // 忽略清理异常
+  }
+}
+
+/** 读取本地保存的「自定义」主题预设库（自动按独立 key 或去重资产缓存拼装背景图）。 */
+export function loadThemeCustomPresets(): ThemeCustomPresetStore {
+  if (typeof window === 'undefined') return { activePresetId: null, presets: [] }
+  try {
+    const raw = window.localStorage.getItem(THEME_CUSTOM_PRESETS_STORAGE_KEY)
+    if (!raw) return { activePresetId: null, presets: [] }
+    const parsed = JSON.parse(raw) as Partial<ThemeCustomPresetStore>
+    const rawList = Array.isArray(parsed?.presets) ? parsed.presets : []
+    const presets: ThemeCustomPreset[] = []
+    for (const entry of rawList) {
+      if (!entry || typeof entry !== 'object') continue
+      const id = typeof entry.id === 'string' && entry.id.trim() ? entry.id.trim() : ''
+      if (!id) continue
+      const name = sanitizePresetName(typeof entry.name === 'string' ? entry.name : '未命名预设', '未命名预设')
+      const normalized = normalizeThemeCustomVars(entry.vars)
+      const v3 = entry.v3 ? normalizeThemeCustomV3(entry.v3) : createDefaultThemeCustomV3()
+      const cachedAsset = v3.backdropAssetId ? getCachedThemeAssetSync(v3.backdropAssetId) : null
+      const bgImageDataUrl = normalized.bgImageDataUrl || cachedAsset?.dataUrl || readPresetBgImage(id)
+      const source: ThemeCustomPresetSource =
+        entry.source === 'imported' || entry.source === 'migrated' ? entry.source : 'saved'
+      presets.push({
+        id,
+        name,
+        vars: { ...normalized, enabled: true, bgImageDataUrl },
+        v3,
+        updatedAt: typeof entry.updatedAt === 'number' && Number.isFinite(entry.updatedAt) ? entry.updatedAt : 0,
+        source,
+      })
+    }
+    const activePresetId =
+      typeof parsed?.activePresetId === 'string' && presets.some((p) => p.id === parsed.activePresetId)
+        ? parsed.activePresetId
+        : null
+    return { activePresetId, presets }
+  } catch {
+    return { activePresetId: null, presets: [] }
+  }
+}
+
+/** 持久化「自定义」主题预设库（若已通过 assetId 去重入库，不再往 localStorage 重复塞大图）。 */
+export function saveThemeCustomPresets(store: ThemeCustomPresetStore): { store: ThemeCustomPresetStore; storageWarning?: string } {
+  let storageWarning: string | undefined
+  if (typeof window !== 'undefined') {
+    try {
+      const lightPresets: ThemeCustomPreset[] = store.presets.map((preset) => {
+        const hasAssetId = Boolean(preset.v3?.backdropAssetId)
+        if (!hasAssetId && preset.vars.bgImageDataUrl) {
+          writePresetBgImage(preset.id, preset.vars.bgImageDataUrl)
+        } else if (hasAssetId) {
+          removePresetBgImage(preset.id)
+        }
+        return {
+          ...preset,
+          vars: { ...preset.vars, bgImageDataUrl: '' },
+        }
+      })
+      window.localStorage.setItem(
+        THEME_CUSTOM_PRESETS_STORAGE_KEY,
+        JSON.stringify({
+          activePresetId: store.activePresetId,
+          presets: lightPresets,
+        })
+      )
+    } catch {
+      storageWarning = '本地存储空间不足，预设未能完整保存'
+    }
+  }
+  return { store, storageWarning }
+}
+
+/** 仅更新当前激活预设 ID（用于恢复默认或手动另存后同步高亮态）。 */
+export function setActiveThemeCustomPresetId(activePresetId: string | null): ThemeCustomPresetStore {
+  const current = loadThemeCustomPresets()
+  const nextActive =
+    activePresetId && current.presets.some((p) => p.id === activePresetId) ? activePresetId : null
+  const nextStore: ThemeCustomPresetStore = { ...current, activePresetId: nextActive }
+  saveThemeCustomPresets(nextStore)
+  return nextStore
+}
+
+/** 生成不冲突的预设 ID。 */
+function createPresetId(): string {
+  return `preset-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`
+}
+
+/** 导入 JSON（兼容 v3/v2/v1）并同步写入内存资产缓存、保存为新预设、立刻激活并跨窗口同步。 */
+export function upsertImportedThemePreset(
+  rawText: string,
+  fileName?: string
+): {
+  preset: ThemeCustomPreset
+  store: ThemeCustomPresetStore
+  vars: ThemeCustomVars
+  v3: ThemeCustomV3
+  storageWarning?: string
+} {
+  const imported = parseImportedThemeDocument(rawText)
+  for (const [assetId, entry] of Object.entries(imported.assets)) {
+    putCachedThemeAssetSync({
+      id: assetId,
+      mime: entry.mime,
+      base64: entry.data,
+      dataUrl: `data:${entry.mime};base64,${entry.data}`,
+      sha256: entry.sha256,
+      bytes: entry.bytes,
+      width: entry.width,
+      height: entry.height,
+      createdAt: Date.now(),
+    })
+  }
+  const current = loadThemeCustomPresets()
+  const rawName = extractImportedPresetName(rawText, fileName)
+  const uniqueName = makeUniquePresetName(rawName, current.presets)
+  const preset: ThemeCustomPreset = {
+    id: createPresetId(),
+    name: uniqueName,
+    vars: { ...imported.vars, enabled: true },
+    v3: imported.v3,
+    updatedAt: Date.now(),
+    source: 'imported',
+  }
+  const nextStore: ThemeCustomPresetStore = {
+    activePresetId: preset.id,
+    presets: [preset, ...current.presets],
+  }
+  const savedPresets = saveThemeCustomPresets(nextStore)
+  const savedVars = saveThemeCustomVarsWithStatus(preset.vars, { immediate: true, v3: imported.v3 })
+  return {
+    preset,
+    store: savedPresets.store,
+    vars: savedVars.vars,
+    v3: savedVars.v3,
+    storageWarning: savedVars.storageWarning ?? savedPresets.storageWarning,
+  }
+}
+
+/** 异步导入主题 JSON：在同步入库基础上等待 Rust 文件/IndexedDB 完整落盘并反馈任何配额/写入警告。 */
+export async function upsertImportedThemePresetAsync(
+  rawText: string,
+  fileName?: string
+): Promise<{
+  preset: ThemeCustomPreset
+  store: ThemeCustomPresetStore
+  vars: ThemeCustomVars
+  v3: ThemeCustomV3
+  storageWarning?: string
+}> {
+  const imported = parseImportedThemeDocument(rawText)
+  const warnings: string[] = []
+  for (const [assetId, entry] of Object.entries(imported.assets)) {
+    const res = await saveThemeAssetFromExportEntry(entry, assetId)
+    if (res.storageWarning) warnings.push(res.storageWarning)
+  }
+  const syncRes = upsertImportedThemePreset(rawText, fileName)
+  if (syncRes.storageWarning) warnings.push(syncRes.storageWarning)
+  return {
+    ...syncRes,
+    storageWarning: warnings.length > 0 ? warnings[0] : undefined,
+  }
+}
+
+/** 将当前参数另存为命名预设并设为激活。 */
+export function saveCurrentAsThemePreset(
+  name: string,
+  vars: ThemeCustomVars,
+  v3?: ThemeCustomV3
+): { preset: ThemeCustomPreset; store: ThemeCustomPresetStore; storageWarning?: string } {
+  const current = loadThemeCustomPresets()
+  const baseName = sanitizePresetName(name, '我的预设')
+  const uniqueName = makeUniquePresetName(baseName, current.presets)
+  const normalized = normalizeThemeCustomVars({ ...vars, enabled: true })
+  const normalizedV3 = v3 ? normalizeThemeCustomV3(v3) : lastActiveV3 ?? loadThemeCustomV3()
+  const preset: ThemeCustomPreset = {
+    id: createPresetId(),
+    name: uniqueName,
+    vars: normalized,
+    v3: normalizedV3,
+    updatedAt: Date.now(),
+    source: 'saved',
+  }
+  const nextStore: ThemeCustomPresetStore = {
+    activePresetId: preset.id,
+    presets: [preset, ...current.presets],
+  }
+  const saved = saveThemeCustomPresets(nextStore)
+  return { preset, store: saved.store, storageWarning: saved.storageWarning }
+}
+
+/** 切换并立即应用指定预设，广播给全部窗口。 */
+export function selectThemeCustomPreset(
+  presetId: string
+): {
+  preset: ThemeCustomPreset | null
+  store: ThemeCustomPresetStore
+  vars: ThemeCustomVars | null
+  v3: ThemeCustomV3 | null
+} {
+  const current = loadThemeCustomPresets()
+  const found = current.presets.find((p) => p.id === presetId) ?? null
+  if (!found) return { preset: null, store: current, vars: null, v3: null }
+  const nextStore: ThemeCustomPresetStore = {
+    ...current,
+    activePresetId: found.id,
+  }
+  saveThemeCustomPresets(nextStore)
+  const nextV3 = found.v3 ? normalizeThemeCustomV3(found.v3) : createDefaultThemeCustomV3()
+  const res = saveThemeCustomVarsWithStatus({ ...found.vars, enabled: true }, { immediate: true, v3: nextV3 })
+  return { preset: found, store: nextStore, vars: res.vars, v3: res.v3 }
+}
+
+/** 删除指定预设并清理对应旧版背景图 key（删除当前激活预设时仅取消选中，保留当前渲染参数）。 */
+export function deleteThemeCustomPreset(presetId: string): ThemeCustomPresetStore {
+  const current = loadThemeCustomPresets()
+  const nextPresets = current.presets.filter((p) => p.id !== presetId)
+  removePresetBgImage(presetId)
+  const nextStore: ThemeCustomPresetStore = {
+    activePresetId: current.activePresetId === presetId ? null : current.activePresetId,
+    presets: nextPresets,
+  }
+  saveThemeCustomPresets(nextStore)
+  return nextStore
+}
+
+/** 老用户一次性平滑迁移：此前已开启旧版 customVars 时沉淀为「我的自定义」预设并提示切换到 custom 主题。 */
+export function migrateLegacyCustomThemeIfNeeded(
+  currentTheme: string
+): { migrated: boolean; shouldSwitchToCustom: boolean } {
+  if (typeof window === 'undefined') return { migrated: false, shouldSwitchToCustom: false }
+  try {
+    if (window.localStorage.getItem(THEME_CUSTOM_MIGRATED_STORAGE_KEY) === '1') {
+      return { migrated: false, shouldSwitchToCustom: false }
+    }
+    window.localStorage.setItem(THEME_CUSTOM_MIGRATED_STORAGE_KEY, '1')
+    const raw = window.localStorage.getItem(THEME_CUSTOM_VARS_STORAGE_KEY)
+    if (!raw) return { migrated: false, shouldSwitchToCustom: false }
+    const legacyVars = loadThemeCustomVars()
+    if (!legacyVars.enabled) return { migrated: false, shouldSwitchToCustom: false }
+    const currentPresets = loadThemeCustomPresets()
+    if (currentPresets.presets.length === 0) {
+      const preset: ThemeCustomPreset = {
+        id: createPresetId(),
+        name: '我的自定义',
+        vars: { ...legacyVars, enabled: true },
+        v3: loadThemeCustomV3(),
+        updatedAt: Date.now(),
+        source: 'migrated',
+      }
+      saveThemeCustomPresets({
+        activePresetId: preset.id,
+        presets: [preset],
+      })
+    }
+    return { migrated: true, shouldSwitchToCustom: currentTheme !== 'custom' }
+  } catch {
+    return { migrated: false, shouldSwitchToCustom: false }
+  }
+}
+
+/** 按当前主题严格互斥同步自定义变量（非 custom 主题一律彻底剥离，绝不删除已保存预设与参数）。 */
+export function syncThemeCustomVarsForTheme(theme: string): void {
+  if (typeof document === 'undefined') return
+  if (theme === 'custom') {
+    const loaded = loadThemeCustomVars()
+    const loadedV3 = loadThemeCustomV3()
+    applyThemeCustomVars({ ...loaded, enabled: true }, loadedV3)
+  } else {
+    applyThemeCustomVars({ ...DEFAULT_THEME_CUSTOM_VARS, enabled: false }, DEFAULT_THEME_CUSTOM_V3)
+  }
+}
+
 let syncInitialized = false
 
 export function initThemeCustomVarsSync(): void {
   if (typeof window === 'undefined') return
-  applyThemeCustomVars(loadThemeCustomVars())
+  const domTheme = document.documentElement.dataset.theme
+  if (domTheme && domTheme !== 'custom') {
+    applyThemeCustomVars({ ...DEFAULT_THEME_CUSTOM_VARS, enabled: false }, DEFAULT_THEME_CUSTOM_V3)
+  } else {
+    applyThemeCustomVars(loadThemeCustomVars(), loadThemeCustomV3())
+  }
   if (syncInitialized) return
   syncInitialized = true
 
   window.addEventListener('storage', (e) => {
     if (
       e.key === THEME_CUSTOM_VARS_STORAGE_KEY ||
-      e.key === THEME_CUSTOM_BG_IMAGE_STORAGE_KEY
+      e.key === THEME_CUSTOM_V3_STORAGE_KEY ||
+      e.key === THEME_CUSTOM_BG_IMAGE_STORAGE_KEY ||
+      e.key === THEME_CUSTOM_PRESETS_STORAGE_KEY
     ) {
-      applyThemeCustomVars(loadThemeCustomVars())
+      const curTheme = document.documentElement.dataset.theme
+      if (curTheme && curTheme !== 'custom') {
+        applyThemeCustomVars({ ...DEFAULT_THEME_CUSTOM_VARS, enabled: false }, DEFAULT_THEME_CUSTOM_V3)
+        return
+      }
+      const loaded = loadThemeCustomVars()
+      const loadedV3 = loadThemeCustomV3()
+      applyThemeCustomVars(curTheme === 'custom' ? { ...loaded, enabled: true } : loaded, loadedV3)
     }
   })
 
   void listenHost<ThemeCustomSyncPayload | ThemeCustomVars>(THEME_CUSTOM_VARS_EVENT, (payload) => {
+    const curTheme = document.documentElement.dataset.theme
+    if (curTheme && curTheme !== 'custom') {
+      applyThemeCustomVars({ ...DEFAULT_THEME_CUSTOM_VARS, enabled: false }, DEFAULT_THEME_CUSTOM_V3)
+      return
+    }
     if (payload && typeof payload === 'object' && 'senderId' in payload && 'vars' in payload) {
       if (payload.senderId === WINDOW_SYNC_SENDER_ID) return
       const normalized = normalizeThemeCustomVars(payload.vars)
+      const nextV3 = payload.v3 ? normalizeThemeCustomV3(payload.v3) : loadThemeCustomV3()
       const bgImageDataUrl =
         payload.bgImageInStorage && !normalized.bgImageDataUrl
           ? readStoredBgImage()
           : normalized.bgImageDataUrl
-      applyThemeCustomVars({ ...normalized, bgImageDataUrl })
+      applyThemeCustomVars(
+        {
+          ...normalized,
+          enabled: curTheme === 'custom' ? true : normalized.enabled,
+          bgImageDataUrl,
+        },
+        nextV3
+      )
       return
     }
     const normalized = normalizeThemeCustomVars(payload)
-    applyThemeCustomVars(normalized)
+    applyThemeCustomVars(curTheme === 'custom' ? { ...normalized, enabled: true } : normalized, loadThemeCustomV3())
   }).catch(() => {})
 }

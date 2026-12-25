@@ -666,6 +666,7 @@ fn hide_capture_window(app: &AppHandle) {
     if let Some(win) = app.get_webview_window(CAPTURE_WINDOW) {
         let _ = set_window_cloaked(&win, true);
         let _ = win.hide();
+        crate::windows::suspend_hidden_webview(&win);
         let _ = app.emit_to(CAPTURE_WINDOW, CAPTURE_SESSION_CLEAR_EVENT, ());
     }
 }
@@ -814,6 +815,7 @@ pub async fn start_screen_ocr(app: AppHandle) -> Result<(), String> {
         let build_res =
             WebviewWindowBuilder::new(&app, CAPTURE_WINDOW, WebviewUrl::App("index.html".into()))
                 .title("截图识字")
+                .additional_browser_args(crate::windows::WEBVIEW2_BROWSER_ARGS)
                 .decorations(false)
                 .transparent(true)
                 .background_color(tauri::window::Color(0, 0, 0, 0))
@@ -826,7 +828,10 @@ pub async fn start_screen_ocr(app: AppHandle) -> Result<(), String> {
                 .build();
 
         match build_res {
-            Ok(win) => (win, false),
+            Ok(win) => {
+                crate::windows::apply_low_memory_target(&win);
+                (win, false)
+            }
             Err(error) => {
                 cleanup_capture_on_destroy(&app);
                 crate::log_warn!("创建截图选区窗口失败：{error}");
@@ -858,6 +863,7 @@ pub async fn start_screen_ocr(app: AppHandle) -> Result<(), String> {
     }
 
     if reused {
+        crate::windows::resume_webview(&window);
         let _ = app.emit_to(
             CAPTURE_WINDOW,
             CAPTURE_SESSION_UPDATED_EVENT,

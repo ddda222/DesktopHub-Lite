@@ -9,7 +9,15 @@
  * - `flow`：流光 / 回执与常驻轨道（原位微晶刷写、音量拖尾、分流沿边流光、智能体后台轨道充能流）
  */
 import type { NanoBakedContour, NanoContourShape, NanoContourSpec } from './nanoPrimitives'
-import type { NanoChannelId } from './nanoScheduler'
+
+export type NanoChannelId =
+  | 'lifecycle.startupCoalesce'
+  | 'intake.dropGravity'
+  | 'shell.morph'
+  | 'nav.tabSweep'
+  | 'receipt.inPlaceWipe'
+  | 'notify.edgeLock'
+  | 'agent.orbitStream'
 
 export type ParticleCategory = 'lifecycle' | 'nav' | 'intake' | 'notify' | 'flow'
 

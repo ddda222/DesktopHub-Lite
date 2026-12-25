@@ -1081,6 +1081,21 @@ export default function IslandCapsuleBar(props: IslandCapsuleBarProps) {
                           </span>
                         )}
                       </>
+                    ) : livingReceipt.kind === 'route-alert' ? (
+                      <>
+                        <MorphIconSwap
+                          kind="route-alert"
+                          waiting={livingReceipt.severity === 'warning'}
+                          size={20}
+                          reduced={motionReduced}
+                        />
+                        <span className="living-receipt-main">{livingReceipt.title}</span>
+                        {livingReceipt.subtitle && (
+                          <span className="living-receipt-sub">
+                            {livingReceipt.subtitle}
+                          </span>
+                        )}
+                      </>
                     ) : livingReceipt.kind === 'done' ? (
                       <>
                         <MorphIconSwap

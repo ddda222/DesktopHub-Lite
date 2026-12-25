@@ -8,7 +8,11 @@ import { useSyncExternalStore } from 'react'
 import { create } from 'zustand'
 import { isDarkThemeMode, isGlassThemeMode, normalizeThemeMode } from '@/lib/themes'
 import { setActiveThemeMode } from '@/lib/themeMotion'
-import { initThemeCustomVarsSync } from '@/lib/themeCustomVars'
+import {
+  initThemeCustomVarsSync,
+  migrateLegacyCustomThemeIfNeeded,
+  syncThemeCustomVarsForTheme
+} from '@/lib/themeCustomVars'
 import { normalizeIslandShape, type IslandShape } from '@/lib/islandShapes'
 import { normalizeIslandNavLayout, type IslandNavLayout } from '@/lib/islandNavLayouts'
 import { isMotionMode, normalizeMotionMode, type MotionMode } from '@/lib/motions'
@@ -73,6 +77,7 @@ export type PanelName =
   | 'pack'
   | 'routing'
   | 'sticky'
+  | 'expenses'
   | 'category'
   | 'overflow'
   | null
@@ -503,6 +508,7 @@ function syncDomAttributes(): void {
   root.dataset.reducedMotion = s.ui.islandReducedMotion || systemPrefersReducedMotion() ? '1' : '0'
   root.dataset.motion = normalizeMotionMode(s.ui.islandAppearance.motion)
   setActiveThemeMode(theme)
+  syncThemeCustomVarsForTheme(theme)
   initThemeCustomVarsSync()
 }
 
@@ -589,22 +595,82 @@ async function refreshClipboard(): Promise<void> {
 }
 
 const loadingThumbIds = new Set<string>()
+/** 剪贴板缩略图前端内存缓存上限（有界 LRU），防止长期使用堆积 base64 大字符串。 */
+export const CLIP_THUMB_CACHE_MAX = 24
+const clipThumbLru: string[] = []
+let fullDetailClipId: string | null = null
+
+function touchClipThumbLru(id: string): void {
+  const idx = clipThumbLru.indexOf(id)
+  if (idx >= 0) clipThumbLru.splice(idx, 1)
+  clipThumbLru.push(id)
+}
+
+function evictClipThumbLru(keepIds?: ReadonlySet<string>): Set<string> {
+  const evicted = new Set<string>()
+  while (clipThumbLru.length > CLIP_THUMB_CACHE_MAX) {
+    const oldest = clipThumbLru.shift()
+    if (!oldest) continue
+    if (keepIds?.has(oldest) || oldest === fullDetailClipId) {
+      clipThumbLru.push(oldest)
+      if (clipThumbLru.length <= CLIP_THUMB_CACHE_MAX + (keepIds?.size ?? 0) + 1) break
+      continue
+    }
+    evicted.add(oldest)
+  }
+  return evicted
+}
+
+/** 释放剪贴板不可见图片的 base64 / 解码位图引用；保留可选的可见 ID 集合。 */
+export function releaseClipImageCache(keepIds?: ReadonlySet<string>): void {
+  fullDetailClipId = null
+  const nextLru: string[] = []
+  for (const id of clipThumbLru) {
+    if (keepIds?.has(id)) nextLru.push(id)
+  }
+  clipThumbLru.length = 0
+  clipThumbLru.push(...nextLru)
+
+  setState((prev) => {
+    let changed = false
+    const nextClips = prev.clips.map((c) => {
+      if (!c.imageUrl || keepIds?.has(c.id)) return c
+      changed = true
+      return { ...c, imageUrl: undefined }
+    })
+    return changed ? { clips: nextClips } : prev
+  })
+}
 
 export async function ensureClipThumbnails(items: ClipItem[]): Promise<void> {
+  const keepIds = new Set(items.map((item) => item.id))
+  for (const item of items) {
+    if (item.kind === 'image' && item.imageUrl) touchClipThumbLru(item.id)
+  }
   await runClipThumbnailBatch({
     items,
     loadingIds: loadingThumbIds,
     readThumbnail: (id) => invokeHost<string>('read_clipboard_thumbnail', { id }),
     applyPatches: (patches) => {
+      for (const [id, patch] of patches) {
+        if (patch.imageUrl) touchClipThumbLru(id)
+      }
+      const evicted = evictClipThumbLru(keepIds)
       setState((prev) => {
         let changed = false
         const nextClips = prev.clips.map((c) => {
           const patch = patches.get(c.id)
-          if (!patch) return c
-          changed = true
-          return patch.imageMissing
-            ? { ...c, imageMissing: true }
-            : { ...c, imageUrl: patch.imageUrl, imageMissing: false }
+          if (patch) {
+            changed = true
+            return patch.imageMissing
+              ? { ...c, imageMissing: true, imageUrl: undefined }
+              : { ...c, imageUrl: patch.imageUrl, imageMissing: false }
+          }
+          if (evicted.has(c.id) && c.imageUrl) {
+            changed = true
+            return { ...c, imageUrl: undefined }
+          }
+          return c
         })
         return changed ? { clips: nextClips } : prev
       })
@@ -655,6 +721,7 @@ function applyDiscovery(snap: DiscoverySnapshot): void {
   }))
 }
 
+let iconHydrateInFlight: Promise<void> | null = null
 async function hydrateIcons(apps: HubApp[]): Promise<void> {
   const currentIcons = getState().icons
   const missing = Array.from(
@@ -672,6 +739,16 @@ async function hydrateIcons(apps: HubApp[]): Promise<void> {
   })
 }
 
+/** 按需水合应用图标：仅在展开应用启动器或打开设置应用管理时拉取，避免收起态常驻全部图标 base64。 */
+export async function ensureAppIconsHydrated(): Promise<void> {
+  if (iconHydrateInFlight) return iconHydrateInFlight
+  const task = hydrateIcons(getState().apps).finally(() => {
+    iconHydrateInFlight = null
+  })
+  iconHydrateInFlight = task
+  return task
+}
+
 function applyApps(config: AppConfig): void {
   const prev = getState()
   const categories = config.categories ?? []
@@ -683,7 +760,10 @@ function applyApps(config: AppConfig): void {
     apps,
     ui: { ...prev.ui, activeCategoryId: catValid ? prev.ui.activeCategoryId : 'all' }
   })
-  void hydrateIcons(apps)
+  // 仅在已有缓存图标集合（说明界面正在消费图标）时增量补齐新增应用图标；冷启动收起态跳过预加载
+  if (Object.keys(prev.icons).length > 0) {
+    void hydrateIcons(apps)
+  }
 }
 
 export function iconFor(target: string): string {
@@ -751,6 +831,10 @@ export async function bootstrap(force = false): Promise<void> {
     if (transRes.status === 'rejected') recordError(transRes.reason)
     if (uiRes.status === 'fulfilled') {
       applyUiState(uiRes.value)
+      const migration = migrateLegacyCustomThemeIfNeeded(normalizeThemeMode(uiRes.value.theme))
+      if (migration.shouldSwitchToCustom) {
+        setTheme('custom')
+      }
     } else {
       recordError(uiRes.reason)
     }
@@ -810,7 +894,8 @@ export function applyUiState(ui: UiState): void {
     'audio',
     'pack',
     'routing',
-    'sticky'
+    'sticky',
+    'expenses'
   ]
   const nextPage: UiState['islandPage'] = pageBusy
     ? prev.ui.islandPage
@@ -871,6 +956,7 @@ export function applyUiState(ui: UiState): void {
     'pack',
     'routing',
     'sticky',
+    'expenses',
     'category',
     'overflow'
   ]
@@ -1071,24 +1157,46 @@ export function closeSettings(): void {
 }
 
 export function openDetail(id: string): void {
+  const prevFullId = fullDetailClipId
+  fullDetailClipId = null
+  if (prevFullId && prevFullId !== id) {
+    setState((prev) => ({
+      clips: prev.clips.map((c) => (c.id === prevFullId ? { ...c, imageUrl: undefined } : c))
+    }))
+  }
   updateUi({ detailId: id })
   const clip = getState().clips.find((item) => item.id === id)
   if (clip?.kind === 'image') {
+    fullDetailClipId = id
     void invokeHost<string>('read_clipboard_thumbnail', { id, full: true })
       .then((url) => {
+        if (fullDetailClipId !== id) return
+        touchClipThumbLru(id)
         setState((prev) => ({
           clips: prev.clips.map((c) => (c.id === id ? { ...c, imageUrl: url, imageMissing: false } : c))
         }))
       })
       .catch(() => {
+        if (fullDetailClipId !== id) return
         setState((prev) => ({
-          clips: prev.clips.map((c) => (c.id === id ? { ...c, imageMissing: true } : c))
+          clips: prev.clips.map((c) => (c.id === id ? { ...c, imageMissing: true, imageUrl: undefined } : c))
         }))
       })
   }
 }
 
 export function closeDetail(): void {
+  const prevFullId = fullDetailClipId
+  fullDetailClipId = null
+  if (prevFullId) {
+    const idx = clipThumbLru.indexOf(prevFullId)
+    if (idx >= 0) clipThumbLru.splice(idx, 1)
+    setState((prev) => ({
+      ui: { ...prev.ui, detailId: null },
+      clips: prev.clips.map((c) => (c.id === prevFullId ? { ...c, imageUrl: undefined } : c))
+    }))
+    return
+  }
   updateUi({ detailId: null })
 }
 

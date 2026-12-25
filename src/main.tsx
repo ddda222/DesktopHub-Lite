@@ -15,7 +15,7 @@
 import type { ComponentType } from 'react'
 import { createRoot } from 'react-dom/client'
 import { readUiState, resolveWindowLabel, windowLabel } from '@/lib/desktop/desktop'
-import { initThemeCustomVarsSync } from '@/lib/themeCustomVars'
+import { initThemeCustomVarsSync, syncThemeCustomVarsForTheme } from '@/lib/themeCustomVars'
 import { initInnerLitConfigSync } from '@/lib/innerLitConfig'
 import { normalizeThemeMode } from '@/lib/themes'
 
@@ -109,6 +109,7 @@ async function syncLightUiState(): Promise<void> {
     if (!ui) return
     const nextTheme = normalizeThemeMode(ui.theme)
     document.documentElement.dataset.theme = nextTheme
+    syncThemeCustomVarsForTheme(nextTheme)
     useHubStore.setState((prev) => ({
       settings: {
         ...prev.settings,

@@ -33,7 +33,7 @@ import {
   type ShelfSnapshot,
 } from '@/features/files/shelf'
 import { invokeHost, listenHost, onUiState, readUiState } from '@/lib/desktop/desktop'
-import { initThemeCustomVarsSync } from '@/lib/themeCustomVars'
+import { initThemeCustomVarsSync, syncThemeCustomVarsForTheme } from '@/lib/themeCustomVars'
 import { normalizeThemeMode } from '@/lib/themes'
 import { useWindowCapturePrivacy } from '@/lib/useWindowCapturePrivacy'
 import { useHubStore } from '@/store'
@@ -535,7 +535,9 @@ export function QuickLookWindow() {
 
     void readUiState().then((ui) => {
       if (!active) return
-      document.documentElement.dataset.theme = normalizeThemeMode(ui?.theme)
+      const nextTheme = normalizeThemeMode(ui?.theme)
+      document.documentElement.dataset.theme = nextTheme
+      syncThemeCustomVarsForTheme(nextTheme)
       syncGlobalFromUiRef.current(ui)
       syncReducedMotion(Boolean(ui.islandReducedMotion))
     })
@@ -543,7 +545,9 @@ export function QuickLookWindow() {
     addUnsub(
       onUiState((ui) => {
         if (!active) return
-        document.documentElement.dataset.theme = normalizeThemeMode(ui?.theme)
+        const nextTheme = normalizeThemeMode(ui?.theme)
+        document.documentElement.dataset.theme = nextTheme
+        syncThemeCustomVarsForTheme(nextTheme)
         syncGlobalFromUiRef.current(ui)
         syncReducedMotion(Boolean(ui.islandReducedMotion))
       }),

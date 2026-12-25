@@ -17,7 +17,7 @@ import {
   type NotificationItem,
   type NotificationsSnapshot
 } from '@/lib/desktop/desktop'
-import { useHubStore } from '@/store'
+import { pushToast, useHubStore } from '@/store'
 import {
   removeNotificationById,
   unreadAfterSnapshot,
@@ -185,7 +185,12 @@ export async function dismissNotifyItem(id: number): Promise<void> {
   }))
   try {
     const snapshot = await dismissNotification(id)
-    if (snapshot) applySnapshot(snapshot)
+    if (snapshot) {
+      applySnapshot(snapshot)
+      if (snapshot.lastSyncWarning) {
+        pushToast(snapshot.lastSyncWarning, 'info')
+      }
+    }
   } catch {
     await refreshNotificationList()
   }
@@ -198,7 +203,12 @@ export async function clearAllNotifyItems(): Promise<void> {
   }))
   try {
     const snapshot = await clearNotifications()
-    if (snapshot) applySnapshot(snapshot)
+    if (snapshot) {
+      applySnapshot(snapshot)
+      if (snapshot.lastSyncWarning) {
+        pushToast(snapshot.lastSyncWarning, 'info')
+      }
+    }
   } catch {
     await refreshNotificationList()
   }

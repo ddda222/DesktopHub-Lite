@@ -576,6 +576,7 @@ pub async fn open_sticky_note_window(
     }
     let window = WebviewWindowBuilder::new(&app, &label, WebviewUrl::App(entry_url.into()))
         .title("便利贴 · DesktopHub Lite")
+        .additional_browser_args(crate::windows::WEBVIEW2_BROWSER_ARGS)
         .decorations(false)
         .transparent(true)
         .always_on_top(true)
@@ -591,6 +592,7 @@ pub async fn open_sticky_note_window(
             forget_window(&app, &label);
             format!("无法创建独立便利贴窗口：{error}")
         })?;
+    crate::windows::apply_low_memory_target(&window);
 
     // 同步会议/录屏隐身状态后再显示，避免共享屏幕时泄露首帧。
     if let Err(error) = crate::capture_privacy::sync_new_window(&app, &window) {

@@ -144,8 +144,8 @@ test('IslandCapsuleBar.tsx 保留日常生命感、锁宽遥测裁切、天气�
     'desktop.ts 通知清除接口应匹配 Rust 参数并接收权威快照返回值'
   )
   assert.ok(
-    notifStore.includes('if (snapshot) applySnapshot(snapshot)'),
-    'notificationsStore.ts 清除后应直接应用后端返回的权威快照'
+    notifStore.includes('applySnapshot(snapshot)') && notifStore.includes('snapshot.lastSyncWarning'),
+    'notificationsStore.ts 清除后应直接应用权威快照并在系统未同步移除时诚实提示'
   )
 })
 
@@ -164,13 +164,18 @@ test('IslandToolbar.tsx 与 IslandNavRail.tsx 保持 dock/dual/rail 三导航形
   const sectionOrder = [...layout.matchAll(/\{\s*value:\s*'([^']+)'/g)].map((m) => m[1])
   assert.deepEqual(
     sectionOrder,
-    ['applications', 'notifications', 'clipboard', 'translation', 'files', 'audio', 'pack', 'routing', 'sticky'],
-    '展开态顶栏必须固定 9 格顺序且第 2 格为 notifications、第 9 格保留 sticky'
+    ['applications', 'notifications', 'clipboard', 'translation', 'files', 'audio', 'pack', 'routing', 'sticky', 'expenses'],
+    '展开态顶栏必须固定 10 格顺序且第 2 格为 notifications、第 9 格保留 sticky、第 10 格为 expenses'
   )
   const budget = readIsland('modeNavBudget.ts')
-  assert.ok(/NAV_SECTION_COUNT\s*=\s*9/.test(budget), 'modeNavBudget.ts 中 NAV_SECTION_COUNT 应为 9')
+  assert.ok(/NAV_SECTION_COUNT\s*=\s*10/.test(budget), 'modeNavBudget.ts 中 NAV_SECTION_COUNT 应为 10')
   assert.ok(!toolbar.includes('::after'), '导航按钮不应定义 ::after Tooltip 气泡')
   assert.ok(toolbar.includes('notificationsHasDot'), 'IslandToolbar 应支持通知图标右上角小红点')
+  assert.ok(
+    fs.existsSync(path.join(root, 'src', 'features', 'expenses', 'ExpensesPanel.tsx')) &&
+      fs.existsSync(path.join(root, 'src', 'features', 'expenses', 'expenseAnalytics.ts')),
+    'ExpensesPanel.tsx 与 expenseAnalytics.ts 应存在'
+  )
 })
 
 test('文件投递态撑满顶壳高度并支持同心圆角与均匀内边距', () => {
@@ -188,39 +193,43 @@ test('文件投递态撑满顶壳高度并支持同心圆角与均匀内边距',
   assert.ok(morphTsx.includes('frameRadiusPx'), 'IslandDropZoneMorph 应支持 frameRadiusPx 同心圆角透传')
 })
 
-test('日常微粒默认判真严格 === true，休眠守卫就位且不门控开机汇聚动画', () => {
+test('日常微粒已彻底下线，开机汇聚独立保留；微信/邮件迁入通知页；灵动生命感不撑宽；短语零抖动', () => {
   const entry = readIsland('IslandEntry.tsx')
   const layout = readIsland('composables/useIslandLayout.ts')
-  const layer = readIsland('components/IslandParticleLayer.tsx')
+  const notifCenter = fs.readFileSync(path.join(root, 'src', 'features', 'notifications', 'NotificationsCenter.tsx'), 'utf8')
+  const clipboard = fs.readFileSync(path.join(root, 'src', 'features', 'clipboard', 'ClipboardPopover.tsx'), 'utf8')
 
-  assert.ok(!entry.includes('particleEffects !== false'), 'IslandEntry.tsx 不得残留 particleEffects !== false')
-  assert.ok(!layout.includes('particleEffects !== false'), 'useIslandLayout.ts 不得残留 particleEffects !== false')
-
-  const strictEntryChecks = entry.match(/islandAppearance\.particleEffects === true/g) ?? []
-  assert.equal(strictEntryChecks.length, 4, 'IslandEntry.tsx 全部 4 处日常微粒判真必须使用 === true')
+  // 需求 1：微信与邮件迁入通知中心，顶栏分类行下方无 attention-strip / MailNotices 覆盖层
+  assert.ok(!entry.includes('attention-strip'), 'IslandEntry.tsx 不得再在分类行下方渲染 attention-strip')
+  assert.ok(!entry.includes('<MailNotices'), 'IslandEntry.tsx 不得再挂载独立 MailNotices 覆盖层')
+  assert.ok(!layout.includes('activeAttentionHeight'), 'useIslandLayout.ts 不得再随微信提醒撑高展开面板')
   assert.ok(
-    layout.includes('if (appearance.particleEffects === true)'),
-    'useIslandLayout.ts 切页初始位移必须按 particleEffects === true 切换'
+    notifCenter.includes("tab === 'messages'") &&
+      notifCenter.includes('微信与邮件') &&
+      notifCenter.includes('clear_wechat_attention') &&
+      notifCenter.includes('set_wechat_enabled') &&
+      notifCenter.includes("invokeHost('mail_action'"),
+    'NotificationsCenter.tsx 必须整合微信提醒与邮件/验证码管理分段'
   )
 
-  // 开机纳米聚合动画路径不得读取日常微粒开关
-  const coalesceStart = entry.indexOf('const startNanoCoalesce = useCallback(')
-  const coalesceEnd = entry.indexOf('const previewTimersRef = useRef', coalesceStart)
-  assert.ok(coalesceStart >= 0 && coalesceEnd > coalesceStart, '应定位到 IslandEntry.tsx 开机汇聚逻辑段')
-  const coalesceBlock = entry.slice(coalesceStart, coalesceEnd)
+  // 需求 4：日常微粒层移除 + 开机汇聚保留 + 灵动生命感不静态预留 125px 空槽
+  assert.ok(!fs.existsSync(path.join(islandDir, 'components', 'IslandParticleLayer.tsx')), 'IslandParticleLayer.tsx 必须已移除')
+  assert.ok(!entry.includes('IslandParticleLayer'), 'IslandEntry.tsx 不得再挂载 IslandParticleLayer')
+  assert.ok(!entry.includes('particleEffects'), 'IslandEntry.tsx 不得再引用日常微粒开关 particleEffects')
+  assert.ok(!layout.includes('particleEffects'), 'useIslandLayout.ts 不得再引用日常微粒开关 particleEffects')
+  assert.ok(entry.includes('startNanoCoalesce') && entry.includes('coalesceCanvasRef'), 'IslandEntry.tsx 必须完整保留开机汇聚动画')
   assert.ok(
-    !coalesceBlock.includes('particleEffects'),
-    'startNanoCoalesce / take_pending_startup_coalesce 不得受 particleEffects 门控'
+    layout.includes('reserveSiteChip: false') && layout.includes('reserveOrcaBot: false'),
+    'useIslandLayout.ts 不得因 livingMotion 静态预留 125px 空白槽位撑宽灵动岛'
   )
 
-  // 关闭态下事件订阅与 ResizeObserver 均须受 effectiveEnabled 守卫
+  // 需求 5：剪贴板常用短语列表项常驻 1px 占位边框，消除悬停 +2px 抖动
+  const snippetRowMatch = clipboard.match(/const isActive = index === snippetActiveIndex[\s\S]{0,700}/)
+  assert.ok(snippetRowMatch, '应定位到常用短语列表项 className')
   assert.ok(
-    layer.includes('if (!engineRef.current || !effectiveEnabledRef.current) return'),
-    'IslandParticleLayer subscribeIslandParticles 必须守卫 effectiveEnabledRef'
-  )
-  assert.ok(
-    /if\s*\(!effectiveEnabled\)\s*\{\s*liveStageRef\.current\s*=\s*null\s*return\s*\}/.test(layer),
-    'IslandParticleLayer ResizeObserver 必须在关闭态直接跳过挂载'
+    snippetRowMatch[0].includes('rounded-chip border transition-colors') &&
+      snippetRowMatch[0].includes('border-transparent hover:bg-[var(--hover)]'),
+    '常用短语列表项必须常驻 border 并在非激活态使用 border-transparent 占位以实现 0px 抖动'
   )
 })
 
@@ -535,4 +544,313 @@ test('流光内照（Lumina）贴顶刘海同源 SDF、完整闭合顶边光照�
   assert.ok(entrySrc.includes('island-body-shell acrylic-sheet'), 'IslandEntry 展开内容容器必须包含 acrylic-sheet 语义类名')
   const toolbarSrc = readIsland('components/IslandToolbar.tsx')
   assert.ok(toolbarSrc.includes('data-keep'), 'IslandToolbar 顶栏导航必须标记 data-keep 纳入 Text Guard 保护')
+
+  // 性能与内存防回归门禁
+  assert.ok(!innerLitSrc.includes("'high-performance'"), 'IslandInnerLitLayer 禁止强制独显 high-performance')
+  assert.ok(innerLitSrc.includes("'low-power'"), 'IslandInnerLitLayer 必须使用 low-power 档位')
+  assert.ok(innerLitSrc.includes('preserveDrawingBuffer: false'), 'IslandInnerLitLayer 必须关闭 preserveDrawingBuffer')
+  assert.ok(innerLitSrc.includes('WEBGL_lose_context'), 'IslandInnerLitLayer 卸载必须释放 WebGL 上下文')
+  assert.ok(innerLitSrc.includes('uSheetRect') && innerLitSrc.includes('discard;'), 'IslandInnerLitLayer 必须使用单遍 uSheetRect 柔化并 discard 外部透明像素')
+  assert.ok(innerLitSrc.includes('config.flow > 0') && innerLitSrc.includes("cur.shape === 'line'"), 'IslandInnerLitLayer 必须在 flow=0 与细线态休眠')
+  assert.ok(!innerLitSrc.includes('evalLightLayersWithDepth(cellCenter'), 'IslandInnerLitLayer 禁止在 Bayer 阶段重复求值光场')
+  assert.ok(!innerLitSrc.includes('const delayMs = fastMode ? 0'), 'IslandInnerLitLayer 禁止 delayMs=0 跑满 180Hz')
+
+  assert.ok(
+    /:root\[data-theme='lumina'\]\s+\.island\.shape-floating\.variant-standard\s*\{[^}]*backdrop-filter:\s*none/s.test(luminaCss),
+    'lumina-theme.css 必须关闭 .island.shape-floating.variant-standard 的实时 backdrop-filter'
+  )
+  assert.ok(
+    /:root\[data-theme='lumina'\]\s+\.island\.expanded\s*>\s*\.island-body-shell\.acrylic-sheet\s*\{[^}]*backdrop-filter:\s*none/s.test(luminaCss),
+    'lumina-theme.css 必须关闭 .acrylic-sheet 的实时 backdrop-filter'
+  )
+
+  const orbitSrc = readIsland('motion/CapsuleOrbitTrack.tsx')
+  assert.ok(!orbitSrc.includes('gsap.ticker.add'), 'CapsuleOrbitTrack 不得占用 gsap.ticker 阻止 autoSleep')
+
+  assert.ok(entrySrc.includes('shouldMountBody') && entrySrc.includes('bodyKeepAlive'), 'IslandEntry 必须具备收起态闲置面板卸载门控')
+  assert.ok(entrySrc.includes('releaseClipImageCache'), 'IslandEntry 必须接入剪贴板图片引用释放')
+  assert.ok(!entrySrc.includes('panelsPreloadedRef'), 'IslandEntry 不应再在首次展开时预加载全部 10 个懒加载面板')
+
+  const storeSrc = fs.readFileSync(path.join(root, 'src', 'store.ts'), 'utf8')
+  assert.ok(storeSrc.includes('CLIP_THUMB_CACHE_MAX'), 'store.ts 必须对剪贴板缩略图启用有界 LRU 上限')
+  assert.ok(storeSrc.includes('fullDetailClipId'), 'store.ts 必须在关闭详情时释放全尺寸大图引用')
+})
+
+test('分流单/多订阅切换、健康告警判定、冷却去重与静态红线契约回归', async () => {
+  const ts = (await import('typescript')).default
+  const cache = new Map()
+  const resolveLocal = (fromFile, spec) => {
+    const base = spec.startsWith('@/')
+      ? path.join(root, 'src', spec.slice(2))
+      : spec.startsWith('.')
+        ? path.resolve(path.dirname(fromFile), spec)
+        : null
+    if (!base) return null
+    for (const cand of [base, `${base}.ts`, `${base}.tsx`, path.join(base, 'index.ts')]) {
+      if (fs.existsSync(cand) && fs.statSync(cand).isFile()) return cand
+    }
+    return null
+  }
+  const toDataUrl = (fullPath) => {
+    if (cache.has(fullPath)) return cache.get(fullPath)
+    const { outputText } = ts.transpileModule(fs.readFileSync(fullPath, 'utf8'), {
+      fileName: fullPath,
+      compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 }
+    })
+    const rewritten = outputText.replace(
+      /((?:import|export)\s+(?:[^'"]*?\s+from\s+)?['"])([^'"]+)(['"])/g,
+      (m, p, spec, s) => {
+        const target = resolveLocal(fullPath, spec)
+        return target ? `${p}${toDataUrl(target)}${s}` : m
+      }
+    )
+    const url = `data:text/javascript;base64,${Buffer.from(rewritten, 'utf8').toString('base64')}`
+    cache.set(fullPath, url)
+    return url
+  }
+
+  const healthMod = await import(toDataUrl(path.join(root, 'src', 'features', 'routing', 'routingHealth.ts')))
+
+  const groups = [
+    { name: 'SubA', groupType: 'Selector', isBuiltin: false, isPreferred: true, aliveNodes: 10, totalNodes: 12, nowAlive: true, isSelectableOutlet: true },
+    { name: 'SubB', groupType: 'Selector', isBuiltin: false, isPreferred: true, aliveNodes: 0, totalNodes: 5, nowAlive: false, isSelectableOutlet: true },
+    { name: 'DIRECT', groupType: 'Direct', isBuiltin: true, isPreferred: true, isSelectableOutlet: false },
+    { name: 'REJECT', groupType: 'Reject', isBuiltin: true, isPreferred: true, isSelectableOutlet: false },
+    { name: 'GLOBAL', groupType: 'Selector', isBuiltin: true, isPreferred: false, isSelectableOutlet: false }
+  ]
+
+  // 1. 动态可选订阅列表排除内置组
+  const selectable = healthMod.resolveSelectableSubscriptions(groups)
+  assert.deepEqual(selectable.map((g) => g.name), ['SubA', 'SubB'])
+
+  // 2. 单订阅模式 / 仅 1 个可用订阅简化快捷按钮为 [主订阅, DIRECT]
+  const singleTargets = healthMod.resolveQuickTargets(
+    { schemaVersion: 1, listenPort: 47891, routingMode: 'single', primaryGroup: 'SubA', domainRules: [], appRules: [] },
+    groups
+  )
+  assert.deepEqual(singleTargets.map((g) => g.name), ['SubA', 'DIRECT'])
+
+  const multiTargets = healthMod.resolveQuickTargets(
+    { schemaVersion: 1, listenPort: 47891, routingMode: 'multi', domainRules: [], appRules: [] },
+    groups
+  )
+  assert.deepEqual(multiTargets.map((g) => g.name), ['SubA', 'SubB', 'DIRECT'])
+
+  const onlyOneTargets = healthMod.resolveQuickTargets(
+    { schemaVersion: 1, listenPort: 47891, routingMode: 'multi', domainRules: [], appRules: [] },
+    groups.filter((g) => g.name !== 'SubB')
+  )
+  assert.deepEqual(onlyOneTargets.map((g) => g.name), ['SubA', 'DIRECT'])
+
+  // 3. 流量/到期格式化与最佳迁移目标
+  const gb = 1024 * 1024 * 1024
+  assert.equal(healthMod.formatRemainingTraffic({ name: 'SubA', exists: true, isPrimary: true, referencedRuleCount: 1, usedBytes: 10 * gb, totalBytes: 100 * gb, remainingBytes: 90 * gb, remainingPercent: 90, totalNodes: 10, aliveNodes: 10, severity: 'ok', issueCode: 'none', reason: '' }), '剩 90.0 GB')
+  assert.equal(healthMod.formatRemainingTraffic({ name: 'SubB', exists: true, isPrimary: false, referencedRuleCount: 1, usedBytes: 100 * gb, totalBytes: 100 * gb, remainingBytes: 0, remainingPercent: 0, totalNodes: 10, aliveNodes: 10, severity: 'error', issueCode: 'exhausted', reason: '流量已耗尽' }), '已耗尽')
+  assert.equal(healthMod.formatExpiryBadge(1_700_000_000, 1_700_000_010), '已过期')
+  assert.equal(healthMod.formatExpiryBadge(1_700_086_400, 1_700_000_000), '今日到期')
+
+  const healthSnap = {
+    checkedAtMs: 1000,
+    connected: true,
+    overallSeverity: 'error',
+    hasSevereAlert: true,
+    alerts: [
+      { id: 'exhausted:SubB', severity: 'error', code: 'exhausted', target: 'SubB', title: 'SubB 流量已耗尽', detail: '已耗尽', affectedRules: 4, canMigrate: true }
+    ],
+    subscriptions: [
+      { name: 'SubA', exists: true, isPrimary: true, referencedRuleCount: 2, usedBytes: 10, totalBytes: 100, remainingBytes: 90, remainingPercent: 90, totalNodes: 12, aliveNodes: 10, severity: 'ok', issueCode: 'none', reason: '' },
+      { name: 'SubB', exists: true, isPrimary: false, referencedRuleCount: 4, usedBytes: 100, totalBytes: 100, remainingBytes: 0, remainingPercent: 0, totalNodes: 5, aliveNodes: 0, severity: 'error', issueCode: 'exhausted', reason: '流量已耗尽' }
+    ],
+    recentErrors: [],
+    recentErrorWindowCount: 0,
+    requestErrorAlertActive: false
+  }
+  assert.equal(healthMod.hasRoutingAlertDot(healthSnap), true)
+  assert.equal(healthMod.pickBestHealthyMigrationTarget(groups, healthSnap, ['SubB']), 'SubA')
+
+  // 4. 收起态告警回执跃迁与 5 分钟冷却去重
+  const cooldown = new Map()
+  const firstAlert = healthMod.evaluateCapsuleRoutingAlert(null, healthSnap, cooldown, 10_000)
+  assert.ok(firstAlert && firstAlert.title === '订阅流量耗尽' && firstAlert.subtitle === 'SubB')
+  // 同状态不重复弹
+  assert.equal(healthMod.evaluateCapsuleRoutingAlert(healthSnap, healthSnap, cooldown, 20_000), null)
+  // 恢复后 5 分钟内再出现同类错误仍被冷却拦截
+  assert.equal(healthMod.evaluateCapsuleRoutingAlert(null, healthSnap, cooldown, 100_000), null)
+  // 超过 5 分钟冷却期后可再次提醒
+  const afterCooldown = healthMod.evaluateCapsuleRoutingAlert(null, healthSnap, cooldown, 320_000)
+  assert.ok(afterCooldown && afterCooldown.title === '订阅流量耗尽')
+
+  // 5. 静态契约：无硬编码旧订阅名、顶栏小红点、收起态锁宽回执、无 ::after
+  const panelSrc = fs.readFileSync(path.join(root, 'src', 'features', 'routing', 'FlClashRoutingPanel.tsx'), 'utf8')
+  const helperSrc = fs.readFileSync(path.join(root, 'src', 'features', 'routing', 'routingHealth.ts'), 'utf8')
+  const toolbarSrc = readIsland('components/IslandToolbar.tsx')
+  const railSrc = readIsland('components/IslandNavRail.tsx')
+  const barSrc = readIsland('components/IslandCapsuleBar.tsx')
+  const entrySrc = readIsland('IslandEntry.tsx')
+
+  assert.ok(!panelSrc.includes('三毛') && !panelSrc.includes('鹿'), 'FlClashRoutingPanel 不得硬编码旧订阅名')
+  assert.ok(!helperSrc.includes('三毛') && !helperSrc.includes('鹿'), 'routingHealth.ts 不得硬编码旧订阅名')
+  const pickerSrc = fs.readFileSync(path.join(root, 'src', 'features', 'routing', 'OutletCascadePicker.tsx'), 'utf8')
+  assert.ok(!pickerSrc.includes('三毛') && !pickerSrc.includes('鹿'), 'OutletCascadePicker 不得硬编码旧订阅名')
+  assert.ok(!/TODO|FIXME/.test(pickerSrc) && !/TODO|FIXME/.test(panelSrc), 'routing 组件不得包含 TODO/FIXME')
+  assert.ok(!pickerSrc.includes('::after'), 'OutletCascadePicker 不得使用 ::after 浮层')
+
+  // 6. 方案 A 跨配置出口纯函数单测
+  const sampleProfiles = [
+    {
+      profileId: 'p1',
+      label: 'Alpha',
+      prefix: 'Alpha',
+      isActive: true,
+      extendType: 'script',
+      hasUniversalHook: true,
+      usedBytes: 10,
+      totalBytes: 100,
+      remainingBytes: 90,
+      remainingPercent: 90,
+      totalNodes: 2,
+      aliveNodes: 2,
+      severity: 'ok',
+      issueCode: 'none',
+      reason: '',
+      nodes: [
+        { name: 'HK-01', kernelName: '[Alpha] HK-01', protocol: 'vless', alive: true, delayMs: 55 },
+        { name: 'US-02', kernelName: '[Alpha] US-02', protocol: 'hysteria2', alive: true, delayMs: 180 }
+      ]
+    },
+    {
+      profileId: 'p2',
+      label: 'Beta',
+      prefix: 'Beta',
+      isActive: false,
+      extendType: 'standard',
+      hasUniversalHook: false,
+      usedBytes: 100,
+      totalBytes: 100,
+      remainingBytes: 0,
+      remainingPercent: 0,
+      totalNodes: 1,
+      aliveNodes: 0,
+      severity: 'error',
+      issueCode: 'exhausted',
+      reason: '流量已耗尽',
+      nodes: [{ name: 'JP-01', kernelName: '[Beta] JP-01', protocol: 'ss', alive: false }]
+    }
+  ]
+  assert.equal(healthMod.formatOutletLabel({ kind: 'direct' }, sampleProfiles), '直连')
+  assert.equal(healthMod.formatOutletLabel({ kind: 'default' }, sampleProfiles), '跟随默认')
+  assert.equal(healthMod.formatOutletShortLabel({ kind: 'default' }, sampleProfiles), '默认')
+  assert.equal(
+    healthMod.formatOutletLabel({ kind: 'profile_auto', profileId: 'p1', profileLabel: 'Alpha' }, sampleProfiles),
+    'Alpha · 自动'
+  )
+  assert.equal(
+    healthMod.formatOutletLabel({ kind: 'profile_node', profileId: 'p1', profileLabel: 'Alpha', nodeName: 'HK-01' }, sampleProfiles),
+    'Alpha · HK-01'
+  )
+  assert.equal(healthMod.filterProfileNodes(sampleProfiles[0].nodes, 'hysteria').length, 1)
+  assert.equal(healthMod.filterProfileNodes(sampleProfiles[0].nodes, 'hk').length, 1)
+  assert.equal(
+    healthMod.resolveOutletStatus({ kind: 'profile_node', profileId: 'gone', profileLabel: 'Old', nodeName: 'N1' }, sampleProfiles).kind,
+    'profile_missing'
+  )
+  assert.equal(
+    healthMod.resolveOutletStatus({ kind: 'profile_node', profileId: 'p1', profileLabel: 'Alpha', nodeName: 'GONE' }, sampleProfiles).kind,
+    'node_missing'
+  )
+  assert.equal(
+    healthMod.resolveOutletStatus({ kind: 'profile_auto', profileId: 'p2', profileLabel: 'Beta' }, sampleProfiles).kind,
+    'profile_error'
+  )
+  assert.equal(healthMod.pickBestHealthyOutlet(sampleProfiles, 'p2')?.profileId, 'p1')
+  assert.equal(healthMod.pickBestHealthyOutlet(sampleProfiles, 'p1'), null)
+
+  assert.ok(toolbarSrc.includes('routingHasDot') && toolbarSrc.includes('routing-alert-dot') && !toolbarSrc.includes('::after'), 'IslandToolbar 必须支持分流告警红点且无 ::after')
+  assert.ok(railSrc.includes('routingHasDot') && railSrc.includes('routing-alert-dot') && !railSrc.includes('::after'), 'IslandNavRail 必须支持分流告警红点且无 ::after')
+  assert.ok(barSrc.includes("livingReceipt.kind === 'route-alert'"), 'IslandCapsuleBar 必须渲染锁宽 route-alert 回执')
+  assert.ok(entrySrc.includes('useRoutingHealthStore') && entrySrc.includes('routingHasDot={routingHasDot}'), 'IslandEntry 必须向顶栏透传 routingHasDot')
+
+  // 7. 分流降噪合并状态小标签、免打扰与微信亮标/邮件开浏览器/刷新详情契约校验
+  assert.equal(
+    healthMod.summarizeRoutingStatusPill(
+      {
+        connected: true,
+        hookMounted: true,
+        activeProfileHasScript: true,
+        universalPoolMounted: true,
+        scriptHasHook: true,
+        scriptHasUniversalHook: true,
+        config: { schemaVersion: 1, listenPort: 47891, domainRules: [], appRules: [] },
+        profiles: []
+      },
+      { ...healthSnap, alerts: [], hasSevereAlert: false, overallSeverity: 'ok' }
+    ),
+    null,
+    '全正常时合并状态标签必须隐藏'
+  )
+  const pillOne = healthMod.summarizeRoutingStatusPill(
+    {
+      connected: true,
+      hookMounted: false,
+      activeProfileHasScript: false,
+      universalPoolMounted: false,
+      scriptHasHook: false,
+      scriptHasUniversalHook: false,
+      activeProfileLabel: 'Demo',
+      config: { schemaVersion: 1, listenPort: 47891, domainRules: [], appRules: [] },
+      profiles: []
+    },
+    { ...healthSnap, alerts: [] }
+  )
+  assert.equal(pillOne?.label, '未接管')
+  const pillMulti = healthMod.summarizeRoutingStatusPill(
+    {
+      connected: true,
+      hookMounted: false,
+      activeProfileHasScript: false,
+      universalPoolMounted: false,
+      scriptHasHook: false,
+      scriptHasUniversalHook: false,
+      config: { schemaVersion: 1, listenPort: 47891, domainRules: [], appRules: [] },
+      profiles: []
+    },
+    {
+      ...healthSnap,
+      alerts: [
+        { id: 'exhausted:SubB', severity: 'error', code: 'exhausted', target: 'SubB', title: 'SubB 耗尽', detail: '', affectedRules: 2, canMigrate: true },
+        { id: 'request-errors', severity: 'error', code: 'request_errors', target: 'SubA', title: '报错', detail: '', affectedRules: 0, canMigrate: false }
+      ]
+    }
+  )
+  assert.equal(pillMulti?.label, '3 项提醒')
+
+  const pillMuted = healthMod.summarizeRoutingStatusPill(
+    {
+      connected: true,
+      hookMounted: true,
+      activeProfileHasScript: true,
+      universalPoolMounted: true,
+      scriptHasHook: true,
+      scriptHasUniversalHook: true,
+      config: { schemaVersion: 1, listenPort: 47891, mutedTargets: ['SubB'], domainRules: [], appRules: [] },
+      profiles: []
+    },
+    {
+      ...healthSnap,
+      alerts: [
+        { id: 'exhausted:SubB', severity: 'error', code: 'exhausted', target: 'SubB', title: 'SubB 耗尽', detail: '', affectedRules: 2, canMigrate: true }
+      ]
+    }
+  )
+  assert.equal(pillMuted, null, '免打扰订阅不应出现在顶栏状态小标签')
+
+  assert.ok(!panelSrc.includes('未挂脚本'), 'FlClashRoutingPanel 不得残留「未挂脚本」旧文案')
+  assert.ok(!panelSrc.includes('routing-alert-banner'), 'FlClashRoutingPanel 不得保留顶部独立整行红/黄横幅')
+  assert.ok(panelSrc.includes('routing-status-pill') && panelSrc.includes('flclash_set_profile_muted') && panelSrc.includes('flclash_open_hub_config_dir'), 'FlClashRoutingPanel 必须接入合并状态标签、免打扰与固定总控目录入口')
+
+  const notifSrc = fs.readFileSync(path.join(root, 'src', 'features', 'notifications', 'NotificationsCenter.tsx'), 'utf8')
+  assert.ok(notifSrc.includes('notif-wechat-indicator') && notifSrc.includes('open_external_url') && notifSrc.includes('formatMailAccountBadge'), 'NotificationsCenter 必须含微信亮标、点击开浏览器与来源账号徽章')
+
+  const mailSetSrc = fs.readFileSync(path.join(root, 'src', 'features', 'settings', 'MailSettings.tsx'), 'utf8')
+  assert.ok(mailSetSrc.includes('mail_refresh_account') && mailSetSrc.includes('错误详情') && mailSetSrc.includes('flclash_ensure_gmail_proxy_rule'), 'MailSettings 必须含刷新按钮、折叠错误详情与 Gmail 分流规则同步')
 })

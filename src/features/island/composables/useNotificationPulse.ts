@@ -26,8 +26,6 @@ export interface UseNotificationPulseOptions {
   blockingApproval: { id: string } | null
   mailNotices: MailNotice[]
   newMail: MailNotice[]
-  viewingMail: boolean
-  setMailSelected: (value: boolean) => void
   seenMail: string[]
   setSeenMail: (value: string[]) => void
   approvalItems: Array<{
@@ -150,22 +148,17 @@ export function useNotificationPulse(options: UseNotificationPulseOptions) {
 
   useEffect(() => {
     const ids = options.mailNotices.map((item) => item.id)
-    if (!options.mailNotices.length) options.setMailSelected(false)
-    const nextSeen =
-      options.viewingMail && options.expanded && !options.blockingApproval
-        ? ids
-        : options.seenMail.filter((id) => ids.includes(id))
+    const nextSeen = options.seenMail.filter((id) => ids.includes(id))
     if (
       nextSeen.length !== options.seenMail.length ||
       nextSeen.some((id, idx) => id !== options.seenMail[idx])
     ) {
       options.setSeenMail(nextSeen)
     }
-    if (options.viewingMail && options.expanded) clearPulse('mail')
     if (!options.mailNotices.length) {
       clearPulse('mail')
     }
-  }, [options.mailNotices, options.viewingMail, options.expanded, options.blockingApproval, clearPulse])
+  }, [options.mailNotices, clearPulse])
 
   useEffect(() => {
     if (!wechatAttention) {

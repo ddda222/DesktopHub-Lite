@@ -98,7 +98,6 @@ export interface GeometryInteractionBridge {
   dismissSession: DismissDragSession | undefined
   readonly expandStaging: boolean
   pendingDismissReset: boolean
-  pendingMailClose: boolean
   pendingOrcaActivityClose: boolean
   dismissSurfaceEl: () => HTMLElement | null
   syncDismissTransform: () => void
@@ -115,6 +114,7 @@ export type IslandPageKey =
   | 'pack'
   | 'routing'
   | 'sticky'
+  | 'expenses'
 
 export interface UseIslandInteractionOptions {
   /** 灵动岛外层视口元素。 */
@@ -228,11 +228,8 @@ export interface UseIslandInteractionOptions {
   hasLivingReceipt?: () => boolean
   /** 四维日常生命感：收起态滚轮快调系统主音量处理。 */
   onLivingWheelVolume?: (deltaY: number) => Promise<void> | void
-  /** 邮件面板开关。 */
-  mailSelected: boolean
-  setMailSelected: (value: boolean) => void
-  /** 是否正在查看邮件视图。 */
-  viewingMail: boolean
+  /** 点击邮件脉冲或邮件入口时切到「通知 → 微信与邮件」子页签。 */
+  openMailNotifications: () => void
   /** 已读邮件 ID 列表。 */
   seenMail: string[]
   setSeenMail: (next: string[]) => void
@@ -487,9 +484,6 @@ export function useIslandInteraction(options: UseIslandInteractionOptions) {
       }
       o.setUrgentFeedback(false)
       o.clearPulse()
-      if (!o.hostExpanded && !o.mailSelected && !o.orcaActivityOpen && !o.questionCardOpen) {
-        o.setMailSelected(o.newMail.length > 0)
-      }
       rt.closeCommitted = false
       rt.reenterAfterClose = false
       rt.leftAfterExpand = false
@@ -577,7 +571,6 @@ export function useIslandInteraction(options: UseIslandInteractionOptions) {
 
   const selectPage = useCallback(async (value: IslandPageKey, focus?: boolean): Promise<void> => {
     const o = optRef.current
-    o.setMailSelected(false)
     o.setOrcaActivityOpen(false)
     closeOcrPanel()
     await selectIslandPage(value, focus ?? document.hasFocus())
@@ -596,7 +589,6 @@ export function useIslandInteraction(options: UseIslandInteractionOptions) {
   const handleOcrToolbarClick = useCallback((): void => {
     const o = optRef.current
     if (o.hasOcrCache) {
-      o.setMailSelected(false)
       o.setOrcaActivityOpen(false)
       openOcrPanel()
       return
@@ -623,7 +615,6 @@ export function useIslandInteraction(options: UseIslandInteractionOptions) {
     const o = optRef.current
     const rt = rtRef.current
     if (!o.pendingPrompts.length) return
-    o.setMailSelected(false)
     o.setOrcaActivityOpen(false)
     closeOcrPanel()
     o.setQuestionCardOpen(true)
@@ -741,7 +732,6 @@ export function useIslandInteraction(options: UseIslandInteractionOptions) {
       o.setSelectedOrcaActivityId(targetId)
       o.setOrcaActivities(markOrcaActivityRead(o.orcaActivities, targetId))
     }
-    o.setMailSelected(false)
     o.setQuestionCardOpen(false)
     closeOcrPanel()
     o.setOrcaActivityOpen(true)
@@ -848,9 +838,9 @@ export function useIslandInteraction(options: UseIslandInteractionOptions) {
         return
       }
       if (item.action === 'open-mail') {
-        o.setMailSelected(true)
         o.setOrcaActivityOpen(false)
         closeOcrPanel()
+        o.openMailNotifications()
         rt.manualCollapseUntil = 0
         rt.directJumpActive = shouldSkipIntermediateHide({
           targetExpanded: true,
@@ -882,7 +872,6 @@ export function useIslandInteraction(options: UseIslandInteractionOptions) {
     const o = optRef.current
     const rt = rtRef.current
     closeOcrPanel()
-    o.setMailSelected(false)
     await selectPage('pack')
     rt.manualCollapseUntil = 0
     if (!optRef.current.expanded) expand(true, true, 'click')
@@ -991,7 +980,6 @@ export function useIslandInteraction(options: UseIslandInteractionOptions) {
     const target = optRef.current.quickOcrClip
     clearQuickOcr()
     if (!target?.clipId) return
-    optRef.current.setMailSelected(false)
     rtRef.current.manualCollapseUntil = 0
     expand(true, true, 'click')
     await runClipboardOcr(target.clipId)
@@ -1460,7 +1448,7 @@ export function useIslandInteraction(options: UseIslandInteractionOptions) {
     }
     if (event.isComposing || event.keyCode === 229) return
     const onApplicationsPage =
-      o.page === 'applications' && !o.viewingMail && !o.viewingOrcaActivity && !o.ocrPanelOpen
+      o.page === 'applications' && !o.viewingOrcaActivity && !o.ocrPanelOpen
     if (event.key === 'Escape') {
       if (useShelfStore.getState().quickLookOpen) return
       if (runTopEscapeLayer()) {
@@ -1646,7 +1634,6 @@ export function useIslandInteraction(options: UseIslandInteractionOptions) {
         rt.hoverExpanding = false
         rt.leftAfterExpand = false
         rt.manualCollapseUntil = 0
-        o.setMailSelected(false)
         o.setOrcaActivityOpen(false)
         closeOcrPanel()
         o.closeContextMenu()
@@ -1692,7 +1679,6 @@ export function useIslandInteraction(options: UseIslandInteractionOptions) {
       rt.hoverExpanding = false
       rt.leftAfterExpand = false
       rt.manualCollapseUntil = 0
-      o.setMailSelected(false)
       o.setOrcaActivityOpen(false)
       closeOcrPanel()
       o.closeContextMenu()
@@ -1847,11 +1833,9 @@ export function useIslandInteraction(options: UseIslandInteractionOptions) {
     const geom = o.getGeometry()
     if (o.geometryMoving || o.closingFromExpanded) {
       geom.pendingDismissReset = true
-      if (o.mailSelected) geom.pendingMailClose = true
       if (o.orcaActivityOpen) geom.pendingOrcaActivityClose = true
     } else {
       clearDismissVisual()
-      o.setMailSelected(false)
       o.setOrcaActivityOpen(false)
     }
     cancelHover()
@@ -1874,7 +1858,6 @@ export function useIslandInteraction(options: UseIslandInteractionOptions) {
     o.closeContextMenu()
     o.hideAppNameTip()
     o.cancelAppDrag(true)
-    o.setMailSelected(false)
     o.setOrcaActivityOpen(false)
     const prevIdx = o.sections.findIndex(item => item.value === prevPage)
     const nextIdx = o.sections.findIndex(item => item.value === options.page)
@@ -2045,7 +2028,6 @@ export function useIslandInteraction(options: UseIslandInteractionOptions) {
       .catch(() => {})
 
     void listenHost<OcrResultEvent>('island-ocr-result', payload => {
-      optRef.current.setMailSelected(false)
       applyOcrResult(payload)
     })
       .then(off => {
@@ -2055,7 +2037,6 @@ export function useIslandInteraction(options: UseIslandInteractionOptions) {
       .catch(() => {})
 
     void listenHost<string>('island-ocr-error', message => {
-      optRef.current.setMailSelected(false)
       applyOcrError(message, 'screen')
     })
       .then(off => {

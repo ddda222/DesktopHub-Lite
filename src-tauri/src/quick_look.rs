@@ -252,6 +252,7 @@ async fn open_quick_look_internal(
     // 采用全透明无边框自定义一体化顶栏并关闭 DWM 强制方框灰边，彻底消除 1px 灰色外边框。
     let window = WebviewWindowBuilder::new(&app, &label, WebviewUrl::App(entry_url.into()))
         .title("快速预览 · DesktopHub Lite")
+        .additional_browser_args(crate::windows::WEBVIEW2_BROWSER_ARGS)
         .decorations(false)
         .transparent(true)
         .shadow(false)
@@ -266,6 +267,7 @@ async fn open_quick_look_internal(
             forget(&app, &label);
             format!("无法打开快速预览窗口：{error}")
         })?;
+    crate::windows::apply_low_memory_target(&window);
     #[cfg(windows)]
     crate::windows::disable_transparent_window_dwm_frame(&window);
 

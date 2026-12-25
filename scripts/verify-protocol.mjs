@@ -302,11 +302,22 @@ test('Tauri 窗口构建与事件回调严禁主线程同步建窗及后台持�
   ]
   for (const rel of guardedBuilderFiles) {
     const content = fs.readFileSync(path.join(rustSrcDir, rel), 'utf8')
-    const builderCount = (stripRustLineComments(content).match(/WebviewWindowBuilder::new\s*\(/g) || []).length
-    const guardCount = (stripRustLineComments(content).match(/ensure_not_main_thread_for_webview_build\s*\(/g) || []).length
+    const stripped = stripRustLineComments(content)
+    const builderCount = (stripped.match(/WebviewWindowBuilder::new\s*\(/g) || []).length
+    const guardCount = (stripped.match(/ensure_not_main_thread_for_webview_build\s*\(/g) || []).length
+    const argsCount = (stripped.match(/\.additional_browser_args\s*\(/g) || []).length
+    const lowMemCount = (stripped.match(/apply_low_memory_target\s*\(/g) || []).length
     assert.ok(
       builderCount > 0 && guardCount >= builderCount,
       `${rel} 建窗点（${builderCount}）与主线程防呆守卫（${guardCount}）数量不匹配`
+    )
+    assert.ok(
+      argsCount >= builderCount,
+      `${rel} 建窗点（${builderCount}）与 additional_browser_args（${argsCount}）数量不匹配`
+    )
+    assert.ok(
+      lowMemCount >= builderCount,
+      `${rel} 建窗点（${builderCount}）与 apply_low_memory_target（${lowMemCount}）数量不匹配`
     )
   }
 

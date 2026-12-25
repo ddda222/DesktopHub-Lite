@@ -15,6 +15,7 @@ import {
   deleteApp,
   dismissAllDiscoveredApps,
   dismissDiscoveredApp,
+  ensureAppIconsHydrated,
   iconFor,
   importShortcuts,
   refreshDiscoveredApps,
@@ -57,6 +58,13 @@ export default function AppManagement({ onDirtyChange }: AppManagementProps) {
   const discovery = useHubStore((s) => s.discovery)
   const islandReducedMotion = useHubStore((s) => s.ui.islandReducedMotion)
   const activeMotionPreset = useActiveMotionPreset()
+
+  // 打开设置「应用与快捷键」时按需水合应用图标
+  useEffect(() => {
+    if (apps.length > 0) {
+      void ensureAppIconsHydrated()
+    }
+  }, [apps.length])
 
   // null 代表「全部」，'__hidden__' 代表「仅看已隐藏应用」，'__broken__' 代表「仅看失效应用」，'all' 沿用未分类标记。
   const [filter, setFilter] = useState<string | null>(null)

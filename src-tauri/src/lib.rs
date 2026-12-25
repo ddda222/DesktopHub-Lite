@@ -22,6 +22,7 @@ mod desktop_files;
 mod desktop_support;
 mod desktop_features;
 mod exec;
+mod expense;
 mod file_shelf;
 mod flclash;
 mod flclash_traffic;
@@ -46,6 +47,7 @@ mod storage;
 mod system_apps;
 mod task_runner;
 mod telemetry;
+mod theme_assets;
 mod translation;
 mod file_preview;
 mod pin_image;
@@ -310,6 +312,7 @@ pub(crate) fn hide_window(app: &AppHandle, label: &str) {
                 peripherals::notify_peripherals_watch(app);
                 orca_accounts::notify_orca_accounts_watch(app);
             } else if windows::is_recyclable_secondary_window(label) {
+                windows::suspend_hidden_webview(&window);
                 schedule_secondary_idle_recycle(app, label);
             }
         }
@@ -324,6 +327,9 @@ fn display_window(window: &WebviewWindow) -> tauri::Result<()> {
         }
     }
     let bar = label == windows::BAR;
+    if !bar {
+        windows::resume_webview(window);
+    }
     #[cfg(windows)]
     let restoring = bar && !window.is_visible().unwrap_or(false);
     window.show()?;
@@ -536,6 +542,7 @@ fn current_window_label(window: WebviewWindow) -> String { window.label().to_str
 async fn open_translation_window(app: AppHandle, focus: Option<bool>) -> Result<(), String> {
     let state = app.state::<AppState>();
     let _gate = state.translation_window_gate.lock().await;
+    state.windows.cancel_idle_recycle(windows::TRANSLATION);
     let existing_hidden = app
         .get_webview_window(windows::TRANSLATION)
         .is_some_and(|w| !w.is_visible().unwrap_or(false));
@@ -554,6 +561,9 @@ async fn open_translation_window(app: AppHandle, focus: Option<bool>) -> Result<
         state.windows.clear_bar_expanded();
         cursor_dodge::force_reset(&app);
         broadcast_ui(&app);
+    }
+    if existing_hidden {
+        windows::resume_webview(&window);
     }
     window.show().map_err(|_| "无法显示翻译窗口")?;
     if existing_hidden {
@@ -1691,6 +1701,7 @@ fn build_tray(app: &AppHandle) -> Result<(), Box<dyn std::error::Error>> {
 
 pub fn run() {
     if approvals::run_adapter() { return; }
+    logging::install_panic_hook();
     let qa_mode = std::env::var("DESKTOPHUB_LITE_QA").is_ok();
     let mut builder = tauri::Builder::default();
     if !qa_mode {
@@ -1828,6 +1839,7 @@ pub fn run() {
             app.manage(task_runner::TaskRunner::default());
             app.manage(approvals::Approvals::default());
             app.manage(mail::Mail::load(&store));
+            app.manage(expense::ExpenseState::load(&store));
             app.manage(flclash::FlClashState::load(&store));
             app.manage(audio::AudioState::default());
             app.manage(app_discovery::DiscoveryManager::default());
@@ -1908,6 +1920,9 @@ pub fn run() {
 
             #[cfg(windows)]
             windows::install_bar_frame_guard(&handle);
+            if let Some(bar) = handle.get_webview_window(windows::BAR) {
+                windows::apply_low_memory_target(&bar);
+            }
             if !qa_mode {
                 if let Err(error) = build_tray(&handle) {
                     crate::log_warn!("创建托盘失败：{error}");
@@ -2127,6 +2142,11 @@ pub fn run() {
             config_transfer::cancel_configuration_import,
             config_transfer::apply_configuration_import,
             config_transfer::export_theme_custom_json,
+            theme_assets::theme_asset_save,
+            theme_assets::theme_asset_load,
+            theme_assets::theme_asset_delete,
+            theme_assets::theme_asset_list,
+            theme_assets::theme_asset_prune,
             data_location::get_data_storage_status,
             data_location::open_current_data_dir,
             data_location::pick_data_dir_for_switch,
@@ -2238,6 +2258,7 @@ pub fn run() {
             sync_provider_demand,
             cursor_dodge::sync_cursor_dodge_context,
             mail::mail_accounts,
+            mail::mail_refresh_account,
             mail::open_mail_setup_page,
             mail::bind_mail_account,
             mail::unbind_mail_account,
@@ -2356,12 +2377,26 @@ pub fn run() {
             ocr::copy_ocr_text,
             flclash::flclash_get_active_site_context,
             flclash::flclash_get_snapshot,
+            flclash::flclash_set_routing_mode,
+            flclash::flclash_migrate_target,
+            flclash::flclash_get_health,
+            flclash::flclash_clear_request_errors,
+            flclash::flclash_test_group_delay,
             flclash::flclash_upsert_domain_rule,
             flclash::flclash_delete_domain_rule,
             flclash::flclash_upsert_app_rule,
             flclash::flclash_delete_app_rule,
             flclash::flclash_quick_assign_domain,
             flclash::flclash_quick_assign_app,
+            flclash::flclash_refresh_proxy_pool,
+            flclash::flclash_set_profile_muted,
+            flclash::flclash_get_hub_config,
+            flclash::flclash_open_hub_config_dir,
+            flclash::flclash_ensure_gmail_proxy_rule,
+            flclash::flclash_set_default_outlet,
+            flclash::flclash_migrate_outlet,
+            flclash::flclash_get_universal_script,
+            flclash::flclash_install_universal_script,
             flclash::flclash_reload_all_providers,
             flclash::flclash_preview_script_import,
             flclash::flclash_apply_script_hook,
@@ -2382,6 +2417,12 @@ pub fn run() {
             weather::get_weather_snapshot,
             weather::refresh_weather,
             weather::search_weather_cities,
+            expense::expense_get_snapshot,
+            expense::expense_sync_mail,
+            expense::expense_classify_ai,
+            expense::expense_update_category,
+            expense::expense_delete_record,
+            expense::expense_add_manual,
         ])
         .build(tauri::generate_context!())
         .expect("error while building DesktopHub Lite")

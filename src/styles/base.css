@@ -169,8 +169,8 @@ input[type='radio']:not(.sr-only):hover:not(:disabled) {
 }
 input[type='checkbox']:not(.sr-only):checked,
 input[type='radio']:not(.sr-only):checked {
-  background: var(--accent);
-  border-color: var(--accent);
+  background: var(--checkbox-accent, var(--accent));
+  border-color: var(--checkbox-accent, var(--accent));
 }
 input[type='checkbox']:not(.sr-only):checked::after {
   content: '';
@@ -195,7 +195,7 @@ input[type='radio']:not(.sr-only):disabled {
 
 input::placeholder,
 textarea::placeholder {
-  color: var(--text-3);
+  color: var(--placeholder, var(--text-3));
   opacity: 1;
 }
 
@@ -204,11 +204,11 @@ textarea::placeholder {
 }
 
 :focus-visible {
-  outline: 1.5px solid rgba(20, 20, 22, 0.32);
-  outline-offset: 1px;
+  outline: var(--focus-ring-w, 1.5px) solid var(--focus-ring, rgba(20, 20, 22, 0.32));
+  outline-offset: var(--focus-ring-offset, 1px);
 }
-:root[data-theme='dark'] :focus-visible {
-  outline-color: rgba(255, 255, 255, 0.22);
+:root:is([data-theme='dark'], [data-theme='custom']) :focus-visible {
+  outline-color: var(--focus-ring, rgba(255, 255, 255, 0.22));
 }
 
 input:not([type='checkbox']):not([type='radio']):focus,
@@ -240,7 +240,8 @@ select:focus-visible {
 }
 
 ::selection {
-  background: var(--accent-weak);
+  background: var(--selection-bg, var(--accent-weak));
+  color: var(--selection-fg, inherit);
 }
 
 .scroll-y {
@@ -250,8 +251,8 @@ select:focus-visible {
 
 /* 滚动条：仅用 WebKit 伪元素（与 scrollbar-width/color 混用会被新 Chromium 忽略），细、淡、无箭头 */
 ::-webkit-scrollbar {
-  width: 5px;
-  height: 5px;
+  width: var(--scrollbar-w, 5px);
+  height: var(--scrollbar-w, 5px);
 }
 
 ::-webkit-scrollbar-button {
@@ -261,22 +262,22 @@ select:focus-visible {
 }
 
 ::-webkit-scrollbar-thumb {
-  background: rgba(20, 20, 22, 0.16);
+  background: var(--scrollbar-thumb, rgba(20, 20, 22, 0.16));
   border-radius: 99px;
 }
 
 :root[data-desktop-tone='dark'] .island-hit-area ::-webkit-scrollbar-thumb,
-:root[data-theme='dark'] ::-webkit-scrollbar-thumb {
-  background: rgba(255, 255, 255, 0.2);
+:root:is([data-theme='dark'], [data-theme='custom']) ::-webkit-scrollbar-thumb {
+  background: var(--scrollbar-thumb, rgba(255, 255, 255, 0.2));
 }
 
 ::-webkit-scrollbar-thumb:hover {
-  background: rgba(20, 20, 22, 0.28);
+  background: var(--scrollbar-thumb-hover, rgba(20, 20, 22, 0.28));
 }
 
 :root[data-desktop-tone='dark'] .island-hit-area ::-webkit-scrollbar-thumb:hover,
-:root[data-theme='dark'] ::-webkit-scrollbar-thumb:hover {
-  background: rgba(255, 255, 255, 0.34);
+:root:is([data-theme='dark'], [data-theme='custom']) ::-webkit-scrollbar-thumb:hover {
+  background: var(--scrollbar-thumb-hover, rgba(255, 255, 255, 0.34));
 }
 
 ::-webkit-scrollbar-track {
@@ -673,7 +674,7 @@ select:focus-visible {
   box-shadow: var(--glass-surface-shadow);
   transition: background-color 160ms ease, border-color 160ms ease, box-shadow 160ms ease;
 }
-:root[data-theme='dark'] .lg-glass-input:not(:focus-within) {
+:root:is([data-theme='dark'], [data-theme='custom']) .lg-glass-input:not(:focus-within) {
   background: var(--well-bg);
   border-color: var(--line);
   box-shadow: var(--well-shadow);
@@ -730,21 +731,21 @@ a.lg-chip-active:hover {
   box-shadow: var(--glass-focus-ring);
 }
 
-/* 极简石墨（纯黑无色系）专属材质：扁平利落单色阶梯 + 选中态顶缘高光 + 柔化开关对比 */
-:root[data-theme='dark'] .lg-glass-card {
+/* 极简石墨（纯黑无色系）与自定义主题共享基线：扁平利落单色阶梯 + 选中态顶缘高光 + 柔化开关对比 */
+:root:is([data-theme='dark'], [data-theme='custom']) .lg-glass-card {
   background-image: none;
 }
-:root[data-theme='dark'] .lg-glass-selected,
-:root[data-theme='dark'] .glass-lens-host {
+:root:is([data-theme='dark'], [data-theme='custom']) .lg-glass-selected,
+:root:is([data-theme='dark'], [data-theme='custom']) .glass-lens-host {
   background-image: none;
 }
-:root[data-theme='dark'] .motion-switch:not(.is-on) {
+:root:is([data-theme='dark'], [data-theme='custom']) .motion-switch:not(.is-on) {
   background: var(--capsule-track);
 }
-:root[data-theme='dark'] .motion-switch:not(.is-on) .switch-knob {
+:root:is([data-theme='dark'], [data-theme='custom']) .motion-switch:not(.is-on) .switch-knob {
   background: var(--text-2);
 }
-:root[data-theme='dark'] .motion-switch.is-on {
+:root:is([data-theme='dark'], [data-theme='custom']) .motion-switch.is-on {
   box-shadow: none;
 }
 

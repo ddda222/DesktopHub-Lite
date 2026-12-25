@@ -52,6 +52,9 @@ pub struct NotificationsSnapshot {
     pub dnd: bool,
     pub dnd_supported: bool,
     pub items: Vec<NotificationItem>,
+    /// 最近一次清除/清空未能同步清除 Windows 系统通知时的诚实提示（瞬态字段，不持久化）。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub last_sync_warning: Option<String>,
 }
 
 impl Default for NotificationsSnapshot {
@@ -62,8 +65,43 @@ impl Default for NotificationsSnapshot {
             dnd: false,
             dnd_supported: false,
             items: Vec::new(),
+            last_sync_warning: None,
         }
     }
+}
+
+/// 合并 WinRT 当前存活 ID 与本地快照已知 ID（去重升序），确保清空覆盖双通道全部目标。
+pub(crate) fn merge_clear_target_ids(live_ids: &[u32], known_ids: &[u32]) -> Vec<u32> {
+    let mut set = std::collections::BTreeSet::new();
+    for &id in live_ids.iter().chain(known_ids.iter()) {
+        set.insert(id);
+    }
+    set.into_iter().collect()
+}
+
+/// 按权限与剩余残留数生成诚实的 Windows 系统通知同步警告；全部同步成功返回 `None`。
+pub(crate) fn build_sync_warning(
+    action_label: &str,
+    access: &str,
+    remaining_count: usize,
+    detail: Option<&str>,
+) -> Option<String> {
+    if access != "allowed" {
+        return Some(format!(
+            "Windows 未授予通知访问权限，仅已{action_label}，请在系统设置开启通知访问"
+        ));
+    }
+    if remaining_count > 0 {
+        return match detail.map(str::trim).filter(|s| !s.is_empty()) {
+            Some(msg) => Some(format!(
+                "系统仍有 {remaining_count} 条通知未能同步移除（{msg}），已先从岛内隐藏"
+            )),
+            None => Some(format!(
+                "系统仍有 {remaining_count} 条通知未能同步移除，已先从岛内隐藏"
+            )),
+        };
+    }
+    None
 }
 
 #[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq, Eq)]
@@ -823,16 +861,170 @@ mod platform {
         open_ms_settings_uri("ms-settings:quiethours")
     }
 
-    pub fn remove_notification(id: u32) -> Result<(), String> {
-        let _com = MtaGuard::new();
-        let listener = listener()?;
-        listener.RemoveNotification(id).map_err(|e| format!("清除通知失败：{e}"))
+    /// Windows 系统通知移除/清空同步结果。
+    pub struct SystemSyncOutcome {
+        pub synced: bool,
+        pub warning: Option<String>,
     }
 
-    pub fn clear_all() -> Result<(), String> {
+    fn poll_live_ids(listener: &UserNotificationListener) -> Result<Vec<u32>, String> {
+        let op = listener
+            .GetNotificationsAsync(NotificationKinds::Toast)
+            .map_err(|e| format!("读取通知 ID 列表失败：{e}"))?;
+        let list = op.join().map_err(|e| format!("等待通知 ID 列表失败：{e}"))?;
+        let count = list.Size().unwrap_or(0);
+        let mut ids = Vec::with_capacity(count as usize);
+        for i in 0..count {
+            if let Ok(n) = list.GetAt(i) {
+                if let Ok(id) = n.Id() {
+                    ids.push(id);
+                }
+            }
+        }
+        Ok(ids)
+    }
+
+    fn check_live_exists(listener: &UserNotificationListener, id: u32) -> Option<bool> {
+        poll_live_ids(listener).ok().map(|ids| ids.contains(&id))
+    }
+
+    /// 同步从 Windows 通知中心移除单条通知并做复核（不依赖当前快照 source 是否为 winrt）。
+    pub fn sync_remove_notification(id: u32) -> SystemSyncOutcome {
         let _com = MtaGuard::new();
-        let listener = listener()?;
-        listener.ClearNotifications().map_err(|e| format!("清除全部通知失败：{e}"))
+        let listener = match listener() {
+            Ok(l) => l,
+            Err(err) => {
+                crate::log_warn!("初始化 UserNotificationListener 失败（id={id}）：{err}");
+                return SystemSyncOutcome {
+                    synced: false,
+                    warning: build_sync_warning("从岛内隐藏", "unavailable", 1, Some(&err)),
+                };
+            }
+        };
+        let mut access = access_of(&listener);
+        if access == "unspecified" {
+            access = ensure_access(&listener);
+        }
+        if access != "allowed" {
+            crate::log_warn!("清除系统通知（id={id}）时权限未授权：access={access}");
+            return SystemSyncOutcome {
+                synced: false,
+                warning: build_sync_warning("从岛内隐藏", &access, 1, None),
+            };
+        }
+
+        let mut last_err: Option<String> = None;
+        if let Err(e) = listener.RemoveNotification(id) {
+            let msg = format!("{e}");
+            crate::log_warn!("WinRT RemoveNotification({id}) 失败：{msg}");
+            last_err = Some(msg);
+        }
+
+        // 校验 Windows 通知中心中是否真实移除；若仍存在则短等后重试一次。
+        let mut still_exists = check_live_exists(&listener, id).unwrap_or(false);
+        if still_exists {
+            std::thread::sleep(Duration::from_millis(45));
+            if let Err(e) = listener.RemoveNotification(id) {
+                let msg = format!("{e}");
+                crate::log_warn!("WinRT RemoveNotification({id}) 重试失败：{msg}");
+                last_err = Some(msg);
+            }
+            still_exists = check_live_exists(&listener, id).unwrap_or(false);
+        }
+
+        if still_exists {
+            crate::log_warn!("WinRT RemoveNotification({id}) 后系统通知仍然存在");
+            return SystemSyncOutcome {
+                synced: false,
+                warning: build_sync_warning("从岛内隐藏", "allowed", 1, last_err.as_deref()),
+            };
+        }
+        if let Some(err) = last_err {
+            // 若接口报错但系统已不存在该 ID，则按已消失处理并仅留日志。
+            crate::log_warn!("RemoveNotification({id}) 曾返回错误但复核已不存在：{err}");
+        }
+        SystemSyncOutcome {
+            synced: true,
+            warning: None,
+        }
+    }
+
+    /// 同步清空 Windows 通知中心全部通知：先逐条 `RemoveNotification(id)` 再 `ClearNotifications()`，并复核残留。
+    pub fn sync_clear_all(known_ids: &[u32]) -> SystemSyncOutcome {
+        let _com = MtaGuard::new();
+        let listener = match listener() {
+            Ok(l) => l,
+            Err(err) => {
+                crate::log_warn!("初始化 UserNotificationListener 失败（清空通知）：{err}");
+                return SystemSyncOutcome {
+                    synced: false,
+                    warning: build_sync_warning("清空岛内列表", "unavailable", known_ids.len().max(1), Some(&err)),
+                };
+            }
+        };
+        let mut access = access_of(&listener);
+        if access == "unspecified" {
+            access = ensure_access(&listener);
+        }
+        if access != "allowed" {
+            crate::log_warn!("清空系统通知时权限未授权：access={access}");
+            return SystemSyncOutcome {
+                synced: false,
+                warning: build_sync_warning("清空岛内列表", &access, known_ids.len().max(1), None),
+            };
+        }
+
+        let live_ids = poll_live_ids(&listener).unwrap_or_default();
+        let targets = merge_clear_target_ids(&live_ids, known_ids);
+        let target_set: std::collections::HashSet<u32> = targets.iter().copied().collect();
+        let mut last_err: Option<String> = None;
+
+        // 对非打包 Win32 进程实测逐条 RemoveNotification 最可靠，优先逐条移除。
+        for id in &targets {
+            if let Err(e) = listener.RemoveNotification(*id) {
+                let msg = format!("{e}");
+                crate::log_warn!("WinRT RemoveNotification({id}) 批量清除失败：{msg}");
+                last_err = Some(msg);
+            }
+        }
+        if let Err(e) = listener.ClearNotifications() {
+            let msg = format!("{e}");
+            crate::log_warn!("WinRT ClearNotifications() 失败：{msg}");
+            last_err = Some(msg);
+        }
+
+        let mut remaining: Vec<u32> = poll_live_ids(&listener)
+            .unwrap_or_default()
+            .into_iter()
+            .filter(|id| target_set.contains(id))
+            .collect();
+        if !remaining.is_empty() {
+            std::thread::sleep(Duration::from_millis(50));
+            for id in &remaining {
+                if let Err(e) = listener.RemoveNotification(*id) {
+                    let msg = format!("{e}");
+                    crate::log_warn!("WinRT RemoveNotification({id}) 残留重试失败：{msg}");
+                    last_err = Some(msg);
+                }
+            }
+            remaining = poll_live_ids(&listener)
+                .unwrap_or_default()
+                .into_iter()
+                .filter(|id| target_set.contains(id))
+                .collect();
+        }
+
+        if !remaining.is_empty() {
+            crate::log_warn!("清空系统通知后仍有 {} 条残留：{:?}", remaining.len(), remaining);
+            return SystemSyncOutcome {
+                synced: false,
+                warning: build_sync_warning("清空岛内列表", "allowed", remaining.len(), last_err.as_deref()),
+            };
+        }
+        SystemSyncOutcome {
+            synced: true,
+            warning: None,
+        }
     }
 
     pub fn read_snapshot_now(state: &NotificationsState, force_wpn: bool) -> Result<NotificationsSnapshot, String> {
@@ -840,7 +1032,10 @@ mod platform {
         let dnd = query_dnd();
         match listener() {
             Ok(l) => {
-                let access = access_of(&l);
+                let mut access = access_of(&l);
+                if access == "unspecified" {
+                    access = ensure_access(&l);
+                }
                 if access == "allowed" {
                     let items = state.filter_dismissed(poll_items(&l)?);
                     return Ok(NotificationsSnapshot {
@@ -849,6 +1044,7 @@ mod platform {
                         dnd: dnd.active,
                         dnd_supported: dnd.supported,
                         items,
+                        last_sync_warning: None,
                     });
                 }
                 let (source, items) = state.read_fallback(force_wpn);
@@ -858,6 +1054,7 @@ mod platform {
                     dnd: dnd.active,
                     dnd_supported: dnd.supported,
                     items,
+                    last_sync_warning: None,
                 })
             }
             Err(_) => {
@@ -868,6 +1065,7 @@ mod platform {
                     dnd: dnd.active,
                     dnd_supported: dnd.supported,
                     items,
+                    last_sync_warning: None,
                 })
             }
         }
@@ -887,6 +1085,7 @@ mod platform {
                 dnd: dnd.active,
                 dnd_supported: dnd.supported,
                 items,
+                last_sync_warning: None,
             });
         }
         let (source, items) = state.read_fallback(true);
@@ -896,6 +1095,7 @@ mod platform {
             dnd: dnd.active,
             dnd_supported: dnd.supported,
             items,
+            last_sync_warning: None,
         })
     }
 
@@ -997,6 +1197,7 @@ mod platform {
                         dnd: dnd.active,
                         dnd_supported: dnd.supported,
                         items,
+                        last_sync_warning: None,
                     };
                     // 原子过滤已清除集合并比较更新，杜绝 WinRT 未过滤或轮询竞态复活已清除通知。
                     let (next, mut added, changed) = state.apply_polled_snapshot(raw_next);
@@ -1095,10 +1296,14 @@ pub fn open_notification(
         let _com = platform::MtaGuard::new();
         // 仅当应用成功唤起后才移除通知；失败则保留通知并返回错误。
         platform::activate_app(&aumid, &app_name)?;
-        if current.source == "winrt" {
-            let _ = platform::remove_notification(id);
+        // 无论当前快照来源是 winrt 还是 wpndb，均尝试同步清除 Windows 系统通知。
+        let outcome = platform::sync_remove_notification(id);
+        if !outcome.synced {
+            if let Some(ref warn) = outcome.warning {
+                crate::log_warn!("打开通知后同步移除 Windows 通知失败（id={id}）：{warn}");
+            }
         }
-        // 无论 WinRT 是否成功移除，均无条件写入本地已清除集合并广播最新快照，防止 900ms 后复生。
+        // 无论 WinRT 是否成功移除，均写入本地已清除集合并广播最新快照，防止轮询复生。
         let next = state.dismiss_local(id);
         crate::windows::emit_to_existing(&app, &[crate::windows::BAR], NOTIFICATIONS_EVENT, &next);
         Ok(())
@@ -1118,13 +1323,11 @@ pub fn dismiss_notification(
 ) -> Result<NotificationsSnapshot, String> {
     #[cfg(windows)]
     {
-        let current = state.snapshot();
-        if current.source == "winrt" {
-            let _ = platform::remove_notification(id);
-        }
-        // 无论 WinRT RemoveNotification 报错或便携版权限下静默无效果，都必须本地持久化过滤并立刻广播。
-        let next = state.dismiss_local(id);
+        // 不再按 source == "winrt" 门控：wpndb 与 WinRT 的通知 ID 一致，统一尝试真正移除 Windows 通知。
+        let outcome = platform::sync_remove_notification(id);
+        let mut next = state.dismiss_local(id);
         crate::windows::emit_to_existing(&app, &[crate::windows::BAR], NOTIFICATIONS_EVENT, &next);
+        next.last_sync_warning = outcome.warning;
         Ok(next)
     }
     #[cfg(not(windows))]
@@ -1142,16 +1345,16 @@ pub fn clear_notifications(
     #[cfg(windows)]
     {
         let current = state.snapshot();
+        let known_ids: Vec<u32> = current.items.iter().map(|i| i.id).collect();
         let now_ms = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
             .unwrap_or_default()
             .as_millis() as i64;
-        if current.source == "winrt" {
-            let _ = platform::clear_all();
-        }
-        // 无论 WinRT ClearNotifications 是否生效，均无条件推进本地水位线与指纹记录并立刻广播空列表。
-        let next = state.clear_local(now_ms);
+        // 不再按 source == "winrt" 门控：逐条 RemoveNotification + ClearNotifications 并复核残留。
+        let outcome = platform::sync_clear_all(&known_ids);
+        let mut next = state.clear_local(now_ms);
         crate::windows::emit_to_existing(&app, &[crate::windows::BAR], NOTIFICATIONS_EVENT, &next);
+        next.last_sync_warning = outcome.warning;
         Ok(next)
     }
     #[cfg(not(windows))]
@@ -1321,6 +1524,7 @@ mod tests {
             dnd: false,
             dnd_supported: true,
             items: vec![item],
+            last_sync_warning: None,
         };
         let json = serde_json::to_string(&snapshot).unwrap();
         assert!(json.contains(r#""source":"winrt""#));
@@ -1328,6 +1532,24 @@ mod tests {
         assert!(json.contains(r#""appName":"Ab""#));
         assert!(json.contains(r#""createdAt":42"#));
         assert!(json.contains(r#""dndSupported":true"#));
+        assert!(!json.contains("lastSyncWarning"), "无警告时应省略 lastSyncWarning 字段");
+
+        let with_warn = NotificationsSnapshot {
+            last_sync_warning: Some("系统未授权".into()),
+            ..snapshot
+        };
+        let warn_json = serde_json::to_string(&with_warn).unwrap();
+        assert!(warn_json.contains(r#""lastSyncWarning":"系统未授权""#));
+    }
+
+    #[test]
+    fn clear_target_merge_and_sync_warning_logic() {
+        assert_eq!(merge_clear_target_ids(&[3, 1, 2], &[2, 4, 1]), vec![1, 2, 3, 4]);
+        assert!(build_sync_warning("清空岛内列表", "allowed", 0, None).is_none());
+        let denied = build_sync_warning("清空岛内列表", "denied", 2, None).unwrap();
+        assert!(denied.contains("未授予通知访问权限"));
+        let remaining = build_sync_warning("从岛内隐藏", "allowed", 1, Some("0x80070005")).unwrap();
+        assert!(remaining.contains("1 条") && remaining.contains("0x80070005"));
     }
 
     #[test]
@@ -1421,6 +1643,7 @@ mod tests {
             dnd: false,
             dnd_supported: true,
             items: vec![n1.clone(), n2.clone(), n_zero.clone()],
+            last_sync_warning: None,
         };
         let (applied, _, changed) = state.apply_polled_snapshot(initial.clone());
         assert!(changed);
@@ -1448,6 +1671,7 @@ mod tests {
             dnd: false,
             dnd_supported: true,
             items: vec![n1.clone(), n2.clone(), n_zero.clone(), n_new.clone()],
+            last_sync_warning: None,
         };
         let (repolled_after_clear, added_after_clear, _) = state.apply_polled_snapshot(with_new);
         assert_eq!(
@@ -1467,6 +1691,7 @@ mod tests {
             dnd: false,
             dnd_supported: true,
             items: vec![n1, n2, n_zero, n_new],
+            last_sync_warning: None,
         };
         let (restored_snap, _, _) = restarted.apply_polled_snapshot(wpn_snap);
         assert_eq!(
@@ -1494,6 +1719,7 @@ mod tests {
             dnd: false,
             dnd_supported: false,
             items: vec![n1.clone()],
+            last_sync_warning: None,
         };
         state.apply_polled_snapshot(snap.clone());
         assert!(state.dismiss_local(201).items.is_empty());

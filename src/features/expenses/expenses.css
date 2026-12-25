@@ -1,0 +1,67 @@
+/* 消费账单面板样式（全部颜色消费全局主题 CSS 变量，严禁裸色值与未定义变量） */
+
+.expenses-panel .expenses-scroll-area {
+  scrollbar-gutter: stable;
+}
+
+.expenses-donut-arc {
+  transition:
+    stroke-dasharray 240ms var(--ease-out),
+    stroke-dashoffset 240ms var(--ease-out),
+    stroke-width 170ms var(--ease-out),
+    opacity 160ms var(--ease-out);
+}
+
+.expenses-trend-bar {
+  transition:
+    height 220ms var(--ease-out),
+    opacity 150ms var(--ease-out),
+    background-color 150ms var(--ease-out);
+}
+
+.expenses-panel .expenses-cat-popover {
+  background: var(--pop-bg);
+  border: 1px solid var(--pop-border);
+  box-shadow: var(--pop-shadow);
+}
+
+.expenses-panel .expenses-feedback {
+  background: var(--pop-bg);
+  border: 1px solid var(--line);
+}
+
+.expenses-panel .expenses-feedback.is-ok {
+  color: var(--success);
+  border-color: color-mix(in srgb, var(--success) 34%, transparent);
+}
+
+.expenses-panel .expenses-feedback.is-err {
+  color: var(--danger-text, var(--danger));
+  border-color: color-mix(in srgb, var(--danger) 34%, transparent);
+}
+
+@keyframes expenses-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.expenses-spin-icon {
+  animation: expenses-spin 0.85s linear infinite;
+}
+
+:root[data-reduced-motion='1'] .expenses-donut-arc,
+:root[data-reduced-motion='1'] .expenses-trend-bar,
+:root[data-reduced-motion='1'] .expenses-spin-icon {
+  transition: none !important;
+  animation: none !important;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .expenses-donut-arc,
+  .expenses-trend-bar,
+  .expenses-spin-icon {
+    transition: none !important;
+    animation: none !important;
+  }
+}

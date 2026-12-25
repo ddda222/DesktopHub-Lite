@@ -18,7 +18,7 @@ import { GlassLens, GlassSearch, LiquidSurface } from '@/components/liquid-glass
 import type { HubApp } from '@/lib/desktop/types'
 import { useGsapHover, useGsapPress } from '@/lib/gsapMotion'
 import type { GsapPose } from '@/lib/motionPresets'
-import { iconFor, useHubStore } from '@/store'
+import { ensureAppIconsHydrated, iconFor, useHubStore } from '@/store'
 import type { AppDragState } from '../composables/useAppDragReorder'
 import '../styles/island-subcomponents.css'
 
@@ -135,6 +135,7 @@ function AppTileButton({
         if (lum < 238) dark += 1
       }
       const isBad = dark < size * size * 0.01
+      if (whiteIconCache.size > 200) whiteIconCache.clear()
       whiteIconCache.set(iconUrl, isBad)
       if (isBad) setIconBad(true)
     } catch {
@@ -230,8 +231,14 @@ const IslandAppLauncher = forwardRef<IslandAppLauncherHandle, IslandAppLauncherP
     },
     ref
   ) {
-    // 订阅图标映射，确保图标异步加载后自动刷新
+    // 订阅图标映射，并在展开应用启动器时按需水合图标（避免冷启动收起态常驻全部图标 base64）
     const iconsMap = useHubStore((s) => s.icons)
+    const appsCount = useHubStore((s) => s.apps.length)
+    useEffect(() => {
+      if (expanded && appsCount > 0) {
+        void ensureAppIconsHydrated()
+      }
+    }, [expanded, appsCount])
 
     const [activeTab, setActiveTab] = useState<'apps' | 'files'>('apps')
     const [appNameTip, setAppNameTip] = useState<{ text: string; x: number; y: number } | null>(null)

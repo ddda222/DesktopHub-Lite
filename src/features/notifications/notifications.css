@@ -50,3 +50,35 @@
   -webkit-box-orient: vertical;
   overflow: hidden;
 }
+
+/* 微信开启态亮标指示按钮：开启亮绿微发光，关闭置灰 */
+.notifications-center .notif-wechat-indicator.is-on {
+  color: var(--success);
+  border-color: color-mix(in srgb, var(--success) 40%, transparent);
+  background: var(--success-weak);
+  box-shadow: 0 0 8px color-mix(in srgb, var(--success) 28%, transparent);
+}
+
+.notifications-center .notif-wechat-indicator.is-off {
+  color: var(--text-3);
+  border-color: var(--line);
+  background: var(--surface-2);
+  opacity: 0.72;
+}
+
+.notifications-center .notif-wechat-indicator:hover {
+  opacity: 1;
+}
+
+/* 邮件来源账号徽章（多 Gmail 账号区分） */
+.notifications-center .mail-account-badge.is-gmail {
+  color: var(--text);
+  background: var(--glass-chip-bg);
+  border-color: var(--line-strong);
+}
+
+.notifications-center .mail-account-badge.is-qq {
+  color: var(--text-2);
+  background: var(--glass-chip-bg);
+  border-color: var(--line);
+}

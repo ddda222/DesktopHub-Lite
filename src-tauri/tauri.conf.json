@@ -23,7 +23,8 @@
         "skipTaskbar": true,
         "shadow": false,
         "focus": false,
-        "visible": false
+        "visible": false,
+        "additionalBrowserArgs": "--disable-background-networking --disable-component-update --disable-default-apps --disable-domain-reliability --disable-sync --disable-speech-api --metrics-recording-only --disk-cache-size=16777216 --media-cache-size=4194304 --num-raster-threads=1 --js-flags=--max-old-space-size=192"
       }
     ],
     "security": {

@@ -51,6 +51,7 @@ pub async fn open_image_preview(app: AppHandle, source: String, id: String) -> R
     }
     let window = WebviewWindowBuilder::new(&app, &label, WebviewUrl::App("index.html".into()))
         .title("图片预览 · DesktopHub Lite")
+        .additional_browser_args(crate::windows::WEBVIEW2_BROWSER_ARGS)
         .decorations(false)
         .transparent(true)
         .shadow(false)
@@ -65,6 +66,7 @@ pub async fn open_image_preview(app: AppHandle, source: String, id: String) -> R
             forget(&app, &label);
             format!("无法打开图片预览：{error}")
         })?;
+    crate::windows::apply_low_memory_target(&window);
     #[cfg(windows)]
     crate::windows::disable_transparent_window_dwm_frame(&window);
     // 先同步会议隐身亲和度再显示，防止创建瞬间泄露一帧；失败则销毁窗口并中止显示。

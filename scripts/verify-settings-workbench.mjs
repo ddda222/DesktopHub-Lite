@@ -69,8 +69,9 @@ test('SettingsWindow.tsx 挂载全部核心配置分区', () => {
   assert.ok(!/邮件链接|复制链接|打开网页/.test(mailPanel), 'MailSettings 不得残留邮件链接提取或打开文案')
 })
 
-test('DesktopFeatures.tsx 与 appearanceSync.ts 保持微粒默认关闭、按需展开预览与开机动画独立极简文案', () => {
+test('DesktopFeatures.tsx 已删除日常微粒/动效节奏/进阶微调，并完整保留灵动岛行为与开机汇聚动画', () => {
   const df = fs.readFileSync(path.join(settingsDir, 'DesktopFeatures.tsx'), 'utf8')
+  const sw = fs.readFileSync(path.join(settingsDir, 'SettingsWindow.tsx'), 'utf8')
   const sync = fs.readFileSync(path.join(settingsDir, 'appearanceSync.ts'), 'utf8')
 
   assert.ok(!df.includes('particleEffects !== false'), 'DesktopFeatures.tsx 不得残留 particleEffects !== false')
@@ -79,20 +80,21 @@ test('DesktopFeatures.tsx 与 appearanceSync.ts 保持微粒默认关闭、按�
   assert.ok(sync.includes('particleEffects: draft.particleEffects === true'))
   assert.ok(sync.includes('merged.particleEffects = merged.particleEffects === true'))
 
-  // 日常微粒预览按钮区仅在开启态展开，且开关标签极简无冗余 .set-desc
-  assert.ok(
-    df.includes('日常微粒动效') && df.includes('{appearance.particleEffects && ('),
-    '日常微粒预览区必须在关闭态自动收起'
-  )
-  assert.ok(
-    df.includes('开机汇聚动画') && df.includes("invokeHost('preview_startup_splash')"),
-    '开机汇聚动画开关与预览按钮必须独立保留'
-  )
-  const particleIdx = df.indexOf('日常微粒动效')
-  const fullscreenIdx = df.indexOf('全屏时收为细线', particleIdx)
-  assert.ok(particleIdx >= 0 && fullscreenIdx > particleIdx)
-  const particleSection = df.slice(particleIdx, fullscreenIdx)
-  assert.ok(!particleSection.includes('set-desc'), '日常微粒与开机汇聚设置行不得堆砌冗长说明文案')
+  // 已删除项断言
+  assert.ok(!df.includes('日常微粒动效'), 'DesktopFeatures.tsx 不得再暴露日常微粒动效开关')
+  assert.ok(!df.includes('island-particle-preview'), 'DesktopFeatures.tsx 不得再残留日常微粒预览按钮')
+  assert.ok(!df.includes('进阶微调') && !df.includes('appearance-tuning'), 'DesktopFeatures.tsx 不得再渲染进阶微调分组')
+  assert.ok(!sw.includes('动效节奏') && !sw.includes('motionSlot'), 'SettingsWindow.tsx 不得再渲染动效节奏行')
+
+  // 保留项断言：停靠与行为 + 开机汇聚动画
+  for (const label of ['停靠与行为', '停靠位置', '显示缩放', '收起态常驻胶囊', '开机汇聚动画', '全屏时收为细线', '会议 / 录屏隐身']) {
+    assert.ok(df.includes(label), `DesktopFeatures.tsx 必须保留「${label}」`)
+  }
+  assert.ok(df.includes("invokeHost('preview_startup_splash')"), '开机汇聚动画预览按钮必须独立保留')
+  const splashIdx = df.indexOf('开机汇聚动画')
+  const fullscreenIdx = df.indexOf('全屏时收为细线', splashIdx)
+  assert.ok(splashIdx >= 0 && fullscreenIdx > splashIdx)
+  assert.ok(!df.slice(splashIdx, fullscreenIdx).includes('set-desc'), '开机汇聚设置行不得堆砌冗长说明文案')
 
   const themePanel = fs.readFileSync(path.join(settingsDir, 'ThemeCustomPanel.tsx'), 'utf8')
   assert.ok(
@@ -134,4 +136,17 @@ test('流光内照（Lumina）设置窗口改为整窗整体背景渲染且内�
   assert.ok(innerLit.includes('cellSz = 3.8'), 'InnerLitLayer 暗色 Bayer 像素必须对齐 3.8px')
   const settingsCard = fs.readFileSync(path.join(settingsDir, 'InnerLitSettingsCard.tsx'), 'utf8')
   assert.ok(settingsCard.includes('INNER_LIT_SURFACES'), 'InnerLitSettingsCard 必须提供 6 套背景材质切换')
+
+  // 设置窗性能与内存防回归门禁
+  assert.ok(sw.includes('windowVisible={ui.settingsOpen}'), 'SettingsWindow 必须向 InnerLitLayer 传递 windowVisible={ui.settingsOpen}')
+  assert.ok(!innerLit.includes("'high-performance'"), 'InnerLitLayer 禁止强制独显 high-performance')
+  assert.ok(innerLit.includes("'low-power'") && innerLit.includes('preserveDrawingBuffer: false'), 'InnerLitLayer 必须使用 low-power 且关闭 preserveDrawingBuffer')
+  assert.ok(innerLit.includes('WEBGL_lose_context'), 'InnerLitLayer 卸载必须调用 WEBGL_lose_context 释放显存')
+  assert.ok(innerLit.includes('discard;'), 'InnerLitLayer 外部透明像素必须 discard')
+  assert.ok(innerLit.includes("window.addEventListener('blur'") && innerLit.includes('windowVisible'), 'InnerLitLayer 必须响应窗口失焦与隐藏进入 0fps 休眠')
+  assert.ok(!innerLit.includes('evalLightLayersWithDepth(cellCenter'), 'InnerLitLayer 禁止在 Bayer 阶段重复求值光场')
+  assert.ok(
+    /:root\[data-theme='lumina'\]\s+\.settings-ui\s+\.win\s*>\s*\.liquid-surface\[data-surface-variant='shell'\]\s*\{[^}]*backdrop-filter:\s*none/s.test(luminaCss),
+    'lumina-theme.css 必须关闭设置窗外壳的实时 backdrop-filter'
+  )
 })

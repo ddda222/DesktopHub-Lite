@@ -46,6 +46,7 @@ const VALUE_LABELS: Record<string, string> = {
   audio: '音频',
   pack: '控制台',
   sticky: '便签',
+  expenses: '消费',
   text: '跳字精简',
   bar: '能量微条',
   ring: '双环仪表',

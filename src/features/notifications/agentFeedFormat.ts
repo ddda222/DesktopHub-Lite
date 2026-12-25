@@ -27,11 +27,15 @@ export function hasNotificationsBadgeDot(input: {
   systemUnread: boolean
   pendingPromptCount: number
   unreadAgentFeedCount: number
+  wechatAttention?: boolean
+  unreadMailCount?: number
 }): boolean {
   return (
     (input.enableSystemNotifications && input.systemUnread) ||
     input.pendingPromptCount > 0 ||
-    input.unreadAgentFeedCount > 0
+    input.unreadAgentFeedCount > 0 ||
+    Boolean(input.wechatAttention) ||
+    (input.unreadMailCount ?? 0) > 0
   )
 }
 

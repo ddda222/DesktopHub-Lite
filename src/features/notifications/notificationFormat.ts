@@ -101,12 +101,16 @@ export function formatSystemAuthStatus(snapshot: NotificationsSnapshot): string 
   return '未授权'
 }
 
+export type NotificationsTab = 'system' | 'agent' | 'messages'
+
 /** 打开「通知」分类时解析初始子页签：外部显式请求优先，其次若有待答提问自动优先智能体。 */
 export function resolveInitialNotificationsTab(
   pendingPromptCount: number,
-  requestedTab?: 'system' | 'agent' | null
-): 'system' | 'agent' {
-  if (requestedTab === 'system' || requestedTab === 'agent') return requestedTab
+  requestedTab?: NotificationsTab | null
+): NotificationsTab {
+  if (requestedTab === 'system' || requestedTab === 'agent' || requestedTab === 'messages') {
+    return requestedTab
+  }
   return pendingPromptCount > 0 ? 'agent' : 'system'
 }
 

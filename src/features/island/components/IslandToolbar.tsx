@@ -31,6 +31,7 @@ export type IslandSectionValue =
   | 'pack'
   | 'routing'
   | 'sticky'
+  | 'expenses'
 
 export interface ToolbarSectionItem {
   readonly value: IslandSectionValue
@@ -50,6 +51,7 @@ export interface IslandToolbarProps {
   page: IslandSectionValue
   hoveredSection?: IslandSectionValue | null
   notificationsHasDot?: boolean
+  routingHasDot?: boolean
   viewingMail: boolean
   viewingOrcaActivity: boolean
   ocrPanelOpen: boolean
@@ -130,6 +132,7 @@ const IslandToolbar = forwardRef<IslandToolbarHandle, IslandToolbarProps>(functi
     page,
     hoveredSection,
     notificationsHasDot = false,
+    routingHasDot = false,
     viewingMail,
     viewingOrcaActivity,
     ocrPanelOpen,
@@ -469,7 +472,7 @@ const IslandToolbar = forwardRef<IslandToolbarHandle, IslandToolbarProps>(functi
                   data-page={section.value}
                   pressPose={actionTapPose}
                   type="button"
-                  className={`d-item relative z-[1] inline-flex h-[26px] min-w-0 flex-1 items-center justify-center gap-1 rounded-full px-1.5 text-xs font-medium transition-colors hover:text-ink ${selectedClass}`}
+                  className={`d-item relative z-[1] inline-flex h-[26px] min-w-0 flex-1 items-center justify-center gap-1 rounded-full px-1 text-xs font-medium transition-colors hover:text-ink ${selectedClass}`}
                   tabIndex={index === dockTabStopIndex ? 0 : -1}
                   aria-label={section.label}
                   aria-pressed={selected}
@@ -483,6 +486,12 @@ const IslandToolbar = forwardRef<IslandToolbarHandle, IslandToolbarProps>(functi
                     {section.value === 'notifications' && notificationsHasDot && (
                       <span
                         className="absolute -right-1 -top-0.5 h-1.5 w-1.5 rounded-full bg-danger"
+                        aria-hidden="true"
+                      />
+                    )}
+                    {section.value === 'routing' && routingHasDot && (
+                      <span
+                        className="routing-alert-dot absolute -right-1 -top-0.5 h-1.5 w-1.5 rounded-full bg-danger"
                         aria-hidden="true"
                       />
                     )}

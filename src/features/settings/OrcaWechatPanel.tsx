@@ -580,6 +580,16 @@ export const OrcaWechatPanel = forwardRef<OrcaWechatPanelHandle>(function OrcaWe
 
         <div className="set-row relative min-h-[44px] py-2 px-3 flex items-center justify-between gap-3 border-t border-line">
           <div className="flex min-w-0 items-center gap-2">
+            <span
+              className={`inline-flex h-6 w-6 flex-none items-center justify-center rounded-chip border ${
+                wechatEnabled
+                  ? 'border-success/35 bg-success-weak text-success'
+                  : 'border-line bg-[var(--glass-chip-bg)] text-ink-3 opacity-70'
+              }`}
+              aria-hidden="true"
+            >
+              <Icon name="wechat" size={14} stroke={1.8} />
+            </span>
             <span className="set-label text-base font-medium text-ink whitespace-nowrap">微信消息图标提醒</span>
             <span className="tag border border-transparent rounded-full py-0.5 px-2 shrink-0 text-xs font-medium text-ink-3 bg-[var(--glass-chip-bg)]" role="status">
               {wechatStatus}
