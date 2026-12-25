@@ -62,6 +62,42 @@ pub fn universal_fixed_targets() -> Vec<&'static str> {
     out
 }
 
+/// 域名分层优先级顺序（自高到低）：
+/// `dom-exact`（精确匹配）> `dom-p3..p1`（按祖先覆盖深度）> `dom`（全量兜底 + 向后兼容旧脚本）。
+pub const DOMAIN_TIER_KINDS: [&str; 5] = ["dom-exact", "dom-p3", "dom-p2", "dom-p1", "dom"];
+
+/// 域名规则特异性分层（数值越高匹配越靠前）。
+#[derive(Clone, Copy, Debug, Default, Serialize, Deserialize, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[serde(rename_all = "snake_case")]
+pub enum DomainRuleTier {
+    #[default]
+    Base = 0,
+    P1 = 1,
+    P2 = 2,
+    P3 = 3,
+    Exact = 4,
+}
+
+/// 域名规则重叠关系分类。
+#[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum DomainOverlapKind {
+    Prioritized,
+    Conflict,
+}
+
+/// 单条域名规则的覆盖提权保护或同域冲突说明。
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct DomainRuleOverlapInfo {
+    pub rule_id: String,
+    pub kind: DomainOverlapKind,
+    pub domain: String,
+    pub related_rule_ids: Vec<String>,
+    pub related_domains: Vec<String>,
+    pub tier: DomainRuleTier,
+}
+
 /// 结构化分流出口规格（跨配置/换订阅不失效）。
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq, Hash)]
 #[serde(tag = "kind", rename_all = "snake_case")]
@@ -1827,6 +1863,7 @@ pub struct FlClashDiscovery {
     pub script_has_hook: bool,
     pub active_profile_has_script: bool,
     pub script_has_universal_hook: bool,
+    pub script_has_tiered_dom_hook: bool,
     pub backup_exists: bool,
     pub all_profiles: Vec<FlClashProfileRecord>,
 }
@@ -1847,6 +1884,7 @@ impl std::fmt::Debug for FlClashDiscovery {
             .field("script_has_hook", &self.script_has_hook)
             .field("active_profile_has_script", &self.active_profile_has_script)
             .field("script_has_universal_hook", &self.script_has_universal_hook)
+            .field("script_has_tiered_dom_hook", &self.script_has_tiered_dom_hook)
             .field("backup_exists", &self.backup_exists)
             .field("profile_count", &self.all_profiles.len())
             .finish()
@@ -2030,7 +2068,15 @@ pub fn fnv1a_32_hex(input: &str) -> String {
 /// 为出口策略组名生成确定性 ASCII rule-provider 名称。
 pub fn provider_name(kind: &str, target: &str) -> String {
     let slug = fnv1a_32_hex(target);
-    format!("dhl_{kind}_{slug}")
+    let kind_norm = kind.replace('-', "_");
+    format!("dhl_{kind_norm}_{slug}")
+}
+
+/// 判断已挂载的 rule-provider 集合是否包含子域名优先防截胡分层。
+pub fn has_tiered_dom_providers(mounted: &[String]) -> bool {
+    let need_exact = provider_name("dom-exact", DEFAULT_OUTLET_GROUP);
+    let need_p1 = provider_name("dom-p1", DEFAULT_OUTLET_GROUP);
+    mounted.iter().any(|k| k == &need_exact) && mounted.iter().any(|k| k == &need_p1)
 }
 
 /// 返回内置常见站点关联域名预设表。
@@ -2250,6 +2296,15 @@ pub fn upsert_domain_rule_atomic(
     }
 
     let prev_slots = config.slot_bindings.clone();
+    let prev_tiers: HashMap<String, (DomainRuleTier, String, &'static str)> =
+        compile_domain_entries(config)
+            .into_iter()
+            .map(|e| {
+                let key = format!("{}:{}:{}", e.rule_id, e.match_type, e.domain);
+                let slot = resolve_universal_slot_for_rule(config, e.outlet.as_ref(), &e.target);
+                (key, (e.tier, e.target, slot))
+            })
+            .collect();
     let mut affected = Vec::new();
     let mut push_target = |t: &str| {
         if !t.is_empty() && !affected.iter().any(|x| x == t) {
@@ -2297,6 +2352,27 @@ pub fn upsert_domain_rule_atomic(
         push_target(DEFAULT_OUTLET_GROUP);
     }
 
+    // 若其他启用规则因父子域名覆盖关系发生分层升降级，将其所在槽位/目标纳入热重载集合
+    for e in compile_domain_entries(config) {
+        if e.rule_id == incoming.id {
+            continue;
+        }
+        let key = format!("{}:{}:{}", e.rule_id, e.match_type, e.domain);
+        if let Some((prev_tier, prev_target, prev_slot)) = prev_tiers.get(&key) {
+            if *prev_tier != e.tier {
+                let eff_slot = resolve_universal_slot_for_rule(config, e.outlet.as_ref(), &e.target);
+                push_target(&e.target);
+                push_target(prev_target);
+                if eff_slot != DEFAULT_OUTLET_GROUP || e.outlet.is_some() {
+                    push_target(eff_slot);
+                }
+                if *prev_slot != DEFAULT_OUTLET_GROUP {
+                    push_target(prev_slot);
+                }
+            }
+        }
+    }
+
     Ok((incoming, affected))
 }
 
@@ -2305,6 +2381,15 @@ pub fn delete_domain_rule_atomic(
     config: &mut FlClashRoutingConfig,
     id: &str,
 ) -> Option<(FlClashDomainRule, Vec<String>)> {
+    let prev_tiers: HashMap<String, (DomainRuleTier, String, &'static str)> =
+        compile_domain_entries(config)
+            .into_iter()
+            .map(|e| {
+                let key = format!("{}:{}:{}", e.rule_id, e.match_type, e.domain);
+                let slot = resolve_universal_slot_for_rule(config, e.outlet.as_ref(), &e.target);
+                (key, (e.tier, e.target, slot))
+            })
+            .collect();
     let pos = config.domain_rules.iter().position(|r| r.id == id)?;
     let removed = config.domain_rules.remove(pos);
     let old_slot = resolve_universal_slot_for_rule(config, removed.outlet.as_ref(), &removed.target);
@@ -2320,6 +2405,19 @@ pub fn delete_domain_rule_atomic(
     }
     if !affected.iter().any(|x| x == DEFAULT_OUTLET_GROUP) {
         affected.push(DEFAULT_OUTLET_GROUP.into());
+    }
+    for e in compile_domain_entries(config) {
+        let key = format!("{}:{}:{}", e.rule_id, e.match_type, e.domain);
+        if let Some((prev_tier, prev_target, prev_slot)) = prev_tiers.get(&key) {
+            if *prev_tier != e.tier {
+                let eff_slot = resolve_universal_slot_for_rule(config, e.outlet.as_ref(), &e.target);
+                for cand in [e.target.as_str(), prev_target.as_str(), eff_slot, *prev_slot] {
+                    if !cand.is_empty() && !affected.iter().any(|x| x == cand) {
+                        affected.push(cand.to_string());
+                    }
+                }
+            }
+        }
     }
     Some((removed, affected))
 }
@@ -2424,7 +2522,303 @@ pub fn delete_app_rule_atomic(
     Some((removed, affected))
 }
 
+#[derive(Clone, Debug)]
+struct CompiledDomainEntry {
+    rule_id: String,
+    match_type: String,
+    domain: String,
+    target: String,
+    outlet: Option<RouteOutletSpec>,
+    is_extra: bool,
+    rule_idx: usize,
+    order_idx: usize,
+    shadow_depth: usize,
+    tier: DomainRuleTier,
+}
+
+fn effective_domain_outlet_identity(config: &FlClashRoutingConfig, rule: &FlClashDomainRule) -> String {
+    let spec = effective_rule_outlet(rule.outlet.as_ref(), &rule.target);
+    match spec {
+        RouteOutletSpec::Direct => "direct".into(),
+        RouteOutletSpec::Reject => "reject".into(),
+        RouteOutletSpec::Default => "default".into(),
+        RouteOutletSpec::ProfileAuto { profile_id, .. } => {
+            if config.routing_mode == RoutingMode::Single {
+                "default".into()
+            } else {
+                format!("auto:{profile_id}")
+            }
+        }
+        RouteOutletSpec::ProfileNode {
+            profile_id,
+            node_name,
+            ..
+        } => {
+            if config.routing_mode == RoutingMode::Single {
+                "default".into()
+            } else {
+                format!("node:{profile_id}:{node_name}")
+            }
+        }
+        RouteOutletSpec::LegacyGroup { group_name } => {
+            if config.routing_mode == RoutingMode::Single {
+                if let Some(ref primary) = config.primary_group {
+                    let p = primary.trim();
+                    if !p.is_empty() {
+                        return format!("legacy:{p}");
+                    }
+                }
+            }
+            format!("legacy:{group_name}")
+        }
+    }
+}
+
+fn entry_strictly_more_specific(a_type: &str, a_dom: &str, b_type: &str, b_dom: &str) -> bool {
+    if b_type != "DOMAIN-SUFFIX" {
+        return false;
+    }
+    if a_type == "DOMAIN" {
+        a_dom == b_dom || a_dom.ends_with(&format!(".{b_dom}"))
+    } else {
+        a_dom.ends_with(&format!(".{b_dom}"))
+    }
+}
+
+fn depth_to_tier(depth: usize) -> DomainRuleTier {
+    match depth {
+        0 => DomainRuleTier::Base,
+        1 => DomainRuleTier::P1,
+        2 => DomainRuleTier::P2,
+        _ => DomainRuleTier::P3,
+    }
+}
+
+fn tier_for_dom_kind(kind: &str) -> Option<DomainRuleTier> {
+    match kind {
+        "dom-exact" => Some(DomainRuleTier::Exact),
+        "dom-p3" => Some(DomainRuleTier::P3),
+        "dom-p2" => Some(DomainRuleTier::P2),
+        "dom-p1" => Some(DomainRuleTier::P1),
+        _ => None,
+    }
+}
+
+fn expand_enabled_domain_entries(config: &FlClashRoutingConfig) -> Vec<CompiledDomainEntry> {
+    let mut expanded = Vec::new();
+    let mut order_idx = 0usize;
+    for (rule_idx, rule) in config.domain_rules.iter().enumerate() {
+        if !rule.enabled {
+            continue;
+        }
+        let mut seen_in_rule: HashSet<String> = HashSet::new();
+        let primary = normalize_domain(&rule.pattern);
+        if !primary.is_empty() {
+            let mtype = normalize_match_type(&rule.match_type);
+            seen_in_rule.insert(primary.clone());
+            expanded.push(CompiledDomainEntry {
+                rule_id: rule.id.clone(),
+                match_type: mtype,
+                domain: primary,
+                target: rule.target.clone(),
+                outlet: rule.outlet.clone(),
+                is_extra: false,
+                rule_idx,
+                order_idx,
+                shadow_depth: 0,
+                tier: DomainRuleTier::Base,
+            });
+            order_idx += 1;
+        }
+        for extra in &rule.extra_domains {
+            let d = normalize_domain(extra);
+            if !d.is_empty() && seen_in_rule.insert(d.clone()) {
+                expanded.push(CompiledDomainEntry {
+                    rule_id: rule.id.clone(),
+                    match_type: "DOMAIN-SUFFIX".into(),
+                    domain: d,
+                    target: rule.target.clone(),
+                    outlet: rule.outlet.clone(),
+                    is_extra: true,
+                    rule_idx,
+                    order_idx,
+                    shadow_depth: 0,
+                    tier: DomainRuleTier::Base,
+                });
+                order_idx += 1;
+            }
+        }
+    }
+    expanded
+}
+
+fn compute_suffix_depth_map(suffixes: impl Iterator<Item = String>) -> HashMap<String, usize> {
+    let mut suffix_list: Vec<String> = suffixes.collect::<HashSet<_>>().into_iter().collect();
+    suffix_list.sort_by(|a, b| a.len().cmp(&b.len()).then_with(|| a.cmp(b)));
+    let mut depth_map: HashMap<String, usize> = HashMap::with_capacity(suffix_list.len());
+    for dom in suffix_list {
+        let mut max_parent: Option<usize> = None;
+        for (idx, ch) in dom.char_indices() {
+            if ch == '.' {
+                let parent = &dom[idx + 1..];
+                if let Some(&pd) = depth_map.get(parent) {
+                    max_parent = Some(max_parent.map_or(pd, |cur| cur.max(pd)));
+                }
+            }
+        }
+        depth_map.insert(dom, max_parent.map_or(0, |v| v + 1));
+    }
+    depth_map
+}
+
+/// 编译启用域名规则：主域优先于 `extra_domains` 去重，并按祖先覆盖深度计算防截胡分层。
+fn compile_domain_entries(config: &FlClashRoutingConfig) -> Vec<CompiledDomainEntry> {
+    let expanded = expand_enabled_domain_entries(config);
+    let mut winners: HashMap<(String, String), CompiledDomainEntry> = HashMap::new();
+    for entry in expanded {
+        let key = (entry.match_type.clone(), entry.domain.clone());
+        match winners.get(&key) {
+            None => {
+                winners.insert(key, entry);
+            }
+            Some(prev) => {
+                let replace = (prev.is_extra && !entry.is_extra)
+                    || (prev.is_extra == entry.is_extra && entry.rule_idx < prev.rule_idx);
+                if replace {
+                    winners.insert(key, entry);
+                }
+            }
+        }
+    }
+
+    let depth_map = compute_suffix_depth_map(
+        winners
+            .values()
+            .filter(|e| e.match_type == "DOMAIN-SUFFIX")
+            .map(|e| e.domain.clone()),
+    );
+
+    let mut out: Vec<CompiledDomainEntry> = winners.into_values().collect();
+    for e in &mut out {
+        if e.match_type == "DOMAIN" {
+            e.shadow_depth = 0;
+            e.tier = DomainRuleTier::Exact;
+        } else {
+            let depth = depth_map.get(&e.domain).copied().unwrap_or(0);
+            e.shadow_depth = depth;
+            e.tier = depth_to_tier(depth);
+        }
+    }
+    out
+}
+
+/// 分析启用域名规则之间的真实冲突（同域异出口）与父子覆盖提权保护关系（子域优先于父域）。
+pub fn analyze_domain_rule_overlaps(config: &FlClashRoutingConfig) -> Vec<DomainRuleOverlapInfo> {
+    let expanded = expand_enabled_domain_entries(config);
+    let compiled = compile_domain_entries(config);
+    let depth_map = compute_suffix_depth_map(
+        compiled
+            .iter()
+            .filter(|e| e.match_type == "DOMAIN-SUFFIX")
+            .map(|e| e.domain.clone()),
+    );
+    let identities: HashMap<String, String> = config
+        .domain_rules
+        .iter()
+        .filter(|r| r.enabled)
+        .map(|r| (r.id.clone(), effective_domain_outlet_identity(config, r)))
+        .collect();
+
+    let mut out = Vec::new();
+    for rule in &config.domain_rules {
+        if !rule.enabled {
+            continue;
+        }
+        let Some(my_ident) = identities.get(&rule.id) else {
+            continue;
+        };
+        let my_entries: Vec<&CompiledDomainEntry> =
+            expanded.iter().filter(|e| e.rule_id == rule.id).collect();
+        if my_entries.is_empty() {
+            continue;
+        }
+
+        let mut conflict_ids: std::collections::BTreeSet<String> = std::collections::BTreeSet::new();
+        let mut conflict_domains: std::collections::BTreeSet<String> = std::collections::BTreeSet::new();
+        let mut conflict_tier = DomainRuleTier::Base;
+
+        let mut prio_ids: std::collections::BTreeSet<String> = std::collections::BTreeSet::new();
+        let mut prio_parents: std::collections::BTreeSet<String> = std::collections::BTreeSet::new();
+        let mut prio_domain = String::new();
+        let mut prio_tier = DomainRuleTier::Base;
+
+        for a in &my_entries {
+            let a_tier = if a.match_type == "DOMAIN" {
+                DomainRuleTier::Exact
+            } else {
+                depth_to_tier(depth_map.get(&a.domain).copied().unwrap_or(0))
+            };
+            for b in &expanded {
+                if b.rule_id == a.rule_id {
+                    continue;
+                }
+                let Some(b_ident) = identities.get(&b.rule_id) else {
+                    continue;
+                };
+                if b_ident == my_ident {
+                    continue;
+                }
+                if a.match_type == b.match_type && a.domain == b.domain {
+                    conflict_ids.insert(b.rule_id.clone());
+                    conflict_domains.insert(a.domain.clone());
+                    if a_tier > conflict_tier {
+                        conflict_tier = a_tier;
+                    }
+                    continue;
+                }
+                if entry_strictly_more_specific(&a.match_type, &a.domain, &b.match_type, &b.domain) {
+                    let eff_tier = if a.match_type == "DOMAIN" {
+                        DomainRuleTier::Exact
+                    } else {
+                        a_tier.max(DomainRuleTier::P1)
+                    };
+                    prio_ids.insert(b.rule_id.clone());
+                    prio_parents.insert(b.domain.clone());
+                    if prio_domain.is_empty() || eff_tier > prio_tier {
+                        prio_domain = a.domain.clone();
+                        prio_tier = eff_tier;
+                    }
+                }
+            }
+        }
+
+        if !conflict_domains.is_empty() {
+            let domains: Vec<String> = conflict_domains.into_iter().collect();
+            out.push(DomainRuleOverlapInfo {
+                rule_id: rule.id.clone(),
+                kind: DomainOverlapKind::Conflict,
+                domain: domains[0].clone(),
+                related_rule_ids: conflict_ids.into_iter().collect(),
+                related_domains: domains,
+                tier: conflict_tier,
+            });
+        } else if !prio_parents.is_empty() {
+            out.push(DomainRuleOverlapInfo {
+                rule_id: rule.id.clone(),
+                kind: DomainOverlapKind::Prioritized,
+                domain: prio_domain,
+                related_rule_ids: prio_ids.into_iter().collect(),
+                related_domains: prio_parents.into_iter().collect(),
+                tier: prio_tier,
+            });
+        }
+    }
+    out
+}
+
 /// 生成标准 Mihomo `classical` YAML 规则集。
+/// - 域名规则按特异性分层（`dom-exact` > `dom-p3` > `dom-p2` > `dom-p1` > `dom`），
+///   其中兜底层 `dom` 仍保留该目标全部条目（按精确度排序），彻底向后兼容未重载旧脚本；
 /// - 当 `slug` 匹配通用 19 个恒定目标（`DIRECT`/`REJECT`/`dhl_default`/`dhl_slot_01..16`）时，
 ///   按结构化 `RouteOutletSpec` + `slot_bindings` + `RoutingMode` 输出；
 /// - 否则回退按旧 `effective_rule_target` 匹配（兼容旧脚本与老策略组单测）。
@@ -2435,47 +2829,48 @@ pub fn render_classical_yaml(config: &FlClashRoutingConfig, kind: &str, slug: &s
     let universal_target = universal_target_for_slug(slug);
 
     match kind {
-        "dom" => {
-            for rule in &config.domain_rules {
-                if !rule.enabled {
-                    continue;
-                }
-                let matched = if let Some(slot_target) = universal_target {
-                    resolve_universal_slot_for_rule(config, rule.outlet.as_ref(), &rule.target)
-                        == slot_target
-                } else {
-                    // 旧策略组路径：仅匹配未显式使用跨配置槽位的规则
-                    if matches!(
-                        rule.outlet,
+        "dom" | "dom-exact" | "dom-p3" | "dom-p2" | "dom-p1" => {
+            let tier_filter = tier_for_dom_kind(kind);
+            let mut matched_entries: Vec<CompiledDomainEntry> = compile_domain_entries(config)
+                .into_iter()
+                .filter(|entry| {
+                    if let Some(req_tier) = tier_filter {
+                        if entry.tier != req_tier {
+                            return false;
+                        }
+                    }
+                    if let Some(slot_target) = universal_target {
+                        resolve_universal_slot_for_rule(
+                            config,
+                            entry.outlet.as_ref(),
+                            &entry.target,
+                        ) == slot_target
+                    } else if matches!(
+                        entry.outlet,
                         Some(RouteOutletSpec::ProfileAuto { .. })
                             | Some(RouteOutletSpec::ProfileNode { .. })
                             | Some(RouteOutletSpec::Default)
                     ) {
                         false
                     } else {
-                        let eff_target = effective_rule_target(config, &rule.target);
+                        let eff_target = effective_rule_target(config, &entry.target);
                         fnv1a_32_hex(eff_target) == slug
                     }
-                };
-                if !matched {
-                    continue;
-                }
-                let primary = normalize_domain(&rule.pattern);
-                if !primary.is_empty() {
-                    let mtype = normalize_match_type(&rule.match_type);
-                    let entry = format!("{mtype},{primary}");
-                    if seen.insert(entry.clone()) {
-                        lines.push(entry);
-                    }
-                }
-                for extra in &rule.extra_domains {
-                    let d = normalize_domain(extra);
-                    if !d.is_empty() {
-                        let entry = format!("DOMAIN-SUFFIX,{d}");
-                        if seen.insert(entry.clone()) {
-                            lines.push(entry);
-                        }
-                    }
+                })
+                .collect();
+
+            // 同槽内部按特异性降序排列，同层保留原始顺序（确保主域优先于 extra_domains）
+            matched_entries.sort_by(|a, b| {
+                b.tier
+                    .cmp(&a.tier)
+                    .then_with(|| b.shadow_depth.cmp(&a.shadow_depth))
+                    .then_with(|| a.order_idx.cmp(&b.order_idx))
+            });
+
+            for entry in matched_entries {
+                let line = format!("{},{}", entry.match_type, entry.domain);
+                if seen.insert(line.clone()) {
+                    lines.push(line);
                 }
             }
         }
@@ -3357,29 +3752,43 @@ pub fn build_js_hook_block(listen_port: u16) -> String {
 
     cfg["rule-providers"] = cfg["rule-providers"] || {{}};
     var targets = ["DIRECT", "REJECT", DEFAULT_GROUP].concat(slotNames);
+    var domTiers = [
+      {{ prefix: "dhl_dom_exact_", route: "dom-exact" }},
+      {{ prefix: "dhl_dom_p3_", route: "dom-p3" }},
+      {{ prefix: "dhl_dom_p2_", route: "dom-p2" }},
+      {{ prefix: "dhl_dom_p1_", route: "dom-p1" }},
+      {{ prefix: "dhl_dom_", route: "dom" }}
+    ];
     var domRules = [];
+    for (var dt = 0; dt < domTiers.length; dt++) {{
+      var tier = domTiers[dt];
+      for (var j = 0; j < targets.length; j++) {{
+        var t = targets[j];
+        var slug = dhlFnv1aHex(t);
+        var domName = tier.prefix + slug;
+        cfg["rule-providers"][domName] = {{
+          type: "http",
+          behavior: "classical",
+          url: "http://127.0.0.1:" + port + "/flclash/rules/" + tier.route + "/" + slug + ".yaml",
+          path: "./rule_providers/" + domName + ".yaml",
+          interval: 86400
+        }};
+        domRules.push("RULE-SET," + domName + "," + t);
+      }}
+    }}
     var appRules = [];
-    for (var j = 0; j < targets.length; j++) {{
-      var t = targets[j];
-      var slug = dhlFnv1aHex(t);
-      var domName = "dhl_dom_" + slug;
-      var appName = "dhl_app_" + slug;
-      cfg["rule-providers"][domName] = {{
-        type: "http",
-        behavior: "classical",
-        url: "http://127.0.0.1:" + port + "/flclash/rules/dom/" + slug + ".yaml",
-        path: "./rule_providers/" + domName + ".yaml",
-        interval: 86400
-      }};
+    for (var ja = 0; ja < targets.length; ja++) {{
+      var ta = targets[ja];
+      var sluga = dhlFnv1aHex(ta);
+      var appName = "dhl_app_" + sluga;
       cfg["rule-providers"][appName] = {{
         type: "http",
         behavior: "classical",
-        url: "http://127.0.0.1:" + port + "/flclash/rules/app/" + slug + ".yaml",
+        url: "http://127.0.0.1:" + port + "/flclash/rules/app/" + sluga + ".yaml",
         path: "./rule_providers/" + appName + ".yaml",
         interval: 86400
       }};
-      domRules.push("RULE-SET," + domName + "," + t);
-      appRules.push("RULE-SET," + appName + "," + t);
+      appRules.push("RULE-SET," + appName + "," + ta);
     }}
     var prevRules = Array.isArray(cfg.rules) ? cfg.rules : [];
     var keptRules = [];
@@ -3410,6 +3819,15 @@ pub fn script_contains_universal_hook(content: &str) -> bool {
         && content.contains(HOOK_END_MARKER)
         && content.contains(UNIVERSAL_PROVIDER_NAME)
         && (content.contains("dhl_slot_01") || content.contains("dhl_slot_"))
+}
+
+/// 判断脚本文本是否已包含子域名优先防截胡分层勾子。
+pub fn script_contains_tiered_dom_hook(content: &str) -> bool {
+    script_contains_universal_hook(content)
+        && content.contains("dhl_dom_exact_")
+        && content.contains("dhl_dom_p3_")
+        && content.contains("dhl_dom_p2_")
+        && content.contains("dhl_dom_p1_")
 }
 
 /// 将动态挂载区块安全、幂等地注入 FlClash 脚本：
@@ -4274,6 +4692,7 @@ pub fn discover_flclash_in_dir(data_dir: &Path) -> FlClashDiscovery {
         script_has_hook: false,
         active_profile_has_script: false,
         script_has_universal_hook: false,
+        script_has_tiered_dom_hook: false,
         backup_exists: false,
         all_profiles: Vec::new(),
     };
@@ -4310,6 +4729,8 @@ pub fn discover_flclash_in_dir(data_dir: &Path) -> FlClashDiscovery {
                         content.contains(HOOK_START_MARKER) && content.contains(HOOK_END_MARKER);
                     info.script_has_universal_hook =
                         info.active_profile_has_script && script_contains_universal_hook(&content);
+                    info.script_has_tiered_dom_hook =
+                        info.active_profile_has_script && script_contains_tiered_dom_hook(&content);
                 }
                 info.backup_exists = bak.exists();
                 info.script_id = Some(sid);
@@ -4635,6 +5056,7 @@ pub fn build_profile_catalog_and_augment_health(
     runtime_nodes: &HashMap<String, (Option<bool>, Option<u32>)>,
     health: &mut RoutingHealthSnapshot,
     universal_pool_mounted: bool,
+    tiered_dom_mounted: bool,
     now_ms: u64,
 ) -> (Vec<FlClashProfileCatalogItem>, Vec<SlotAssignmentInfo>, ResolvedOutlet) {
     let now_secs = now_ms / 1000;
@@ -4923,6 +5345,38 @@ pub fn build_profile_catalog_and_augment_health(
                 target: Some(active_name.to_string()),
                 title,
                 detail: "导入固定总控配置或绑定通用脚本后自动接管".into(),
+                affected_rules: 0,
+                can_migrate: false,
+            });
+        }
+    } else if health.connected
+        && universal_pool_mounted
+        && (!discovery.script_has_tiered_dom_hook || !tiered_dom_mounted)
+    {
+        let active_name = discovery
+            .active_profile_label
+            .as_deref()
+            .filter(|s| !s.is_empty())
+            .unwrap_or("当前配置");
+        let (title, detail) = if !discovery.script_has_tiered_dom_hook {
+            (
+                format!("当前配置「{active_name}」待升级防截胡分层脚本"),
+                "升级通用脚本并重载后，子域名规则将永久优先于父域名",
+            )
+        } else {
+            (
+                format!("当前配置「{active_name}」待重载防截胡分层规则"),
+                "在 FlClash 重载一次配置以激活子域名优先分层",
+            )
+        };
+        if !health.alerts.iter().any(|a| a.code == "tiered_script_upgrade") {
+            health.alerts.push(RoutingAlertItem {
+                id: "tiered-script-upgrade".into(),
+                severity: HealthSeverity::Warning,
+                code: "tiered_script_upgrade".into(),
+                target: Some(active_name.to_string()),
+                title,
+                detail: detail.into(),
                 affected_rules: 0,
                 can_migrate: false,
             });
@@ -5824,7 +6278,9 @@ pub struct FlClashSnapshot {
     pub script_path: Option<String>,
     pub script_has_hook: bool,
     pub script_has_universal_hook: bool,
+    pub script_has_tiered_dom_hook: bool,
     pub universal_pool_mounted: bool,
+    pub tiered_dom_mounted: bool,
     pub hub_config_path: Option<String>,
     pub backup_exists: bool,
     pub hook_mounted: bool,
@@ -5838,6 +6294,7 @@ pub struct FlClashSnapshot {
     pub slot_assignments: Vec<SlotAssignmentInfo>,
     pub slot_capacity: usize,
     pub default_resolved_node: Option<String>,
+    pub domain_rule_overlaps: Vec<DomainRuleOverlapInfo>,
     pub browser_sites: Vec<FlClashActiveDomain>,
     pub other_apps: Vec<FlClashActiveApp>,
     pub active_domains: Vec<FlClashActiveDomain>,
@@ -6301,7 +6758,7 @@ async fn run_rule_http_server(app: AppHandle) {
 fn parse_rule_route(path: &str) -> Option<(&str, &str)> {
     let rest = path.strip_prefix("/flclash/rules/")?;
     let (kind, file) = rest.split_once('/')?;
-    if kind != "dom" && kind != "app" {
+    if !matches!(kind, "dom" | "dom-exact" | "dom-p3" | "dom-p2" | "dom-p1" | "app") {
         return None;
     }
     let slug = file.strip_suffix(".yaml")?;
@@ -6844,10 +7301,11 @@ async fn collect_routing_health_snapshot(fc: &FlClashState) -> RoutingHealthSnap
     let discovery =
         discover_flclash_in_dir(&resolve_flclash_data_dir(cfg.flclash_data_dir.as_deref()));
     let pool = fc.get_proxy_pool(&discovery, false);
-    let (version_res, groups_res, providers_res, runtime_res) = tokio::join!(
+    let (version_res, groups_res, providers_res, mounted_res, runtime_res) = tokio::join!(
         fetch_mihomo_version(&fc.http, &discovery),
         fetch_proxy_groups_detailed(&fc.http, &discovery),
         fetch_proxy_providers_detailed(&fc.http, &discovery),
+        fetch_mounted_dhl_providers(&fc.http, &discovery),
         fetch_runtime_proxies_state(&fc.http, &discovery)
     );
     let (connected, ctrl_err) = match version_res {
@@ -6856,6 +7314,8 @@ async fn collect_routing_health_snapshot(fc: &FlClashState) -> RoutingHealthSnap
     };
     let groups_detail = groups_res.map(|(_, d)| d).unwrap_or_default();
     let providers_detail = providers_res.unwrap_or_default();
+    let mounted = mounted_res.unwrap_or_default();
+    let tiered_dom_mounted = has_tiered_dom_providers(&mounted);
     let (runtime_nodes, _, has_default_slot) = runtime_res.unwrap_or_default();
     let universal_mounted = has_default_slot
         && providers_detail
@@ -6886,6 +7346,7 @@ async fn collect_routing_health_snapshot(fc: &FlClashState) -> RoutingHealthSnap
         &runtime_nodes,
         &mut health,
         universal_mounted,
+        tiered_dom_mounted,
         now_ms,
     );
     health
@@ -7120,13 +7581,28 @@ async fn sync_after_mutation(
         if universal_mounted && !(is_universal_slot_name(target) || is_direct_or_reject(target)) {
             continue;
         }
-        let pname = provider_name(kind, target);
-        if mounted_set.contains(&pname) {
-            if reload_rule_provider(&fc.http, discovery, &pname).await.is_ok() {
-                reloaded.push(pname);
+        if kind == "dom" {
+            let base_pname = provider_name("dom", target);
+            if !mounted_set.contains(&base_pname) {
+                needs_reload = true;
+            }
+            for tier_kind in DOMAIN_TIER_KINDS {
+                let pname = provider_name(tier_kind, target);
+                if mounted_set.contains(&pname)
+                    && reload_rule_provider(&fc.http, discovery, &pname).await.is_ok()
+                {
+                    reloaded.push(pname);
+                }
             }
         } else {
-            needs_reload = true;
+            let pname = provider_name(kind, target);
+            if mounted_set.contains(&pname) {
+                if reload_rule_provider(&fc.http, discovery, &pname).await.is_ok() {
+                    reloaded.push(pname);
+                }
+            } else {
+                needs_reload = true;
+            }
         }
     }
 
@@ -7261,6 +7737,8 @@ pub async fn flclash_get_snapshot(
         err_active,
         now_ms,
     );
+    let mounted = providers_res.unwrap_or_default();
+    let tiered_dom_mounted = has_tiered_dom_providers(&mounted);
     let (profiles, slot_assignments, default_resolved) = build_profile_catalog_and_augment_health(
         &config,
         &discovery,
@@ -7268,11 +7746,11 @@ pub async fn flclash_get_snapshot(
         &runtime_nodes,
         &mut health,
         universal_pool_mounted,
+        tiered_dom_mounted,
         now_ms,
     );
     emit_routing_health_if_changed(&app, &fc, &health, false);
 
-    let mounted = providers_res.unwrap_or_default();
     let (raw_conns, traffic_samples) = conns_res.unwrap_or_default();
     if !traffic_samples.is_empty() {
         {
@@ -7299,7 +7777,9 @@ pub async fn flclash_get_snapshot(
             .map(|p| p.to_string_lossy().into_owned()),
         script_has_hook: discovery.script_has_hook,
         script_has_universal_hook: discovery.script_has_universal_hook,
+        script_has_tiered_dom_hook: discovery.script_has_tiered_dom_hook,
         universal_pool_mounted,
+        tiered_dom_mounted,
         hub_config_path: Some(
             app_state
                 .store
@@ -7320,6 +7800,7 @@ pub async fn flclash_get_snapshot(
         slot_assignments,
         slot_capacity: SLOT_COUNT,
         default_resolved_node: default_resolved.display_node,
+        domain_rule_overlaps: analyze_domain_rule_overlaps(&config),
         browser_sites: agg.browser_sites.clone(),
         other_apps: agg.other_apps,
         active_domains: agg.browser_sites,
@@ -8023,11 +8504,17 @@ pub async fn flclash_install_universal_script(
     let pool = fc.get_proxy_pool(&discovery, true);
     let (mounted, _, _, _) =
         reconcile_slots_with_controller(&fc.http, &discovery, &cfg, &pool, false).await;
+    let mounted_providers = fetch_mounted_dhl_providers(&fc.http, &discovery)
+        .await
+        .unwrap_or_default();
+    let tiered_mounted = has_tiered_dom_providers(&mounted_providers);
     let health = collect_routing_health_snapshot(&fc).await;
     emit_routing_health_if_changed(&app, &fc, &health, true);
 
-    let message = if mounted {
-        "已升级为通用聚合脚本并热同步节点池".into()
+    let message = if mounted && tiered_mounted {
+        "已升级为通用聚合脚本并热同步分层规则与节点池".into()
+    } else if mounted {
+        "已升级为防截胡分层脚本（原脚本已备份），请在 FlClash 重载一次配置激活子域名优先分层".into()
     } else {
         "已升级为通用聚合脚本（原脚本已备份），请在 FlClash 点一次应用/重载生效".into()
     };
@@ -8037,7 +8524,7 @@ pub async fn flclash_install_universal_script(
         imported_domain_count: 0,
         imported_app_count: 0,
         corrections: Vec::new(),
-        needs_flclash_reload: !mounted,
+        needs_flclash_reload: !(mounted && tiered_mounted),
         message,
     })
 }
@@ -8677,6 +9164,7 @@ mod tests {
             script_has_hook: false,
             active_profile_has_script: false,
             script_has_universal_hook: false,
+            script_has_tiered_dom_hook: false,
             backup_exists: false,
             all_profiles: Vec::new(),
         };
@@ -8692,6 +9180,7 @@ mod tests {
         assert!(!hooked.contains("鹿"), "通用脚本严禁硬编码旧订阅名");
         assert!(!hooked.contains("PROXY"), "通用脚本严禁硬编码旧策略组名");
         assert!(script_contains_universal_hook(&hooked));
+        assert!(script_contains_tiered_dom_hook(&hooked));
 
         let fixed = universal_fixed_targets();
         assert_eq!(fixed.len(), 19);
@@ -8725,29 +9214,50 @@ if (!grpNames.includes("dhl_default") || !grpNames.includes("dhl_slot_01") || !g
 const slot01 = out["proxy-groups"].find(g => g.name === "dhl_slot_01");
 if (slot01.hidden !== true) throw new Error("dhl_slot_01 must be hidden:true");
 const expected = {expected_json};
+const domTiers = [
+  ["dhl_dom_exact_", "dom-exact"],
+  ["dhl_dom_p3_", "dom-p3"],
+  ["dhl_dom_p2_", "dom-p2"],
+  ["dhl_dom_p1_", "dom-p1"],
+  ["dhl_dom_", "dom"]
+];
 for (const [name, hex] of expected) {{
-  const domKey = "dhl_dom_" + hex;
-  const appKey = "dhl_app_" + hex;
-  if (!out["rule-providers"][domKey]) throw new Error("missing " + domKey + " for " + name);
-  if (!out["rule-providers"][appKey]) throw new Error("missing " + appKey + " for " + name);
-  if (out["rule-providers"][domKey].url !== "http://127.0.0.1:47891/flclash/rules/dom/" + hex + ".yaml") {{
-    throw new Error("bad dom url for " + name);
+  for (const [prefix, route] of domTiers) {{
+    const domKey = prefix + hex;
+    if (!out["rule-providers"][domKey]) throw new Error("missing " + domKey + " for " + name);
+    if (out["rule-providers"][domKey].url !== "http://127.0.0.1:47891/flclash/rules/" + route + "/" + hex + ".yaml") {{
+      throw new Error("bad " + route + " url for " + name);
+    }}
   }}
+  const appKey = "dhl_app_" + hex;
+  if (!out["rule-providers"][appKey]) throw new Error("missing " + appKey + " for " + name);
   if (out["rule-providers"][appKey].url !== "http://127.0.0.1:47891/flclash/rules/app/" + hex + ".yaml") {{
     throw new Error("bad app url for " + name);
   }}
 }}
 const rules = out.rules;
-const lastDomIdx = rules.map((r, i) => r.startsWith("RULE-SET,dhl_dom_") ? i : -1).filter(i => i >= 0).pop();
-const firstAppIdx = rules.findIndex(r => r.startsWith("RULE-SET,dhl_app_"));
+const idxRange = (prefix) => {{
+  const idxs = rules.map((r, i) => r.startsWith("RULE-SET," + prefix) ? i : -1).filter(i => i >= 0);
+  if (idxs.length !== expected.length) throw new Error("bad rule count for " + prefix + ": " + idxs.length);
+  return [idxs[0], idxs[idxs.length - 1]];
+}};
+const exactR = idxRange("dhl_dom_exact_");
+const p3R = idxRange("dhl_dom_p3_");
+const p2R = idxRange("dhl_dom_p2_");
+const p1R = idxRange("dhl_dom_p1_");
+const baseDomIdxs = rules.map((r, i) => r.startsWith("RULE-SET,dhl_dom_") && !r.startsWith("RULE-SET,dhl_dom_exact_") && !r.startsWith("RULE-SET,dhl_dom_p3_") && !r.startsWith("RULE-SET,dhl_dom_p2_") && !r.startsWith("RULE-SET,dhl_dom_p1_") ? i : -1).filter(i => i >= 0);
+if (baseDomIdxs.length !== expected.length) throw new Error("bad base dom count: " + baseDomIdxs.length);
+const baseR = [baseDomIdxs[0], baseDomIdxs[baseDomIdxs.length - 1]];
+const appR = idxRange("dhl_app_");
 const origIdx = rules.indexOf("MATCH,ExistingGroup");
 const cnIdx = rules.indexOf("GEOSITE,cn,DIRECT");
-if (!(lastDomIdx >= 0 && firstAppIdx > lastDomIdx && cnIdx > firstAppIdx && origIdx > cnIdx)) {{
-  throw new Error("rule ordering violated: " + JSON.stringify({{ lastDomIdx, firstAppIdx, cnIdx, origIdx }}));
+if (!(exactR[1] < p3R[0] && p3R[1] < p2R[0] && p2R[1] < p1R[0] && p1R[1] < baseR[0] && baseR[1] < appR[0] && cnIdx > appR[1] && origIdx > cnIdx)) {{
+  throw new Error("rule ordering violated: " + JSON.stringify({{ exactR, p3R, p2R, p1R, baseR, appR, cnIdx, origIdx }}));
 }}
 const out2 = main(out);
 if (out2["proxy-groups"].length !== out["proxy-groups"].length) throw new Error("groups duplicated");
 if (out2.rules.length !== out.rules.length) throw new Error("rules duplicated");
+if (Object.keys(out["rule-providers"]).length !== 114) throw new Error("expected 114 rule-providers, got " + Object.keys(out["rule-providers"]).length);
 console.log("JS_HOOK_OK");
 "#
         );
@@ -9439,6 +9949,7 @@ console.log("JS_HOOK_OK");
             script_has_hook: true,
             active_profile_has_script: true,
             script_has_universal_hook: true,
+            script_has_tiered_dom_hook: true,
             backup_exists: false,
             all_profiles: profiles,
         };
@@ -9452,6 +9963,7 @@ console.log("JS_HOOK_OK");
             &pool,
             &HashMap::new(),
             &mut health,
+            true,
             true,
             1_800_000_000_000,
         );
@@ -9696,5 +10208,241 @@ tun:
         assert!(!ensure_gmail_routing_rule(&mut cfg), "重复调用应幂等");
         assert_eq!(cfg.domain_rules.len(), 1);
         assert_eq!(cfg.domain_rules[0].pattern, "imap.gmail.com");
+    }
+
+    fn simulate_tiered_mihomo_match(config: &FlClashRoutingConfig, host: &str) -> Option<&'static str> {
+        let targets = universal_fixed_targets();
+        for tier_kind in DOMAIN_TIER_KINDS {
+            for target in &targets {
+                let yaml = render_classical_yaml(config, tier_kind, &fnv1a_32_hex(target));
+                for line in yaml.lines().skip(1) {
+                    let Some(rule) = line.trim().strip_prefix("- ") else {
+                        continue;
+                    };
+                    if rule == NOOP_DOMAIN_RULE {
+                        continue;
+                    }
+                    let Some((mtype, pat)) = rule.split_once(',') else {
+                        continue;
+                    };
+                    if host_matches_domain(host, pat, mtype) {
+                        return Some(*target);
+                    }
+                }
+            }
+        }
+        None
+    }
+
+    #[test]
+    fn tiered_domain_routing_prevents_parent_shadowing_and_detects_conflicts() {
+        // 1. gmail.com (dhl_slot_01) 与 imap.gmail.com (dhl_slot_08) 跨槽优先级
+        let mut cfg = FlClashRoutingConfig::default();
+        cfg.slot_bindings.insert("auto:p_parent".into(), "dhl_slot_01".into());
+        cfg.slot_bindings.insert("auto:p_imap".into(), "dhl_slot_08".into());
+        let _ = upsert_domain_rule_atomic(
+            &mut cfg,
+            FlClashDomainRule {
+                id: "r-imap".into(),
+                label: "Gmail IMAP".into(),
+                pattern: "imap.gmail.com".into(),
+                match_type: "DOMAIN-SUFFIX".into(),
+                extra_domains: vec![],
+                target: String::new(),
+                outlet: Some(RouteOutletSpec::ProfileAuto {
+                    profile_id: "p_imap".into(),
+                    profile_label: "ImapSub".into(),
+                }),
+                enabled: true,
+            },
+        )
+        .unwrap();
+        // 动态新增父域 gmail.com：affected 必须包含子域规则所在的 dhl_slot_08
+        let (_, aff_parent) = upsert_domain_rule_atomic(
+            &mut cfg,
+            FlClashDomainRule {
+                id: "r-parent".into(),
+                label: "Gmail Parent".into(),
+                pattern: "gmail.com".into(),
+                match_type: "DOMAIN-SUFFIX".into(),
+                extra_domains: vec![],
+                target: String::new(),
+                outlet: Some(RouteOutletSpec::ProfileAuto {
+                    profile_id: "p_parent".into(),
+                    profile_label: "ParentSub".into(),
+                }),
+                enabled: true,
+            },
+        )
+        .unwrap();
+        assert!(
+            aff_parent.iter().any(|t| t == "dhl_slot_08"),
+            "新增父域后应将升级为 P1 的子域槽位 dhl_slot_08 加入热重载集合：{aff_parent:?}"
+        );
+        assert_eq!(simulate_tiered_mihomo_match(&cfg, "imap.gmail.com"), Some("dhl_slot_08"));
+        assert_eq!(simulate_tiered_mihomo_match(&cfg, "sub.imap.gmail.com"), Some("dhl_slot_08"));
+        assert_eq!(simulate_tiered_mihomo_match(&cfg, "mail.gmail.com"), Some("dhl_slot_01"));
+        assert_eq!(simulate_tiered_mihomo_match(&cfg, "gmail.com"), Some("dhl_slot_01"));
+        // 向后兼容：兜底层 dom 仍包含 imap.gmail.com
+        assert!(render_classical_yaml(&cfg, "dom", &fnv1a_32_hex("dhl_slot_08")).contains("imap.gmail.com"));
+        // 分层路由路径校验
+        assert_eq!(parse_rule_route("/flclash/rules/dom-exact/01020304.yaml"), Some(("dom-exact", "01020304")));
+        assert_eq!(parse_rule_route("/flclash/rules/dom-p3/01020304.yaml"), Some(("dom-p3", "01020304")));
+        assert_eq!(parse_rule_route("/flclash/rules/dom-p2/01020304.yaml"), Some(("dom-p2", "01020304")));
+        assert_eq!(parse_rule_route("/flclash/rules/dom-p1/01020304.yaml"), Some(("dom-p1", "01020304")));
+        assert_eq!(provider_name("dom-exact", "DIRECT"), format!("dhl_dom_exact_{}", fnv1a_32_hex("DIRECT")));
+
+        let overlaps = analyze_domain_rule_overlaps(&cfg);
+        let imap_ov = overlaps.iter().find(|o| o.rule_id == "r-imap").expect("imap 应标记为优先");
+        assert_eq!(imap_ov.kind, DomainOverlapKind::Prioritized);
+        assert_eq!(imap_ov.tier, DomainRuleTier::P1);
+        assert_eq!(imap_ov.related_domains, vec!["gmail.com"]);
+        assert!(!overlaps.iter().any(|o| o.rule_id == "r-parent"));
+
+        // 2. 三级子域 a.b.example.com (dhl_slot_03) > b.example.com (dhl_slot_02) > example.com (dhl_slot_01)
+        let mut cfg3 = FlClashRoutingConfig::default();
+        cfg3.slot_bindings.insert("auto:l1".into(), "dhl_slot_01".into());
+        cfg3.slot_bindings.insert("auto:l2".into(), "dhl_slot_02".into());
+        cfg3.slot_bindings.insert("auto:l3".into(), "dhl_slot_03".into());
+        for (id, pat, pid) in [
+            ("l1", "example.com", "l1"),
+            ("l2", "b.example.com", "l2"),
+            ("l3", "a.b.example.com", "l3"),
+        ] {
+            let _ = upsert_domain_rule_atomic(
+                &mut cfg3,
+                FlClashDomainRule {
+                    id: id.into(),
+                    label: String::new(),
+                    pattern: pat.into(),
+                    match_type: "DOMAIN-SUFFIX".into(),
+                    extra_domains: vec![],
+                    target: String::new(),
+                    outlet: Some(RouteOutletSpec::ProfileAuto {
+                        profile_id: pid.into(),
+                        profile_label: pid.into(),
+                    }),
+                    enabled: true,
+                },
+            )
+            .unwrap();
+        }
+        assert_eq!(simulate_tiered_mihomo_match(&cfg3, "a.b.example.com"), Some("dhl_slot_03"));
+        assert_eq!(simulate_tiered_mihomo_match(&cfg3, "x.a.b.example.com"), Some("dhl_slot_03"));
+        assert_eq!(simulate_tiered_mihomo_match(&cfg3, "b.example.com"), Some("dhl_slot_02"));
+        assert_eq!(simulate_tiered_mihomo_match(&cfg3, "c.example.com"), Some("dhl_slot_01"));
+        assert!(render_classical_yaml(&cfg3, "dom-p2", &fnv1a_32_hex("dhl_slot_03")).contains("a.b.example.com"));
+        assert!(render_classical_yaml(&cfg3, "dom-p1", &fnv1a_32_hex("dhl_slot_02")).contains("b.example.com"));
+
+        // 3. DOMAIN,gmail.com 与 DOMAIN-SUFFIX,imap.gmail.com 互不误伤
+        let mut cfg_exact_vs_sub = FlClashRoutingConfig::default();
+        cfg_exact_vs_sub.slot_bindings.insert("auto:e1".into(), "dhl_slot_01".into());
+        cfg_exact_vs_sub.slot_bindings.insert("auto:s1".into(), "dhl_slot_08".into());
+        cfg_exact_vs_sub.domain_rules = vec![
+            FlClashDomainRule {
+                id: "e1".into(),
+                label: String::new(),
+                pattern: "gmail.com".into(),
+                match_type: "DOMAIN".into(),
+                extra_domains: vec![],
+                target: "E1".into(),
+                outlet: Some(RouteOutletSpec::ProfileAuto { profile_id: "e1".into(), profile_label: "E1".into() }),
+                enabled: true,
+            },
+            FlClashDomainRule {
+                id: "s1".into(),
+                label: String::new(),
+                pattern: "imap.gmail.com".into(),
+                match_type: "DOMAIN-SUFFIX".into(),
+                extra_domains: vec![],
+                target: "S1".into(),
+                outlet: Some(RouteOutletSpec::ProfileAuto { profile_id: "s1".into(), profile_label: "S1".into() }),
+                enabled: true,
+            },
+        ];
+        assert_eq!(simulate_tiered_mihomo_match(&cfg_exact_vs_sub, "gmail.com"), Some("dhl_slot_01"));
+        assert_eq!(simulate_tiered_mihomo_match(&cfg_exact_vs_sub, "imap.gmail.com"), Some("dhl_slot_08"));
+        assert!(analyze_domain_rule_overlaps(&cfg_exact_vs_sub).is_empty());
+
+        // 4. DOMAIN,gmail.com 优先于 DOMAIN-SUFFIX,gmail.com；同域异出口识别 Conflict；主域胜出 extra_domains
+        let mut cfg_dup = FlClashRoutingConfig::default();
+        cfg_dup.slot_bindings.insert("auto:p1".into(), "dhl_slot_01".into());
+        cfg_dup.slot_bindings.insert("auto:p2".into(), "dhl_slot_08".into());
+        cfg_dup.domain_rules = vec![
+            FlClashDomainRule {
+                id: "parent-with-extra".into(),
+                label: String::new(),
+                pattern: "gmail.com".into(),
+                match_type: "DOMAIN-SUFFIX".into(),
+                extra_domains: vec!["imap.gmail.com".into()],
+                target: "P1".into(),
+                outlet: Some(RouteOutletSpec::ProfileAuto { profile_id: "p1".into(), profile_label: "P1".into() }),
+                enabled: true,
+            },
+            FlClashDomainRule {
+                id: "primary-imap".into(),
+                label: String::new(),
+                pattern: "imap.gmail.com".into(),
+                match_type: "DOMAIN-SUFFIX".into(),
+                extra_domains: vec![],
+                target: "P2".into(),
+                outlet: Some(RouteOutletSpec::ProfileAuto { profile_id: "p2".into(), profile_label: "P2".into() }),
+                enabled: true,
+            },
+            FlClashDomainRule {
+                id: "exact-root".into(),
+                label: String::new(),
+                pattern: "gmail.com".into(),
+                match_type: "DOMAIN".into(),
+                extra_domains: vec![],
+                target: "P2".into(),
+                outlet: Some(RouteOutletSpec::ProfileAuto { profile_id: "p2".into(), profile_label: "P2".into() }),
+                enabled: true,
+            },
+        ];
+        assert_eq!(simulate_tiered_mihomo_match(&cfg_dup, "gmail.com"), Some("dhl_slot_08"));
+        assert_eq!(simulate_tiered_mihomo_match(&cfg_dup, "mail.gmail.com"), Some("dhl_slot_01"));
+        assert_eq!(simulate_tiered_mihomo_match(&cfg_dup, "imap.gmail.com"), Some("dhl_slot_08"));
+        let dup_ov = analyze_domain_rule_overlaps(&cfg_dup);
+        assert_eq!(dup_ov.iter().find(|o| o.rule_id == "primary-imap").unwrap().kind, DomainOverlapKind::Conflict);
+        assert_eq!(dup_ov.iter().find(|o| o.rule_id == "exact-root").unwrap().kind, DomainOverlapKind::Prioritized);
+        assert_eq!(dup_ov.iter().find(|o| o.rule_id == "exact-root").unwrap().tier, DomainRuleTier::Exact);
+
+        // 5. 旧脚本未重载分层时输出 tiered_script_upgrade 告警
+        let dir = temp_dir("tiered-alert");
+        let disc = FlClashDiscovery {
+            data_dir: dir.clone(),
+            controller: Some("127.0.0.1:9090".into()),
+            secret: None,
+            current_profile_id: Some("p1".into()),
+            active_profile_label: Some("Hub".into()),
+            current_group_name: None,
+            profile_subscription_info: None,
+            extend_type: Some("script".into()),
+            script_id: None,
+            script_path: None,
+            script_has_hook: true,
+            active_profile_has_script: true,
+            script_has_universal_hook: true,
+            script_has_tiered_dom_hook: false,
+            backup_exists: false,
+            all_profiles: vec![],
+        };
+        let mut health = RoutingHealthSnapshot {
+            connected: true,
+            ..RoutingHealthSnapshot::default()
+        };
+        let _ = build_profile_catalog_and_augment_health(
+            &cfg,
+            &disc,
+            &ProxyPoolSnapshot::default(),
+            &HashMap::new(),
+            &mut health,
+            true,
+            false,
+            1_800_000_000_000,
+        );
+        assert!(health.alerts.iter().any(|a| a.code == "tiered_script_upgrade"));
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

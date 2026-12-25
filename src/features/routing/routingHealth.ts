@@ -2,7 +2,10 @@
  * 分流单/多订阅动态解析、订阅健康格式化与收起态告警跃迁冷却仲裁（纯函数，零 React/Tauri 依赖）。
  */
 import type {
+  DomainRuleOverlapInfo,
+  DomainRuleTier,
   FlClashCatalogNode,
+  FlClashDomainRule,
   FlClashProfileCatalogItem,
   FlClashProxyGroup,
   FlClashRoutingConfig,
@@ -555,6 +558,8 @@ export function summarizeRoutingStatusPill(
     | 'universalPoolMounted'
     | 'scriptHasHook'
     | 'scriptHasUniversalHook'
+    | 'scriptHasTieredDomHook'
+    | 'tieredDomMounted'
     | 'config'
     | 'profiles'
   >,
@@ -592,11 +597,35 @@ export function summarizeRoutingStatusPill(
         title,
         detail: '导入固定总控配置或绑定通用脚本后自动接管'
       })
+    } else if (
+      snapshot.scriptHasTieredDomHook === false ||
+      snapshot.tieredDomMounted === false
+    ) {
+      const name = snapshot.activeProfileLabel?.trim() || '当前配置'
+      const needsUpgrade = snapshot.scriptHasTieredDomHook === false
+      issues.push({
+        id: 'tiered-script-upgrade',
+        kind: 'unmanaged',
+        severity: 'warning',
+        shortLabel: needsUpgrade ? '待升级' : '待重载',
+        title: needsUpgrade
+          ? `当前配置「${name}」待升级防截胡分层脚本`
+          : `当前配置「${name}」待重载防截胡分层规则`,
+        detail: needsUpgrade
+          ? '升级通用脚本并重载后，子域名规则将永久优先于父域名'
+          : '在 FlClash 重载一次配置以激活子域名优先分层'
+      })
     }
   }
 
   for (const alert of health?.alerts ?? []) {
-    if (alert.code === 'fetch_error' || alert.code === 'script_unmounted') continue
+    if (
+      alert.code === 'fetch_error' ||
+      alert.code === 'script_unmounted' ||
+      alert.code === 'tiered_script_upgrade'
+    ) {
+      continue
+    }
     if (alert.code === 'request_errors') {
       const errs = health?.recentErrors ?? []
       const allMuted =
@@ -645,4 +674,259 @@ export function summarizeRoutingStatusPill(
     count: issues.length,
     issues
   }
+}
+
+/** 规范化域名输入（与 Rust 后端 `normalize_domain` 保持一致）。 */
+export function normalizeDomainPattern(raw: string): string {
+  let s = raw.trim().toLowerCase()
+  for (const prefix of ['https://', 'http://', 'wss://', 'ws://']) {
+    if (s.startsWith(prefix)) {
+      s = s.slice(prefix.length)
+    }
+  }
+  const slashIdx = s.indexOf('/')
+  if (slashIdx >= 0) s = s.slice(0, slashIdx)
+  const queryIdx = s.indexOf('?')
+  if (queryIdx >= 0) s = s.slice(0, queryIdx)
+  const portIdx = s.indexOf(':')
+  if (portIdx >= 0) s = s.slice(0, portIdx)
+  s = s.replace(/^\.+|\.+$/g, '')
+  if (s.startsWith('www.')) {
+    const rest = s.slice(4)
+    if (rest.includes('.')) s = rest
+  }
+  return s
+}
+
+/** 规范化匹配类型（仅允许 `DOMAIN` 或 `DOMAIN-SUFFIX`）。 */
+export function normalizeDomainMatchType(raw: string): 'DOMAIN' | 'DOMAIN-SUFFIX' {
+  return raw.trim().toUpperCase() === 'DOMAIN' ? 'DOMAIN' : 'DOMAIN-SUFFIX'
+}
+
+function effectiveDomainOutletIdentity(
+  config: FlClashRoutingConfig,
+  rule: FlClashDomainRule
+): string {
+  const outlet = resolveRuleOutlet(rule)
+  if (outlet.kind === 'direct') return 'direct'
+  if (outlet.kind === 'reject') return 'reject'
+  if (config.routingMode === 'single') {
+    if (outlet.kind === 'legacy_group') {
+      const primary = (config.primaryGroup ?? '').trim()
+      return primary ? `legacy:${primary}` : 'default'
+    }
+    return 'default'
+  }
+  switch (outlet.kind) {
+    case 'default':
+      return 'default'
+    case 'profile_auto':
+      return `auto:${outlet.profileId.trim()}`
+    case 'profile_node':
+      return `node:${outlet.profileId.trim()}:${outlet.nodeName.trim()}`
+    case 'legacy_group':
+      return `legacy:${outlet.groupName.trim()}`
+  }
+}
+
+function entryStrictlyMoreSpecific(
+  aType: 'DOMAIN' | 'DOMAIN-SUFFIX',
+  aDom: string,
+  bType: 'DOMAIN' | 'DOMAIN-SUFFIX',
+  bDom: string
+): boolean {
+  if (bType !== 'DOMAIN-SUFFIX') return false
+  if (aType === 'DOMAIN') {
+    return aDom === bDom || aDom.endsWith(`.${bDom}`)
+  }
+  return aDom.endsWith(`.${bDom}`)
+}
+
+function tierRank(tier: DomainRuleTier): number {
+  switch (tier) {
+    case 'exact':
+      return 4
+    case 'p3':
+      return 3
+    case 'p2':
+      return 2
+    case 'p1':
+      return 1
+    default:
+      return 0
+  }
+}
+
+function depthToTier(depth: number): DomainRuleTier {
+  if (depth >= 3) return 'p3'
+  if (depth === 2) return 'p2'
+  if (depth === 1) return 'p1'
+  return 'base'
+}
+
+interface ExpandedDomainEntry {
+  ruleId: string
+  matchType: 'DOMAIN' | 'DOMAIN-SUFFIX'
+  domain: string
+  outletIdentity: string
+  isExtra: boolean
+  ruleIndex: number
+}
+
+/**
+ * 分析启用域名规则之间的真实冲突（同域异出口）与父子覆盖提权保护关系（子域自动优先于父域）。
+ * 与 Rust 后端 `analyze_domain_rule_overlaps` 算法严格一致，禁用规则与同出口重复不误报。
+ */
+export function analyzeDomainRuleOverlaps(
+  config: FlClashRoutingConfig
+): Map<string, DomainRuleOverlapInfo> {
+  const expanded: ExpandedDomainEntry[] = []
+  config.domainRules.forEach((rule, ruleIndex) => {
+    if (!rule.enabled) return
+    const outletIdentity = effectiveDomainOutletIdentity(config, rule)
+    const primary = normalizeDomainPattern(rule.pattern)
+    const seenInRule = new Set<string>()
+    if (primary) {
+      const mtype = normalizeDomainMatchType(rule.matchType)
+      expanded.push({
+        ruleId: rule.id,
+        matchType: mtype,
+        domain: primary,
+        outletIdentity,
+        isExtra: false,
+        ruleIndex
+      })
+      seenInRule.add(primary)
+    }
+    for (const extra of rule.extraDomains ?? []) {
+      const d = normalizeDomainPattern(extra)
+      if (!d || seenInRule.has(d)) continue
+      seenInRule.add(d)
+      expanded.push({
+        ruleId: rule.id,
+        matchType: 'DOMAIN-SUFFIX',
+        domain: d,
+        outletIdentity,
+        isExtra: true,
+        ruleIndex
+      })
+    }
+  })
+
+  // 计算胜出 DOMAIN-SUFFIX 集合的祖先覆盖深度，用于确定准确的优先级层级
+  const winners = new Map<string, ExpandedDomainEntry>()
+  for (const item of expanded) {
+    const key = `${item.matchType}:${item.domain}`
+    const prev = winners.get(key)
+    if (!prev) {
+      winners.set(key, item)
+      continue
+    }
+    const replace =
+      (prev.isExtra && !item.isExtra) ||
+      (prev.isExtra === item.isExtra && item.ruleIndex < prev.ruleIndex)
+    if (replace) {
+      winners.set(key, item)
+    }
+  }
+
+  const suffixList: string[] = []
+  const suffixSet = new Set<string>()
+  for (const item of winners.values()) {
+    if (item.matchType === 'DOMAIN-SUFFIX' && !suffixSet.has(item.domain)) {
+      suffixSet.add(item.domain)
+      suffixList.push(item.domain)
+    }
+  }
+  suffixList.sort((a, b) => a.length - b.length || a.localeCompare(b))
+  const depthMap = new Map<string, number>()
+  for (const dom of suffixList) {
+    let maxParentDepth = -1
+    let dotIdx = dom.indexOf('.')
+    while (dotIdx >= 0) {
+      const parent = dom.slice(dotIdx + 1)
+      const pd = depthMap.get(parent)
+      if (pd !== undefined && pd > maxParentDepth) {
+        maxParentDepth = pd
+      }
+      dotIdx = dom.indexOf('.', dotIdx + 1)
+    }
+    depthMap.set(dom, maxParentDepth + 1)
+  }
+
+  const byRule = new Map<string, ExpandedDomainEntry[]>()
+  for (const item of expanded) {
+    let arr = byRule.get(item.ruleId)
+    if (!arr) {
+      arr = []
+      byRule.set(item.ruleId, arr)
+    }
+    arr.push(item)
+  }
+
+  const result = new Map<string, DomainRuleOverlapInfo>()
+  for (const rule of config.domainRules) {
+    if (!rule.enabled) continue
+    const myEntries = byRule.get(rule.id)
+    if (!myEntries?.length) continue
+
+    const conflictRuleIds = new Set<string>()
+    const conflictDomains = new Set<string>()
+    let conflictTier: DomainRuleTier = 'base'
+
+    const prioRuleIds = new Set<string>()
+    const prioParentDomains = new Set<string>()
+    let prioDomain = ''
+    let prioTier: DomainRuleTier = 'base'
+
+    for (const a of myEntries) {
+      const aTier: DomainRuleTier =
+        a.matchType === 'DOMAIN' ? 'exact' : depthToTier(depthMap.get(a.domain) ?? 0)
+      for (const b of expanded) {
+        if (b.ruleId === a.ruleId) continue
+        if (b.outletIdentity === a.outletIdentity) continue
+        if (a.matchType === b.matchType && a.domain === b.domain) {
+          conflictRuleIds.add(b.ruleId)
+          conflictDomains.add(a.domain)
+          if (tierRank(aTier) > tierRank(conflictTier)) {
+            conflictTier = aTier
+          }
+          continue
+        }
+        if (entryStrictlyMoreSpecific(a.matchType, a.domain, b.matchType, b.domain)) {
+          const effTier: DomainRuleTier =
+            a.matchType === 'DOMAIN' ? 'exact' : tierRank(aTier) >= 1 ? aTier : 'p1'
+          prioRuleIds.add(b.ruleId)
+          prioParentDomains.add(b.domain)
+          if (!prioDomain || tierRank(effTier) > tierRank(prioTier)) {
+            prioDomain = a.domain
+            prioTier = effTier
+          }
+        }
+      }
+    }
+
+    if (conflictDomains.size > 0) {
+      const domains = [...conflictDomains].sort()
+      result.set(rule.id, {
+        ruleId: rule.id,
+        kind: 'conflict',
+        domain: domains[0],
+        relatedRuleIds: [...conflictRuleIds].sort(),
+        relatedDomains: domains,
+        tier: conflictTier
+      })
+    } else if (prioParentDomains.size > 0) {
+      result.set(rule.id, {
+        ruleId: rule.id,
+        kind: 'prioritized',
+        domain: prioDomain,
+        relatedRuleIds: [...prioRuleIds].sort(),
+        relatedDomains: [...prioParentDomains].sort(),
+        tier: prioTier
+      })
+    }
+  }
+
+  return result
 }

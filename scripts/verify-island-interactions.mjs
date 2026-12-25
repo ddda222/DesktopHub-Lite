@@ -853,4 +853,208 @@ test('分流单/多订阅切换、健康告警判定、冷却去重与静态红�
 
   const mailSetSrc = fs.readFileSync(path.join(root, 'src', 'features', 'settings', 'MailSettings.tsx'), 'utf8')
   assert.ok(mailSetSrc.includes('mail_refresh_account') && mailSetSrc.includes('错误详情') && mailSetSrc.includes('flclash_ensure_gmail_proxy_rule'), 'MailSettings 必须含刷新按钮、折叠错误详情与 Gmail 分流规则同步')
+
+  // 8. 分流子域名优先防截胡与冲突检测回归单测
+  const overlapCfg = {
+    schemaVersion: 1,
+    listenPort: 47891,
+    routingMode: 'multi',
+    domainRules: [
+      {
+        id: 'r-parent',
+        label: 'Gmail 父域',
+        pattern: 'gmail.com',
+        matchType: 'DOMAIN-SUFFIX',
+        extraDomains: [],
+        target: 'SubA',
+        outlet: { kind: 'profile_auto', profileId: 'p1', profileLabel: 'SubA' },
+        enabled: true
+      },
+      {
+        id: 'r-imap',
+        label: 'Gmail IMAP',
+        pattern: 'imap.gmail.com',
+        matchType: 'DOMAIN-SUFFIX',
+        extraDomains: [],
+        target: 'SubB',
+        outlet: { kind: 'profile_auto', profileId: 'p2', profileLabel: 'SubB' },
+        enabled: true
+      },
+      {
+        id: 'r-l1',
+        label: 'L1',
+        pattern: 'example.com',
+        matchType: 'DOMAIN-SUFFIX',
+        extraDomains: [],
+        target: 'SubA',
+        outlet: { kind: 'profile_auto', profileId: 'p1', profileLabel: 'SubA' },
+        enabled: true
+      },
+      {
+        id: 'r-l2',
+        label: 'L2',
+        pattern: 'b.example.com',
+        matchType: 'DOMAIN-SUFFIX',
+        extraDomains: [],
+        target: 'SubB',
+        outlet: { kind: 'profile_auto', profileId: 'p2', profileLabel: 'SubB' },
+        enabled: true
+      },
+      {
+        id: 'r-l3',
+        label: 'L3',
+        pattern: 'a.b.example.com',
+        matchType: 'DOMAIN-SUFFIX',
+        extraDomains: [],
+        target: 'DIRECT',
+        outlet: { kind: 'direct' },
+        enabled: true
+      },
+      {
+        id: 'r-exact-dup',
+        label: 'Gmail 精确',
+        pattern: 'gmail.com',
+        matchType: 'DOMAIN',
+        extraDomains: [],
+        target: 'DIRECT',
+        outlet: { kind: 'direct' },
+        enabled: true
+      },
+      {
+        id: 'r-conflict-a',
+        label: '冲突 A',
+        pattern: 'dup.example.org',
+        matchType: 'DOMAIN-SUFFIX',
+        extraDomains: [],
+        target: 'SubA',
+        outlet: { kind: 'profile_auto', profileId: 'p1', profileLabel: 'SubA' },
+        enabled: true
+      },
+      {
+        id: 'r-conflict-b',
+        label: '冲突 B',
+        pattern: 'dup.example.org',
+        matchType: 'DOMAIN-SUFFIX',
+        extraDomains: [],
+        target: 'SubB',
+        outlet: { kind: 'profile_auto', profileId: 'p2', profileLabel: 'SubB' },
+        enabled: true
+      },
+      {
+        id: 'r-same-outlet-a',
+        label: '同出口 A',
+        pattern: 'same.example.net',
+        matchType: 'DOMAIN-SUFFIX',
+        extraDomains: [],
+        target: 'SubA',
+        outlet: { kind: 'profile_auto', profileId: 'p1', profileLabel: 'SubA' },
+        enabled: true
+      },
+      {
+        id: 'r-same-outlet-b',
+        label: '同出口 B',
+        pattern: 'same.example.net',
+        matchType: 'DOMAIN-SUFFIX',
+        extraDomains: [],
+        target: 'SubA',
+        outlet: { kind: 'profile_auto', profileId: 'p1', profileLabel: 'SubA' },
+        enabled: true
+      },
+      {
+        id: 'r-disabled',
+        label: '禁用冲突',
+        pattern: 'gmail.com',
+        matchType: 'DOMAIN-SUFFIX',
+        extraDomains: [],
+        target: 'REJECT',
+        outlet: { kind: 'reject' },
+        enabled: false
+      }
+    ],
+    appRules: []
+  }
+  const overlaps = healthMod.analyzeDomainRuleOverlaps(overlapCfg)
+  assert.equal(overlaps.get('r-imap')?.kind, 'prioritized')
+  assert.equal(overlaps.get('r-imap')?.tier, 'p1')
+  assert.deepEqual(overlaps.get('r-imap')?.relatedDomains, ['gmail.com'])
+  assert.equal(overlaps.get('r-parent'), undefined, '父域自身不应被标为优先或冲突')
+  assert.equal(overlaps.get('r-l2')?.kind, 'prioritized')
+  assert.equal(overlaps.get('r-l2')?.tier, 'p1')
+  assert.equal(overlaps.get('r-l3')?.kind, 'prioritized')
+  assert.equal(overlaps.get('r-l3')?.tier, 'p2')
+  assert.deepEqual(overlaps.get('r-l3')?.relatedDomains, ['b.example.com', 'example.com'])
+  assert.equal(overlaps.get('r-exact-dup')?.kind, 'prioritized')
+  assert.equal(overlaps.get('r-exact-dup')?.tier, 'exact')
+  assert.equal(overlaps.get('r-conflict-a')?.kind, 'conflict')
+  assert.equal(overlaps.get('r-conflict-b')?.kind, 'conflict')
+  assert.equal(overlaps.get('r-same-outlet-a'), undefined, '同出口重复不得误报冲突')
+  assert.equal(overlaps.get('r-same-outlet-b'), undefined)
+  assert.equal(overlaps.get('r-disabled'), undefined, '禁用规则不得参与冲突检测')
+
+  // DOMAIN,gmail.com 与 DOMAIN-SUFFIX,imap.gmail.com 互不误伤
+  const exactVsSub = healthMod.analyzeDomainRuleOverlaps({
+    schemaVersion: 1,
+    listenPort: 47891,
+    routingMode: 'multi',
+    domainRules: [
+      {
+        id: 'e1',
+        label: '',
+        pattern: 'gmail.com',
+        matchType: 'DOMAIN',
+        extraDomains: [],
+        target: 'SubA',
+        outlet: { kind: 'profile_auto', profileId: 'p1', profileLabel: 'SubA' },
+        enabled: true
+      },
+      {
+        id: 's1',
+        label: '',
+        pattern: 'imap.gmail.com',
+        matchType: 'DOMAIN-SUFFIX',
+        extraDomains: [],
+        target: 'SubB',
+        outlet: { kind: 'profile_auto', profileId: 'p2', profileLabel: 'SubB' },
+        enabled: true
+      }
+    ],
+    appRules: []
+  })
+  assert.equal(exactVsSub.size, 0, 'DOMAIN,gmail.com 与 DOMAIN-SUFFIX,imap.gmail.com 不得误报覆盖或冲突')
+
+  // 旧脚本未升级 / 未重载分层时状态标签正确提示
+  const pillNeedUpgrade = healthMod.summarizeRoutingStatusPill(
+    {
+      connected: true,
+      hookMounted: true,
+      activeProfileHasScript: true,
+      universalPoolMounted: true,
+      scriptHasHook: true,
+      scriptHasUniversalHook: true,
+      scriptHasTieredDomHook: false,
+      tieredDomMounted: false,
+      activeProfileLabel: 'Hub',
+      config: { schemaVersion: 1, listenPort: 47891, domainRules: [], appRules: [] },
+      profiles: []
+    },
+    { ...healthSnap, alerts: [] }
+  )
+  assert.equal(pillNeedUpgrade?.label, '待升级')
+  const pillNeedReload = healthMod.summarizeRoutingStatusPill(
+    {
+      connected: true,
+      hookMounted: true,
+      activeProfileHasScript: true,
+      universalPoolMounted: true,
+      scriptHasHook: true,
+      scriptHasUniversalHook: true,
+      scriptHasTieredDomHook: true,
+      tieredDomMounted: false,
+      activeProfileLabel: 'Hub',
+      config: { schemaVersion: 1, listenPort: 47891, domainRules: [], appRules: [] },
+      profiles: []
+    },
+    { ...healthSnap, alerts: [] }
+  )
+  assert.equal(pillNeedReload?.label, '待重载')
 })

@@ -26,7 +26,6 @@ sha2 = "0.10"
 reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls"] }
 tokio = { version = "1", features = ["sync", "macros", "net", "io-util", "time", "rt"] }
 keyring = { version = "3", features = ["windows-native"] }
-imap = "2.4.1"
 native-tls = "0.2"
 mailparse = "0.18"
 dom_query = "0.28"

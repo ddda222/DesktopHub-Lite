@@ -215,6 +215,19 @@ export interface FlClashActiveApp {
   domains: FlClashAppDomainSummary[]
 }
 
+export type DomainRuleTier = 'base' | 'p1' | 'p2' | 'p3' | 'exact'
+
+export type DomainOverlapKind = 'prioritized' | 'conflict'
+
+export interface DomainRuleOverlapInfo {
+  ruleId: string
+  kind: DomainOverlapKind
+  domain: string
+  relatedRuleIds: string[]
+  relatedDomains: string[]
+  tier: DomainRuleTier
+}
+
 export interface FlClashSnapshot {
   connected: boolean
   mihomoVersion?: string | null
@@ -225,7 +238,9 @@ export interface FlClashSnapshot {
   scriptPath?: string | null
   scriptHasHook: boolean
   scriptHasUniversalHook?: boolean
+  scriptHasTieredDomHook?: boolean
   universalPoolMounted?: boolean
+  tieredDomMounted?: boolean
   hubConfigPath?: string | null
   backupExists: boolean
   hookMounted: boolean
@@ -239,6 +254,7 @@ export interface FlClashSnapshot {
   slotAssignments?: SlotAssignmentInfo[]
   slotCapacity?: number
   defaultResolvedNode?: string | null
+  domainRuleOverlaps?: DomainRuleOverlapInfo[]
   /** 仅浏览器进程访问的有效非噪声网站列表。 */
   browserSites: FlClashActiveDomain[]
   /** 全部非浏览器进程按「一应用一行」聚合的活跃应用列表（含默认折叠的子域名摘要）。 */
