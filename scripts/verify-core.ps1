@@ -42,9 +42,22 @@ if (Test-Path (Join-Path $project 'src-tauri\src\config_format.rs')) {
     $barDrop = Get-Content (Join-Path $project 'src-tauri\src\bar_drop.rs') -Raw
     $barDropCore = (Section $barDrop '// === CORE_START ===' '// === CORE_END ===') + "`n" + (Section $barDrop '// === TESTS ===' '')
     $barDropCore | Set-Content (Join-Path $target 'src\bar_drop.rs') -Encoding utf8
-    $flclash = Get-Content (Join-Path $project 'src-tauri\src\flclash.rs') -Raw
-    $flclashCore = (Section $flclash '// === CORE_START ===' '// === TAURI_COMMANDS ===') + "`n" + (Section $flclash '// === TESTS ===' '')
-    $flclashCore | Set-Content (Join-Path $target 'src\flclash.rs') -Encoding utf8
+    $flclashSrcDir = Join-Path $project 'src-tauri\src\flclash'
+    $flclashDstDir = Join-Path $target 'src\flclash'
+    Remove-Item -LiteralPath (Join-Path $target 'src\flclash.rs') -Force -ErrorAction SilentlyContinue
+    New-Item -ItemType Directory -Path $flclashDstDir -Force | Out-Null
+    foreach ($file in @('model.rs', 'rules.rs', 'discovery.rs', 'pool_script.rs', 'tests.rs')) {
+        Copy-Item -LiteralPath (Join-Path $flclashSrcDir $file) -Destination (Join-Path $flclashDstDir $file) -Force
+    }
+    $flclashMod = Get-Content -LiteralPath (Join-Path $flclashSrcDir 'mod.rs') -Raw
+    $flclashModCore = "mod discovery;`nmod health;`nmod model;`nmod pool_script;`nmod rules;`nmod runtime;`n#[cfg(test)]`nmod tests;`n`npub use discovery::*;`npub use health::*;`npub use model::*;`npub use pool_script::*;`npub use rules::*;`npub use runtime::*;`n`n" + (Section $flclashMod 'pub const ROUTING_FILE' '/// 推送给主窗口的分流健康与请求报错事件名。')
+    $flclashModCore | Set-Content -LiteralPath (Join-Path $flclashDstDir 'mod.rs') -Encoding utf8
+    $flclashHealth = Get-Content -LiteralPath (Join-Path $flclashSrcDir 'health.rs') -Raw
+    $flclashHealthCore = "use std::collections::{HashMap, HashSet, VecDeque};`nuse super::pool_script::{pick_auto_node_for_profile, sanitize_profile_prefix};`nuse super::*;`n`n" + (Section $flclashHealth '/// 兼容解析 SQLite' 'pub(super) fn emit_routing_health_if_changed(')
+    $flclashHealthCore | Set-Content -LiteralPath (Join-Path $flclashDstDir 'health.rs') -Encoding utf8
+    $flclashRuntime = Get-Content -LiteralPath (Join-Path $flclashSrcDir 'runtime.rs') -Raw
+    $flclashRuntimeCore = "use std::collections::{HashMap, HashSet};`nuse super::*;`n`n" + (Section $flclashRuntime '/// 主流浏览器进程名白名单' '/// 启动后台本机回环 HTTP 规则源') + "`n" + (Section $flclashRuntime 'pub(super) fn parse_rule_route(' '#[cfg(windows)]')
+    $flclashRuntimeCore | Set-Content -LiteralPath (Join-Path $flclashDstDir 'runtime.rs') -Encoding utf8
     $source += "mod state; mod config_format; mod telemetry; mod data_location; mod ocr; mod app_discovery; mod launcher; mod orca_accounts; mod cursor_dodge; mod bar_drop; mod flclash;`n"
 }
 $source | Set-Content (Join-Path $target 'src\lib.rs') -Encoding utf8
