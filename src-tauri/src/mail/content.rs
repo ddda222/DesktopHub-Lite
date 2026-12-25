@@ -104,6 +104,36 @@ pub(super) fn extract(bytes: &[u8], complete: bool) -> Content {
     content
 }
 
+/// 从已解码的邮件头与正文分片（Gmail REST API `format=full`）复用验证码提取逻辑，不抽取任何超链接。
+pub(super) fn extract_from_parts(
+    sender: &str,
+    subject: &str,
+    plain_bodies: &[String],
+    html_bodies: &[String],
+    snippet: Option<&str>,
+) -> Content {
+    let mut content = Content {
+        sender: short(sender, 160),
+        subject: short(subject, 200),
+        code: None,
+    };
+    content.code = code_in(&content.subject);
+    for text in plain_bodies {
+        scan_text(&mut content, text);
+    }
+    for html in html_bodies {
+        let doc = Document::from(html.as_str());
+        doc.select("head, script, style, template, [hidden]").remove();
+        scan_text(&mut content, &doc.formatted_text());
+    }
+    if content.code.is_none() {
+        if let Some(snip) = snippet.map(str::trim).filter(|s| !s.is_empty()) {
+            scan_text(&mut content, snip);
+        }
+    }
+    content
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

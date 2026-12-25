@@ -116,7 +116,7 @@ export function ThemeTypographySection({
   return (
     <SettingsDisclosure
       title="文字与阴影"
-      summary={`${vars.textPrimary.toUpperCase()} · 阴影${presetLabel}`}
+      summary={`${vars.textPrimary.toUpperCase()} · ${typo.fontScale !== 100 ? `${typo.fontScale}% · ` : ''}阴影${presetLabel}`}
     >
       <div className="flex flex-col divide-y divide-line">
         <div className="set-row relative min-h-[40px] py-1.5 flex items-center justify-between gap-3">
@@ -253,6 +253,16 @@ export function ThemeTypographySection({
           step={0.5}
           unit="×0.01em"
           onChange={(letterSpacing) => patchTypo({ letterSpacing })}
+        />
+        <RangeRow
+          id="typo-font-scale"
+          label="字号缩放"
+          value={typo.fontScale}
+          min={90}
+          max={115}
+          step={5}
+          unit="%"
+          onChange={(fontScale) => patchTypo({ fontScale })}
         />
         <div className="set-row min-h-[38px] py-1.5 flex items-center justify-between">
           <span className="text-sm font-medium text-ink">等宽数字</span>

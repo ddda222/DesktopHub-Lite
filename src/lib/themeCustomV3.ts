@@ -13,6 +13,44 @@ export type ThemeZoneSource = 'inherit' | 'solid' | 'gradient' | 'image'
 export type ThemeZoneImageFit = 'cover' | 'contain' | 'tile' | 'stretch'
 export type ThemeGradientType = 'linear' | 'radial' | 'conic' | 'mesh'
 export type ThemeGradientShape = 'circle' | 'ellipse'
+export type ThemeGradientFlow = 'off' | 'drift' | 'breathe'
+
+export type ThemeTextureKind =
+  | 'none'
+  | 'grain'
+  | 'paper'
+  | 'brushed'
+  | 'wood'
+  | 'stone'
+  | 'image'
+
+export type ThemeTextureBlend =
+  | 'normal'
+  | 'overlay'
+  | 'soft-light'
+  | 'multiply'
+  | 'screen'
+  | 'luminosity'
+
+export interface ThemeTextureLayerV3 {
+  kind: ThemeTextureKind
+  assetId: string
+  seed: number
+  intensity: number
+  scale: number
+  angle: number
+  blend: ThemeTextureBlend
+  tint: string
+  zones: ThemeZoneId[]
+}
+
+export interface ThemeMeshPoint {
+  color: string
+  alpha: number
+  x: number
+  y: number
+  r: number
+}
 
 export interface ThemeGradientStop {
   color: string
@@ -28,6 +66,34 @@ export interface ThemeGradientSpec {
   cy: number
   shape: ThemeGradientShape
   stops: ThemeGradientStop[]
+  meshPoints: ThemeMeshPoint[]
+  flow: ThemeGradientFlow
+  flowSeconds: number
+  flowZones: ThemeZoneId[]
+  dither: boolean
+}
+
+export type ThemeEdgeLightDotType = 'Rings' | 'Lattice' | 'Waves' | 'Arms'
+export type ThemeEdgeLightTrigger = 'hover' | 'always'
+
+export interface ThemeEdgeLightV3 {
+  enabled: boolean
+  stain: string
+  hueA: string
+  hueB: string
+  bright: string
+  intensity: number
+  reach: number
+  flow: number
+  guard: number
+  hueW: number
+  dotType: ThemeEdgeLightDotType
+  trigger: ThemeEdgeLightTrigger
+  settingsWindow: boolean
+}
+
+export interface ThemeEffectsV3 {
+  edgeLight: ThemeEdgeLightV3
 }
 
 export interface ThemeZoneSpec {
@@ -121,6 +187,7 @@ export interface ThemeTypographyV3 {
   fontWeightBase: number
   fontWeightStrong: number
   letterSpacing: number
+  fontScale: number
   numericTabular: boolean
   textOnAccent: string
   textLink: string
@@ -250,6 +317,7 @@ export interface ThemeCustomV3 {
   backdropAssetId: string
   globalGradient: ThemeGradientSpec
   globalImage: ThemeGlobalImageV3
+  textures: ThemeTextureLayerV3[]
   zones: Record<ThemeZoneId, ThemeZoneSpec>
   buttons: ThemeButtonsConfig
   typography: ThemeTypographyV3
@@ -259,6 +327,7 @@ export interface ThemeCustomV3 {
   semantic: ThemeSemanticV3
   icons: ThemeIconsV3
   charts: ThemeChartsV3
+  effects: ThemeEffectsV3
 }
 
 export const THEME_ZONE_IDS: readonly ThemeZoneId[] = [
@@ -433,6 +502,54 @@ export const DEFAULT_EXPENSE_CHART_COLORS = [
   '#52525b',
 ] as const
 
+const DEFAULT_MESH_ANCHORS: ReadonlyArray<readonly [number, number]> = [
+  [18, 16],
+  [82, 22],
+  [28, 86],
+  [80, 78],
+]
+
+export function createDefaultMeshPoints(): ThemeMeshPoint[] {
+  return [
+    { color: '#2b2624', alpha: 92, x: 18, y: 16, r: 68 },
+    { color: '#242228', alpha: 90, x: 82, y: 22, r: 68 },
+    { color: '#1b1a1f', alpha: 94, x: 28, y: 86, r: 68 },
+  ]
+}
+
+export function createDefaultTextureLayer(seed = 1024): ThemeTextureLayerV3 {
+  return {
+    kind: 'none',
+    assetId: '',
+    seed,
+    intensity: 0,
+    scale: 100,
+    angle: 0,
+    blend: 'soft-light',
+    tint: 'auto',
+    zones: ['collapsed', 'expanded'],
+  }
+}
+
+export function createDefaultEdgeLightV3(): ThemeEdgeLightV3 {
+  // 暖雅 Halo 中性暖色默认方案，避免黑蓝调；默认 trigger='hover' 保持低功耗
+  return {
+    enabled: false,
+    stain: '#47160a',
+    hueA: '#ff963c',
+    hueB: '#ff4f8f',
+    bright: '#ffe178',
+    intensity: 75,
+    reach: 150,
+    flow: 100,
+    guard: 55,
+    hueW: 60,
+    dotType: 'Rings',
+    trigger: 'hover',
+    settingsWindow: false,
+  }
+}
+
 export function createDefaultGradientSpec(): ThemeGradientSpec {
   return {
     enabled: false,
@@ -446,6 +563,11 @@ export function createDefaultGradientSpec(): ThemeGradientSpec {
       { color: '#19191d', alpha: 96, pos: 50 },
       { color: '#111115', alpha: 96, pos: 100 },
     ],
+    meshPoints: createDefaultMeshPoints(),
+    flow: 'off',
+    flowSeconds: 18,
+    flowZones: ['expanded'],
+    dither: true,
   }
 }
 
@@ -535,6 +657,7 @@ export function createDefaultThemeCustomV3(): ThemeCustomV3 {
       tintColor: 'auto',
       tintOpacity: 0,
     },
+    textures: [createDefaultTextureLayer(1024), createDefaultTextureLayer(4096)],
     zones: {
       collapsed: createDefaultZoneSpec(),
       expanded: createDefaultZoneSpec(),
@@ -559,6 +682,7 @@ export function createDefaultThemeCustomV3(): ThemeCustomV3 {
       fontWeightBase: 400,
       fontWeightStrong: 600,
       letterSpacing: 0,
+      fontScale: 100,
       numericTabular: true,
       textOnAccent: 'auto',
       textLink: 'auto',
@@ -657,6 +781,9 @@ export function createDefaultThemeCustomV3(): ThemeCustomV3 {
       bar: 'auto',
       barDim: 'auto',
     },
+    effects: {
+      edgeLight: createDefaultEdgeLightV3(),
+    },
   }
 }
 
@@ -725,11 +852,115 @@ function normalizeAssetIdSafe(raw: unknown): string {
   return isValidThemeAssetId(raw) ? raw : ''
 }
 
+function normalizeZoneIdList(raw: unknown, fallback: ThemeZoneId[]): ThemeZoneId[] {
+  if (!Array.isArray(raw)) return [...fallback]
+  const out: ThemeZoneId[] = []
+  for (const item of raw) {
+    if (typeof item === 'string' && THEME_ZONE_IDS.includes(item as ThemeZoneId)) {
+      if (!out.includes(item as ThemeZoneId)) out.push(item as ThemeZoneId)
+    }
+  }
+  return out
+}
+
+function normalizeMeshPoints(
+  raw: unknown,
+  type: ThemeGradientType,
+  stops: ThemeGradientStop[],
+  fallback: ThemeMeshPoint[]
+): ThemeMeshPoint[] {
+  if (Array.isArray(raw)) {
+    const pts: ThemeMeshPoint[] = []
+    for (const item of raw.slice(0, 4)) {
+      if (!item || typeof item !== 'object') continue
+      const p = item as Record<string, unknown>
+      pts.push({
+        color: normalizeHexStrict(p.color, '#2b2624'),
+        alpha: clampNum(p.alpha, 0, 100, 92),
+        x: clampNum(p.x, 0, 100, 50),
+        y: clampNum(p.y, 0, 100, 50),
+        r: clampNum(p.r, 20, 100, 68),
+      })
+    }
+    if (pts.length >= 2) return pts
+  }
+  if (type === 'mesh' && stops.length >= 2) {
+    return stops.slice(0, 4).map((s, idx) => {
+      const [ax, ay] = DEFAULT_MESH_ANCHORS[idx % DEFAULT_MESH_ANCHORS.length]
+      return { color: s.color, alpha: s.alpha, x: ax, y: ay, r: 68 }
+    })
+  }
+  return fallback.map((p) => ({ ...p }))
+}
+
+function normalizeTextureLayer(raw: unknown, fallback: ThemeTextureLayerV3): ThemeTextureLayerV3 {
+  const src = raw && typeof raw === 'object' ? (raw as Record<string, unknown>) : {}
+  const kind: ThemeTextureKind =
+    src.kind === 'grain' ||
+    src.kind === 'paper' ||
+    src.kind === 'brushed' ||
+    src.kind === 'wood' ||
+    src.kind === 'stone' ||
+    src.kind === 'image'
+      ? src.kind
+      : 'none'
+  const blend: ThemeTextureBlend =
+    src.blend === 'normal' ||
+    src.blend === 'overlay' ||
+    src.blend === 'soft-light' ||
+    src.blend === 'multiply' ||
+    src.blend === 'screen' ||
+    src.blend === 'luminosity'
+      ? src.blend
+      : fallback.blend
+  return {
+    kind,
+    assetId: normalizeAssetIdSafe(src.assetId),
+    seed: clampNum(src.seed, 0, 9999, fallback.seed),
+    intensity: clampNum(src.intensity, 0, 100, fallback.intensity),
+    scale: clampNum(src.scale, 25, 400, fallback.scale),
+    angle: clampNum(src.angle, 0, 360, fallback.angle),
+    blend,
+    tint: normalizeColorOrAuto(src.tint, 'auto'),
+    zones: normalizeZoneIdList(src.zones, fallback.zones),
+  }
+}
+
+function normalizeEdgeLightV3(raw: unknown): ThemeEdgeLightV3 {
+  const d = createDefaultEdgeLightV3()
+  const src = raw && typeof raw === 'object' ? (raw as Record<string, unknown>) : {}
+  const dotType: ThemeEdgeLightDotType =
+    src.dotType === 'Lattice' || src.dotType === 'Waves' || src.dotType === 'Arms'
+      ? src.dotType
+      : 'Rings'
+  const trigger: ThemeEdgeLightTrigger = src.trigger === 'always' ? 'always' : 'hover'
+  return {
+    enabled: src.enabled === true,
+    stain: normalizeHexStrict(src.stain, d.stain),
+    hueA: normalizeHexStrict(src.hueA, d.hueA),
+    hueB: normalizeHexStrict(src.hueB, d.hueB),
+    bright: normalizeHexStrict(src.bright, d.bright),
+    intensity: clampNum(src.intensity, 0, 100, d.intensity),
+    reach: clampNum(src.reach, 40, 260, d.reach),
+    flow: clampNum(src.flow, 0, 200, d.flow),
+    guard: clampNum(src.guard, 0, 100, d.guard),
+    hueW: clampNum(src.hueW, 20, 120, d.hueW),
+    dotType,
+    trigger,
+    settingsWindow: src.settingsWindow === true,
+  }
+}
+
 function normalizeGradientSpec(raw: unknown, fallback: ThemeGradientSpec): ThemeGradientSpec {
   const src = raw && typeof raw === 'object' ? (raw as Record<string, unknown>) : {}
   const type: ThemeGradientType =
     src.type === 'radial' || src.type === 'conic' || src.type === 'mesh' ? src.type : 'linear'
   const shape: ThemeGradientShape = src.shape === 'circle' ? 'circle' : 'ellipse'
+  const flow: ThemeGradientFlow =
+    src.flow === 'drift' || src.flow === 'breathe' ? src.flow : 'off'
+  const flowSeconds = clampNum(src.flowSeconds, 6, 60, fallback.flowSeconds)
+  const flowZones = normalizeZoneIdList(src.flowZones, fallback.flowZones)
+  const dither = typeof src.dither === 'boolean' ? src.dither : fallback.dither
   const rawStops = Array.isArray(src.stops) ? src.stops : fallback.stops
   const stops: ThemeGradientStop[] = []
   for (const item of rawStops.slice(0, 6)) {
@@ -741,8 +972,20 @@ function normalizeGradientSpec(raw: unknown, fallback: ThemeGradientSpec): Theme
       pos: clampNum(s.pos, 0, 100, 50),
     })
   }
+  const effectiveStops = stops.length >= 2 ? stops : fallback.stops
+  const meshPoints = normalizeMeshPoints(src.meshPoints, type, effectiveStops, fallback.meshPoints)
   if (stops.length < 2) {
-    return { ...fallback, enabled: src.enabled === true, type, shape }
+    return {
+      ...fallback,
+      enabled: src.enabled === true,
+      type,
+      shape,
+      meshPoints,
+      flow,
+      flowSeconds,
+      flowZones,
+      dither,
+    }
   }
   return {
     enabled: src.enabled === true,
@@ -752,6 +995,11 @@ function normalizeGradientSpec(raw: unknown, fallback: ThemeGradientSpec): Theme
     cy: clampNum(src.cy, 0, 100, fallback.cy),
     shape,
     stops,
+    meshPoints,
+    flow,
+    flowSeconds,
+    flowZones,
+    dither,
   }
 }
 
@@ -947,6 +1195,13 @@ export function normalizeThemeCustomV3(raw: unknown): ThemeCustomV3 {
     src.globalImage && typeof src.globalImage === 'object'
       ? (src.globalImage as Record<string, unknown>)
       : {}
+  const rawTextures = Array.isArray(src.textures) ? src.textures : []
+  const textures: ThemeTextureLayerV3[] = [
+    normalizeTextureLayer(rawTextures[0], d.textures[0]),
+    normalizeTextureLayer(rawTextures[1], d.textures[1]),
+  ]
+  const effectsSrc =
+    src.effects && typeof src.effects === 'object' ? (src.effects as Record<string, unknown>) : {}
 
   return {
     baseTemplate: src.baseTemplate === 'acrylic' ? 'acrylic' : 'graphite',
@@ -961,6 +1216,7 @@ export function normalizeThemeCustomV3(raw: unknown): ThemeCustomV3 {
       tintColor: normalizeColorOrAuto(giSrc.tintColor, 'auto'),
       tintOpacity: clampNum(giSrc.tintOpacity, 0, 60, 0),
     },
+    textures,
     zones,
     buttons: {
       borderWidth: clampNum(btnSrc.borderWidth, 0, 2, 1, 0.5),
@@ -974,6 +1230,7 @@ export function normalizeThemeCustomV3(raw: unknown): ThemeCustomV3 {
       fontWeightBase: clampNum(typoSrc.fontWeightBase, 300, 600, 400, 100),
       fontWeightStrong: clampNum(typoSrc.fontWeightStrong, 500, 800, 600, 100),
       letterSpacing: clampNum(typoSrc.letterSpacing, -2, 6, 0, 0.5),
+      fontScale: clampNum(typoSrc.fontScale, 90, 115, 100, 1),
       numericTabular: typeof typoSrc.numericTabular === 'boolean' ? typoSrc.numericTabular : true,
       textOnAccent: normalizeColorOrAuto(typoSrc.textOnAccent, 'auto'),
       textLink: normalizeColorOrAuto(typoSrc.textLink, 'auto'),
@@ -1080,6 +1337,9 @@ export function normalizeThemeCustomV3(raw: unknown): ThemeCustomV3 {
       bar: normalizeColorOrAuto(chartSrc.bar, 'auto'),
       barDim: normalizeColorOrAuto(chartSrc.barDim, 'auto'),
     },
+    effects: {
+      edgeLight: normalizeEdgeLightV3(effectsSrc.edgeLight),
+    },
   }
 }
 
@@ -1133,18 +1393,17 @@ export function buildAdvancedGradientCss(
     return `conic-gradient(from ${spec.angle}deg at ${spec.cx}% ${spec.cy}%, ${conicStops})`
   }
   if (spec.type === 'mesh') {
-    const anchors = [
-      [18, 16],
-      [82, 22],
-      [28, 86],
-      [80, 78],
-    ]
-    const pts = sortedStops.slice(0, 4)
+    const pts =
+      Array.isArray(spec.meshPoints) && spec.meshPoints.length >= 2
+        ? spec.meshPoints.slice(0, 4)
+        : sortedStops.slice(0, 4).map((s, idx) => {
+            const [ax, ay] = DEFAULT_MESH_ANCHORS[idx % DEFAULT_MESH_ANCHORS.length]
+            return { color: s.color, alpha: s.alpha, x: ax, y: ay, r: 68 }
+          })
     return pts
-      .map((s, idx) => {
-        const [px, py] = anchors[idx % anchors.length]
-        const a = fallbackAlpha01 !== undefined ? Math.max(s.alpha / 100, fallbackAlpha01) : s.alpha / 100
-        return `radial-gradient(68% 68% at ${px}% ${py}%, ${toRgba(s.color, a)} 0%, transparent 72%)`
+      .map((pt) => {
+        const a = fallbackAlpha01 !== undefined ? Math.max(pt.alpha / 100, fallbackAlpha01) : pt.alpha / 100
+        return `radial-gradient(${pt.r}% ${pt.r}% at ${pt.x}% ${pt.y}%, ${toRgba(pt.color, a)} 0%, transparent 72%)`
       })
       .join(', ')
   }
@@ -1279,13 +1538,18 @@ export function resolveImageFitCss(fit: ThemeZoneImageFit): { size: string; repe
   }
 }
 
-/** 收集 v3 结构中引用的全部唯一合法 assetId。 */
+/** 收集 v3 结构中引用的全部唯一合法 assetId（含主壁纸、分区图片与图片型纹理叠层）。 */
 export function collectReferencedAssetIds(v3: ThemeCustomV3): string[] {
   const ids = new Set<string>()
   if (isValidThemeAssetId(v3.backdropAssetId)) ids.add(v3.backdropAssetId)
   for (const zone of THEME_ZONE_IDS) {
     const aid = v3.zones[zone]?.assetId
     if (isValidThemeAssetId(aid)) ids.add(aid)
+  }
+  for (const layer of v3.textures ?? []) {
+    if (layer?.kind === 'image' && isValidThemeAssetId(layer.assetId)) {
+      ids.add(layer.assetId)
+    }
   }
   return [...ids]
 }
@@ -1411,6 +1675,18 @@ export const V3_CUSTOM_CSS_KEYS: readonly string[] = [
   '--chart-grid',
   '--chart-bar',
   '--chart-bar-dim',
+  /* P2：全局字号缩放、质感叠层、高级渐变微动与防色带 */
+  '--font-scale',
+  '--tx-1-img',
+  '--tx-1-opacity',
+  '--tx-1-size',
+  '--tx-1-blend',
+  '--tx-2-img',
+  '--tx-2-opacity',
+  '--tx-2-size',
+  '--tx-2-blend',
+  '--custom-dither-img',
+  ...THEME_ZONE_IDS.map((z) => `--z-${z}-flow-dur`),
 ] as const
 
 /** 禁用主题时需同步清理的全部自定义 data-* 属性名（camelCase，对应 dataset）。 */
@@ -1420,6 +1696,23 @@ export const V3_CUSTOM_DATASET_KEYS: readonly string[] = [
   'zoneSettings',
   'zonePopover',
   'zoneWindows',
+  'zoneFlowCollapsed',
+  'zoneFlowExpanded',
+  'zoneFlowSettings',
+  'zoneFlowPopover',
+  'zoneFlowWindows',
+  'tx1Collapsed',
+  'tx1Expanded',
+  'tx1Settings',
+  'tx1Popover',
+  'tx1Windows',
+  'tx2Collapsed',
+  'tx2Expanded',
+  'tx2Settings',
+  'tx2Popover',
+  'tx2Windows',
+  'gradDither',
+  'customEdgeLight',
   'textShadowActive',
   'sheetActive',
   'iconColorCustom',

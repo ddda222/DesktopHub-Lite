@@ -1,5 +1,7 @@
-//! QQ 和 Gmail 的个人收件提醒。磁盘只保留绑定信息和 IMAP 游标。
+//! QQ 和 Gmail 的个人收件提醒。磁盘只保留绑定信息、通道模式与同步游标。
 mod content;
+mod gmail_api;
+mod gmail_oauth;
 mod inbox;
 
 use crate::{clipboard_service, launcher, storage::Store, windows::{BAR, SETTINGS}, AppState};
@@ -9,7 +11,7 @@ use serde::{Deserialize, Serialize};
 use std::{
     collections::{BTreeMap, VecDeque},
     net::{Shutdown, TcpStream},
-    sync::{Condvar, Mutex, MutexGuard},
+    sync::{Arc, Condvar, Mutex, MutexGuard},
     time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
 use tauri::{AppHandle, Emitter, Manager, State, WebviewWindow};
@@ -24,7 +26,14 @@ pub(crate) enum Provider { Qq, Gmail }
 
 #[derive(Deserialize)]
 #[serde(rename_all = "kebab-case")]
-pub(crate) enum SetupPage { QqAccount, QqGuide, GoogleAppPasswords, GoogleTwoStep, GoogleGuide }
+pub(crate) enum SetupPage {
+    QqAccount,
+    QqGuide,
+    GoogleAppPasswords,
+    GoogleTwoStep,
+    GoogleGuide,
+    GoogleCloudCredentials,
+}
 
 #[tauri::command]
 pub(crate) fn open_mail_setup_page(window: WebviewWindow, page: SetupPage) -> Result<(), String> {
@@ -35,14 +44,44 @@ pub(crate) fn open_mail_setup_page(window: WebviewWindow, page: SetupPage) -> Re
         SetupPage::GoogleAppPasswords => "https://myaccount.google.com/apppasswords",
         SetupPage::GoogleTwoStep => "https://myaccount.google.com/signinoptions/two-step-verification",
         SetupPage::GoogleGuide => "https://support.google.com/accounts/answer/185833?hl=zh-Hans",
+        SetupPage::GoogleCloudCredentials => "https://console.cloud.google.com/apis/credentials",
     })
 }
 
-#[derive(Clone, Copy, Serialize, Deserialize)]
+/// 邮箱连接认证通道模式（旧数据缺省为传统 IMAP 密码模式，保持 100% 向后兼容）。
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq, Serialize, Deserialize)]
+pub(crate) enum MailAuthMode {
+    #[default]
+    #[serde(rename = "imap_password", alias = "imap")]
+    ImapPassword,
+    #[serde(rename = "gmail_oauth_api", alias = "oauth_api")]
+    GmailOAuthApi,
+}
+
+impl MailAuthMode {
+    fn as_api_str(self) -> &'static str {
+        match self {
+            MailAuthMode::ImapPassword => "imap",
+            MailAuthMode::GmailOAuthApi => "oauth_api",
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, Default, Serialize, Deserialize)]
 struct Cursor { validity: u32, last: u32 }
 
-#[derive(Clone, Serialize, Deserialize)]
-struct Binding { address: String, key: String, cursor: Cursor }
+#[derive(Clone, Debug, Serialize, Deserialize)]
+struct Binding {
+    address: String,
+    #[serde(alias = "cred_key")]
+    key: String,
+    #[serde(default)]
+    cursor: Cursor,
+    #[serde(default)]
+    auth_mode: MailAuthMode,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    history_id: Option<String>,
+}
 
 #[derive(Clone, Default, Serialize, Deserialize)]
 struct Config {
@@ -173,15 +212,31 @@ struct Runtime {
     sockets: BTreeMap<String, TcpStream>,
     notices: VecDeque<Notice>,
     expiring: bool,
+    oauth_cancel: Option<tokio::sync::watch::Sender<bool>>,
 }
 
-pub(crate) struct Mail { inner: Mutex<Runtime>, wake: Condvar }
+pub(crate) struct Mail {
+    inner: Mutex<Runtime>,
+    wake: Condvar,
+    async_wake: Arc<tokio::sync::Notify>,
+}
 
 impl Mail {
     pub fn load(store: &Store) -> Self {
-        Self { inner: Mutex::new(Runtime { config: store.read(FILE).unwrap_or_default(), ..Runtime::default() }), wake: Condvar::new() }
+        Self {
+            inner: Mutex::new(Runtime {
+                config: store.read(FILE).unwrap_or_default(),
+                ..Runtime::default()
+            }),
+            wake: Condvar::new(),
+            async_wake: Arc::new(tokio::sync::Notify::new()),
+        }
     }
     fn lock(&self) -> MutexGuard<'_, Runtime> { self.inner.lock().unwrap_or_else(|e| e.into_inner()) }
+    fn notify_all_wakers(&self) {
+        self.wake.notify_all();
+        self.async_wake.notify_waiters();
+    }
 }
 
 fn require(window: &WebviewWindow, label: &str) -> Result<(), String> {
@@ -189,7 +244,7 @@ fn require(window: &WebviewWindow, label: &str) -> Result<(), String> {
     Ok(())
 }
 
-fn entry(key: &str) -> Result<keyring::Entry, &'static str> {
+pub(super) fn entry(key: &str) -> Result<keyring::Entry, &'static str> {
     keyring::Entry::new("DesktopHub.Lite.Mail", key).map_err(|_| "无法访问 Windows 凭据管理器")
 }
 
@@ -310,6 +365,7 @@ fn build_account_dto(provider: Provider, binding: &Binding, st: Option<&AccountR
         key: binding.key.clone(),
         provider,
         address: binding.address.clone(),
+        auth_mode: binding.auth_mode.as_api_str().to_string(),
         state,
         status,
         last_checked_at_ms: st.and_then(|s| s.last_checked_at_ms),
@@ -326,6 +382,7 @@ pub(crate) struct Account {
     key: String,
     provider: Provider,
     address: String,
+    auth_mode: String,
     state: String,
     status: String,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -338,6 +395,234 @@ pub(crate) struct Account {
     error_detail: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     transport: Option<String>,
+}
+
+fn build_oauth_config_status(auth_in_progress: bool) -> Result<gmail_oauth::GmailOAuthConfigStatus, String> {
+    let cfg = gmail_oauth::load_oauth_client_config()?;
+    Ok(match cfg {
+        Some(c) => gmail_oauth::GmailOAuthConfigStatus {
+            configured: true,
+            client_id_preview: Some(gmail_oauth::mask_client_id(&c.client_id)),
+            has_client_secret: c.client_secret.is_some(),
+            auth_in_progress,
+        },
+        None => gmail_oauth::GmailOAuthConfigStatus {
+            configured: false,
+            client_id_preview: None,
+            has_client_secret: false,
+            auth_in_progress,
+        },
+    })
+}
+
+/// 查询 Gmail OAuth 443 客户端配置状态（仅返回脱敏预览，绝不回传明文 `client_secret`）。
+#[tauri::command]
+pub(crate) fn mail_gmail_oauth_config_status(
+    window: WebviewWindow,
+    mail: State<'_, Mail>,
+) -> Result<gmail_oauth::GmailOAuthConfigStatus, String> {
+    require(&window, SETTINGS)?;
+    let in_progress = mail.lock().oauth_cancel.is_some();
+    build_oauth_config_status(in_progress)
+}
+
+/// 保存 Google Desktop OAuth 客户端配置（支持一键粘贴 `client_secret_*.json` 或手动填写 ID/Secret）。
+#[tauri::command]
+pub(crate) fn mail_gmail_oauth_save_client(
+    window: WebviewWindow,
+    app: AppHandle,
+    raw_json: Option<String>,
+    client_id: Option<String>,
+    client_secret: Option<String>,
+) -> Result<gmail_oauth::GmailOAuthConfigStatus, String> {
+    require(&window, SETTINGS)?;
+    let cfg = if let Some(raw) = raw_json.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+        gmail_oauth::parse_google_oauth_client_json(raw)?
+    } else {
+        let id = client_id.as_deref().unwrap_or("");
+        gmail_oauth::validate_oauth_client(id, client_secret.as_deref())?
+    };
+    gmail_oauth::save_oauth_client_config(&cfg)?;
+    let in_progress = app.state::<Mail>().lock().oauth_cancel.is_some();
+    accounts_changed(&app);
+    build_oauth_config_status(in_progress)
+}
+
+/// 清除保存在 Windows 凭据管理器中的 Google OAuth 客户端配置。
+#[tauri::command]
+pub(crate) fn mail_gmail_oauth_clear_client(
+    window: WebviewWindow,
+    app: AppHandle,
+) -> Result<gmail_oauth::GmailOAuthConfigStatus, String> {
+    require(&window, SETTINGS)?;
+    gmail_oauth::clear_oauth_client_config()?;
+    let in_progress = app.state::<Mail>().lock().oauth_cancel.is_some();
+    accounts_changed(&app);
+    build_oauth_config_status(in_progress)
+}
+
+struct OAuthBindGuard<'a> {
+    app: &'a AppHandle,
+}
+
+impl Drop for OAuthBindGuard<'_> {
+    fn drop(&mut self) {
+        self.app.state::<Mail>().lock().oauth_cancel = None;
+        accounts_changed(self.app);
+    }
+}
+
+/// 取消当前正在等待浏览器回调的 Gmail OAuth 443 授权流并立即释放回环端口。
+#[tauri::command]
+pub(crate) fn mail_gmail_oauth_bind_cancel(
+    window: WebviewWindow,
+    mail: State<'_, Mail>,
+) -> Result<(), String> {
+    require(&window, SETTINGS)?;
+    if let Some(cancel_tx) = mail.lock().oauth_cancel.take() {
+        let _ = cancel_tx.send(true);
+    }
+    Ok(())
+}
+
+/// 发起 Google Desktop OAuth 2.0 环回 PKCE 授权流（严格 `gmail.readonly` 只读权限，HTTPS 443）。
+#[tauri::command]
+pub(crate) async fn mail_gmail_oauth_bind_start(
+    window: WebviewWindow,
+    app: AppHandle,
+    login_hint: Option<String>,
+) -> Result<Account, String> {
+    require(&window, SETTINGS)?;
+    let client_cfg = gmail_oauth::load_oauth_client_config()?
+        .ok_or_else(|| gmail_oauth::MSG_OAUTH_CLIENT_MISSING.to_string())?;
+
+    let (cancel_tx, cancel_rx) = tokio::sync::watch::channel(false);
+    {
+        let mail = app.state::<Mail>();
+        let mut r = mail.lock();
+        if r.oauth_cancel.is_some() {
+            return Err("已有正在进行的 Google OAuth 授权，请先完成或取消".into());
+        }
+        r.oauth_cancel = Some(cancel_tx);
+    }
+    let _guard = OAuthBindGuard { app: &app };
+    accounts_changed(&app);
+
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
+        .await
+        .map_err(|_| "无法绑定本机 OAuth 回环监听端口，请重试".to_string())?;
+    let port = listener
+        .local_addr()
+        .map_err(|_| "无法获取本机 OAuth 回环监听端口".to_string())?
+        .port();
+    let redirect_uri = format!("http://127.0.0.1:{port}{}", gmail_oauth::LOOPBACK_CALLBACK_PATH);
+    let verifier = gmail_oauth::generate_pkce_verifier();
+    let challenge = gmail_oauth::pkce_code_challenge(&verifier);
+    let state = gmail_oauth::generate_oauth_state();
+    let auth_url = gmail_oauth::build_authorize_url(
+        &client_cfg.client_id,
+        &redirect_uri,
+        &state,
+        &challenge,
+        login_hint.as_deref(),
+    )?;
+
+    launcher::launch(&auth_url).map_err(|e| format!("无法打开默认浏览器完成授权：{e}"))?;
+
+    let code = gmail_oauth::wait_for_loopback_callback(
+        listener,
+        &state,
+        Duration::from_secs(gmail_oauth::LOOPBACK_TIMEOUT_SECS),
+        cancel_rx,
+    )
+    .await?;
+
+    let (tokens, token_transport, token_latency) = gmail_oauth::exchange_authorization_code(
+        &client_cfg,
+        &code,
+        &redirect_uri,
+        &verifier,
+        None,
+    )
+    .await
+    .map_err(|err| format!("{}（{}）", err.summary, err.detail))?;
+
+    let extra_secrets: Vec<&str> = client_cfg.client_secret.as_deref().into_iter().collect();
+    let (profile, api_transport, api_latency) = gmail_api::fetch_profile(
+        gmail_api::GMAIL_API_BASE,
+        &tokens.access_token,
+        &extra_secrets,
+    )
+    .await
+    .map_err(|err| format!("{}（{}）", err.summary, err.detail))?;
+
+    let address = profile.email_address.trim().to_owned();
+    let baseline_history_id = profile.history_id.trim().to_owned();
+    let key = uuid::Uuid::new_v4().to_string();
+    gmail_oauth::save_token_bundle(&key, &tokens)?;
+
+    let binding = Binding {
+        address: address.clone(),
+        key: key.clone(),
+        cursor: Cursor::default(),
+        auth_mode: MailAuthMode::GmailOAuthApi,
+        history_id: Some(baseline_history_id),
+    };
+    let transport_label = format!(
+        "{} · {}ms",
+        if !api_transport.is_empty() {
+            api_transport
+        } else {
+            token_transport
+        },
+        api_latency.max(token_latency)
+    );
+
+    let (next_gen, dto) = {
+        let mail = app.state::<Mail>();
+        let mut r = mail.lock();
+        let old = r.config.target(Provider::Gmail, &address).cloned();
+        let mut next = r.config.clone();
+        let bindings = next.accounts.entry(Provider::Gmail).or_default();
+        if let Some(previous) = &old {
+            if let Some(slot) = bindings.iter_mut().find(|b| b.key == previous.key) {
+                *slot = binding.clone();
+            } else {
+                bindings.push(binding.clone());
+            }
+            next.retired.push(previous.key.clone());
+        } else {
+            bindings.push(binding.clone());
+        }
+        if let Err(err) = persist(&app, &mut r, next) {
+            let _ = erase(&key);
+            return Err(err);
+        }
+        if let Some(previous) = &old {
+            disconnect_runtime(&mut r, Provider::Gmail, previous);
+        }
+        clean_retired(&app, &mut r);
+        let now_ms = now_unix_ms();
+        let next_gen = r.generations.get(&binding.key).copied().unwrap_or(0).wrapping_add(1);
+        r.generations.insert(binding.key.clone(), next_gen);
+        let st = AccountRuntimeState {
+            state: "connected".into(),
+            status_text: format!("每 30 秒检查新邮件 · {transport_label}"),
+            last_checked_at_ms: Some(now_ms),
+            last_success_at_ms: Some(now_ms),
+            error_summary: None,
+            error_detail: None,
+            transport: Some(transport_label),
+        };
+        let dto = build_account_dto(Provider::Gmail, &binding, Some(&st));
+        r.states.insert(binding.key.clone(), st);
+        (next_gen, dto)
+    };
+    app.state::<Mail>().notify_all_wakers();
+    changed(&app);
+    accounts_changed(&app);
+    spawn_gmail_oauth_worker(app.clone(), binding, next_gen, true);
+    Ok(dto)
 }
 
 #[tauri::command]
@@ -360,6 +645,17 @@ pub(crate) async fn mail_refresh_account(
     account_key: String,
 ) -> Result<Account, String> {
     require(&window, SETTINGS)?;
+    let target_mode = {
+        let mail = app.state::<Mail>();
+        let r = mail.lock();
+        find_binding_by_key(&r, &account_key)
+            .ok_or("未找到对应的已绑定邮箱账号")?
+            .1
+            .auth_mode
+    };
+    if target_mode == MailAuthMode::GmailOAuthApi {
+        return refresh_gmail_oauth_account(&app, &account_key).await;
+    }
     tauri::async_runtime::spawn_blocking(move || refresh_account_sync(&app, &account_key))
         .await
         .map_err(|_| "刷新邮箱任务中断".to_string())?
@@ -487,6 +783,141 @@ pub(crate) async fn bind_mail_account(window: WebviewWindow, app: AppHandle, pro
     tauri::async_runtime::spawn_blocking(move || bind(&app, provider, address, secret)).await.map_err(|_| "绑定任务中断")?
 }
 
+async fn refresh_gmail_oauth_account(app: &AppHandle, account_key: &str) -> Result<Account, String> {
+    let (provider, mut binding, gen) = {
+        let mail = app.state::<Mail>();
+        let mut r = mail.lock();
+        let (provider, binding) = find_binding_by_key(&r, account_key).ok_or("未找到对应的已绑定邮箱账号")?;
+        let next_gen = r.generations.get(&binding.key).copied().unwrap_or(0).wrapping_add(1);
+        r.generations.insert(binding.key.clone(), next_gen);
+        let st = r.states.entry(binding.key.clone()).or_default();
+        st.state = "connecting".into();
+        st.status_text = "正在刷新 Gmail 443 连接".into();
+        (provider, binding, next_gen)
+    };
+    app.state::<Mail>().notify_all_wakers();
+    accounts_changed(app);
+
+    let client_cfg = match gmail_oauth::load_oauth_client_config() {
+        Ok(Some(c)) => c,
+        Ok(None) => {
+            let msg = gmail_oauth::MSG_OAUTH_CLIENT_MISSING;
+            let dto = {
+                let mail = app.state::<Mail>();
+                let mut r = mail.lock();
+                if !current(&r, provider, &binding.key) {
+                    return Err("邮箱已解绑".into());
+                }
+                let st = r.states.entry(binding.key.clone()).or_default();
+                st.state = "error".into();
+                st.status_text = msg.into();
+                st.last_checked_at_ms = Some(now_unix_ms());
+                st.error_summary = Some(msg.into());
+                st.error_detail = Some("本机凭据管理器中未找到 OAuth 客户端配置，请重新导入 JSON 或填写 Client ID。".into());
+                build_account_dto(provider, &binding, Some(st))
+            };
+            accounts_changed(app);
+            return Ok(dto);
+        }
+        Err(err) => {
+            let dto = {
+                let mail = app.state::<Mail>();
+                let mut r = mail.lock();
+                if !current(&r, provider, &binding.key) {
+                    return Err("邮箱已解绑".into());
+                }
+                let st = r.states.entry(binding.key.clone()).or_default();
+                st.state = "error".into();
+                st.status_text = err.clone();
+                st.last_checked_at_ms = Some(now_unix_ms());
+                st.error_summary = Some(err.clone());
+                st.error_detail = Some(err);
+                build_account_dto(provider, &binding, Some(st))
+            };
+            accounts_changed(app);
+            return Ok(dto);
+        }
+    };
+
+    let tokens = match gmail_oauth::load_token_bundle(&binding.key) {
+        Ok(t) => t,
+        Err(err) => {
+            let dto = {
+                let mail = app.state::<Mail>();
+                let mut r = mail.lock();
+                if !current(&r, provider, &binding.key) {
+                    return Err("邮箱已解绑".into());
+                }
+                let st = r.states.entry(binding.key.clone()).or_default();
+                st.state = "error".into();
+                st.status_text = err.clone();
+                st.last_checked_at_ms = Some(now_unix_ms());
+                st.error_summary = Some(err.clone());
+                st.error_detail = Some("请点击「重新授权」完成 OAuth 登录。".into());
+                build_account_dto(provider, &binding, Some(st))
+            };
+            accounts_changed(app);
+            return Ok(dto);
+        }
+    };
+
+    match gmail_api::sync_gmail_oauth_step(&client_cfg, &tokens, binding.history_id.as_deref()).await {
+        Ok(step) => {
+            if let Some(updated) = step.updated_tokens {
+                let _ = gmail_oauth::save_token_bundle(&binding.key, &updated);
+            }
+            if !step.new_messages.is_empty() || binding.history_id.as_deref() != Some(step.next_history_id.as_str()) {
+                let _ = commit_gmail_history(app, &mut binding, step.next_history_id.clone(), step.new_messages);
+            }
+            let transport_label = format!("{} · {}ms", step.transport, step.latency_ms);
+            let status_label = format!("每 30 秒检查新邮件 · {transport_label}");
+            let success_ms = now_unix_ms();
+            let dto = {
+                let mail = app.state::<Mail>();
+                let mut r = mail.lock();
+                if !current(&r, provider, &binding.key) {
+                    return Err("邮箱已解绑".into());
+                }
+                let st = r.states.entry(binding.key.clone()).or_default();
+                st.state = "connected".into();
+                st.status_text = status_label;
+                st.last_checked_at_ms = Some(success_ms);
+                st.last_success_at_ms = Some(success_ms);
+                st.error_summary = None;
+                st.error_detail = None;
+                st.transport = Some(transport_label);
+                build_account_dto(provider, &binding, Some(st))
+            };
+            accounts_changed(app);
+            spawn_gmail_oauth_worker(app.clone(), binding, gen, true);
+            Ok(dto)
+        }
+        Err(err) => {
+            let checked_ms = now_unix_ms();
+            let dto = {
+                let mail = app.state::<Mail>();
+                let mut r = mail.lock();
+                if !current(&r, provider, &binding.key) {
+                    return Err("邮箱已解绑".into());
+                }
+                let st = r.states.entry(binding.key.clone()).or_default();
+                st.state = "error".into();
+                st.status_text = err.summary.clone();
+                st.last_checked_at_ms = Some(checked_ms);
+                st.error_summary = Some(err.summary.clone());
+                st.error_detail = Some(err.detail.clone());
+                st.transport = Some(err.transport.clone());
+                build_account_dto(provider, &binding, Some(st))
+            };
+            accounts_changed(app);
+            if !err.is_auth_failure {
+                spawn_gmail_oauth_worker(app.clone(), binding, gen, true);
+            }
+            Ok(dto)
+        }
+    }
+}
+
 fn bind(app: &AppHandle, provider: Provider, address: String, secret: String) -> Result<(), String> {
     let address = address.trim().to_owned();
     if !address.contains('@') || address.len() > 320 || address.chars().any(char::is_whitespace) {
@@ -506,7 +937,13 @@ fn bind(app: &AppHandle, provider: Provider, address: String, secret: String) ->
     let cursor = old.as_ref().filter(|b| b.address.eq_ignore_ascii_case(&address) && b.cursor.validity == inbox.baseline.validity)
         .map(|b| b.cursor).unwrap_or(inbox.baseline);
     let key = uuid::Uuid::new_v4().to_string();
-    let binding = Binding { address, key: key.clone(), cursor };
+    let binding = Binding {
+        address,
+        key: key.clone(),
+        cursor,
+        auth_mode: MailAuthMode::ImapPassword,
+        history_id: None,
+    };
     let mut next = r.config.clone();
     let bindings = next.accounts.entry(provider).or_default();
     if let Some(previous) = &old {
@@ -540,7 +977,7 @@ fn bind(app: &AppHandle, provider: Provider, address: String, secret: String) ->
         },
     );
     drop(r);
-    mail.wake.notify_all();
+    mail.notify_all_wakers();
     changed(app);
     accounts_changed(app);
     spawn_worker(app.clone(), provider, binding, Some(inbox), next_gen);
@@ -569,7 +1006,7 @@ pub(crate) fn unbind_mail_account(window: WebviewWindow, app: AppHandle, provide
     clean_retired(&app, &mut r);
     let pending = r.config.retired.contains(&old.key);
     drop(r);
-    mail.wake.notify_all();
+    mail.notify_all_wakers();
     accounts_changed(&app);
     changed(&app);
     if pending { return Err("已断开收信，系统凭据清理将在下次启动时重试".into()); }
@@ -637,7 +1074,10 @@ pub(crate) fn start(app: AppHandle) {
     }
     drop(r);
     for (provider, b, gen) in to_spawn {
-        spawn_worker(app.clone(), provider, b, None, gen);
+        match b.auth_mode {
+            MailAuthMode::ImapPassword => spawn_worker(app.clone(), provider, b, None, gen),
+            MailAuthMode::GmailOAuthApi => spawn_gmail_oauth_worker(app.clone(), b, gen, false),
+        }
     }
 }
 
@@ -776,6 +1216,196 @@ fn update_error_state(
     drop(r);
     accounts_changed(app);
     true
+}
+
+fn commit_gmail_history(
+    app: &AppHandle,
+    binding: &mut Binding,
+    next_history_id: String,
+    messages: Vec<(String, Content)>,
+) -> Result<(), &'static str> {
+    let mail = app.state::<Mail>();
+    let mut r = mail.lock();
+    let mut next = r.config.clone();
+    let stored = next
+        .accounts
+        .get_mut(&Provider::Gmail)
+        .and_then(|bindings| bindings.iter_mut().find(|b| b.key == binding.key))
+        .ok_or("邮箱已解绑")?;
+    stored.history_id = Some(next_history_id.clone());
+    persist(app, &mut r, next).map_err(|_| "无法保存 Gmail 同步游标")?;
+    binding.history_id = Some(next_history_id);
+    if !messages.is_empty() {
+        for (msg_id, content) in messages {
+            if r.notices.len() >= 32 {
+                r.notices.pop_front();
+            }
+            let web_url = build_mail_web_url(
+                Provider::Gmail,
+                &binding.address,
+                content.subject(),
+                content.sender(),
+            );
+            r.notices.push_back(Notice {
+                id: format!("{}-g-{msg_id}", binding.key),
+                provider: Provider::Gmail,
+                address: binding.address.clone(),
+                account_address: binding.address.clone(),
+                web_url,
+                content,
+                expires: Instant::now() + RETENTION,
+            });
+        }
+        if !r.expiring {
+            r.expiring = true;
+            expire_notices(app.clone());
+        }
+        drop(r);
+        changed(app);
+    }
+    Ok(())
+}
+
+async fn wait_current_async(app: &AppHandle, provider: Provider, key: &str, gen: u64, seconds: u64) -> bool {
+    let mail = app.state::<Mail>();
+    let wake = Arc::clone(&mail.async_wake);
+    let notified = wake.notified();
+    if !is_active_generation(&mail.lock(), provider, key, gen) {
+        return false;
+    }
+    tokio::select! {
+        _ = tokio::time::sleep(Duration::from_secs(seconds)) => {}
+        _ = notified => {}
+    }
+    let active = is_active_generation(&mail.lock(), provider, key, gen);
+    active
+}
+
+fn spawn_gmail_oauth_worker(app: AppHandle, mut binding: Binding, gen: u64, wait_first: bool) {
+    tauri::async_runtime::spawn(async move {
+        let mut backoff = 5u64;
+        if wait_first && !wait_current_async(&app, Provider::Gmail, &binding.key, gen, 30).await {
+            return;
+        }
+        loop {
+            if !is_active_generation(&app.state::<Mail>().lock(), Provider::Gmail, &binding.key, gen) {
+                break;
+            }
+            let client_cfg = match gmail_oauth::load_oauth_client_config() {
+                Ok(Some(cfg)) => cfg,
+                Ok(None) => {
+                    update_error_state(
+                        &app,
+                        Provider::Gmail,
+                        &binding.key,
+                        gen,
+                        gmail_oauth::MSG_OAUTH_CLIENT_MISSING,
+                        "本机凭据管理器中缺少 OAuth 客户端配置，请重新导入 JSON 或填写 Client ID。",
+                        Some("HTTPS 443"),
+                        gmail_oauth::MSG_OAUTH_CLIENT_MISSING,
+                    );
+                    break;
+                }
+                Err(err) => {
+                    update_error_state(
+                        &app,
+                        Provider::Gmail,
+                        &binding.key,
+                        gen,
+                        &err,
+                        &err,
+                        Some("HTTPS 443"),
+                        &err,
+                    );
+                    break;
+                }
+            };
+            let tokens = match gmail_oauth::load_token_bundle(&binding.key) {
+                Ok(t) => t,
+                Err(err) => {
+                    update_error_state(
+                        &app,
+                        Provider::Gmail,
+                        &binding.key,
+                        gen,
+                        &err,
+                        "本机缺少该 Gmail OAuth 令牌，请点击「重新授权」。",
+                        Some("HTTPS 443"),
+                        &err,
+                    );
+                    break;
+                }
+            };
+
+            match gmail_api::sync_gmail_oauth_step(&client_cfg, &tokens, binding.history_id.as_deref()).await {
+                Ok(step) => {
+                    if !is_active_generation(&app.state::<Mail>().lock(), Provider::Gmail, &binding.key, gen) {
+                        break;
+                    }
+                    if let Some(updated) = step.updated_tokens {
+                        let _ = gmail_oauth::save_token_bundle(&binding.key, &updated);
+                    }
+                    if !step.new_messages.is_empty()
+                        || binding.history_id.as_deref() != Some(step.next_history_id.as_str())
+                    {
+                        let _ = commit_gmail_history(
+                            &app,
+                            &mut binding,
+                            step.next_history_id,
+                            step.new_messages,
+                        );
+                    }
+                    backoff = 5;
+                    let transport_label = format!("{} · {}ms", step.transport, step.latency_ms);
+                    let status_label = format!("每 30 秒检查新邮件 · {transport_label}");
+                    if !update_connected_state(
+                        &app,
+                        Provider::Gmail,
+                        &binding.key,
+                        gen,
+                        &status_label,
+                        Some(&transport_label),
+                    ) || !wait_current_async(&app, Provider::Gmail, &binding.key, gen, 30).await
+                    {
+                        break;
+                    }
+                }
+                Err(err) => {
+                    if !is_active_generation(&app.state::<Mail>().lock(), Provider::Gmail, &binding.key, gen) {
+                        break;
+                    }
+                    if err.is_auth_failure {
+                        update_error_state(
+                            &app,
+                            Provider::Gmail,
+                            &binding.key,
+                            gen,
+                            &err.summary,
+                            &err.detail,
+                            Some(&err.transport),
+                            &err.summary,
+                        );
+                        break;
+                    }
+                    let status_line = format!("{}，{backoff} 秒后重试", err.summary);
+                    update_error_state(
+                        &app,
+                        Provider::Gmail,
+                        &binding.key,
+                        gen,
+                        &err.summary,
+                        &err.detail,
+                        Some(&err.transport),
+                        &status_line,
+                    );
+                    if !wait_current_async(&app, Provider::Gmail, &binding.key, gen, backoff).await {
+                        break;
+                    }
+                    backoff = (backoff * 2).min(300);
+                }
+            }
+        }
+    });
 }
 
 fn wait_current(app: &AppHandle, provider: Provider, key: &str, gen: u64, seconds: u64) -> bool {
@@ -1011,5 +1641,50 @@ mod tests {
         assert_eq!(g2, "https://mail.google.com/mail/u/?authuser=bob.two%40example.com#inbox");
 
         assert_eq!(build_mail_web_url(Provider::Qq, "10001@qq.com", "hi", "a"), "https://mail.qq.com/");
+    }
+
+    #[test]
+    fn legacy_mail_accounts_json_deserializes_with_full_backward_compatibility() {
+        // 1. 现有列表格式（无 auth_mode / history_id）
+        let legacy_list = r#"{
+            "accounts": {
+                "qq": [{ "address": "10001@qq.com", "key": "k-qq", "cursor": { "validity": 1, "last": 10 } }],
+                "gmail": [{ "address": "old@gmail.com", "key": "k-imap", "cursor": { "validity": 2, "last": 20 } }]
+            }
+        }"#;
+        let cfg: Config = serde_json::from_str(legacy_list).unwrap();
+        assert_eq!(cfg.bindings(Provider::Qq)[0].auth_mode, MailAuthMode::ImapPassword);
+        assert_eq!(cfg.bindings(Provider::Qq)[0].history_id, None);
+        assert_eq!(cfg.bindings(Provider::Gmail)[0].auth_mode, MailAuthMode::ImapPassword);
+        assert_eq!(cfg.bindings(Provider::Gmail)[0].history_id, None);
+
+        // 2. 远古单对象格式（无 auth_mode / history_id）
+        let legacy_single = r#"{
+            "accounts": {
+                "gmail": { "address": "single@gmail.com", "key": "k-s", "cursor": { "validity": 3, "last": 30 } }
+            }
+        }"#;
+        let cfg_single: Config = serde_json::from_str(legacy_single).unwrap();
+        assert_eq!(cfg_single.bindings(Provider::Gmail).len(), 1);
+        assert_eq!(cfg_single.bindings(Provider::Gmail)[0].auth_mode, MailAuthMode::ImapPassword);
+
+        // 3. 混合多账号共存（QQ + Gmail IMAP + Gmail OAuth 443 API）
+        let mixed = r#"{
+            "accounts": {
+                "qq": [{ "address": "10001@qq.com", "key": "k-qq", "cursor": { "validity": 1, "last": 1 } }],
+                "gmail": [
+                    { "address": "imap@gmail.com", "key": "k-imap", "cursor": { "validity": 2, "last": 2 }, "auth_mode": "imap_password" },
+                    { "address": "oauth@gmail.com", "key": "k-oauth", "auth_mode": "gmail_oauth_api", "history_id": "123456" }
+                ]
+            }
+        }"#;
+        let cfg_mixed: Config = serde_json::from_str(mixed).unwrap();
+        let gmails = cfg_mixed.bindings(Provider::Gmail);
+        assert_eq!(gmails.len(), 2);
+        let imap_dto = serde_json::to_value(build_account_dto(Provider::Gmail, &gmails[0], None)).unwrap();
+        let oauth_dto = serde_json::to_value(build_account_dto(Provider::Gmail, &gmails[1], None)).unwrap();
+        assert_eq!(imap_dto.get("authMode").and_then(|v| v.as_str()), Some("imap"));
+        assert_eq!(oauth_dto.get("authMode").and_then(|v| v.as_str()), Some("oauth_api"));
+        assert_eq!(gmails[1].history_id.as_deref(), Some("123456"));
     }
 }

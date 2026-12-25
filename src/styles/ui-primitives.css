@@ -62,7 +62,7 @@
   min-height: 24px;
   padding: 0 var(--sp-2, 8px);
   gap: var(--sp-1, 4px);
-  font-size: 11px;
+  font-size: var(--fs-xs, 11px);
 }
 
 .dhl-btn-md {
@@ -70,7 +70,7 @@
   min-height: 28px;
   padding: 0 10px;
   gap: 6px;
-  font-size: 12px;
+  font-size: var(--fs-sm, 12px);
 }
 
 .dhl-btn-lg {
@@ -78,7 +78,7 @@
   min-height: 32px;
   padding: 0 14px;
   gap: 6px;
-  font-size: 12.5px;
+  font-size: calc(12.5px * var(--font-scale, 1));
 }
 
 .dhl-btn-icon.dhl-btn-sm {
@@ -265,7 +265,7 @@
   height: 20px;
   min-height: 20px;
   padding: 0 var(--sp-2, 8px);
-  font-size: 11px;
+  font-size: var(--fs-xs, 11px);
 }
 
 .dhl-seg-md .seg-item,
@@ -273,7 +273,7 @@
   height: 24px;
   min-height: 24px;
   padding: 0 10px;
-  font-size: 11.5px;
+  font-size: calc(11.5px * var(--font-scale, 1));
 }
 
 .dhl-seg > .glass-lens-host,
@@ -307,7 +307,7 @@
 .dhl-subwin-title {
   min-width: 0;
   margin: 0;
-  font-size: 12.5px;
+  font-size: calc(12.5px * var(--font-scale, 1));
   font-weight: var(--fw-strong, 600);
   color: var(--text);
   overflow: hidden;
