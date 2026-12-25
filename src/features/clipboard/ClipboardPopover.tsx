@@ -160,6 +160,31 @@ function snippetSummary(content: string): string {
   return chars.length > 56 ? `${chars.slice(0, 56).join('')}…` : flat
 }
 
+function stripTrailingEllipsis(text: string): string {
+  return text.replace(/(?:…|\.{3,})+$/g, '').trim()
+}
+
+function normalizeSnippetText(text: string): string {
+  return text.replace(/\s+/g, ' ').trim().toLowerCase()
+}
+
+function isSnippetSummaryRedundant(title: string, content: string): boolean {
+  const normTitle = stripTrailingEllipsis(normalizeSnippetText(title))
+  const normContent = stripTrailingEllipsis(normalizeSnippetText(content))
+  if (!normTitle || !normContent) return false
+  if (normTitle === normContent) return true
+  const normSummary = stripTrailingEllipsis(normalizeSnippetText(snippetSummary(content)))
+  if (normTitle === normSummary) return true
+  // 只要一方是另一方前缀且前缀长度 ≥ 6（即标题本身就是正文开头或截断），副行不再重复正文
+  if (normTitle.length >= 6 && (normSummary.startsWith(normTitle) || normContent.startsWith(normTitle))) {
+    return true
+  }
+  if (normSummary.length >= 6 && normTitle.startsWith(normSummary)) {
+    return true
+  }
+  return false
+}
+
 export function ClipboardPopover({ onReadingExplanation }: ClipboardPopoverProps) {
   const clips = useHubStore((s) => s.clips)
   const groups = useHubStore((s) => s.groups)
@@ -250,24 +275,24 @@ export function ClipboardPopover({ onReadingExplanation }: ClipboardPopoverProps
   // 固定高度自适应分页（支持滚轮翻页与 PageDown，杜绝底行被分页栏腰斩）
   const clipPageSize = useContainerPageSize(
     listRef,
-    46,
+    42,
     4,
-    4,
+    5,
     2,
     10,
     isHistoryView ? filteredClips.length > 0 : false,
     true
   )
-  const hasVisibleCredSnippet = useMemo(
-    () => filteredSnippets.some((s) => s.kind === 'credential'),
+  const allVisibleCredSnippet = useMemo(
+    () => filteredSnippets.length > 0 && filteredSnippets.every((s) => s.kind === 'credential'),
     [filteredSnippets]
   )
-  const snippetItemHeight = hasVisibleCredSnippet ? 104 : 60
+  const snippetItemHeight = allVisibleCredSnippet ? 76 : 42
   const snippetPageSize = useContainerPageSize(
     snippetListRef,
     snippetItemHeight,
-    2,
     4,
+    allVisibleCredSnippet ? 3 : 5,
     1,
     10,
     !isHistoryView ? filteredSnippets.length > 0 : false,
@@ -1412,7 +1437,7 @@ export function ClipboardPopover({ onReadingExplanation }: ClipboardPopoverProps
               </span>
             </button>
           </div>
-          <div className="min-w-0 flex-1 lg-glass-trough flex items-center gap-1.5 h-7 pl-2.5 pr-1 rounded-control focus-within:shadow-[var(--glass-focus-ring)]">
+          <div className="min-w-0 flex-1 lg-glass-input flex items-center gap-1.5 h-7 pl-2.5 pr-1 rounded-control">
             <Icon className="shrink-0 text-ink-3" name="search" size={13} />
             <input
               ref={searchRef}
@@ -1788,6 +1813,7 @@ export function ClipboardPopover({ onReadingExplanation }: ClipboardPopoverProps
                     <img
                       className="max-w-full max-h-[230px] rounded-control object-contain"
                       src={detailClip.imageUrl}
+                      decoding="async"
                       alt={`剪贴板图片 ${detailClip.width ?? 0} × ${detailClip.height ?? 0}`}
                     />
                   )
@@ -1983,7 +2009,7 @@ export function ClipboardPopover({ onReadingExplanation }: ClipboardPopoverProps
                         <div
                           key={clip.id}
                           className={[
-                            'row shrink-0 group flex w-full items-center gap-2 h-[44px] py-1.5 px-3 rounded-control border transition-colors duration-[var(--dur-fast)]',
+                            'row shrink-0 group flex w-full items-center gap-2 h-[42px] py-1 px-3 rounded-control border transition-colors duration-[var(--dur-fast)]',
                             isActive
                               ? 'is-active border-[var(--glass-selected-border)] bg-[var(--glass-selected-bg)] shadow-[var(--glass-selected-shadow)]'
                               : 'border-[var(--glass-surface-border)] bg-[var(--glass-surface-bg)] shadow-[var(--glass-surface-shadow)] hover:bg-[var(--hover)]'
@@ -2586,11 +2612,21 @@ export function ClipboardPopover({ onReadingExplanation }: ClipboardPopoverProps
                 const isActive = index === snippetActiveIndex
                 const accountCopied = copiedBadgeKey === `${snippet.id}:account`
                 const passwordCopied = copiedBadgeKey === `${snippet.id}:password`
+                const summaryRedundant = isSnippetSummaryRedundant(snippet.title, snippet.content)
+                const contentLen = snippet.content.trim().length
+                const credSummaryExtra =
+                  isCred &&
+                  contentLen > 0 &&
+                  !summaryRedundant &&
+                  normalizeSnippetText(snippet.content) !==
+                    normalizeSnippetText(snippet.account ?? '')
+                    ? ` · ${snippetSummary(snippet.content)}`
+                    : ''
                 return (
                   <div
                     key={snippet.id}
                     className={[
-                      'group shrink-0 flex items-center gap-2 min-h-[44px] py-[7px] px-3 rounded-chip border transition-colors duration-[var(--dur-fast)]',
+                      'group shrink-0 flex items-center gap-2 min-h-[42px] py-1.5 px-3 rounded-control border transition-colors duration-[var(--dur-fast)]',
                       isActive ? 'is-active lg-glass-selected' : 'border-transparent hover:bg-[var(--hover)]'
                     ].join(' ')}
                     data-index={index}
@@ -2625,7 +2661,7 @@ export function ClipboardPopover({ onReadingExplanation }: ClipboardPopoverProps
                         </div>
 
                         <div className="min-w-0 flex-1 flex flex-col gap-0.5">
-                          <div className="flex items-center gap-1.5 min-w-0 text-sm font-medium text-ink">
+                          <div className="flex items-center gap-1.5 min-w-0 text-[12px] font-medium leading-[1.18] text-ink">
                             <span className="truncate">{snippet.title}</span>
                             {isCred ? (
                               <span className="shrink-0 px-1.5 py-[1px] rounded-badge bg-accent-weak text-accent-ink text-[10px] font-medium">
@@ -2638,19 +2674,23 @@ export function ClipboardPopover({ onReadingExplanation }: ClipboardPopoverProps
                             ) : null}
                           </div>
                           {isCred ? (
-                            <div className="flex items-center gap-1.5 min-w-0 text-xs text-ink-3">
+                            <div className="flex items-center gap-1.5 min-w-0 text-[10.5px] leading-[1.15] text-ink-3">
                               <span
                                 className="truncate"
                                 title={`账号：${snippet.account || ''}`}
                               >
                                 账号：{snippet.account || '未填写'}
-                                {snippet.content ? ` · ${snippetSummary(snippet.content)}` : ''}
+                                {credSummaryExtra}
                               </span>
                             </div>
                           ) : (
-                            <div className="flex items-center gap-1.5 min-w-0 text-xs text-ink-3">
-                              <span className="truncate">
-                                {snippet.group} · {snippetSummary(snippet.content)}
+                            <div className="flex items-center gap-1.5 min-w-0 text-[10.5px] leading-[1.15] text-ink-3">
+                              <span className="truncate tabular-nums">
+                                {summaryRedundant
+                                  ? contentLen > 0
+                                    ? `${snippet.group} · ${contentLen} 字`
+                                    : snippet.group
+                                  : `${snippet.group} · ${snippetSummary(snippet.content)}`}
                               </span>
                             </div>
                           )}

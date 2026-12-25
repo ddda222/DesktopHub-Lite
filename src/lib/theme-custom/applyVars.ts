@@ -877,7 +877,7 @@ function applyControls(
   root.style.setProperty('--focus-ring-offset', `${ctrl.focusRingOffset}px`)
   root.style.setProperty(
     '--glass-focus-ring',
-    `0 0 0 2px ${vars.pageBgColor}, 0 0 0 ${(2 + ctrl.focusRingWidth).toFixed(1)}px ${focusRingColor}`
+    `0 0 0 ${Math.max(1, ctrl.focusRingWidth).toFixed(1)}px ${focusRingColor}`
   )
   root.style.setProperty(
     '--switch-track-off',

@@ -196,14 +196,20 @@ export function TranslationPanel({ standalone = false }: TranslationPanelProps) 
   }, [historyItems, historyFilter, historyQuery])
 
   const historyListRef = useRef<HTMLDivElement | null>(null)
+  const [historyListMountKey, setHistoryListMountKey] = useState(0)
+  const bindHistoryListRef = useCallback((el: HTMLDivElement | null) => {
+    if (historyListRef.current === el) return
+    historyListRef.current = el
+    if (el) setHistoryListMountKey((v) => v + 1)
+  }, [])
   const historyPageSize = useContainerPageSize(
     historyListRef,
-    76,
+    64,
     6,
     standalone ? 6 : 2,
     1,
     10,
-    historyItems.length > 0,
+    `${historyOpen ? 'open' : 'closed'}:${detailHistoryId ? 'detail' : 'list'}:${filteredHistoryItems.length}:${historyListMountKey}`,
     true
   )
   const historyPager = usePagedItems(
@@ -786,7 +792,7 @@ export function TranslationPanel({ standalone = false }: TranslationPanelProps) 
                 <div className="search history-search lg-glass-input flex items-center gap-1.5 h-7 px-2.5 rounded-control text-ink-3 focus-within:text-ink">
                   <Icon name="search" size={13} />
                   <input
-                    className="flex-1 min-w-0 border-0 bg-transparent text-ink text-xs placeholder:text-ink-3"
+                    className="flex-1 min-w-0 border-0 bg-transparent text-ink text-xs outline-none placeholder:text-ink-3"
                     value={historyQuery}
                     type="search"
                     placeholder="搜索历史…"
@@ -833,11 +839,11 @@ export function TranslationPanel({ standalone = false }: TranslationPanelProps) 
                     className="flex min-h-0 flex-1 flex-col gap-1 overflow-hidden"
                     onWheel={historyPager.onWheel}
                   >
-                    <div ref={historyListRef} className="history-list flex-1 flex flex-col gap-1.5 min-h-0 overflow-hidden pr-0.5">
+                    <div ref={bindHistoryListRef} className="history-list flex-1 flex flex-col gap-1.5 min-h-0 overflow-hidden pr-0.5">
                       {historyPager.pageItems.map((item) => (
                         <article
                           key={item.id}
-                          className="row history-item lg-glass-card group flex flex-col gap-1 py-2 px-3 rounded-card cursor-pointer transition-[background-color,box-shadow] duration-150 hover:bg-[var(--glass-chip-hover-bg)] hover:shadow-[var(--tile-hover-shadow)]"
+                          className="row history-item lg-glass-card group flex flex-none flex-col gap-1 py-2 px-3 rounded-card cursor-pointer transition-[background-color,box-shadow] duration-150 hover:bg-[var(--glass-chip-hover-bg)] hover:shadow-[var(--tile-hover-shadow)]"
                           role="button"
                           tabIndex={0}
                           aria-label={`${item.mode === 'ask' ? '快问记录' : '翻译记录'}：${item.title}`}
@@ -1164,7 +1170,7 @@ export function TranslationPanel({ standalone = false }: TranslationPanelProps) 
                       title="填入剪贴板"
                       onClick={fillFromLatestClip}
                     >
-                      贴入剪贴板
+                      填入剪贴板
                     </UiButton>
                   )}
                   {(askHistory.length > 0 || askInput) && (

@@ -5,7 +5,7 @@
  * - 集成 5 大核心能力：周期性隐形订阅识别、月度预算进度条与超支红线、手动快速补记 CRUD、UTF-8 BOM CSV 导出、外币入账人民币校准；
  * - 原生 SVG 双视图交互图表（分类占比环形图 + 消费趋势柱状图），全部金额优先使用校准后实付人民币参与统计。
  */
-import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react'
+import { startTransition, useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react'
 import Icon from '@/components/Icon'
 import { UiButton } from '@/components/UiButton'
 import { GlassLens } from '@/components/liquid-glass'
@@ -46,6 +46,12 @@ import {
   validateFxCalibrationInput
 } from './expenseAnalytics'
 import {
+  getCachedExpenseSnapshot,
+  getCachedExpenseSnapshotAgeMs,
+  isSameCachedExpenseSnapshot,
+  setCachedExpenseSnapshot
+} from './expenseCache'
+import {
   EXPENSE_CATEGORIES,
   UNCATEGORIZED_LABEL,
   type ExpensePeriodMode,
@@ -68,6 +74,8 @@ const VIEW_TABS: ReadonlyArray<readonly [ExpenseViewMode, string]> = [
 ]
 
 const AUTO_SYNC_COOLDOWN_MS = 30 * 60 * 1000
+const INITIAL_EXPENSE_GROUPS = 3
+const EXPENSE_GROUPS_STEP = 4
 
 const EMPTY_SNAPSHOT: ExpenseSnapshot = {
   records: [],
@@ -98,21 +106,22 @@ function formatCompactDateTag(dateKey: string): string {
   return `${Number(parts[1])}/${Number(parts[2])}`
 }
 
-function normalizeSnapshot(raw: ExpenseSnapshot): ExpenseSnapshot {
-  return {
-    ...raw,
-    monthlyBudgetCents: raw.monthlyBudgetCents ?? null,
-    subscriptions: raw.subscriptions ?? { lastScannedAtMs: 0, items: [] }
-  }
-}
-
 export default function ExpensesPanel({ active = true }: ExpensesPanelProps) {
   const motionReduced = useReducedMotion()
-  const [snapshot, setSnapshot] = useState<ExpenseSnapshot>(EMPTY_SNAPSHOT)
-  const [loaded, setLoaded] = useState(false)
+  const initialCachedSnapshot = useRef<ExpenseSnapshot | null | undefined>(undefined)
+  if (initialCachedSnapshot.current === undefined) {
+    initialCachedSnapshot.current = getCachedExpenseSnapshot()
+  }
+  const initialSnap = initialCachedSnapshot.current
+  const [snapshot, setSnapshot] = useState<ExpenseSnapshot>(() => initialSnap ?? EMPTY_SNAPSHOT)
+  const [loaded, setLoaded] = useState(() => initialSnap !== null)
   const [viewMode, setViewMode] = useState<ExpenseViewMode>('month')
-  const [anchorDate, setAnchorDate] = useState<string>(() => getTodayDateKey())
-  const anchorInitializedRef = useRef(false)
+  const [anchorDate, setAnchorDate] = useState<string>(() =>
+    initialSnap && initialSnap.records.length > 0
+      ? resolveDefaultAnchor(initialSnap.records)
+      : getTodayDateKey()
+  )
+  const anchorInitializedRef = useRef(Boolean(initialSnap && initialSnap.records.length > 0))
   const [filterCategory, setFilterCategory] = useState<string | null>(null)
   const [filterDate, setFilterDate] = useState<string | null>(null)
   const [hoveredCat, setHoveredCat] = useState<string | null>(null)
@@ -120,6 +129,7 @@ export default function ExpensesPanel({ active = true }: ExpensesPanelProps) {
   const [syncing, setSyncing] = useState(false)
   const [classifying, setClassifying] = useState(false)
   const [savingBudget, setSavingBudget] = useState(false)
+  const [budgetEditing, setBudgetEditing] = useState(false)
   const [savingManual, setSavingManual] = useState(false)
   const [scanningSubs, setScanningSubs] = useState(false)
   const [busySubId, setBusySubId] = useState<string | null>(null)
@@ -164,26 +174,36 @@ export default function ExpensesPanel({ active = true }: ExpensesPanelProps) {
   }, [fxEditingId])
 
   const applySnapshot = useCallback((next: ExpenseSnapshot) => {
-    const normalized = normalizeSnapshot(next)
-    setSnapshot(normalized)
-    setLoaded(true)
-    if (!anchorInitializedRef.current && normalized.records.length > 0) {
-      anchorInitializedRef.current = true
-      setAnchorDate(resolveDefaultAnchor(normalized.records))
+    if (isSameCachedExpenseSnapshot(next)) {
+      setLoaded((prev) => (prev ? prev : true))
+      return
     }
+    const normalized = setCachedExpenseSnapshot(next)
+    startTransition(() => {
+      setSnapshot(normalized)
+      setLoaded(true)
+      if (!anchorInitializedRef.current && normalized.records.length > 0) {
+        anchorInitializedRef.current = true
+        setAnchorDate(resolveDefaultAnchor(normalized.records))
+      }
+    })
   }, [])
 
   useEffect(() => {
     let alive = true
     let unlisten: (() => void) | null = null
 
-    void expenseGetSnapshot()
-      .then((snap) => {
-        if (alive && snap) applySnapshot(snap)
-      })
-      .catch(() => {
-        if (alive) setLoaded(true)
-      })
+    const hasFreshCache =
+      getCachedExpenseSnapshot() !== null && getCachedExpenseSnapshotAgeMs() < 8000
+    if (!hasFreshCache) {
+      void expenseGetSnapshot()
+        .then((snap) => {
+          if (alive && snap) applySnapshot(snap)
+        })
+        .catch(() => {
+          if (alive) setLoaded(true)
+        })
+    }
 
     void onExpensesChanged((snap) => {
       if (alive && snap) applySnapshot(snap)
@@ -490,6 +510,53 @@ export default function ExpensesPanel({ active = true }: ExpensesPanelProps) {
     [snapshot.records, periodMode, anchorDate, filterCategory, filterDate]
   )
 
+  const dayGroupKey = `${periodMode}|${anchorDate}|${filterCategory ?? ''}|${filterDate ?? ''}|${dayGroups.length}`
+  const [groupRenderState, setGroupRenderState] = useState(() => ({
+    key: dayGroupKey,
+    limit: INITIAL_EXPENSE_GROUPS
+  }))
+  const visibleGroupLimit =
+    groupRenderState.key === dayGroupKey ? groupRenderState.limit : INITIAL_EXPENSE_GROUPS
+  const visibleDayGroups = useMemo(
+    () =>
+      dayGroups.length > visibleGroupLimit
+        ? dayGroups.slice(0, visibleGroupLimit)
+        : dayGroups,
+    [dayGroups, visibleGroupLimit]
+  )
+
+  useEffect(() => {
+    if (visibleGroupLimit >= dayGroups.length) return
+    const delayMs = visibleGroupLimit === INITIAL_EXPENSE_GROUPS ? 170 : 32
+    const timer = window.setTimeout(() => {
+      startTransition(() => {
+        setGroupRenderState((prev) => {
+          const curLimit = prev.key === dayGroupKey ? prev.limit : INITIAL_EXPENSE_GROUPS
+          if (curLimit >= dayGroups.length) return prev
+          return {
+            key: dayGroupKey,
+            limit: Math.min(dayGroups.length, curLimit + EXPENSE_GROUPS_STEP)
+          }
+        })
+      })
+    }, delayMs)
+    return () => window.clearTimeout(timer)
+  }, [dayGroupKey, dayGroups.length, visibleGroupLimit])
+
+  const handleScrollExpandGroups = useCallback(() => {
+    if (visibleGroupLimit >= dayGroups.length) return
+    startTransition(() => {
+      setGroupRenderState((prev) => {
+        const curLimit = prev.key === dayGroupKey ? prev.limit : INITIAL_EXPENSE_GROUPS
+        if (curLimit >= dayGroups.length) return prev
+        return {
+          key: dayGroupKey,
+          limit: Math.min(dayGroups.length, curLimit + EXPENSE_GROUPS_STEP)
+        }
+      })
+    })
+  }, [dayGroupKey, dayGroups.length, visibleGroupLimit])
+
   const subStats = useMemo(
     () => computeSubscriptionStats(snapshot.subscriptions.items),
     [snapshot.subscriptions.items]
@@ -529,6 +596,7 @@ export default function ExpensesPanel({ active = true }: ExpensesPanelProps) {
     setConfirmDeleteId(null)
     setFxEditingId(null)
     setExportMenuOpen(false)
+    setBudgetEditing(false)
   }
 
   const onJumpLatest = () => {
@@ -559,10 +627,12 @@ export default function ExpensesPanel({ active = true }: ExpensesPanelProps) {
   }
 
   const uncategorizedCount = snapshot.meta.uncategorizedCount
+  const hasMonthlyBudget =
+    snapshot.monthlyBudgetCents !== null && snapshot.monthlyBudgetCents > 0
 
   return (
     <div className="expenses-panel relative flex flex-1 min-h-0 flex-col gap-2 overflow-hidden text-ink">
-      {/* 1. 顶部控制栏：日/周/月/订阅分段 + 周期翻页 + 动作按钮（统一 28px 高） */}
+      {/* 1. 顶部控制栏：日/周/月/订阅分段 + 右侧动作按钮（统一 28px 高，周期翻页已下沉至 KPI 卡首行防撞车） */}
       <header className="dhl-page-toolbar justify-between gap-2 min-w-0">
         <div
           ref={modeSegRef}
@@ -600,46 +670,6 @@ export default function ExpensesPanel({ active = true }: ExpensesPanelProps) {
             )
           })}
         </div>
-
-        {/* 周期翻页（仅日/周/月视图展示） */}
-        {viewMode !== 'subscriptions' ? (
-          <div className="flex min-w-0 items-center gap-0.5">
-            <UiButton
-              variant="ghost"
-              size="sm"
-              iconOnly
-              aria-label="上一周期"
-              onClick={() => {
-                setAnchorDate((prev) => stepAnchorDate(periodMode, prev, -1))
-                setFilterDate(null)
-              }}
-            >
-              <Icon name="back" size={13} stroke={1.9} />
-            </UiButton>
-            <UiButton
-              variant="ghost"
-              size="md"
-              className="max-w-[116px] font-mono tabular-nums"
-              onClick={onJumpLatest}
-            >
-              <span className="truncate">{summary.periodLabel}</span>
-            </UiButton>
-            <UiButton
-              variant="ghost"
-              size="sm"
-              iconOnly
-              aria-label="下一周期"
-              onClick={() => {
-                setAnchorDate((prev) => stepAnchorDate(periodMode, prev, 1))
-                setFilterDate(null)
-              }}
-            >
-              <Icon name="chevron-right" size={13} stroke={1.9} />
-            </UiButton>
-          </div>
-        ) : (
-          <div className="flex-1 min-w-0" />
-        )}
 
         {/* 操作按钮组 */}
         <div className="flex flex-none items-center gap-1">
@@ -763,69 +793,121 @@ export default function ExpensesPanel({ active = true }: ExpensesPanelProps) {
           </div>
         )
       ) : (
-        <div className="lg-glass-card flex flex-none flex-col gap-1.5 rounded-card px-3 py-2">
-          <div className="flex items-center justify-between gap-2 min-w-0">
-            <div className="flex min-w-0 items-baseline gap-2 whitespace-nowrap">
-              <span className="font-mono text-[15px] font-semibold leading-none tracking-tight text-ink tabular-nums">
-                {formatCny(summary.netTotalCents)}
-              </span>
-              {deltaLabel && (
-                <span
-                  className={`rounded-badge px-1.5 py-0.5 font-mono text-[9.5px] font-medium leading-none tabular-nums ${
-                    summary.deltaPercent !== null && summary.deltaPercent > 0
-                      ? 'bg-danger-weak text-[var(--danger-text,var(--danger))]'
-                      : summary.deltaPercent !== null && summary.deltaPercent < 0
-                        ? 'bg-success-weak text-success'
-                        : 'bg-[var(--glass-chip-bg)] text-ink-2'
-                  }`}
+        <div className="lg-glass-card flex flex-none flex-col gap-1 rounded-card px-3 py-2">
+          {/* 第 1 行：周期翻页 + 筛选胶囊/内联反馈 + 右侧未设态「设月预算」按钮 */}
+          <div className="flex h-[24px] items-center justify-between gap-2 min-w-0">
+            <div className="flex min-w-0 flex-1 items-center gap-1.5">
+              <div className="flex flex-none items-center gap-0.5">
+                <UiButton
+                  variant="ghost"
+                  size="sm"
+                  iconOnly
+                  aria-label="上一周期"
+                  onClick={() => {
+                    setAnchorDate((prev) => stepAnchorDate(periodMode, prev, -1))
+                    setFilterDate(null)
+                  }}
                 >
-                  {deltaLabel}
-                </span>
-              )}
-              <span className="text-[10.5px] text-ink-2 tabular-nums">{summary.txCount} 笔</span>
-              {periodMode !== 'day' && (
-                <span className="font-mono text-[10px] text-ink-3 tabular-nums">
-                  日均 {formatCnyCompact(summary.dailyAvgCents)}
-                </span>
-              )}
+                  <Icon name="back" size={13} stroke={1.9} />
+                </UiButton>
+                <UiButton
+                  variant="ghost"
+                  size="sm"
+                  className="max-w-[116px] px-1.5 font-mono tabular-nums"
+                  onClick={onJumpLatest}
+                >
+                  <span className="truncate">{summary.periodLabel}</span>
+                </UiButton>
+                <UiButton
+                  variant="ghost"
+                  size="sm"
+                  iconOnly
+                  aria-label="下一周期"
+                  onClick={() => {
+                    setAnchorDate((prev) => stepAnchorDate(periodMode, prev, 1))
+                    setFilterDate(null)
+                  }}
+                >
+                  <Icon name="chevron-right" size={13} stroke={1.9} />
+                </UiButton>
+              </div>
+
+              <div className="flex min-w-0 items-center gap-1" aria-live="polite">
+                {filterCategory && (
+                  <UiButton
+                    variant="secondary"
+                    size="sm"
+                    pill
+                    active
+                    trailingIcon={<Icon name="close" size={10} stroke={2} />}
+                    onClick={() => setFilterCategory(null)}
+                  >
+                    <span>{filterCategory}</span>
+                  </UiButton>
+                )}
+                {filterDate && (
+                  <UiButton
+                    variant="secondary"
+                    size="sm"
+                    pill
+                    active
+                    className="font-mono tabular-nums"
+                    trailingIcon={<Icon name="close" size={10} stroke={2} />}
+                    onClick={() => setFilterDate(null)}
+                  >
+                    <span>{formatCompactDateTag(filterDate)}</span>
+                  </UiButton>
+                )}
+                {feedback && (
+                  <span
+                    className={`expenses-feedback inline-flex h-[18px] max-w-[168px] items-center truncate rounded-badge px-1.5 text-[10px] font-medium ${
+                      feedback.tone === 'err' ? 'is-err' : 'is-ok'
+                    }`}
+                  >
+                    {feedback.text}
+                  </span>
+                )}
+              </div>
             </div>
 
-            <div className="flex min-w-0 items-center gap-1" aria-live="polite">
-              {filterCategory && (
-                <UiButton
-                  variant="secondary"
-                  size="sm"
-                  pill
-                  active
-                  trailingIcon={<Icon name="close" size={10} stroke={2} />}
-                  onClick={() => setFilterCategory(null)}
-                >
-                  <span>{filterCategory}</span>
-                </UiButton>
-              )}
-              {filterDate && (
-                <UiButton
-                  variant="secondary"
-                  size="sm"
-                  pill
-                  active
-                  className="font-mono tabular-nums"
-                  trailingIcon={<Icon name="close" size={10} stroke={2} />}
-                  onClick={() => setFilterDate(null)}
-                >
-                  <span>{formatCompactDateTag(filterDate)}</span>
-                </UiButton>
-              )}
-              {feedback && (
-                <span
-                  className={`expenses-feedback inline-flex h-[18px] max-w-[176px] items-center truncate rounded-badge px-1.5 text-[10px] font-medium ${
-                    feedback.tone === 'err' ? 'is-err' : 'is-ok'
-                  }`}
-                >
-                  {feedback.text}
-                </span>
-              )}
-            </div>
+            {periodMode === 'month' && !hasMonthlyBudget && !budgetEditing && (
+              <UiButton
+                variant="ghost"
+                size="sm"
+                className="flex-none"
+                onClick={() => setBudgetEditing(true)}
+              >
+                设月预算
+              </UiButton>
+            )}
+          </div>
+
+          {/* 第 2 行：主金额 + 环比 + 笔数 + 日均 */}
+          <div className="flex h-[20px] items-baseline gap-2 min-w-0 whitespace-nowrap">
+            <span className="font-mono text-[15px] font-semibold leading-none tracking-tight text-ink tabular-nums">
+              {loaded ? formatCny(summary.netTotalCents) : '—'}
+            </span>
+            {loaded && deltaLabel && (
+              <span
+                className={`rounded-badge px-1.5 py-0.5 font-mono text-[9.5px] font-medium leading-none tabular-nums ${
+                  summary.deltaPercent !== null && summary.deltaPercent > 0
+                    ? 'bg-danger-weak text-[var(--danger-text,var(--danger))]'
+                    : summary.deltaPercent !== null && summary.deltaPercent < 0
+                      ? 'bg-success-weak text-success'
+                      : 'bg-[var(--glass-chip-bg)] text-ink-2'
+                }`}
+              >
+                {deltaLabel}
+              </span>
+            )}
+            <span className="text-[10.5px] text-ink-2 tabular-nums">
+              {loaded ? `${summary.txCount} 笔` : '加载中…'}
+            </span>
+            {loaded && periodMode !== 'day' && (
+              <span className="font-mono text-[10px] text-ink-3 tabular-nums">
+                日均 {formatCnyCompact(summary.dailyAvgCents)}
+              </span>
+            )}
           </div>
 
           {periodMode === 'month' && (
@@ -833,6 +915,9 @@ export default function ExpensesPanel({ active = true }: ExpensesPanelProps) {
               spentCents={summary.netTotalCents}
               budgetCents={snapshot.monthlyBudgetCents}
               saving={savingBudget}
+              editing={budgetEditing}
+              onEditingChange={setBudgetEditing}
+              hideEmptyTrigger
               onSave={handleSaveBudget}
             />
           )}
@@ -840,7 +925,10 @@ export default function ExpensesPanel({ active = true }: ExpensesPanelProps) {
       )}
 
       {/* 3. 单滚动内容区 */}
-      <div className="expenses-scroll-area flex flex-1 min-h-0 flex-col gap-1.5 overflow-y-auto scroll-y pr-0.5 pb-1">
+      <div
+        className="expenses-scroll-area flex flex-1 min-h-0 flex-col gap-1.5 overflow-y-auto scroll-y pr-0.5 pb-1"
+        onScroll={handleScrollExpandGroups}
+      >
         {viewMode === 'subscriptions' ? (
           <ExpenseSubscriptionsView
             subscriptions={snapshot.subscriptions}
@@ -1011,8 +1099,9 @@ export default function ExpensesPanel({ active = true }: ExpensesPanelProps) {
                       <button
                         key={bar.date}
                         type="button"
+                        data-chart-bar="true"
                         aria-label={`${bar.shortLabel} ${formatCny(bar.netCents)}`}
-                        className="group relative flex h-full min-w-0 flex-1 flex-col items-center justify-end border-0 bg-transparent p-0"
+                        className="expenses-trend-bar-btn group relative flex h-full min-w-0 flex-1 flex-col items-center justify-end border-0 bg-transparent p-0"
                         onMouseEnter={() => setHoveredBarDate(bar.date)}
                         onClick={() => onBarClick(bar.date)}
                       >
@@ -1038,15 +1127,30 @@ export default function ExpensesPanel({ active = true }: ExpensesPanelProps) {
                   })}
                 </div>
 
-                <div className="flex h-[13px] flex-none items-center gap-[2px]">
-                  {summary.bars.map((bar) => (
-                    <span
-                      key={`t-${bar.date}`}
-                      className="min-w-0 flex-1 truncate text-center font-mono text-[8.5px] leading-none text-ink-3 tabular-nums"
-                    >
-                      {bar.tickLabel}
-                    </span>
-                  ))}
+                <div className="relative h-[14px] flex-none select-none">
+                  {summary.bars.map((bar, idx) => {
+                    if (!bar.tickLabel) return null
+                    // 仅在密集刻度（如月视图 31 天）对首末刻度贴边防裁；日/周视图全部严格居中对齐柱体正下方
+                    const denseTicks = summary.bars.length > 14
+                    const isEdgeStart = denseTicks && idx === 0
+                    const isEdgeEnd = denseTicks && idx === summary.bars.length - 1
+                    const posStyle = isEdgeStart
+                      ? { left: 0 }
+                      : isEdgeEnd
+                        ? { right: 0 }
+                        : { left: `${((idx + 0.5) / summary.bars.length) * 100}%` }
+                    return (
+                      <span
+                        key={`t-${bar.date}`}
+                        style={posStyle}
+                        className={`absolute top-[1px] whitespace-nowrap font-mono text-[8.5px] leading-none text-ink-3 tabular-nums${
+                          !isEdgeStart && !isEdgeEnd ? ' -translate-x-1/2' : ''
+                        }`}
+                      >
+                        {bar.tickLabel}
+                      </span>
+                    )
+                  })}
                 </div>
               </div>
             </div>
@@ -1076,8 +1180,8 @@ export default function ExpensesPanel({ active = true }: ExpensesPanelProps) {
               </div>
             ) : (
               <div className="flex flex-col gap-1.5">
-                {dayGroups.map((group) => (
-                  <div key={group.date} className="lg-glass-card rounded-card px-3 py-1.5">
+                {visibleDayGroups.map((group) => (
+                  <div key={group.date} className="expenses-day-card lg-glass-card rounded-card px-3 py-1.5">
                     <div className="flex h-[22px] items-center justify-between gap-2 border-b border-line text-[10.5px]">
                       <div className="flex items-center gap-1.5">
                         <span className="font-medium text-ink">{group.dateLabel}</span>

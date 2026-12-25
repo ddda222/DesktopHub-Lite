@@ -1,14 +1,95 @@
-/* Island Motion Components Styles (Light Theme - SVG strokes, orbit gradients & forced-colors) */
-.orbit-overlay {
-  --orbit-c1: var(--accent);
-  --orbit-c2: var(--accent-hover);
+/* Island Motion Components Styles (GPU compositor-only orbit shimmer, breath rim & forced-colors) */
+@keyframes orbit-sheen-glide {
+  0% { transform: translate3d(-125%, 0, 0) skewX(-18deg); opacity: 0; }
+  22% { opacity: 0.72; }
+  78% { opacity: 0.56; }
+  100% { transform: translate3d(260%, 0, 0) skewX(-18deg); opacity: 0; }
 }
-.orbit-overlay.tone-success { --orbit-c1: var(--success); --orbit-c2: color-mix(in srgb, var(--success) 72%, #fff); }
-.orbit-overlay.tone-warning { --orbit-c1: var(--warning); --orbit-c2: color-mix(in srgb, var(--warning) 72%, #fff); }
-.orbit-overlay.tone-error { --orbit-c1: var(--danger); --orbit-c2: color-mix(in srgb, var(--danger) 72%, #fff); }
-.orbit-rail { stroke: color-mix(in srgb, var(--orbit-c1) 18%, transparent); stroke-width: 1.1px; }
-.orbit-glint.is-primary { background: linear-gradient(90deg, transparent, var(--orbit-c1), #fffdf7); box-shadow: 0 0 4px rgba(223, 226, 232, 0.34); }
-.orbit-glint.is-secondary { background: linear-gradient(90deg, transparent, var(--orbit-c2), #e6e7ec); box-shadow: 0 0 3px rgba(158, 163, 176, 0.24); }
+
+@keyframes orbit-beam-slide {
+  0% { transform: translate3d(-120%, 0, 0) scaleX(0.75); opacity: 0; }
+  18% { opacity: 0.95; }
+  82% { opacity: 0.85; }
+  100% { transform: translate3d(340%, 0, 0) scaleX(0.9); opacity: 0; }
+}
+
+@keyframes liquid-breath-working {
+  0%, 100% { opacity: 0.1; }
+  50% { opacity: 0.3; }
+}
+
+@keyframes liquid-breath-question {
+  0%, 100% { opacity: 0.16; }
+  50% { opacity: 0.52; }
+}
+
+.orbit-overlay {
+  --orbit-c1: rgba(226, 232, 240, 0.58);
+  --orbit-c2: rgba(255, 255, 255, 0.84);
+  --orbit-sheen: rgba(255, 255, 255, 0.16);
+  --orbit-track: rgba(255, 255, 255, 0.08);
+}
+.orbit-overlay.tone-success {
+  --orbit-c1: var(--success, #22c55e);
+  --orbit-c2: color-mix(in srgb, var(--success, #22c55e) 72%, #fff);
+  --orbit-sheen: color-mix(in srgb, var(--success, #22c55e) 18%, transparent);
+  --orbit-track: color-mix(in srgb, var(--success, #22c55e) 18%, transparent);
+}
+.orbit-overlay.tone-warning {
+  --orbit-c1: var(--warning, #f59e0b);
+  --orbit-c2: color-mix(in srgb, var(--warning, #f59e0b) 72%, #fff);
+  --orbit-sheen: color-mix(in srgb, var(--warning, #f59e0b) 18%, transparent);
+  --orbit-track: color-mix(in srgb, var(--warning, #f59e0b) 18%, transparent);
+}
+.orbit-overlay.tone-error {
+  --orbit-c1: var(--danger, #ef4444);
+  --orbit-c2: color-mix(in srgb, var(--danger, #ef4444) 72%, #fff);
+  --orbit-sheen: color-mix(in srgb, var(--danger, #ef4444) 18%, transparent);
+  --orbit-track: color-mix(in srgb, var(--danger, #ef4444) 18%, transparent);
+}
+
+/* 浅色自定义主题：使用柔和通透银灰与暖白微光，严禁消费墨黑 --accent */
+:root[data-theme='custom'][data-custom-tone='light'] .orbit-overlay:not(.tone-success):not(.tone-warning):not(.tone-error) {
+  --orbit-c1: rgba(148, 163, 184, 0.52);
+  --orbit-c2: rgba(255, 255, 255, 0.78);
+  --orbit-sheen: rgba(255, 255, 255, 0.42);
+  --orbit-track: rgba(148, 163, 184, 0.16);
+}
+
+.orbit-sheen-band {
+  position: absolute;
+  inset: -4px auto -4px 0;
+  width: 46%;
+  pointer-events: none;
+  background: linear-gradient(90deg, transparent 0%, var(--orbit-sheen) 50%, transparent 100%);
+  transform: translate3d(-125%, 0, 0) skewX(-18deg);
+  animation: orbit-sheen-glide var(--orbit-dur, 2.2s) cubic-bezier(0.23, 1, 0.32, 1) infinite;
+}
+
+.orbit-edge-rail {
+  position: absolute;
+  left: calc(var(--ear-left, 0px) + 14px);
+  right: calc(var(--ear-right, 0px) + 14px);
+  bottom: 1.5px;
+  height: 1.5px;
+  overflow: hidden;
+  border-radius: 999px;
+  pointer-events: none;
+  background: var(--orbit-track);
+}
+
+.orbit-glint-beam {
+  position: absolute;
+  top: 0;
+  left: 0;
+  height: 100%;
+  width: 34%;
+  border-radius: 999px;
+  transform-origin: left center;
+  background: linear-gradient(90deg, transparent 0%, var(--orbit-c1) 52%, var(--orbit-c2) 86%, transparent 100%);
+  transform: translate3d(-120%, 0, 0) scaleX(0.75);
+  animation: orbit-beam-slide var(--orbit-dur, 2.2s) linear infinite;
+}
 
 .liquid-skin .skin { fill: var(--glass-outer-bg, rgba(255, 255, 255, 0.54)); stroke: var(--island-rim, var(--island-outline)); stroke-width: 1px; }
 .liquid-skin.contour-floating.variant-standard .skin { fill: transparent; stroke: none; }
@@ -27,7 +108,28 @@
   fill: none; stroke: var(--accent, #dfe2e8); stroke-width: 1.35px;
   stroke-linecap: round; stroke-linejoin: round; pointer-events: none; opacity: 0;
 }
-.liquid-skin .breath-rim.is-question { stroke: var(--warning, #d97706); }
+.liquid-skin .breath-rim.is-working {
+  animation: liquid-breath-working 3.1s ease-in-out infinite;
+}
+.liquid-skin .breath-rim.is-question {
+  stroke: var(--warning, #d97706);
+  animation: liquid-breath-question 2.3s ease-in-out infinite;
+}
+:root[data-theme='custom'][data-custom-tone='light'] .liquid-skin .breath-rim.is-working {
+  stroke: rgba(148, 163, 184, 0.58);
+}
+
+:root[data-reduced-motion='1'] .orbit-overlay *,
+:root[data-reduced-motion='1'] .liquid-skin .breath-rim {
+  animation: none !important;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .orbit-overlay *,
+  .liquid-skin .breath-rim {
+    animation: none !important;
+  }
+}
 
 @media (forced-colors: active) {
   .liquid-skin .skin, .liquid-skin .skin-fill { fill: Canvas; }

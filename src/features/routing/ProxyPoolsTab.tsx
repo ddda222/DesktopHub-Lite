@@ -85,8 +85,18 @@ export function ProxyPoolsTab({
                     ) : null}
                   </div>
                   <div className="flex items-center gap-2 pl-3 font-mono text-[10px] tabular-nums text-ink-3">
-                    <span>{prof.aliveNodes}/{prof.totalNodes} 节点</span>
-                    <span>{formatProfileRemaining(prof)}</span>
+                    {(() => {
+                      const nodesText = `${prof.aliveNodes}/${prof.totalNodes} 节点`
+                      const remainingText = formatProfileRemaining(prof)
+                      return (
+                        <>
+                          <span>{nodesText}</span>
+                          {remainingText && remainingText !== nodesText ? (
+                            <span>{remainingText}</span>
+                          ) : null}
+                        </>
+                      )
+                    })()}
                     {expText ? <span>{expText}</span> : null}
                   </div>
                 </div>

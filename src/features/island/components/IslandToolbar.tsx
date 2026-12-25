@@ -479,6 +479,9 @@ const IslandToolbar = forwardRef<IslandToolbarHandle, IslandToolbarProps>(functi
                   onMouseEnter={() => {
                     onNavHoverChange?.(section.value)
                   }}
+                  onFocus={() => {
+                    onNavHoverChange?.(section.value)
+                  }}
                   onClick={() => onDockTabClick(section.value)}
                 >
                   <span className="relative inline-flex items-center justify-center">

@@ -14,6 +14,7 @@ import {
   animateFlipFromState,
   animateScrambleText,
   captureFlipSnapshot,
+  CustomEase,
   Flip,
   gsap,
   playFlipSnapshot
@@ -35,7 +36,7 @@ import type { IslandInnerLitLayerHandle } from '../components/IslandInnerLitLaye
 import type { IslandVariant, LiquidSkinHandle } from '../motion/LiquidSkin'
 import type { NotchAnchor } from '../notchPath'
 import type { CapsuleStatusView } from './useCapsuleTelemetry'
-import { CLEAR_RESTING_LAYER_PROPS } from './useIslandLayout'
+import { CLEAR_RESTING_LAYER_PROPS, ISLAND_SECTIONS } from './useIslandLayout'
 import { shouldHideCapsuleTopText } from '../capsuleLayoutRules'
 import type { IslandPageKey } from './useIslandInteraction'
 
@@ -49,6 +50,8 @@ export interface DismissDragSession {
   samples: { y: number; ts: number }[]
   lastOffsetY: number
 }
+
+const PANE_SWITCH_EASE = CustomEase.create('hubPaneGlide', 'M0,0 C0.23,1 0.32,1 1,1')
 
 /** 展开稳态清除合成层与滤镜内联属性，防止高 DPI WebView2 锁死离屏光栅化层导致文字与图片发虚。 */
 export function clearRestingLayerProps(el: HTMLElement | null | undefined, opacity?: number): void {
@@ -133,7 +136,7 @@ export interface UseIslandGeometryOptions {
   /** 正文隐藏初始姿态。 */
   contentHiddenPose: { opacity: number; y: number; scaleX: number; scaleY: number; filter?: string }
   /** 常规页切换入场姿态。 */
-  paneInitial: false | { opacity: number; x: number; y: number; scaleX: number; scaleY: number; filter?: string }
+  paneInitial: false | { opacity: number; x: number; y: number; scaleX?: number; scaleY?: number; filter?: string }
   /** 胶囊文案过渡规格。 */
   capsuleTextTransition: GsapTransitionSpec
   /** 几何过渡进行中标记。 */
@@ -177,6 +180,8 @@ export interface UseIslandGeometryOptions {
   setChromeHeight: (h: number) => void
   /** 当前功能页。 */
   page: IslandPageKey
+  /** 是否采用统一固定展开高度（为 true 时切页跳过冗余 scrollHeight 轮询与 resizeBar IPC）。 */
+  useUniformExpandedFrame: boolean
   /** 阻塞直答/审批项。 */
   blockingApproval: unknown
   /** 正在查看 Orca 动态视图。 */
@@ -391,7 +396,7 @@ export function useIslandGeometry(options: UseIslandGeometryOptions) {
         o.chromeRef.current.style.filter = ''
       } else {
         gsap.set(o.chromeRef.current, { clearProps: CLEAR_RESTING_LAYER_PROPS })
-        gsap.set(o.chromeRef.current, { opacity: 0, y: 0, scaleX: 0.99, scaleY: 0.99 })
+        gsap.set(o.chromeRef.current, { opacity: 0 })
       }
     }
     if (o.contentRef.current) {
@@ -816,6 +821,8 @@ export function useIslandGeometry(options: UseIslandGeometryOptions) {
   const measureContent = useCallback((natural = false): void => {
     const o = optRef.current
     const rt = rtRef.current
+    // 固定高度展开框（528×396）无需读取 scrollHeight / offsetHeight，避免切页帧内同步回流与整树重渲染
+    if (o.useUniformExpandedFrame) return
     const el = o.contentRef.current
     if (rt.pageMorphActive && !rt.pageMorphMeasureReady && !natural) return
     let height: number | undefined
@@ -1393,42 +1400,54 @@ export function useIslandGeometry(options: UseIslandGeometryOptions) {
       measureContent()
       queueGeometry()
     })
-  }, [options.ocrPanelOpen, ocrStatus, ocrText, options.page, wechatAttention, showAppNames, measureContent, queueGeometry])
+  }, [options.ocrPanelOpen, ocrStatus, ocrText, wechatAttention, showAppNames, measureContent, queueGeometry])
 
-  // Page switch morph & pane enter animation
-  useEffect(() => {
+  // Page switch morph & pane enter animation (single-source GPU compositor glide, interruptible)
+  useLayoutEffect(() => {
     const prevPage = rtRef.current.prevPage
     rtRef.current.prevPage = options.page
     if (prevPage === options.page) return
     const o = optRef.current
     const rt = rtRef.current
-    if (o.expanded && !o.blockingApproval && !o.viewingOrcaActivity && !o.ocrPanelOpen) {
-      beginPageMorph()
-    } else {
-      measureContent()
+    if (!o.useUniformExpandedFrame) {
+      if (o.expanded && !o.blockingApproval && !o.viewingOrcaActivity && !o.ocrPanelOpen) {
+        beginPageMorph()
+      } else {
+        measureContent()
+      }
     }
     rt.paneTween?.kill()
     rt.paneTween = null
     if (!o.expanded || o.blockingApproval || o.viewingOrcaActivity || o.ocrPanelOpen) return
-    if (!prevPage || o.motionReduced || !o.paneInitial) return
     const target = o.ordinaryPaneElRef.current?.firstElementChild as HTMLElement | null
     if (!target) return
+    gsap.killTweensOf(target)
+    if (!prevPage || o.motionReduced || !o.paneInitial) {
+      gsap.set(target, { clearProps: 'transform,opacity,willChange' })
+      return
+    }
+    const prevIdx = ISLAND_SECTIONS.findIndex((item) => item.value === prevPage)
+    const nextIdx = ISLAND_SECTIONS.findIndex((item) => item.value === options.page)
+    const dir = prevIdx >= 0 && nextIdx >= 0 ? (nextIdx >= prevIdx ? 1 : -1) : 1
+    const fromVars: gsap.TweenVars = {
+      opacity: o.paneInitial.opacity,
+      x: dir * Math.abs(o.paneInitial.x || 10),
+      y: 0
+    }
     const toVars: gsap.TweenVars = {
       opacity: 1,
       x: 0,
       y: 0,
-      scaleX: 1,
-      scaleY: 1,
-      duration: Math.max(0.001, Math.min(0.14, o.paneTransition.duration)),
-      ease: o.paneTransition.ease,
-      clearProps: 'transform,opacity,filter',
+      duration: 0.15,
+      ease: PANE_SWITCH_EASE,
+      force3D: false,
+      clearProps: 'transform,opacity',
       onComplete: () => {
         rt.paneTween = null
-        measureContent()
+        if (!optRef.current.useUniformExpandedFrame) measureContent()
       }
     }
-    if (o.paneInitial.filter) toVars.filter = 'blur(0px)'
-    rt.paneTween = gsap.fromTo(target, o.paneInitial, toVars)
+    rt.paneTween = gsap.fromTo(target, fromVars, toVars)
   }, [options.page, beginPageMorph, measureContent])
 
   // Shell dimensions / expanded -> runShellResize
@@ -1494,7 +1513,7 @@ export function useIslandGeometry(options: UseIslandGeometryOptions) {
     if (o.motionReduced) {
       if (ch) {
         if (open) clearRestingLayerProps(ch, 1)
-        else gsap.set(ch, { opacity: 0, y: 0, scaleX: 0.99, scaleY: 0.99 })
+        else gsap.set(ch, { clearProps: CLEAR_RESTING_LAYER_PROPS, opacity: 0 })
       }
       if (co) {
         if (open) clearRestingLayerProps(co, 1)
@@ -1512,17 +1531,14 @@ export function useIslandGeometry(options: UseIslandGeometryOptions) {
         }
       })
       if (ch) {
+        gsap.set(ch, { clearProps: CLEAR_RESTING_LAYER_PROPS })
         tl.to(
           ch,
           {
             opacity: 1,
-            y: 0,
-            scaleX: 1,
-            scaleY: 1,
             duration: Math.max(0.001, spec.duration),
             delay: spec.delay ?? 0,
-            ease: 'power3.out',
-            clearProps: CLEAR_RESTING_LAYER_PROPS
+            ease: 'power3.out'
           },
           0
         )
@@ -1573,9 +1589,6 @@ export function useIslandGeometry(options: UseIslandGeometryOptions) {
     if (ch) {
       rt.chromeTween = gsap.to(ch, {
         opacity: 0,
-        y: 0,
-        scaleX: 0.99,
-        scaleY: 0.99,
         duration: hideDur,
         ease: 'power2.out',
         onComplete: () => {
@@ -1691,7 +1704,7 @@ export function useIslandGeometry(options: UseIslandGeometryOptions) {
 
     rt.observer = new ResizeObserver(() => queueGeometry())
     rt.contentObserver = new ResizeObserver(() => {
-      if (rt.measureFrame || rt.disposed) return
+      if (rt.measureFrame || rt.disposed || optRef.current.useUniformExpandedFrame) return
       rt.measureFrame = requestAnimationFrame(() => {
         rt.measureFrame = 0
         measureContent()
@@ -1732,6 +1745,19 @@ export function useIslandGeometry(options: UseIslandGeometryOptions) {
     syncRestingVisibilityForCurrentState
   ])
 
+  // 非固定高度态（剪贴板详情 / OCR / 审批卡）切换时补测一次真实高度，固定高度态零开销
+  const prevUniformRef = useRef(options.useUniformExpandedFrame)
+  useEffect(() => {
+    const wasUniform = prevUniformRef.current
+    prevUniformRef.current = options.useUniformExpandedFrame
+    if (wasUniform && !options.useUniformExpandedFrame) {
+      queueMicrotask(() => {
+        measureContent()
+        queueGeometry()
+      })
+    }
+  }, [options.useUniformExpandedFrame, measureContent, queueGeometry])
+
   // Re-observe chrome element if DOM node swaps
   useEffect(() => {
     const rt = rtRef.current
@@ -1744,7 +1770,7 @@ export function useIslandGeometry(options: UseIslandGeometryOptions) {
       if (options.expanded) clearRestingLayerProps(nextEl, 1)
       else {
         gsap.set(nextEl, { clearProps: CLEAR_RESTING_LAYER_PROPS })
-        gsap.set(nextEl, { opacity: 0, y: -4, scaleX: 0.98, scaleY: 0.98 })
+        gsap.set(nextEl, { opacity: 0 })
       }
       queueMicrotask(() => {
         measureContent()

@@ -3,6 +3,7 @@
  */
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { invokeHost, listenHost } from '@/lib/desktop/desktop'
+import { getCachedStickyStore, setCachedStickyStore } from './stickyCache'
 import type { StickyCategory, StickyNotesStore } from './stickyTypes'
 
 export interface StickySavePatchOptions {
@@ -51,14 +52,11 @@ function createEmptyDesktopStickyStore(): StickyNotesStore {
   }
 }
 
-/** 模块级快照缓存：灵动岛反复切回便签页时首帧直出内容，消除异步读取导致的空白闪屏。 */
-let cachedStickyStore: StickyNotesStore | null = null
-
 export function useStickyNotes() {
   const [store, setStoreState] = useState<StickyNotesStore>(() =>
-    cachedStickyStore ? cloneStore(cachedStickyStore) : createEmptyDesktopStickyStore()
+    getCachedStickyStore() ?? createEmptyDesktopStickyStore()
   )
-  const [loading, setLoading] = useState(() => !cachedStickyStore)
+  const [loading, setLoading] = useState(() => !getCachedStickyStore())
   const [saving, setSaving] = useState(false)
   const [hasDirty, setHasDirty] = useState(false)
   const [syncError, setSyncError] = useState('')
@@ -91,7 +89,7 @@ export function useStickyNotes() {
     (remote: StickyNotesStore): void => {
       if (!hasPendingDirty()) {
         const cloned = cloneStore(remote)
-        cachedStickyStore = cloneStore(cloned)
+        setCachedStickyStore(cloned)
         storeRef.current = cloned
         setStoreState(cloned)
         return
@@ -134,7 +132,7 @@ export function useStickyNotes() {
         categories: mergedCategories
       }
       storeRef.current = nextStore
-      cachedStickyStore = cloneStore(nextStore)
+      setCachedStickyStore(nextStore)
       setStoreState(nextStore)
     },
     [hasPendingDirty]
@@ -259,8 +257,8 @@ export function useStickyNotes() {
     [scheduleSave]
   )
 
-  const reload = useCallback(async (): Promise<void> => {
-    setLoading(true)
+  const reload = useCallback(async (silent = false): Promise<void> => {
+    if (!silent) setLoading(true)
     setSyncError('')
     try {
       const remote = await invokeHost<StickyNotesStore>('get_sticky_notes')
@@ -359,7 +357,7 @@ export function useStickyNotes() {
         return
       }
       stopListen = off
-      await reload()
+      await reload(Boolean(getCachedStickyStore()))
     })()
 
     return () => {

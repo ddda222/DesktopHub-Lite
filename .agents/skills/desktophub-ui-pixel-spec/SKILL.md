@@ -167,6 +167,8 @@ $$R_{\text{内}} = \max(\text{下限},\; R_{\text{外}} - \text{padding})$$
 - [ ] **可访问性与对比度**：正文/占位符对比度 `≥ 4.5:1`（大字 `≥ 3:1`）；原生语义标签、图标 `aria-label`、表单 `label`、动态读数 `tabular-nums`、Flex `min-w-0` 全到位。
 - [ ] **动效合规**：无 `transition: all`、无 `ease-in`、无 `scale(0)` 起点；`prefers-reduced-motion` 保留状态切换反馈。
 - [ ] **多缩放与收起/展开双态**：结合 `desktophub-real-qa` 在 `75%/85%/100%/110%/115%/120%/125%` 缩放下无裁切、无重叠、无横向溢出；未验证项如实写入「未覆盖项」。
+- [ ] **宽窄预算、密度与焦点环**：展开页单行顶栏未超 520px 横向预算（无撞车压盖），图表刻度无多位数截断；动态分页与实测行高匹配无 >1 行死白，无标题/副标题重复文案；复合输入框仅外层画单层焦点环且不被 `overflow: hidden` 削边。
+- [ ] **零抖动与 WebView2 丝滑动效**：展开/收起/切页零图标横跳或亚像素抖动（无 `.expanded` 切换突变 `gutter`/宽高、无 `0.99` 缩放 SVG 顶栏、测量型滑块不读变换后 `getBoundingClientRect`）；切页走单一纯合成层 `150–180ms` 过渡且无低频 `setTimeout` 或顶层 `rAF setState`；贴顶刘海边缘叠层严格受单路径 `clip-path` 裁剪零残影。
 - [ ] **Diff 洁净**：无调试代码、无孤儿死类、无顺手暗改范围外视觉。
 
 ### 6.3 审查输出模板（精简 `file:line` + Before/After 对照）
@@ -188,3 +190,41 @@ src/path/Other.tsx:19 - ✓ pass
 - 评分（0–4 分/项，满分 20）：A11y ?/4 · Performance ?/4 · Theming ?/4 · Responsive ?/4 · Integrity ?/4
 - 未覆盖项：<如某平台/某外设状态未实测，明确列出原因>
 ```
+
+---
+
+## 7. 520px 宽窄预算、空间密度、焦点环与 WebView2 零抖动丝滑动效硬条款
+
+> 本节吸收 `animation-performance`、`fix-layout-shift`（含 `CATALOG.md`）与 `gsap-performance` 三份官方 Skill 的核心硬约束，并固化本项目 6 张实机图暴露的血泪防线。**在 180Hz 屏幕上单帧预算仅 `5.56ms`（120Hz 为 `8ms`、60Hz 为 `16.7ms`），一切布局跳变与低帧重绘都会被立即放大。**
+
+### 7.1 520px 展开宽度横向预算铁律
+- **按真实净宽做算术预算**：灵动岛展开态基准外宽 `528px`，扣除壳边差 `24px` 与左右 `--content-gutter: 16px × 2 = 32px` 后，**单页可用净宽仅 `472px`**（窄态与极端缩放会进一步收窄）。
+- **单行顶栏预留安全余量**：100% 缩放下单行顶栏所有控件宽度 + `gap` 之和必须留足余量（建议 `≤ 440px`），**严禁把多组分段、周期翻页、长标题与多枚操作按钮强塞进同一 `flex` 行造成撞车压盖**（如 `ExpensesPanel` 顶栏三组控件合计 `532–550px` 导致 `+ 补记` 压盖日期与箭头）；空间紧张时必须分层（上下文信息下沉至次行/KPI 行首）或收纳次级按钮，同时保证 `75%–125%` 缩放全程零重叠、零溢出。
+- **图表刻度严禁 `flex-1 truncate` 挤压裁切**：SVG/趋势图 X 轴刻度标签严禁塞进随数据量等分的窄 `flex-1 truncate` 槽位（月视图 31 天单槽仅 `~5px`，会把 `15 / 22 / 31` 静默截断为 `1 / 2 / 3`）。必须改为独立绝对定位刻度层，仅渲染有标签的刻度并配合 `whitespace-nowrap`（首项左对齐、末项右对齐、中间项按柱中心 `translateX(-50%)` 居中）。
+
+### 7.2 空间密度与零重复信息铁律
+- **动态分页按真实可用高与行高精确计算（杜绝 >1 行死白）**：`useContainerPageSize` 等自适应分页组件必须确保估算行高/间距与 CSS 实际渲染值严格一致（如 `gap-1 = 4px` 不可误传 `2`），其失败/封顶缓存（如 `rejectedRef`）**必须绑定 `clientHeight` 维度**——容器高度变化超过 `2px` 时自动失效重算，严禁在展开过渡途中被较小的临时高度永久锁死低行数。混合行高列表（如普通短语混杂账密卡片）禁止用单一极端最高项 `maxOuter` 粗暴外推拖死整页容量，杜绝底部空出 `> 1` 行空白。
+- **分页指示器不得失效或隐身**：未激活指示点禁止使用 Tailwind v3 对颜色变量无效的透明度修饰写法（如 `bg-[var(--text-3)]/40` 会被丢弃为透明，造成只剩激活黑胶囊靠左、右侧空白），必须改用 `color-mix(in srgb, var(--text-3) 42%, transparent)`；总页数超过圆点上限时应提供滑动窗口指示点，避免只剩孤立 `< >` 与页码文本。
+- **零机械重复信息**：严禁主标题与副标题/摘要重复输出同一段文字（如短语卡片 `title === snippetSummary(content)`、分流站点卡片 `label === domain`）。当两字段归一化后相等时，只保留单行主信息并将次行留给真实元信息（如分组、字数）或直接收紧卡高。
+- **紧凑岛内禁叠双厚栏与空行占位**：禁止在 `396px` 高的紧凑展开岛内连续堆叠两整行 `28px` 重型分段工具栏挤压正文区（次级工具栏须降档为 `24px` 轻条或合并）；禁止在「未设月预算」等空态单独占一整行空白隔线只挂一个孤零零按钮（应整合进 KPI/抬头同行右侧）。
+
+### 7.3 单层焦点环与零裁剪铁律
+- **复合输入框单层统一环**：`.lg-glass-input`、`.lg-glass-trough`、`GlassSearch` 等复合输入框**只允许外容器画一层统一语义边框/焦点环**，内层 `<input>` / `<textarea>` 强制 `border: 0; outline: none; box-shadow: none; background: transparent`。
+- **严禁双圈外扩硬框**：禁止将 `--glass-focus-ring` 写成「实色内黑圈 + 外灰圈」双重外扩阴影（如 `0 0 0 2px #131316, 0 0 0 3.5px ...`），避免产生生硬双层黑灰边框。
+- **免疫 `overflow: hidden` 削边**：紧贴展开页顶部/左右 `overflow: hidden; padding: 0` 边界的复合输入框，其聚焦态优先采用 **单层 `border-color` 高亮 + 内嵌柔和 `inset` 微光**（`box-shadow: inset 0 0 0 1px ...`），确保在任何主题与缩放下都不会被容器边缘削平上下边框；如确需外扩阴影，容器必须预留足额 `padding-block` 安全余量。
+
+### 7.4 零布局抖动（CLS=0）与 WebView2 丝滑动效铁律
+- **先确定最终尺寸，绝不靠淡入遮掩跳变（源自 `fix-layout-shift`）**：
+  - 严禁在 `.expanded` 切换瞬间突变 `--content-gutter`（如 `16px → 14px` 瞬跳导致 10 个 `flex-1` 导航图标重算宽度与亚像素取整翻转）或改变文档流中上方占位高度（如 `.capsule-bar` 展开瞬切 `36px → 8px` 把顶栏拉跳 `28px`）；
+  - 展开/收起时严禁对包含 `14px` 细密平行线条 SVG（如剪贴板图标）的顶栏叠加非整数缩放（`scaleX/Y: 0.99 → 1`）与结束 `clearProps` 合成层升降级，顶栏仅允许纯 `opacity` 淡入且锚定位置全程稳定；
+  - 避免在 `left: 50%` 居中公式中叠加每帧改写 CSS `width`（会在 `margin-inline: auto` 与 `left: 50%` 双重舍入下触发每帧 `±0.5–1px` 颤动，左/右锚点更会直接横移）；
+  - 测量型滑块（如 `GlassLens`）**严禁在父容器 `transform: scale` 过渡态下读取 `getBoundingClientRect()` 写回本地 `translate3d/width`**，必须使用免疫 transform 的 layout 坐标（`offsetLeft/offsetTop/offsetWidth/offsetHeight`），且首次从 `null → activeKey` 展开时瞬落到位零补滑；
+  - 悬停/选中状态禁止临时新增 `border-width`（始终预留透明边框）；动态数字统一 `tabular-nums`；`Suspense` 懒加载子面板配合悬停预加载避免 `fallback={null}` 闪白弹跳。
+- **只动合成层属性 & 离主线程优先（源自 `animation-performance` & `gsap-performance`）**：
+  - 默认只动画 **`transform` 与 `opacity`**（严禁 `transition: all`；严禁动画 `width`/`height`/`padding`/`margin`/`top`/`left`/`box-shadow`/`border-radius`；禁止在繁忙切页帧内叠加 `filter: blur()` 重绘）；
+  - 分类切换必须收敛至单一事实源（禁止 CSS `@keyframes` 与 GSAP `fromTo` 双重抢写），采用轻量、可打断（`gsap.killTweensOf`）的 **`150–180ms` 纯 GPU 合成层过渡**（如 `opacity: 0 → 1`、`x: paneDir * 14 → 0`、`scale: 0.988 → 1`、缓出 `cubic-bezier(0.23, 1, 0.32, 1)`，尊重 `prefers-reduced-motion`）；固定高度页（`useUniformExpandedFrame`）切页严禁再启动 `scrollHeight` 测高 rAF 循环；
+  - **Batch Reads Before Writes**：严禁在 rAF / 动效回调内交替读写 DOM 几何造成强制同步回流（layout thrashing）；高频随动优先 `gsap.quickTo()`，列表批处理优先 `stagger`，严禁在父级容器上高频改写**会继承的 CSS 变量**（触发全子树样式重算）；
+  - **`will-change` 按需克制**：仅在实测存在首尾 1px 偏移或掉帧的动画元素上临时挂载，严禁常驻或撒到全局/大容器。
+- **严禁低频 JS 定时器、顶层 `rAF setState` 与刘海轮廓外溢**：
+  - 严禁在透明分层 WebView2 窗口上用 `setTimeout(36ms/50ms)`（~20fps）驱动边缘光粒或全壳 SVG `<path>` 呼吸（在 180Hz 屏幕上肉眼极卡），严禁在顶层根组件（如 `IslandEntry`）的 `rAF` 中每帧调用 `setState`（每秒重渲染整棵灵动岛树 180 次）；改用纯 CSS `@keyframes` 合成层动画（`transform`/`opacity`），并在展开态或不可见时立即停用/卸载边缘动画（`!expanded` 守卫）；
+  - **贴顶刘海形态（`shape-notch`）严格轮廓裁剪**：因 `.island.shape-notch` 自身 `border-radius: 0; clip-path: none`，所有挂载在其上的边缘叠层（`.orbit-overlay`、`CapsuleEdgeProgress` 等）必须施加与 `LiquidSkin` 同源的 `clip-path: path(fillPath)` 且保持 `overflow: hidden`；浅色主题严禁将墨黑 `--accent`（如 `#161626`）用作围边光粒色，杜绝任何像素/阴影外溢至刘海底沿被 Win32 `HRGN` 拦腰削成深色半圆残影。

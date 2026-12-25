@@ -276,12 +276,11 @@ export function useIslandLayout(options: UseIslandLayoutOptions) {
 
   const paneInitial = useMemo(() => {
     if (options.motionReduced) return false as const
+    // 起始保留 0.52 透明度并去掉缩放变形，配合 2D 非 force3D 过渡避免 WebView2 透明合成层空绘与发虚
     return {
-      opacity: 0.9,
-      x: options.paneDir * 6,
-      y: 0,
-      scaleX: 1,
-      scaleY: 1
+      opacity: 0.52,
+      x: options.paneDir * 10,
+      y: 0
     }
   }, [options.motionReduced, options.paneDir])
 
@@ -556,39 +555,11 @@ export function useIslandLayout(options: UseIslandLayoutOptions) {
 
   const totalVisibleHeight = visibleHeight
 
-  const topOrbitPath = useMemo(() => {
-    if (isFloating || !options.orbitActive) return ''
-    return buildNotchPath({
-      width: topShellWidth,
-      height: topShellHeight,
-      variant,
-      anchor: notchAnchor,
-      expandRatio: topExpandRatio,
-      line: options.tucked,
-      earTension: resolveAutoEarTension({
-        line: options.tucked,
-        expanded: options.expanded,
-        moving: options.geometryMoving || pageSwitching,
-        expandRatio: topExpandRatio
-      })
-    }).strokePath
-  }, [
-    isFloating,
-    options.orbitActive,
-    topShellWidth,
-    topShellHeight,
-    variant,
-    notchAnchor,
-    topExpandRatio,
-    options.tucked,
-    options.expanded,
-    options.geometryMoving,
-    pageSwitching
-  ])
-
-  const topEdgeContourPath = useMemo(() => {
-    if (isFloating || options.expanded || options.tucked) return ''
-    return buildNotchPath({
+  const topCollapsedNotchPath = useMemo(() => {
+    if (isFloating || options.expanded || options.tucked) {
+      return { strokePath: '', fillPath: '' }
+    }
+    const built = buildNotchPath({
       width: topShellWidth,
       height: topShellHeight,
       variant,
@@ -601,7 +572,8 @@ export function useIslandLayout(options: UseIslandLayoutOptions) {
         moving: options.geometryMoving || pageSwitching,
         expandRatio: topExpandRatio
       })
-    }).strokePath
+    })
+    return { strokePath: built.strokePath, fillPath: built.fillPath }
   }, [
     isFloating,
     options.expanded,
@@ -614,6 +586,10 @@ export function useIslandLayout(options: UseIslandLayoutOptions) {
     options.geometryMoving,
     pageSwitching
   ])
+
+  const topOrbitPath = options.orbitActive ? topCollapsedNotchPath.strokePath : ''
+  const topEdgeContourPath = topCollapsedNotchPath.strokePath
+  const topNotchClipPath = topCollapsedNotchPath.fillPath
 
   const expandedOuterWidth = useMemo(() => {
     if (isFloating) return expandedWidth
@@ -705,7 +681,7 @@ export function useIslandLayout(options: UseIslandLayoutOptions) {
     return {
       width: `${bounds.width}px`,
       height: `${bounds.height}px`,
-      '--content-width': `${expandedWidth - 24}px`,
+      '--content-width': `${roundEvenPx(expandedWidth - 24)}px`,
       '--expanded-body-height': `${Math.max(200, Math.min(rawExpandedHeight, maxExpandedHeight) - 48)}px`,
       '--capsule-scale': `${scale}`,
       '--capsule-height': `${compactHeights[variant] * scale}px`,
@@ -737,7 +713,7 @@ export function useIslandLayout(options: UseIslandLayoutOptions) {
     options.isDodgeVisualActive
   ])
 
-  const pageSwitchDuration = useCallback(() => 170, [])
+  const pageSwitchDuration = useCallback(() => 150, [])
 
   const syncSelectedIndicator = useCallback(() => {
     requestAnimationFrame(() => {
@@ -813,6 +789,8 @@ export function useIslandLayout(options: UseIslandLayoutOptions) {
     totalVisibleHeight,
     topOrbitPath,
     topEdgeContourPath,
+    topNotchClipPath,
+    useUniformExpandedFrame,
     floatingShellRadius,
     expandedOuterWidth,
     bounds,

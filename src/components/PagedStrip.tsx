@@ -25,8 +25,18 @@ export function useContainerPageSize(
   measureChildren = false
 ): number {
   const [size, setSize] = useState(fallback)
-  // 记录「这一批条目从第 1 条起最多只能完整放下 fit 行」，防止混合行高列表在 4/5 行之间来回试探抖动
-  const rejectedRef = useRef<{ first: HTMLElement | null; fit: number } | null>(null)
+  // 记录「这一批条目在指定高度下最多只能完整放下 fit 行」，防止混合行高列表在 4/5 行之间来回试探抖动；绑定 height 避免展开动画途中过期封顶
+  const rejectedRef = useRef<{
+    first: HTMLElement | null
+    altFirst: HTMLElement | null
+    height: number
+    fit: number
+  } | null>(null)
+  const lastExpandAttemptRef = useRef<{
+    fromFirst: HTMLElement | null
+    fromCount: number
+    height: number
+  } | null>(null)
   const observedElRef = useRef<HTMLElement | null>(null)
   const roRef = useRef<ResizeObserver | null>(null)
   const childMoRef = useRef<MutationObserver | null>(null)
@@ -73,42 +83,79 @@ export function useContainerPageSize(
       lastChild
     }
 
+    if (rejectedRef.current && Math.abs(rejectedRef.current.height - h) > 2) {
+      rejectedRef.current = null
+      lastExpandAttemptRef.current = null
+    }
+
     let fit: number
     if (kids.length > 0) {
       // 逐行读取真实渲染高度（含外边距），兼容行高不一致（如账密短语、展开后的规则行、带边距的音频通道）
       let used = 0
       let count = 0
-      let maxOuter = 0
+      const outers: number[] = []
       for (const item of kids) {
         const cs = window.getComputedStyle(item)
         const outer =
           item.offsetHeight +
           (parseFloat(cs.marginTop) || 0) +
           (parseFloat(cs.marginBottom) || 0)
-        maxOuter = Math.max(maxOuter, outer)
+        outers.push(outer)
         const next = used + (count > 0 ? gapPx : 0) + outer
         if (next > h + 0.5) break
         used = next
         count += 1
       }
       if (count < kids.length) {
-        rejectedRef.current = { first: kids[0], fit: Math.max(1, count) }
-        fit = Math.max(1, count)
+        const attempt = lastExpandAttemptRef.current
+        if (attempt && Math.abs(attempt.height - h) <= 2) {
+          const capped = Math.max(1, Math.min(count, attempt.fromCount))
+          rejectedRef.current = {
+            first: kids[0],
+            altFirst: attempt.fromFirst,
+            height: h,
+            fit: capped
+          }
+          lastExpandAttemptRef.current = null
+          fit = capped
+        } else {
+          rejectedRef.current = {
+            first: kids[0],
+            altFirst: null,
+            height: h,
+            fit: Math.max(1, count)
+          }
+          fit = Math.max(1, count)
+        }
       } else {
-        // 当前页全部放下时，按本页最高行高保守外推还能完整放下的行数；若同一起始条目已被实测否决过更高行数，则封顶
+        // 当前页全部放下时，按本页常规行高（下中位数）外推可放行数，避免单条特殊高行拖死整页；若已被实测否决则封顶
         const rej = rejectedRef.current
         const limit =
-          rej && rej.first === kids[0] ? Math.min(maxItems, rej.fit) : maxItems
+          rej && (rej.first === kids[0] || rej.altFirst === kids[0])
+            ? Math.min(maxItems, rej.fit)
+            : maxItems
+        const sortedOuters = [...outers].sort((a, b) => a - b)
+        const typicalOuter = sortedOuters[Math.floor((sortedOuters.length - 1) / 2)] ?? 0
         let extra = 0
-        while (count + extra < limit && maxOuter > 0) {
-          const next = used + gapPx + maxOuter
+        while (count + extra < limit && typicalOuter > 0) {
+          const next = used + gapPx + typicalOuter
           if (next > h + 0.5) break
           used = next
           extra += 1
         }
+        if (extra > 0) {
+          lastExpandAttemptRef.current = {
+            fromFirst: kids[0],
+            fromCount: count,
+            height: h
+          }
+        } else {
+          lastExpandAttemptRef.current = null
+        }
         fit = Math.max(1, count + extra)
       }
     } else {
+      lastExpandAttemptRef.current = null
       fit = Math.floor((h + gapPx) / (itemHeightPx + gapPx))
     }
     const next = Math.max(minItems, Math.min(maxItems, fit))
@@ -134,6 +181,7 @@ export function useContainerPageSize(
     observedElRef.current = null
     lastCacheRef.current = null
     rejectedRef.current = null
+    lastExpandAttemptRef.current = null
   }, [])
 
   const bindElement = useCallback(
@@ -172,6 +220,8 @@ export function useContainerPageSize(
       }
     }
     lastCacheRef.current = null
+    rejectedRef.current = null
+    lastExpandAttemptRef.current = null
     scheduleMeasure()
   }, [measure, rebindKey, measureChildren, scheduleMeasure])
 
@@ -313,7 +363,14 @@ export function PagedStrip({
   if (totalPages <= 1) return null
 
   const maxDots = 7
-  const showDots = totalPages <= maxDots
+  const windowSize = 5
+  const useWindow = totalPages > maxDots
+  const winStart = useWindow
+    ? Math.max(0, Math.min(totalPages - windowSize, page - 2))
+    : 0
+  const dotIndices = useWindow
+    ? Array.from({ length: windowSize }, (_, i) => winStart + i)
+    : Array.from({ length: totalPages }, (_, i) => i)
 
   return (
     <div
@@ -328,6 +385,7 @@ export function PagedStrip({
       <div className="flex items-center gap-1.5">
         <button
           type="button"
+          data-expanded-hit-target="true"
           className="relative inline-flex items-center justify-center w-[18px] h-[16px] rounded-full border-0 bg-transparent text-ink-3 hover:bg-[var(--hover)] hover:text-ink disabled:opacity-30 disabled:pointer-events-none cursor-pointer transition-[background-color,color,transform] duration-[var(--dur-fast)] ease-[var(--ease-out)] active:enabled:scale-[0.97] before:content-[''] before:absolute before:-top-[6px] before:-bottom-[6px] before:-left-[8px] before:-right-[2px]"
           disabled={page <= 0}
           aria-label="上一页"
@@ -345,33 +403,39 @@ export function PagedStrip({
           </svg>
         </button>
 
-        {showDots ? (
-          <div className="flex items-center gap-0.5" role="tablist" aria-label="页码">
-            {Array.from({ length: totalPages }, (_, idx) => {
-              const active = idx === page
-              return (
-                <span key={idx} className="inline-flex w-[12px] items-center justify-center">
-                  <button
-                    type="button"
-                    role="tab"
-                    aria-selected={active}
-                    aria-label={`第 ${idx + 1} 页`}
-                    onClick={() => onPageChange(idx)}
-                    className={[
-                      'relative h-[5px] rounded-full border-0 p-0 cursor-pointer transition-[width,background-color] duration-150 ease-[var(--ease-out)] before:content-[""] before:absolute before:-inset-y-1.5 before:-inset-x-0.5',
-                      active
-                        ? 'w-[12px] bg-[var(--accent)]'
-                        : 'w-[5px] bg-[var(--text-3)]/40 hover:bg-[var(--text-2)]/70'
-                    ].join(' ')}
-                  />
-                </span>
-              )
-            })}
-          </div>
-        ) : null}
+        <div className="flex items-center gap-0.5" role="tablist" aria-label="页码">
+          {dotIndices.map((pageIdx, pos) => {
+            const active = pageIdx === page
+            const isEdgeHint =
+              useWindow &&
+              !active &&
+              ((pos === 0 && winStart > 0) ||
+                (pos === dotIndices.length - 1 && winStart + windowSize - 1 < totalPages - 1))
+            return (
+              <span key={pageIdx} className="inline-flex w-[12px] items-center justify-center">
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={active}
+                  aria-label={`第 ${pageIdx + 1} 页`}
+                  onClick={() => onPageChange(pageIdx)}
+                  className={[
+                    'paged-strip-dot relative rounded-full border-0 p-0 cursor-pointer transition-[width,height,background-color] duration-150 ease-[var(--ease-out)] before:content-[""] before:absolute before:-inset-y-1.5 before:-inset-x-0.5',
+                    active
+                      ? 'is-active w-[12px] h-[5px]'
+                      : isEdgeHint
+                        ? 'w-[3.5px] h-[3.5px]'
+                        : 'w-[5px] h-[5px]'
+                  ].join(' ')}
+                />
+              </span>
+            )
+          })}
+        </div>
 
         <button
           type="button"
+          data-expanded-hit-target="true"
           className="relative inline-flex items-center justify-center w-[18px] h-[16px] rounded-full border-0 bg-transparent text-ink-3 hover:bg-[var(--hover)] hover:text-ink disabled:opacity-30 disabled:pointer-events-none cursor-pointer transition-[background-color,color,transform] duration-[var(--dur-fast)] ease-[var(--ease-out)] active:enabled:scale-[0.97] before:content-[''] before:absolute before:-top-[6px] before:-bottom-[6px] before:-left-[2px] before:-right-[8px]"
           disabled={page >= totalPages - 1}
           aria-label="下一页"

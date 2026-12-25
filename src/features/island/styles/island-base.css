@@ -35,7 +35,7 @@
 .island-hit-area .tuck-pulse-dot.tone-warning { background: var(--warning, #f59e0b); box-shadow: 0 0 6px var(--warning, #f59e0b); }
 
 .island {
-  --content-gutter: 18px;
+  --content-gutter: 16px;
   position: absolute; top: var(--surface-inset); left: -320px; right: -320px; margin-inline: auto;
   transform-origin: 50% 0; overflow: hidden; border-radius: var(--r-bar, 17px); color: var(--text); contain: layout;
 }
@@ -51,7 +51,7 @@
   will-change: transform;
 }
 .island.expanded { border-radius: var(--r-shell, 18px); display: flex; flex-direction: column; }
-.island.expanded > .island-top-shell { flex: none; }
+.island.expanded > .island-top-shell { flex: none; padding-top: 8px; }
 .island.expanded > .island-body-shell { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; }
 .island.expanded > .island-body-shell > .expanded-content { flex: 1 1 auto; min-height: 0; max-height: 100%; }
 /* 展开中途反向收起时保持 Flex 结构与顶栏位置稳定，避免 .capsule-bar 把正文区向下推挤形成双层腰斩 */
@@ -70,7 +70,7 @@
 .island-viewport.anchor-left > .island-hit-area > .island { left: 0; right: auto; margin-inline: 0; transform-origin: 0 0; }
 .island-viewport.anchor-right > .island-hit-area > .island { left: auto; right: 0; margin-inline: 0; transform-origin: 100% 0; }
 
-.island .island-top-shell,
+.island .island-top-shell { display: flex; flex-direction: column; position: relative; z-index: 3; width: 100%; }
 .island .island-body-shell { position: relative; z-index: 3; width: 100%; }
 .island .island-top-shell.is-drop-zone-active > .capsule-bar,
 .island.is-drop-zone-active .capsule-bar { position: absolute; inset: 0; opacity: 0; pointer-events: none; visibility: hidden; transition: none; }
@@ -87,7 +87,6 @@
   padding-right: calc(var(--ear-right) + 14px * var(--capsule-scale, 1));
 }
 .island.shape-notch .capsule-pack-strip { margin-left: calc(var(--ear-left) + 8px); margin-right: calc(var(--ear-right) + 8px); }
-.island.shape-notch .island-chrome,
 .island.shape-notch .island-content,
 .island.shape-notch .inline-toast-stack { left: calc(50% + (var(--ear-left) - var(--ear-right)) / 2); }
 .island.shape-notch .dismiss-handle { left: var(--ear-left); right: var(--ear-right); width: auto; }

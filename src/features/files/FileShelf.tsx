@@ -1,4 +1,5 @@
 import {
+  startTransition,
   useCallback,
   useEffect,
   useMemo,
@@ -128,24 +129,30 @@ export function FileShelf({ dragOver }: FileShelfProps) {
         const item = queue[cursor++]
         if (!item || prefetchedIdsRef.current.has(item.id)) continue
         prefetchedIdsRef.current.add(item.id)
-        setCardMetaCache((prev) => ({ ...prev, [item.id]: { thumb: null, size: null, loaded: true } }))
+        startTransition(() => {
+          setCardMetaCache((prev) => ({ ...prev, [item.id]: { thumb: null, size: null, loaded: true } }))
+        })
         try {
           const previewData = await loadShelfPreview(item)
           if (disposed || !entriesRef.current.some((e) => e.id === item.id)) continue
-          setCardMetaCache((prev) => ({
-            ...prev,
-            [item.id]: {
-              thumb: previewData.kind === 'image' ? previewData.dataUri : null,
-              size: typeof previewData.size === 'number' ? previewData.size : null,
-              loaded: true
-            }
-          }))
+          startTransition(() => {
+            setCardMetaCache((prev) => ({
+              ...prev,
+              [item.id]: {
+                thumb: previewData.kind === 'image' ? previewData.dataUri : null,
+                size: typeof previewData.size === 'number' ? previewData.size : null,
+                loaded: true
+              }
+            }))
+          })
         } catch {
           if (disposed || !entriesRef.current.some((e) => e.id === item.id)) continue
-          setCardMetaCache((prev) => ({
-            ...prev,
-            [item.id]: { thumb: null, size: null, loaded: true }
-          }))
+          startTransition(() => {
+            setCardMetaCache((prev) => ({
+              ...prev,
+              [item.id]: { thumb: null, size: null, loaded: true }
+            }))
+          })
         }
       }
     }
@@ -633,6 +640,7 @@ export function FileShelf({ dragOver }: FileShelfProps) {
                             <img
                               src={desc.thumb}
                               alt=""
+                              decoding="async"
                               draggable={false}
                               className="w-full h-full object-cover block"
                             />

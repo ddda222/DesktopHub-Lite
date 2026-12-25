@@ -50,7 +50,7 @@ export function TrafficChartView({
   }, [trafficDim])
 
   const model = useMemo(
-    () => buildTrafficDonutModel(traffic, trafficDim, { radius: 50, maxSlices: 5 }),
+    () => buildTrafficDonutModel(traffic, trafficDim, { radius: 53, maxSlices: 5 }),
     [traffic, trafficDim]
   )
 
@@ -221,10 +221,10 @@ export function TrafficChartView({
           onMouseLeave={() => setHoveredKey(null)}
         >
           {/* 左栏：纯原生 SVG 环形占比图 */}
-          <div className="relative flex w-[124px] flex-none items-center justify-center">
+          <div className="relative flex w-[128px] flex-none items-center justify-center">
             <svg
               viewBox="0 0 132 132"
-              className="traffic-donut-svg h-[118px] w-[118px] max-h-full max-w-full"
+              className="traffic-donut-svg h-[120px] w-[120px] max-h-full max-w-full"
               role="img"
               aria-label="流量占比环形图"
             >
@@ -235,7 +235,7 @@ export function TrafficChartView({
                   r={model.radius}
                   fill="none"
                   stroke="var(--chart-track, var(--glass-chip-bg))"
-                  strokeWidth="12"
+                  strokeWidth="10.5"
                 />
                 {model.slices.map((slice) => {
                   const isActive = activeSliceKey === slice.key
@@ -248,7 +248,7 @@ export function TrafficChartView({
                       r={model.radius}
                       fill="none"
                       stroke={slice.color}
-                      strokeWidth={isActive ? 15.5 : 12}
+                      strokeWidth={isActive ? 13.5 : 10.5}
                       strokeLinecap="butt"
                       strokeDasharray={`${slice.dashLength} ${model.circumference}`}
                       strokeDashoffset={slice.dashOffset}
@@ -262,10 +262,10 @@ export function TrafficChartView({
             </svg>
 
             {/* 环心摘要（悬停联动切换） */}
-            <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center px-3 text-center">
+            <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center px-3.5 text-center">
               {hoveredLegend || hoveredSlice ? (
                 <>
-                  <span className="max-w-[78px] truncate text-[10px] font-medium leading-tight text-ink-2">
+                  <span className="max-w-[82px] truncate text-[10px] font-medium leading-tight text-ink-2">
                     {hoveredLegend ? hoveredLegend.label : hoveredSlice!.label}
                   </span>
                   <span
@@ -286,8 +286,10 @@ export function TrafficChartView({
                   <span className="font-mono text-[12px] font-semibold leading-tight text-ink tabular-nums">
                     {model.metricMode === 'bytes' ? centerPrimaryText : `${model.totalConnections}`}
                   </span>
-                  <span className="mt-0.5 font-mono text-[9px] leading-tight text-ink-3 tabular-nums">
-                    ↑{formatCompactTrafficBytes(model.totalUploadBytes)} · ↓{formatCompactTrafficBytes(model.totalDownloadBytes)}
+                  <span className="mt-0.5 inline-flex items-center whitespace-nowrap font-mono text-[8px] leading-tight tracking-[-0.02em] text-ink-3 tabular-nums">
+                    <span>↑{formatCompactTrafficBytes(model.totalUploadBytes)}</span>
+                    <span className="mx-[1.5px] opacity-65" aria-hidden="true">·</span>
+                    <span>↓{formatCompactTrafficBytes(model.totalDownloadBytes)}</span>
                   </span>
                   <span className="mt-0.5 font-mono text-[9px] leading-tight text-ink-2 tabular-nums">
                     {model.totalConnections} 连接

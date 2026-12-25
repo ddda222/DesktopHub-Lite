@@ -4,6 +4,15 @@
   scrollbar-gutter: stable;
 }
 
+.expenses-day-card {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 92px;
+}
+
+.expenses-panel .dhl-seg-md .expenses-mode-btn {
+  padding: 0 var(--sp-2, 8px);
+}
+
 .expenses-donut-arc {
   transition:
     stroke-dasharray 240ms var(--ease-out),

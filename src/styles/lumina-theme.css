@@ -184,6 +184,18 @@
   --lumina-slider-thumb: #161626;
 }
 
+/* 浅色流光内照：边缘微光与呼吸边统一使用柔和通透银灰/暖白，严禁用墨黑 --accent */
+:root[data-theme='lumina'][data-lumina-tone='light'] .orbit-overlay:not(.tone-success):not(.tone-warning):not(.tone-error) {
+  --orbit-c1: rgba(148, 163, 184, 0.52);
+  --orbit-c2: rgba(255, 255, 255, 0.78);
+  --orbit-sheen: rgba(255, 255, 255, 0.42);
+  --orbit-track: rgba(148, 163, 184, 0.16);
+}
+
+:root[data-theme='lumina'][data-lumina-tone='light'] .liquid-skin .breath-rim.is-working {
+  stroke: rgba(148, 163, 184, 0.58);
+}
+
 /* 设置窗口：外层全透明消除直角框，整窗 WebGL2 画布铺满左右双栏 */
 :root[data-theme='lumina'] .settings-ui {
   background: transparent;
