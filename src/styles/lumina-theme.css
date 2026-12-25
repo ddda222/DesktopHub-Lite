@@ -76,7 +76,7 @@
 
   --lumina-shell-border: rgba(255, 255, 255, 0.13);
   --lumina-shell-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.11), 0 24px 60px rgba(0, 0, 0, 0.42);
-  --lumina-shell-blur: blur(28px) saturate(170%);
+  --lumina-shell-blur: none;
   --lumina-outer-shadow: 0 24px 60px rgba(0, 0, 0, 0.42);
   --lumina-sheet-radius: 18px;
   --lumina-sidebar-bg: rgba(19, 20, 32, 0.48);
@@ -164,7 +164,7 @@
 
   --lumina-shell-border: rgba(20, 20, 40, 0.08);
   --lumina-shell-shadow: 0 20px 48px rgba(20, 26, 48, 0.14);
-  --lumina-shell-blur: blur(28px) saturate(185%);
+  --lumina-shell-blur: none;
   --lumina-outer-shadow: 0 20px 48px rgba(20, 26, 48, 0.14);
   --lumina-sidebar-bg: rgba(242, 242, 248, 0.56);
   --lumina-head-bg: rgba(250, 250, 254, 0.42);
@@ -191,15 +191,14 @@
 :root[data-theme='lumina'] .settings-ui .win > .liquid-surface[data-surface-variant='shell'] {
   background: transparent;
   border: 1px solid var(--lumina-shell-border);
-  backdrop-filter: var(--lumina-shell-blur);
-  -webkit-backdrop-filter: var(--lumina-shell-blur);
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
   box-shadow: var(--lumina-outer-shadow);
 }
 
+/* 外壳已对桌面做毛玻璃，画布之上的内层面板不再叠加多层 backdrop-filter，消除 WebView2 每帧多 pass 模糊重算 */
 :root[data-theme='lumina'] .settings-ui .sidebar {
   background: var(--lumina-sidebar-bg);
-  backdrop-filter: blur(16px) saturate(1.2);
-  -webkit-backdrop-filter: blur(16px) saturate(1.2);
   border-right: 1px solid var(--line);
   transition: background-color 450ms cubic-bezier(0.22, 1, 0.36, 1),
     border-color 450ms cubic-bezier(0.22, 1, 0.36, 1),
@@ -216,8 +215,6 @@
 
 :root[data-theme='lumina'] .settings-ui .main-head {
   background: var(--lumina-head-bg);
-  backdrop-filter: blur(14px) saturate(1.15);
-  -webkit-backdrop-filter: blur(14px) saturate(1.15);
 }
 
 :root[data-theme='lumina'] .settings-ui .content {
@@ -236,14 +233,12 @@
   color: var(--text);
 }
 
-/* 内部设置卡片：克制半透明烟熏磨砂，严禁影响外层 .win > .liquid-surface */
+/* 内部设置卡片：半透明烟熏亚克力填充（无嵌套 backdrop-filter 避免动态画布重模糊） */
 :root[data-theme='lumina'] .settings-ui .content .lg-glass-card {
   position: relative;
   border-radius: 14px;
   background: var(--lumina-card-bg);
   border: 1px solid var(--lumina-card-border);
-  backdrop-filter: blur(18px) saturate(1.2);
-  -webkit-backdrop-filter: blur(18px) saturate(1.2);
   box-shadow: var(--lumina-card-shadow);
   transition: background-color 240ms ease, border-color 180ms ease;
 }
@@ -259,8 +254,6 @@
   border-radius: 12px;
   background: var(--lumina-acrylic-bg);
   border: 1px solid var(--lumina-acrylic-border);
-  backdrop-filter: blur(24px) saturate(140%);
-  -webkit-backdrop-filter: blur(24px) saturate(140%);
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.11);
   transition: background 450ms cubic-bezier(0.22, 1, 0.36, 1),
     border-color 450ms cubic-bezier(0.22, 1, 0.36, 1);
@@ -324,8 +317,8 @@
 
 :root[data-theme='lumina'] .island.shape-floating.variant-standard {
   background: transparent;
-  backdrop-filter: var(--lumina-shell-blur);
-  -webkit-backdrop-filter: var(--lumina-shell-blur);
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
   box-shadow: var(--lumina-outer-shadow);
 }
 
@@ -361,15 +354,15 @@
   box-shadow: var(--lumina-btn-glass-shadow), 0 0 0 1px var(--lumina-btn-glass-border);
 }
 
-/* 灵动岛展开态双层同心结构：内嵌烟熏磨砂玻璃片（距外壳与耳翼 8px） */
+/* 灵动岛展开态双层同心结构：内嵌烟熏玻璃片（零实时 backdrop-filter 回读，由单遍着色器直接柔化底层流光） */
 :root[data-theme='lumina'] .island.expanded > .island-body-shell.acrylic-sheet {
   width: auto;
   margin: 0 calc(var(--ear-right, 0px) + 8px) 8px calc(var(--ear-left, 0px) + 8px);
   border-radius: var(--lumina-sheet-radius, 18px);
   background: var(--lumina-acrylic-bg);
   border: 1px solid var(--lumina-acrylic-border);
-  backdrop-filter: blur(24px) saturate(140%);
-  -webkit-backdrop-filter: blur(24px) saturate(140%);
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.11);
   overflow: hidden;
   transition: background 450ms cubic-bezier(0.22, 1, 0.36, 1),

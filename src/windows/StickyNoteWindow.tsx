@@ -9,7 +9,7 @@ import Icon from '@/components/Icon'
 import { LiquidAmbientBackdrop, LiquidSurface } from '@/components/liquid-glass'
 import StickyNotesView, { type StickyNotesViewHandle } from '@/features/sticky/StickyNotesView'
 import { invokeHost, onUiState, readUiState } from '@/lib/desktop/desktop'
-import { initThemeCustomVarsSync } from '@/lib/themeCustomVars'
+import { initThemeCustomVarsSync, syncThemeCustomVarsForTheme } from '@/lib/themeCustomVars'
 import { normalizeThemeMode } from '@/lib/themes'
 import { useWindowCapturePrivacy } from '@/lib/useWindowCapturePrivacy'
 import { useHubStore } from '@/store'
@@ -149,14 +149,18 @@ export function StickyNoteWindow() {
 
     void readUiState().then((ui) => {
       if (!active) return
-      document.documentElement.dataset.theme = normalizeThemeMode(ui?.theme)
+      const nextTheme = normalizeThemeMode(ui?.theme)
+      document.documentElement.dataset.theme = nextTheme
+      syncThemeCustomVarsForTheme(nextTheme)
       syncGlobalFromUiRef.current(ui)
       syncReducedMotion(Boolean(ui.islandReducedMotion))
     })
 
     void onUiState((ui) => {
       if (!active) return
-      document.documentElement.dataset.theme = normalizeThemeMode(ui?.theme)
+      const nextTheme = normalizeThemeMode(ui?.theme)
+      document.documentElement.dataset.theme = nextTheme
+      syncThemeCustomVarsForTheme(nextTheme)
       syncGlobalFromUiRef.current(ui)
       syncReducedMotion(Boolean(ui.islandReducedMotion))
     }).then((unsub) => {

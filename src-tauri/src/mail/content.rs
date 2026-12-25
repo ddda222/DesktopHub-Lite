@@ -11,6 +11,16 @@ pub(super) struct Content {
     pub code: Option<String>,
 }
 
+impl Content {
+    pub(super) fn sender(&self) -> &str {
+        &self.sender
+    }
+
+    pub(super) fn subject(&self) -> &str {
+        &self.subject
+    }
+}
+
 fn short(text: &str, limit: usize) -> String {
     text.split_whitespace().collect::<Vec<_>>().join(" ").chars().take(limit).collect()
 }

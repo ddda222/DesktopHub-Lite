@@ -203,6 +203,39 @@ test('mailFormat: 发件人清洗与验证码/普通邮件分流正确', async (
   ])
   assert.equal(quickCodeMail?.id, '2')
   assert.deepEqual(ordinaryMails.map((m) => m.id), ['1', '3'])
+
+  const { resolveMailAccountAddress, formatMailAccountBadge, resolveMailWebUrl } = await loadTsModule(
+    'src/features/mail/mailFormat.ts'
+  )
+  assert.equal(
+    resolveMailAccountAddress({ address: 'old@example.com', accountAddress: 'acc2@example.com' }),
+    'acc2@example.com'
+  )
+  const badge = formatMailAccountBadge({
+    provider: 'gmail',
+    address: 'acc1@example.com',
+    accountAddress: 'acc1@example.com'
+  })
+  assert.equal(badge.isGmail, true)
+  assert.equal(badge.accountLabel, 'acc1@example.com')
+  assert.equal(
+    resolveMailWebUrl({
+      provider: 'gmail',
+      address: 'acc2@example.com',
+      subject: '账单 #1',
+      sender: 'Sender'
+    }),
+    'https://mail.google.com/mail/u/?authuser=acc2%40example.com#search/in%3Aanywhere%20%E8%B4%A6%E5%8D%95%20%231'
+  )
+  assert.equal(
+    resolveMailWebUrl({
+      provider: 'qq',
+      address: '10001@qq.com',
+      subject: '通知',
+      sender: 'QQ'
+    }),
+    'https://mail.qq.com/'
+  )
 })
 
 test('notificationFormat: 剥离的 Win11 通知格式化与未读逻辑可用', async () => {
@@ -508,11 +541,11 @@ test('connectivityFormat: 信号分级、主音量规整、权限提示与无障
   )
 })
 
-test('modeNavBudget: 9 分类单排导航预算与常量一致', async () => {
+test('modeNavBudget: 10 分类单排导航预算与常量一致', async () => {
   const { MODE_NAV_BUDGET_CONSTANTS, computeModeNavBudget } = await loadTsModule(
     'src/features/island/modeNavBudget.ts'
   )
-  assert.equal(MODE_NAV_BUDGET_CONSTANTS.NAV_SECTION_COUNT, 9)
+  assert.equal(MODE_NAV_BUDGET_CONSTANTS.NAV_SECTION_COUNT, 10)
   const budget = computeModeNavBudget({
     expandedWidth: 528,
     isSplit: false,
@@ -549,6 +582,7 @@ test('notificationFormat & agentFeedFormat: 权限标签、默认切签、来源
   assert.equal(resolveInitialNotificationsTab(0, null), 'system')
   assert.equal(resolveInitialNotificationsTab(2, null), 'agent')
   assert.equal(resolveInitialNotificationsTab(2, 'system'), 'system')
+  assert.equal(resolveInitialNotificationsTab(0, 'messages'), 'messages')
 
   assert.equal(formatAgentSourceBadge('orca'), 'Orca')
   assert.equal(formatAgentSourceBadge('DSH'), 'DSH')
@@ -558,6 +592,8 @@ test('notificationFormat & agentFeedFormat: 权限标签、默认切签、来源
   assert.equal(hasNotificationsBadgeDot({ enableSystemNotifications: true, systemUnread: true, pendingPromptCount: 0, unreadAgentFeedCount: 0 }), true)
   assert.equal(hasNotificationsBadgeDot({ enableSystemNotifications: false, systemUnread: false, pendingPromptCount: 1, unreadAgentFeedCount: 0 }), true)
   assert.equal(hasNotificationsBadgeDot({ enableSystemNotifications: false, systemUnread: false, pendingPromptCount: 0, unreadAgentFeedCount: 1 }), true)
+  assert.equal(hasNotificationsBadgeDot({ enableSystemNotifications: false, systemUnread: false, pendingPromptCount: 0, unreadAgentFeedCount: 0, wechatAttention: true }), true)
+  assert.equal(hasNotificationsBadgeDot({ enableSystemNotifications: false, systemUnread: false, pendingPromptCount: 0, unreadAgentFeedCount: 0, unreadMailCount: 1 }), true)
   assert.equal(formatQuotaBarPercent(25), 75)
   assert.equal(formatQuotaBarPercent(-10), 100)
   assert.equal(formatQuotaBarPercent(120), 0)
@@ -774,4 +810,110 @@ test('themeCustomVars: 120ms 防抖合批落盘、背景图独立分 key 与重�
   } finally {
     globalThis.window = prevWindow
   }
+})
+
+test('expenseAnalytics: 日/周/月聚合、环比、退货防负弧与分类/日期联动筛选', async () => {
+  const {
+    buildExpenseDayGroups,
+    buildExpenseSummary,
+    formatCny,
+    formatDeltaLabel,
+    formatOriginalCurrency,
+    getMonthRange,
+    getWeekRange,
+    resolveDefaultAnchor,
+    stepAnchorDate
+  } = await loadTsModule('src/features/expenses/expenseAnalytics.ts')
+
+  const makeRec = (over) => ({
+    id: 'exp-x',
+    date: '2026-12-23',
+    time: '12:00:00',
+    currency: 'CNY',
+    amountCents: 1000,
+    cnyCents: 1000,
+    cnyEstimated: false,
+    isRefund: false,
+    cardLast4: '0001',
+    txType: '消费',
+    merchant: '示例商户',
+    rawSummary: '消费 示例商户',
+    category: '餐饮美食',
+    categoryLocked: false,
+    categorySource: 'ai',
+    source: 'cmb-mail',
+    sourceFolder: 'INBOX',
+    sourceUid: 1,
+    createdAtMs: 1,
+    ...over
+  })
+
+  const records = [
+    makeRec({ id: 'exp-1', date: '2026-11-15', cnyCents: 10000, amountCents: 10000, category: '餐饮美食' }),
+    makeRec({ id: 'exp-2', date: '2026-12-16', cnyCents: 5000, amountCents: 5000, category: '交通出行' }),
+    makeRec({ id: 'exp-3', date: '2026-12-22', time: '10:00:00', cnyCents: 2000, amountCents: 2000, category: '餐饮美食' }),
+    makeRec({ id: 'exp-4', date: '2026-12-23', time: '11:30:00', cnyCents: 3000, amountCents: 3000, category: '餐饮美食' }),
+    makeRec({
+      id: 'exp-5',
+      date: '2026-12-23',
+      time: '15:00:00',
+      currency: 'USD',
+      amountCents: 1000,
+      cnyCents: 7250,
+      cnyEstimated: true,
+      category: '数码软件'
+    }),
+    makeRec({
+      id: 'exp-6',
+      date: '2026-12-23',
+      time: '18:00:00',
+      cnyCents: -2250,
+      amountCents: -2250,
+      isRefund: true,
+      txType: '退货',
+      category: '医疗健康'
+    })
+  ]
+
+  assert.equal(resolveDefaultAnchor(records, '2026-12-24'), '2026-12-23')
+  assert.deepEqual(getWeekRange('2026-12-23'), { start: '2026-12-21', end: '2026-12-27', days: 7 })
+  assert.deepEqual(getMonthRange('2026-12-23'), { start: '2026-12-01', end: '2026-12-31', days: 31 })
+  assert.equal(stepAnchorDate('month', '2026-01-31', 1), '2026-02-28')
+
+  // 月视图：12 月净消费 = 5000 + 2000 + 3000 + 7250 - 2250 = 15000 分，上月 10000 分，环比 +50%
+  const monthSum = buildExpenseSummary(records, 'month', '2026-12-23', '2026-12-24')
+  assert.equal(monthSum.netTotalCents, 15000)
+  assert.equal(monthSum.grossSpendCents, 17250)
+  assert.equal(monthSum.refundTotalCents, -2250)
+  assert.equal(monthSum.txCount, 5)
+  assert.equal(monthSum.deltaPercent, 50)
+  assert.equal(monthSum.bars.length, 31)
+  // 纯退货类目「医疗健康」净额 <= 0，不得出现在正额环形图弧段里
+  assert.ok(!monthSum.donut.slices.some((s) => s.category === '医疗健康'))
+  assert.equal(monthSum.donut.totalPositiveCents, 17250)
+
+  // 周视图：本周净额 10000，上周 5000，环比 +100%
+  const weekSum = buildExpenseSummary(records, 'week', '2026-12-23', '2026-12-24')
+  assert.equal(weekSum.netTotalCents, 10000)
+  assert.equal(weekSum.deltaPercent, 100)
+  assert.equal(weekSum.bars.length, 7)
+
+  // 日视图：近 7 日柱图高亮当前日
+  const daySum = buildExpenseSummary(records, 'day', '2026-12-23', '2026-12-24')
+  assert.equal(daySum.netTotalCents, 8000)
+  assert.equal(daySum.deltaPercent, null)
+  assert.equal(daySum.bars.length, 7)
+  assert.equal(daySum.bars[6].isActive, true)
+
+  // 分类 + 日期联动筛选
+  const groups = buildExpenseDayGroups(records, 'month', '2026-12-23', '餐饮美食', '2026-12-23')
+  assert.equal(groups.length, 1)
+  assert.equal(groups[0].items.length, 1)
+  assert.equal(groups[0].items[0].id, 'exp-4')
+
+  assert.equal(formatCny(123456), '¥1,234.56')
+  assert.equal(formatCny(-2250), '-¥22.50')
+  assert.equal(formatOriginalCurrency(1999, 'USD'), '$19.99')
+  assert.equal(formatDeltaLabel(50), '↑50.0%')
+  assert.equal(formatDeltaLabel(-12.3), '↓12.3%')
 })

@@ -23,7 +23,12 @@ import {
   registerOpenRoutingTrafficHandler,
   requestRoutingSubTab
 } from '@/features/routing/activeDownloadsStore'
-import type { FlClashActiveDownloadsSnapshot } from '@/features/routing/types'
+import type {
+  FlClashActiveDownloadsSnapshot,
+  RoutingHealthSnapshot
+} from '@/features/routing/types'
+import { evaluateCapsuleRoutingAlert } from '@/features/routing/routingHealth'
+import { applyRoutingHealthSnapshot } from '@/features/routing/routingHealthStore'
 import { useHubStore } from '@/store'
 import {
   cycleNextSiteTarget,
@@ -130,6 +135,8 @@ export function useIslandLivingMotion(options: UseIslandLivingMotionOptions) {
   const lastFrameTsRef = useRef(0)
   const prevOrcaBusyRef = useRef(false)
   const lastKnownOrcaCountRef = useRef(0)
+  const prevRoutingHealthRef = useRef<RoutingHealthSnapshot | null>(null)
+  const routingAlertCooldownRef = useRef<Map<string, number>>(new Map())
   const disposedRef = useRef(false)
 
   const orcaStopwatchText = formatStopwatch(orcaElapsedSeconds)
@@ -702,7 +709,7 @@ export function useIslandLivingMotion(options: UseIslandLivingMotionOptions) {
       return
     }
     const poll = async () => {
-      if (disposedRef.current) return
+      if (disposedRef.current || document.hidden) return
       try {
         const next = await invokeHost<ActiveSiteExitContext | null>('flclash_get_active_site_context')
         if (!disposedRef.current) optsRef.current.setActiveSiteExit(next ?? null)
@@ -713,7 +720,7 @@ export function useIslandLivingMotion(options: UseIslandLivingMotionOptions) {
     void poll()
     sitePollTimerRef.current = setInterval(() => {
       void poll()
-    }, 4500)
+    }, 6000)
     return () => {
       clearInterval(sitePollTimerRef.current)
       sitePollTimerRef.current = undefined
@@ -784,6 +791,42 @@ export function useIslandLivingMotion(options: UseIslandLivingMotionOptions) {
       applyActiveDownloadsSnapshot(payload)
     })
 
+    // 接收后台分流健康与请求报错事件：同步顶栏告警红点，并在首次严重异常跃迁时锁宽微回执提醒一次
+    const handleHealthSnapshot = (payload: RoutingHealthSnapshot | null | undefined) => {
+      if (disposedRef.current || !payload) return
+      const prev = prevRoutingHealthRef.current
+      prevRoutingHealthRef.current = payload
+      applyRoutingHealthSnapshot(payload)
+      const alert = evaluateCapsuleRoutingAlert(
+        prev,
+        payload,
+        routingAlertCooldownRef.current,
+        Date.now()
+      )
+      if (alert && livingEnabledRef.current && !optsRef.current.expanded && !optsRef.current.tucked) {
+        showLivingReceipt(
+          {
+            kind: 'route-alert',
+            key: `route-alert-${alert.signature}-${Date.now()}`,
+            title: alert.title,
+            subtitle: alert.subtitle,
+            severity: alert.severity,
+            lockedWidth: resolveCopyLockedWidth()
+          },
+          2400
+        )
+      }
+    }
+
+    listen<RoutingHealthSnapshot>('flclash-routing-health', handleHealthSnapshot)
+
+    const initHealthTimer = setTimeout(() => {
+      if (disposedRef.current) return
+      void invokeHost<RoutingHealthSnapshot>('flclash_get_health', { forceRefresh: false })
+        .then((snap) => handleHealthSnapshot(snap))
+        .catch(() => {})
+    }, 3000)
+
     registerOpenRoutingTrafficHandler(() => {
       requestRoutingSubTab('traffic')
       optsRef.current.onOpenRoutingPanel()
@@ -792,6 +835,7 @@ export function useIslandLivingMotion(options: UseIslandLivingMotionOptions) {
     return () => {
       disposedRef.current = true
       registerOpenRoutingTrafficHandler(null)
+      clearTimeout(initHealthTimer)
       clearReceiptTimer()
       clearTimeout(volInvokeTimerRef.current)
       clearTimeout(hoverLeaveQuickCardTimerRef.current)

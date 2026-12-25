@@ -403,6 +403,7 @@ pub async fn open_pin_image(
     }
     let window = WebviewWindowBuilder::new(&app, &label, WebviewUrl::App("index.html".into()))
         .title("贴图 · DesktopHub Lite")
+        .additional_browser_args(crate::windows::WEBVIEW2_BROWSER_ARGS)
         .decorations(false)
         .transparent(true)
         .always_on_top(true)
@@ -416,6 +417,7 @@ pub async fn open_pin_image(
             forget(&app, &label);
             format!("无法创建贴图浮窗：{error}")
         })?;
+    crate::windows::apply_low_memory_target(&window);
 
     // 显示前先同步会议/录屏隐身状态，杜绝共享屏幕时首帧泄露。
     if let Err(error) = crate::capture_privacy::sync_new_window(&app, &window) {

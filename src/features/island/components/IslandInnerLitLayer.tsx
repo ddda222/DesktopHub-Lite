@@ -81,6 +81,11 @@ uniform vec3 uBaseTop;
 uniform vec3 uBaseBot;
 uniform float uBaseAlpha;
 
+uniform vec4 uSheetRect;
+uniform float uSheetRadius;
+uniform vec2 uComet1;
+uniform vec2 uComet2;
+
 uniform int uKeepCount;
 uniform vec4 uKeepBoxes[8];
 
@@ -181,8 +186,8 @@ bool isInsideNotch(vec2 p, float w) {
 float distEarCubicLeft(vec2 p, float earW, float earH, float yTop, float t) {
   vec2 prev = vec2(0.0, yTop);
   float d = 1e6;
-  for (int i = 1; i <= 12; i++) {
-    float u = float(i) / 12.0;
+  for (int i = 1; i <= 6; i++) {
+    float u = float(i) / 6.0;
     vec2 pt = evalEarCubicUnit(u, t);
     vec2 curr = vec2(earW * pt.x, yTop + earH * pt.y);
     d = min(d, sdSegment(p, prev, curr));
@@ -194,8 +199,8 @@ float distEarCubicLeft(vec2 p, float earW, float earH, float yTop, float t) {
 float distBottomArcLeft(vec2 p, float cx, float cy, float rx, float ry) {
   vec2 prev = vec2(cx - rx, cy);
   float d = 1e6;
-  for (int i = 1; i <= 8; i++) {
-    float ang = (float(i) / 8.0) * HALF_PI;
+  for (int i = 1; i <= 5; i++) {
+    float ang = (float(i) / 5.0) * HALF_PI;
     vec2 curr = vec2(cx - rx * cos(ang), cy + ry * sin(ang));
     d = min(d, sdSegment(p, prev, curr));
     prev = curr;
@@ -225,12 +230,15 @@ float distNotchClosed(vec2 p, float w) {
   } else {
     d = min(d, sdSegment(p, vec2(0.0, 0.0), vec2(0.0, yTop)));
     if (earL > 0.001 && earHL > 0.001) {
-      d = min(d, distEarCubicLeft(p, earL, earHL, yTop, t));
+      // 仅在左耳翼包围盒附近求解三次贝塞尔，主体区域跳过 6 段折线遍历
+      if (p.x < earL + max(24.0, earL) && p.y < yTop + earHL + 24.0) {
+        d = min(d, distEarCubicLeft(p, earL, earHL, yTop, t));
+      }
     } else {
       d = min(d, sdSegment(p, vec2(0.0, yTop), vec2(earL, yTop + earHL)));
     }
     d = min(d, sdSegment(p, vec2(earL, yTop + earHL), vec2(earL, yBot - botHL)));
-    if (botL > 0.001 && botHL > 0.001) {
+    if (botL > 0.001 && botHL > 0.001 && p.x < earL + botL + 24.0 && p.y > yBot - botHL - 24.0) {
       d = min(d, distBottomArcLeft(p, earL + botL, yBot - botHL, botL, botHL));
     }
   }
@@ -241,12 +249,14 @@ float distNotchClosed(vec2 p, float w) {
     d = min(d, sdSegment(p, vec2(w, 0.0), vec2(w, yBot)));
   } else {
     vec2 mp = vec2(w - p.x, p.y);
-    if (botR > 0.001 && botHR > 0.001) {
+    if (botR > 0.001 && botHR > 0.001 && mp.x < earR + botR + 24.0 && mp.y > yBot - botHR - 24.0) {
       d = min(d, distBottomArcLeft(mp, earR + botR, yBot - botHR, botR, botHR));
     }
     d = min(d, sdSegment(mp, vec2(earR, yTop + earHR), vec2(earR, yBot - botHR)));
     if (earR > 0.001 && earHR > 0.001) {
-      d = min(d, distEarCubicLeft(mp, earR, earHR, yTop, t));
+      if (mp.x < earR + max(24.0, earR) && mp.y < yTop + earHR + 24.0) {
+        d = min(d, distEarCubicLeft(mp, earR, earHR, yTop, t));
+      }
     } else {
       d = min(d, sdSegment(mp, vec2(0.0, yTop), vec2(earR, yTop + earHR)));
     }
@@ -360,12 +370,14 @@ float smoothNotchDepth(vec2 p, vec4 rect) {
   float eL;
   if (uAnchor == 1) {
     eL = max(p.x - rect.x, 0.0);
-  } else {
+  } else if (p.x < earL + 36.0 && p.y < yTop + earHL + 36.0) {
     float earDistL = (earL > 0.001 && earHL > 0.001)
       ? distEarCubicLeft(p, earL, earHL, yTop, t)
       : sdSegment(p, vec2(0.0, yTop), vec2(earL, yTop + earHL));
     float wallDistL = sdSegment(p, vec2(earL, yTop + earHL), vec2(earL, yBot));
     eL = min(earDistL, wallDistL);
+  } else {
+    eL = max(p.x - earL, 0.0);
   }
 
   float eR;
@@ -373,11 +385,15 @@ float smoothNotchDepth(vec2 p, vec4 rect) {
     eR = max(rect.x + w - p.x, 0.0);
   } else {
     vec2 mp = vec2(w - p.x, p.y);
-    float earDistR = (earR > 0.001 && earHR > 0.001)
-      ? distEarCubicLeft(mp, earR, earHR, yTop, t)
-      : sdSegment(mp, vec2(0.0, yTop), vec2(earR, yTop + earHR));
-    float wallDistR = sdSegment(mp, vec2(earR, yTop + earHR), vec2(earR, yBot));
-    eR = min(earDistR, wallDistR);
+    if (mp.x < earR + 36.0 && mp.y < yTop + earHR + 36.0) {
+      float earDistR = (earR > 0.001 && earHR > 0.001)
+        ? distEarCubicLeft(mp, earR, earHR, yTop, t)
+        : sdSegment(mp, vec2(0.0, yTop), vec2(earR, yTop + earHR));
+      float wallDistR = sdSegment(mp, vec2(earR, yTop + earHR), vec2(earR, yBot));
+      eR = min(earDistR, wallDistR);
+    } else {
+      eR = max(mp.x - earR, 0.0);
+    }
   }
 
   float bodyW = max(w - earL - earR, 1.0);
@@ -415,6 +431,7 @@ float bayer8(ivec2 c) {
 }
 
 float computeKeepMask(vec2 p) {
+  if (uKeepCount <= 0) return 1.0;
   float m = 1.0;
   float edgeIn = mix(-4.0, -8.0, uExpanded);
   float edgeOut = mix(18.0, 64.0, uExpanded);
@@ -437,21 +454,20 @@ float evalDepthAt(vec2 p, vec4 rect) {
   return smoothDepth(p, rect);
 }
 
-void evalLightLayers(
+void evalLightLayersWithDepth(
   vec2 p,
-  vec4 rect,
+  float depth,
+  vec2 c1,
+  vec2 c2,
   float hueW,
   vec3 hueA,
   vec3 hueB,
-  out float depth,
   out float stain,
   out float hue,
   out vec3 hueCol,
   out float bright,
   out float comets
 ) {
-  depth = evalDepthAt(p, rect);
-
   float frontStain = 22.0 * sin(0.009 * p.x + turn(3.0)) * cos(0.007 * p.y - turn(2.0) + 0.6);
   stain = exp(-max(depth - 10.0 - frontStain, 0.0) / (1.6 * hueW)) * (0.8 + 0.2 * breath(4.0, 0.0));
 
@@ -469,9 +485,6 @@ void evalLightLayers(
   float field = 0.75 * f1 * f1 + 0.5 * f2 * f2;
   bright = exp(-max(depth - 2.0 - frontBright, 0.0) / (0.4 * hueW)) * field * (0.7 + 0.3 * breath(10.0, 2.0));
 
-  float ct = uLoop * 6.0;
-  vec2 c1 = uIsNotch > 0.5 ? notchPerimeterPoint(ct, rect.z) : perimeterPoint(ct, rect);
-  vec2 c2 = uIsNotch > 0.5 ? notchPerimeterPoint(ct + 0.5, rect.z) : perimeterPoint(ct + 0.5, rect);
   float r1 = length(p - c1);
   float r2 = length(p - c2);
   float g1 = exp(-(r1 * r1) / (120.0 * 120.0));
@@ -483,8 +496,7 @@ void main() {
   vec2 p = vec2(gl_FragCoord.x, (uResolution.y * uDpr) - gl_FragCoord.y) / uDpr;
 
   if (uCard.z <= 1.0 || uCard.w <= 1.0) {
-    fragColor = vec4(0.0);
-    return;
+    discard;
   }
 
   vec2 halfSize = uCard.zw * 0.5;
@@ -501,8 +513,7 @@ void main() {
   float cardMask = 1.0 - smoothstep(-aa, aa, sd);
 
   if (cardMask <= 0.001) {
-    fragColor = vec4(0.0);
-    return;
+    discard;
   }
 
   vec3 stainCol  = mix(uStainA,  uStainB,  uPaletteMix);
@@ -514,15 +525,30 @@ void main() {
   // 由当前表面材质预设动态驱动基底渐变与透明度
   vec3 surfaceBase = mix(uBaseTop, uBaseBot, tY);
 
+  // 单遍感知展开态 .acrylic-sheet 玻璃片区域：零 GPU 回读实现烟熏磨砂柔化
+  float sheetMask = 0.0;
+  float sheetTopHighlight = 0.0;
+  if (uExpanded > 0.5 && uSheetRect.z > 1.0 && uSheetRect.w > 1.0) {
+    vec2 sHalf = uSheetRect.zw * 0.5;
+    vec2 sCenter = uSheetRect.xy + sHalf;
+    float sR = min(uSheetRadius, min(sHalf.x, sHalf.y));
+    vec2 sQ = abs(p - sCenter) - sHalf + vec2(sR);
+    float sSd = length(max(sQ, 0.0)) + min(max(sQ.x, sQ.y), 0.0) - sR;
+    sheetMask = 1.0 - smoothstep(-aa, aa, sSd);
+    float sheetInTop = max(p.y - uSheetRect.y, 0.0);
+    sheetTopHighlight = sheetMask * exp(-sheetInTop / 18.0);
+  }
+
   float effectiveGuard = mix(max(uTextGuard, 0.68), uTextGuard, uExpanded);
   float keepMask = computeKeepMask(p);
   float guardFull  = mix(1.0 - effectiveGuard, 1.0, keepMask);
   float guardPixel = mix(1.0 - 0.6 * effectiveGuard, 1.0, keepMask);
   float guardStain = mix(1.0 - 0.4 * effectiveGuard, 1.0, keepMask);
 
-  float depth, stain, hue, bright, comets;
+  float depth = evalDepthAt(p, uCard);
+  float stain, hue, bright, comets;
   vec3 hueCol;
-  evalLightLayers(p, uCard, uHueW, hueACol, hueBCol, depth, stain, hue, hueCol, bright, comets);
+  evalLightLayersWithDepth(p, depth, uComet1, uComet2, uHueW, hueACol, hueBCol, stain, hue, hueCol, bright, comets);
 
   float low = 0.8 + 0.4 * smoothstep(-0.4, 1.0, (p.y - center.y) / max(halfSize.y, 1.0));
   vec3 cometCol = mix(hueCol, vec3(1.0), 0.30);
@@ -530,6 +556,14 @@ void main() {
   float stateLightGain = mix(0.76, 1.0, uExpanded);
   vec3 rawLight = (hueCol * hue * 0.55 + brightCol * bright * 0.55 + cometCol * comets * 0.50)
                 * low * guardFull * uHover * uIntensity * stateLightGain;
+
+  // 玻璃片内将流光柔和漫射并衰减，模拟烟熏磨砂玻璃片透光感
+  if (sheetMask > 0.001) {
+    float lum = dot(rawLight, vec3(0.299, 0.587, 0.114));
+    vec3 diffused = mix(rawLight, vec3(lum), 0.32) * 0.40;
+    rawLight = mix(rawLight, diffused, sheetMask);
+    stain *= mix(1.0, 0.52, sheetMask);
+  }
 
   float inward = max(-sd, 0.0);
   float sheenWave = 0.5 + 0.5 * sin(0.02 * p.x + 0.013 * p.y - turn(12.0));
@@ -540,62 +574,66 @@ void main() {
   float facing = exp(-pow(ptrDist / (0.9 * maxHalf), 2.0));
   float edgeScale = mix(0.46, 1.0, uExpanded);
   float whiteEdge = (sheen * (0.35 + 0.5 * facing) + rim * (0.25 + 0.6 * facing + 0.5 * comets))
-                  * uHover * guardFull * uIntensity * edgeScale;
+                  * uHover * guardFull * uIntensity * edgeScale * mix(1.0, 0.38, sheetMask);
 
   float idleRim = (0.12 + 0.30 * exp(-(ptrDist * ptrDist) / (240.0 * 240.0))) * rim;
 
-  vec3 darkCol = mix(surfaceBase, stainCol, clamp(0.85 * stain * uHover * uIntensity * guardStain, 0.0, 1.0));
-  darkCol += 1.0 - exp(-rawLight * 1.15);
-  darkCol += vec3(whiteEdge);
-  darkCol += vec3(idleRim);
+  bool needDark = uTheme < 0.999;
+  bool needLight = uTheme > 0.001;
+  vec3 darkCol = vec3(0.0);
+  vec3 lightCol = vec3(0.0);
 
-  vec3 midHue = mix(hueACol, hueBCol, 0.5);
-  vec3 lightCol = mix(surfaceBase, midHue, clamp(0.22 * stain * uHover * uIntensity * guardStain, 0.0, 1.0));
-  float peak = max(max(rawLight.r, rawLight.g), rawLight.b);
-  if (peak > 1e-4) {
-    vec3 tint = rawLight / peak;
-    float tintAmt = (1.0 - exp(-peak * 1.8)) * 0.86;
-    lightCol = mix(lightCol, tint, clamp(tintAmt, 0.0, 1.0));
+  if (needDark) {
+    darkCol = mix(surfaceBase, stainCol, clamp(0.85 * stain * uHover * uIntensity * guardStain, 0.0, 1.0));
+    darkCol += 1.0 - exp(-rawLight * 1.15);
+    darkCol += vec3(whiteEdge + idleRim + sheetTopHighlight * 0.045);
   }
-  lightCol += vec3(whiteEdge * 0.45);
-  lightCol = mix(lightCol, vec3(0.82, 0.82, 0.87), rim * 0.35 * (1.0 - uHover * 0.5));
 
-  if (uHover > 0.001 && uIntensity > 0.001) {
-    if (uTheme < 0.999) {
+  if (needLight) {
+    vec3 midHue = mix(hueACol, hueBCol, 0.5);
+    lightCol = mix(surfaceBase, midHue, clamp(0.22 * stain * uHover * uIntensity * guardStain, 0.0, 1.0));
+    float peak = max(max(rawLight.r, rawLight.g), rawLight.b);
+    if (peak > 1e-4) {
+      vec3 tint = rawLight / peak;
+      float tintAmt = (1.0 - exp(-peak * 1.8)) * 0.86;
+      lightCol = mix(lightCol, tint, clamp(tintAmt, 0.0, 1.0));
+    }
+    lightCol += vec3(whiteEdge * 0.45 + sheetTopHighlight * 0.035);
+    lightCol = mix(lightCol, vec3(0.82, 0.82, 0.87), rim * 0.35 * (1.0 - uHover * 0.5));
+  }
+
+  // 直接复用已求值的光场结果生成 8x8 Bayer 点阵（立砍约 50% ALU）；玻璃片内部完全跳过锐利点阵
+  float bayerFade = 1.0 - sheetMask;
+  if (bayerFade > 0.04 && uHover > 0.001 && uIntensity > 0.001 && depth < 1.55 * uHueW + 28.0) {
+    if (needDark) {
       float cellSz = 3.8;
       vec2 cellIdx = floor(p / cellSz);
       vec2 cellCenter = (cellIdx + 0.5) * cellSz;
-      float dP, stP, hP, bP, cP;
-      vec3 hcP;
-      evalLightLayers(cellCenter, uCard, uHueW, hueACol, hueBCol, dP, stP, hP, hcP, bP, cP);
-      float lvl = clamp((0.55 * hP + 0.9 * bP + 0.8 * cP - 0.12) * uHover * uIntensity, 0.0, 1.0);
+      float lvl = clamp((0.55 * hue + 0.9 * bright + 0.8 * comets - 0.12) * uHover * uIntensity, 0.0, 1.0);
       if (lvl > bayer8(ivec2(cellIdx)) + 0.02) {
         vec2 local = abs(p - cellCenter);
         float halfSq = cellSz * 0.35;
         float sq = 1.0 - smoothstep(halfSq - aa, halfSq + aa, max(local.x, local.y));
-        vec3 pxCol = mix(hcP, vec3(1.0), 0.45);
-        darkCol += pxCol * sq * 0.16 * guardPixel;
+        vec3 pxCol = mix(hueCol, vec3(1.0), 0.45);
+        darkCol += pxCol * sq * 0.16 * guardPixel * bayerFade;
       }
     }
-    if (uTheme > 0.001) {
+    if (needLight) {
       float cellSzL = 3.5;
       vec2 cellIdxL = floor(p / cellSzL);
       vec2 cellCenterL = (cellIdxL + 0.5) * cellSzL;
-      float dPL, stPL, hPL, bPL, cPL;
-      vec3 hcPL;
-      evalLightLayers(cellCenterL, uCard, uHueW, hueACol, hueBCol, dPL, stPL, hPL, hcPL, bPL, cPL);
-      float lvlL = clamp((0.35 * hPL + 1.1 * bPL + 0.8 * cPL - 0.34) * uHover * uIntensity, 0.0, 1.0);
+      float lvlL = clamp((0.35 * hue + 1.1 * bright + 0.8 * comets - 0.34) * uHover * uIntensity, 0.0, 1.0);
       if (lvlL > bayer8(ivec2(cellIdxL)) + 0.02) {
         vec2 localL = abs(p - cellCenterL);
         float halfSqL = cellSzL * 0.35;
         float sqL = 1.0 - smoothstep(halfSqL - aa, halfSqL + aa, max(localL.x, localL.y));
-        lightCol = mix(lightCol, hcPL * 0.85, clamp(sqL * 0.16 * guardPixel, 0.0, 1.0));
+        lightCol = mix(lightCol, hueCol * 0.85, clamp(sqL * 0.16 * guardPixel * bayerFade, 0.0, 1.0));
       }
     }
   }
 
   // 半透磨砂材质预乘 Alpha：发光与边缘高光自然抬升局部不透明度
-  vec3 cardCol = clamp(mix(darkCol, lightCol, uTheme), 0.0, 1.0);
+  vec3 cardCol = clamp(needLight && needDark ? mix(darkCol, lightCol, uTheme) : (needLight ? lightCol : darkCol), 0.0, 1.0);
   float glowEnergy = clamp(max(max(rawLight.r, rawLight.g), rawLight.b) * 0.75 + whiteEdge * 0.9 + idleRim, 0.0, 1.0);
   float cardA = clamp(uBaseAlpha + glowEnergy * (1.0 - uBaseAlpha), 0.0, 1.0);
   fragColor = vec4(cardCol * cardA * cardMask, cardA * cardMask);
@@ -609,6 +647,100 @@ function anchorToInt(anchor: NotchAnchor): number {
   if (anchor === 'left') return 1
   if (anchor === 'right') return 2
   return 0
+}
+
+function evalEarCubicUnitTs(u: number, t: number): [number, number] {
+  const inv = 1 - u
+  const b1 = 3 * inv * inv * u
+  const b2 = 3 * inv * u * u
+  const b3 = u * u * u
+  return [b1 * t + b2 + b3, b2 * (1 - t) + b3]
+}
+
+function fract(x: number): number {
+  return x - Math.floor(x)
+}
+
+function perimeterPointTs(phase: number, w: number, h: number): [number, number] {
+  const perim = 2 * (w + h)
+  let s = fract(phase) * perim
+  if (s < w) return [s, 0]
+  s -= w
+  if (s < h) return [w, s]
+  s -= h
+  if (s < w) return [w - s, h]
+  s -= w
+  return [0, h - s]
+}
+
+function notchPerimeterPointTs(
+  phase: number,
+  w: number,
+  anchorInt: number,
+  earL: number,
+  earR: number,
+  earHL: number,
+  earHR: number,
+  botL: number,
+  botR: number,
+  botHL: number,
+  botHR: number,
+  yTop: number,
+  yBot: number,
+  t: number,
+): [number, number] {
+  const halfPi = Math.PI * 0.5
+  const lenTop = Math.max(0, w)
+  const lenRightEar = anchorInt === 2 ? 0 : (earR + earHR) * 0.85
+  const lenRightWall = anchorInt === 2 ? Math.max(0, yBot) : Math.max(0, yBot - botHR - (yTop + earHR))
+  const lenBotR = anchorInt === 2 ? 0 : (botR + botHR) * 0.78
+  const lenBot = Math.max(0, w - earR - botR - (earL + botL))
+  const lenBotL = anchorInt === 1 ? 0 : (botL + botHL) * 0.78
+  const lenLeftWall = anchorInt === 1 ? Math.max(0, yBot) : Math.max(0, yBot - botHL - (yTop + earHL))
+  const lenLeftEar = anchorInt === 1 ? 0 : (earL + earHL) * 0.85
+
+  const total = Math.max(
+    1,
+    lenTop + lenRightEar + lenRightWall + lenBotR + lenBot + lenBotL + lenLeftWall + lenLeftEar,
+  )
+  let s = fract(phase) * total
+  if (s < lenTop && lenTop > 0.001) return [w * (s / lenTop), 0]
+  s -= lenTop
+  if (s < lenRightEar && lenRightEar > 0.001) {
+    const [ex, ey] = evalEarCubicUnitTs(s / lenRightEar, t)
+    return [w - earR * ex, yTop + earHR * ey]
+  }
+  s -= lenRightEar
+  if (s < lenRightWall && lenRightWall > 0.001) {
+    if (anchorInt === 2) return [w, yBot * (s / lenRightWall)]
+    return [w - earR, yTop + earHR + (yBot - botHR - (yTop + earHR)) * (s / lenRightWall)]
+  }
+  s -= lenRightWall
+  if (s < lenBotR && lenBotR > 0.001) {
+    const ang = (s / lenBotR) * halfPi
+    return [w - earR - botR + botR * Math.cos(ang), yBot - botHR + botHR * Math.sin(ang)]
+  }
+  s -= lenBotR
+  if (s < lenBot && lenBot > 0.001) {
+    return [w - earR - botR + (earL + botL - (w - earR - botR)) * (s / lenBot), yBot]
+  }
+  s -= lenBot
+  if (s < lenBotL && lenBotL > 0.001) {
+    const ang = (1 - s / lenBotL) * halfPi
+    return [earL + botL - botL * Math.cos(ang), yBot - botHL + botHL * Math.sin(ang)]
+  }
+  s -= lenBotL
+  if (s < lenLeftWall && lenLeftWall > 0.001) {
+    if (anchorInt === 1) return [0, yBot * (1 - s / lenLeftWall)]
+    return [earL, yBot - botHL + (yTop + earHL - (yBot - botHL)) * (s / lenLeftWall)]
+  }
+  s -= lenLeftWall
+  if (lenLeftEar > 0.001) {
+    const v = Math.max(0, Math.min(1, 1 - s / lenLeftEar))
+    const [ex, ey] = evalEarCubicUnitTs(v, t)
+    return [earL * ex, yTop + earHL * ey]
+  }
+  return [0, 0]
 }
 
 const IslandInnerLitLayer = forwardRef<IslandInnerLitLayerHandle, IslandInnerLitLayerProps>(
@@ -662,6 +794,7 @@ const IslandInnerLitLayer = forwardRef<IslandInnerLitLayerHandle, IslandInnerLit
     }
 
     const wakeRef = useRef<() => void>(() => {})
+    const markDirtyRef = useRef<() => void>(() => {})
     const syncRef = useRef<(w: number, h: number) => void>(() => {})
     const overrideSizeRef = useRef<{ width: number; height: number } | null>(null)
 
@@ -681,6 +814,7 @@ const IslandInnerLitLayer = forwardRef<IslandInnerLitLayerHandle, IslandInnerLit
       if (!moving) {
         overrideSizeRef.current = null
       }
+      markDirtyRef.current()
       wakeRef.current()
     }, [
       windowVisible,
@@ -709,7 +843,8 @@ const IslandInnerLitLayer = forwardRef<IslandInnerLitLayerHandle, IslandInnerLit
         antialias: false,
         depth: false,
         stencil: false,
-        powerPreference: 'high-performance',
+        preserveDrawingBuffer: false,
+        powerPreference: 'low-power',
       })
       if (!gl) return
 
@@ -785,31 +920,73 @@ const IslandInnerLitLayer = forwardRef<IslandInnerLitLayerHandle, IslandInnerLit
         uBaseTop: loc('uBaseTop'),
         uBaseBot: loc('uBaseBot'),
         uBaseAlpha: loc('uBaseAlpha'),
+        uSheetRect: loc('uSheetRect'),
+        uSheetRadius: loc('uSheetRadius'),
+        uComet1: loc('uComet1'),
+        uComet2: loc('uComet2'),
         uKeepCount: loc('uKeepCount'),
         uKeepBoxes: loc('uKeepBoxes'),
+      }
+
+      const toPaletteRgb = (idx: number) => {
+        const p = INNER_LIT_PALETTES[idx]
+        return {
+          stain: hexToRgbTuple(p.stain),
+          hueA: hexToRgbTuple(p.hueA),
+          hueB: hexToRgbTuple(p.hueB),
+          bright: hexToRgbTuple(p.bright),
+        }
       }
 
       let config: InnerLitConfig = loadInnerLitConfig()
       let paletteIndex = findInnerLitPaletteIndex(config.paletteId)
       let prevPaletteIndex = paletteIndex
+      let palRgbA = toPaletteRgb(prevPaletteIndex)
+      let palRgbB = toPaletteRgb(paletteIndex)
       let paletteBlend = 1.0
       let currSurface = findInnerLitSurface(config.surfaceId)
       let prevSurface = currSurface
+      let surfTopA = hexToRgbTuple(prevSurface.baseTop)
+      let surfTopB = hexToRgbTuple(currSurface.baseTop)
+      let surfBotA = hexToRgbTuple(prevSurface.baseBot)
+      let surfBotB = hexToRgbTuple(currSurface.baseBot)
       let surfaceBlend = 1.0
       let themeMix = config.tone === 'light' ? 1.0 : 0.0
       let themeTarget = themeMix
 
       let stageW = Math.max(1, propsRef.current.width)
       let stageH = Math.max(1, propsRef.current.height)
-      let dpr = Math.min(window.devicePixelRatio || 1, 2)
+      let dpr = Math.min(window.devicePixelRatio || 1, 1.25)
       let loopClock = 0.12
       let hover = config.triggerMode === 'always' ? 1.0 : 0.0
       let isHovered = false
       let pointerX = stageW - 18
       let pointerY = 16
+      let pointerActiveUntil = 0
       let rafId: number | null = null
+      let timerId: number | null = null
+      let scheduledDueAt = 0
       let lastTime = 0
+      let geometryDirty = true
+      let cachedKeepCount = 0
+      let lastMeasuredExpanded = propsRef.current.expanded
+      let sheetRectX = 0
+      let sheetRectY = 0
+      let sheetRectW = 0
+      let sheetRectH = 0
+      let sheetRadius = 18
+      let panelOriginLeft = 0
+      let panelOriginTop = 0
+      let lastHoverMx = -999
+      let lastHoverMy = -999
       const flatKeep = new Float32Array(32)
+
+      const refreshPanelOrigin = () => {
+        const rect = panel.getBoundingClientRect()
+        panelOriginLeft = rect.left
+        panelOriginTop = rect.top
+        return rect
+      }
 
       const syncCanvasSize = (forcedW?: number, forcedH?: number) => {
         if (forcedW && forcedH && forcedW > 0 && forcedH > 0) {
@@ -818,12 +995,12 @@ const IslandInnerLitLayer = forwardRef<IslandInnerLitLayerHandle, IslandInnerLit
         } else if (overrideSizeRef.current) {
           stageW = Math.max(1, overrideSizeRef.current.width)
           stageH = Math.max(1, overrideSizeRef.current.height)
-        } else {
-          const rect = panel.getBoundingClientRect()
+        } else if (geometryDirty || propsRef.current.moving) {
+          const rect = refreshPanelOrigin()
           stageW = Math.max(1, rect.width || propsRef.current.width)
           stageH = Math.max(1, rect.height || propsRef.current.height)
         }
-        dpr = Math.min(window.devicePixelRatio || 1, 2)
+        dpr = Math.min(window.devicePixelRatio || 1, 1.25)
         const tw = Math.round(stageW * dpr)
         const th = Math.round(stageH * dpr)
         if (canvas.width !== tw || canvas.height !== th) {
@@ -842,12 +1019,22 @@ const IslandInnerLitLayer = forwardRef<IslandInnerLitLayerHandle, IslandInnerLit
       }
 
       const measureKeepBoxes = (isExpanded: boolean): number => {
-        const pRect = panel.getBoundingClientRect()
-        if (pRect.width <= 1 || pRect.height <= 1) return 0
+        const pRect = refreshPanelOrigin()
+        if (pRect.width <= 1 || pRect.height <= 1) {
+          sheetRectX = 0
+          sheetRectY = 0
+          sheetRectW = 0
+          sheetRectH = 0
+          return 0
+        }
         let count = 0
         flatKeep.fill(0)
 
         if (!isExpanded) {
+          sheetRectX = 0
+          sheetRectY = 0
+          sheetRectW = 0
+          sheetRectH = 0
           const zones = panel.querySelectorAll<HTMLElement>(
             '.capsule-zone-left, .capsule-zone-center, .capsule-zone-right',
           )
@@ -872,7 +1059,27 @@ const IslandInnerLitLayer = forwardRef<IslandInnerLitLayerHandle, IslandInnerLit
           return count
         }
 
-        // 展开态仅保护 [data-keep] 导航条，正文区由内嵌 .acrylic-sheet 烟熏磨砂玻璃片自然柔化隔绝
+        // 同步缓存内嵌 .acrylic-sheet 玻璃片几何（零每帧回读）
+        const sheetEl = panel.querySelector<HTMLElement>('.island-body-shell.acrylic-sheet')
+        if (sheetEl) {
+          const sr = sheetEl.getBoundingClientRect()
+          if (sr.width > 2 && sr.height > 2) {
+            sheetRectX = sr.left - pRect.left
+            sheetRectY = sr.top - pRect.top
+            sheetRectW = sr.width
+            sheetRectH = sr.height
+            const parsedSheetR = parseFloat(window.getComputedStyle(sheetEl).borderTopLeftRadius)
+            sheetRadius = Number.isFinite(parsedSheetR) && parsedSheetR > 0 ? parsedSheetR : 18
+          } else {
+            sheetRectW = 0
+            sheetRectH = 0
+          }
+        } else {
+          sheetRectW = 0
+          sheetRectH = 0
+        }
+
+        // 展开态仅保护 [data-keep] 导航条，正文区由单遍着色器与内嵌 .acrylic-sheet 柔化隔绝
         const els = panel.querySelectorAll<HTMLElement>('[data-keep]')
         for (let i = 0; i < els.length && count < 8; i++) {
           const r = els[i].getBoundingClientRect()
@@ -955,7 +1162,14 @@ const IslandInnerLitLayer = forwardRef<IslandInnerLitLayerHandle, IslandInnerLit
         const effectiveHueW = cur.expanded
           ? config.hueW
           : Math.min(config.hueW * 0.46, Math.max(11, stageH * 0.36))
-        const keepCount = measureKeepBoxes(cur.expanded)
+        if (geometryDirty || cur.moving || overrideSizeRef.current !== null || lastMeasuredExpanded !== cur.expanded) {
+          cachedKeepCount = measureKeepBoxes(cur.expanded)
+          lastMeasuredExpanded = cur.expanded
+          if (!cur.moving && overrideSizeRef.current === null) {
+            geometryDirty = false
+          }
+        }
+        const keepCount = cachedKeepCount
 
         gl.uniform2f(U.uResolution, stageW, stageH)
         gl.uniform1f(U.uDpr, dpr)
@@ -979,37 +1193,44 @@ const IslandInnerLitLayer = forwardRef<IslandInnerLitLayerHandle, IslandInnerLit
         gl.uniform1f(U.uHueW, effectiveHueW)
         gl.uniform1f(U.uTextGuard, config.guard / 100)
 
-        const pA = INNER_LIT_PALETTES[prevPaletteIndex]
-        const pB = INNER_LIT_PALETTES[paletteIndex]
-        gl.uniform3fv(U.uStainA, hexToRgbTuple(pA.stain))
-        gl.uniform3fv(U.uHueAA, hexToRgbTuple(pA.hueA))
-        gl.uniform3fv(U.uHueBA, hexToRgbTuple(pA.hueB))
-        gl.uniform3fv(U.uBrightA, hexToRgbTuple(pA.bright))
+        gl.uniform3fv(U.uStainA, palRgbA.stain)
+        gl.uniform3fv(U.uHueAA, palRgbA.hueA)
+        gl.uniform3fv(U.uHueBA, palRgbA.hueB)
+        gl.uniform3fv(U.uBrightA, palRgbA.bright)
 
-        gl.uniform3fv(U.uStainB, hexToRgbTuple(pB.stain))
-        gl.uniform3fv(U.uHueAB, hexToRgbTuple(pB.hueA))
-        gl.uniform3fv(U.uHueBB, hexToRgbTuple(pB.hueB))
-        gl.uniform3fv(U.uBrightB, hexToRgbTuple(pB.bright))
+        gl.uniform3fv(U.uStainB, palRgbB.stain)
+        gl.uniform3fv(U.uHueAB, palRgbB.hueA)
+        gl.uniform3fv(U.uHueBB, palRgbB.hueB)
+        gl.uniform3fv(U.uBrightB, palRgbB.bright)
         gl.uniform1f(U.uPaletteMix, easeOutCubic(paletteBlend))
 
         const sMix = easeOutCubic(surfaceBlend)
-        const sTopA = hexToRgbTuple(prevSurface.baseTop)
-        const sTopB = hexToRgbTuple(currSurface.baseTop)
-        const sBotA = hexToRgbTuple(prevSurface.baseBot)
-        const sBotB = hexToRgbTuple(currSurface.baseBot)
         gl.uniform3f(
           U.uBaseTop,
-          sTopA[0] + (sTopB[0] - sTopA[0]) * sMix,
-          sTopA[1] + (sTopB[1] - sTopA[1]) * sMix,
-          sTopA[2] + (sTopB[2] - sTopA[2]) * sMix,
+          surfTopA[0] + (surfTopB[0] - surfTopA[0]) * sMix,
+          surfTopA[1] + (surfTopB[1] - surfTopA[1]) * sMix,
+          surfTopA[2] + (surfTopB[2] - surfTopA[2]) * sMix,
         )
         gl.uniform3f(
           U.uBaseBot,
-          sBotA[0] + (sBotB[0] - sBotA[0]) * sMix,
-          sBotA[1] + (sBotB[1] - sBotA[1]) * sMix,
-          sBotA[2] + (sBotB[2] - sBotA[2]) * sMix,
+          surfBotA[0] + (surfBotB[0] - surfBotA[0]) * sMix,
+          surfBotA[1] + (surfBotB[1] - surfBotA[1]) * sMix,
+          surfBotA[2] + (surfBotB[2] - surfBotA[2]) * sMix,
         )
         gl.uniform1f(U.uBaseAlpha, prevSurface.baseAlpha + (currSurface.baseAlpha - prevSurface.baseAlpha) * sMix)
+
+        const ct = loopClock * 6.0
+        const anchorInt = anchorToInt(cur.anchor)
+        const c1 = isNotch
+          ? notchPerimeterPointTs(ct, stageW, anchorInt, earLeft, earRight, earHL, earHR, botL, botR, botHL, botHR, yTop, yBot, resolvedTension)
+          : perimeterPointTs(ct, stageW, stageH)
+        const c2 = isNotch
+          ? notchPerimeterPointTs(ct + 0.5, stageW, anchorInt, earLeft, earRight, earHL, earHR, botL, botR, botHL, botHR, yTop, yBot, resolvedTension)
+          : perimeterPointTs(ct + 0.5, stageW, stageH)
+        gl.uniform2f(U.uComet1, c1[0], c1[1])
+        gl.uniform2f(U.uComet2, c2[0], c2[1])
+        gl.uniform4f(U.uSheetRect, sheetRectX, sheetRectY, sheetRectW, sheetRectH)
+        gl.uniform1f(U.uSheetRadius, sheetRadius)
 
         gl.uniform1i(U.uKeepCount, keepCount)
         gl.uniform4fv(U.uKeepBoxes, flatKeep)
@@ -1017,16 +1238,41 @@ const IslandInnerLitLayer = forwardRef<IslandInnerLitLayerHandle, IslandInnerLit
         gl.drawArrays(gl.TRIANGLES, 0, 3)
       }
 
+      const cancelPending = () => {
+        if (timerId !== null) {
+          window.clearTimeout(timerId)
+          timerId = null
+        }
+        if (rafId !== null) {
+          cancelAnimationFrame(rafId)
+          rafId = null
+        }
+        scheduledDueAt = 0
+      }
+
+      const scheduleNext = (delayMs: number) => {
+        const clampedDelay = Math.max(16, delayMs)
+        scheduledDueAt = performance.now() + clampedDelay
+        timerId = window.setTimeout(() => {
+          timerId = null
+          if (rafId === null) {
+            rafId = requestAnimationFrame(tick)
+          }
+        }, clampedDelay)
+      }
+
       const tick = (now: number) => {
         rafId = null
+        scheduledDueAt = 0
         const cur = propsRef.current
-        if (!cur.windowVisible || cur.tucked) {
+        if (!cur.windowVisible || cur.tucked || cur.shape === 'line' || document.hidden) {
+          cancelPending()
           lastTime = 0
           return
         }
 
         if (!lastTime) lastTime = now
-        const dt = Math.min((now - lastTime) / 1000, 0.05)
+        const dt = Math.min((now - lastTime) / 1000, 0.14)
         lastTime = now
 
         const alwaysOn = config.triggerMode === 'always'
@@ -1054,7 +1300,7 @@ const IslandInnerLitLayer = forwardRef<IslandInnerLitLayerHandle, IslandInnerLit
           surfaceBlend = Math.min(1.0, surfaceBlend + dt / 0.24)
         }
 
-        if (!cur.reducedMotion && hover > 0.001) {
+        if (!cur.reducedMotion && config.flow > 0 && hover > 0.001) {
           loopClock = (loopClock + (dt * (config.flow / 100)) / 33.6) % 1.0
         }
 
@@ -1065,57 +1311,97 @@ const IslandInnerLitLayer = forwardRef<IslandInnerLitLayerHandle, IslandInnerLit
           Math.abs(themeTarget - themeMix) > 0.001 ||
           paletteBlend < 1.0 ||
           surfaceBlend < 1.0
-        const animating = hover > 0.001 && (!cur.reducedMotion || transitioning)
+        const animating = hover > 0.001 && config.flow > 0 && !cur.reducedMotion
 
         if (animating || transitioning) {
-          rafId = requestAnimationFrame(tick)
+          const fastMode =
+            transitioning ||
+            cur.moving ||
+            overrideSizeRef.current !== null ||
+            now < pointerActiveUntil
+          // 严禁 delayMs = 0 在 180Hz 屏上满速空转；活跃突发态限 ~60fps，展开静止 ~22fps，收起常驻 ~13fps
+          const delayMs = fastMode ? 16 : cur.expanded || isHovered ? 44 : 76
+          scheduleNext(delayMs)
         } else {
           lastTime = 0
         }
       }
 
-      const wake = () => {
-        if (rafId === null) {
+      const wake = (urgent = false) => {
+        const cur = propsRef.current
+        if (!cur.windowVisible || cur.tucked || cur.shape === 'line' || document.hidden) {
+          cancelPending()
           lastTime = 0
-          rafId = requestAnimationFrame(tick)
+          return
         }
+        if (rafId !== null) return
+        if (timerId !== null) {
+          if (!urgent && scheduledDueAt - performance.now() <= 20) return
+          window.clearTimeout(timerId)
+          timerId = null
+          scheduledDueAt = 0
+        }
+        lastTime = 0
+        rafId = requestAnimationFrame(tick)
       }
-      wakeRef.current = wake
+      wakeRef.current = () => wake(true)
+      markDirtyRef.current = () => {
+        geometryDirty = true
+      }
       syncRef.current = (nextW: number, nextH: number) => {
         const cur = propsRef.current
-        if (!cur.windowVisible || cur.tucked) return
+        if (!cur.windowVisible || cur.tucked || cur.shape === 'line' || document.hidden) return
+        geometryDirty = true
         drawFrame(nextW, nextH)
       }
 
       const onPointerEnter = (e: PointerEvent) => {
         isHovered = true
-        const r = panel.getBoundingClientRect()
+        pointerActiveUntil = performance.now() + 400
+        const r = refreshPanelOrigin()
         pointerX = e.clientX - r.left
         pointerY = e.clientY - r.top
-        wake()
+        wake(true)
       }
 
       const onPointerMove = (e: PointerEvent) => {
         isHovered = true
-        const r = panel.getBoundingClientRect()
-        pointerX = e.clientX - r.left
-        pointerY = e.clientY - r.top
+        pointerActiveUntil = performance.now() + 400
+        pointerX = e.clientX - panelOriginLeft
+        pointerY = e.clientY - panelOriginTop
         if (propsRef.current.expanded) {
-          const row = (e.target as HTMLElement | null)?.closest<HTMLElement>(
-            '.clip-list > .row, .notif-card, .shelf-row, .app-tile, .sound-channel',
-          )
-          if (row) {
-            const rr = row.getBoundingClientRect()
-            row.style.setProperty('--mx', `${e.clientX - rr.left}px`)
-            row.style.setProperty('--my', `${e.clientY - rr.top}px`)
+          const dx = Math.abs(e.clientX - lastHoverMx)
+          const dy = Math.abs(e.clientY - lastHoverMy)
+          if (dx >= 2 || dy >= 2) {
+            lastHoverMx = e.clientX
+            lastHoverMy = e.clientY
+            const row = (e.target as HTMLElement | null)?.closest<HTMLElement>(
+              '.clip-list > .row, .notif-card, .shelf-row, .app-tile, .sound-channel',
+            )
+            if (row) {
+              const rr = row.getBoundingClientRect()
+              row.style.setProperty('--mx', `${e.clientX - rr.left}px`)
+              row.style.setProperty('--my', `${e.clientY - rr.top}px`)
+            }
           }
         }
-        wake()
+        wake(false)
       }
 
       const onPointerLeave = () => {
         isHovered = false
-        wake()
+        pointerActiveUntil = performance.now() + 400
+        wake(true)
+      }
+
+      const onVisibilityChange = () => {
+        if (document.hidden) {
+          cancelPending()
+          lastTime = 0
+        } else {
+          geometryDirty = true
+          wake(true)
+        }
       }
 
       const unsubscribe = subscribeInnerLitConfig((next) => {
@@ -1123,38 +1409,48 @@ const IslandInnerLitLayer = forwardRef<IslandInnerLitLayerHandle, IslandInnerLit
         if (nextIdx !== paletteIndex) {
           prevPaletteIndex = paletteIndex
           paletteIndex = nextIdx
+          palRgbA = palRgbB
+          palRgbB = toPaletteRgb(paletteIndex)
           paletteBlend = 0.0
         }
         const nextSurface = findInnerLitSurface(next.surfaceId)
         if (nextSurface.id !== currSurface.id) {
           prevSurface = currSurface
           currSurface = nextSurface
+          surfTopA = surfTopB
+          surfBotA = surfBotB
+          surfTopB = hexToRgbTuple(currSurface.baseTop)
+          surfBotB = hexToRgbTuple(currSurface.baseBot)
           surfaceBlend = 0.0
         }
         themeTarget = next.tone === 'light' ? 1.0 : 0.0
         config = next
-        wake()
+        wake(true)
       })
 
       panel.addEventListener('pointerenter', onPointerEnter, { passive: true })
       panel.addEventListener('pointermove', onPointerMove, { passive: true })
       panel.addEventListener('pointerleave', onPointerLeave)
+      document.addEventListener('visibilitychange', onVisibilityChange)
 
       const ro = new ResizeObserver(() => {
-        if (!propsRef.current.moving && !overrideSizeRef.current) wake()
+        geometryDirty = true
+        if (!propsRef.current.moving && !overrideSizeRef.current) wake(true)
       })
       ro.observe(panel)
 
       drawFrame()
-      wake()
+      wake(true)
 
       return () => {
-        if (rafId !== null) cancelAnimationFrame(rafId)
+        cancelPending()
         wakeRef.current = () => {}
+        markDirtyRef.current = () => {}
         syncRef.current = () => {}
         overrideSizeRef.current = null
         unsubscribe()
         ro.disconnect()
+        document.removeEventListener('visibilitychange', onVisibilityChange)
         panel.removeEventListener('pointerenter', onPointerEnter)
         panel.removeEventListener('pointermove', onPointerMove)
         panel.removeEventListener('pointerleave', onPointerLeave)
@@ -1162,6 +1458,9 @@ const IslandInnerLitLayer = forwardRef<IslandInnerLitLayerHandle, IslandInnerLit
         gl.deleteProgram(prog)
         gl.deleteShader(vs)
         gl.deleteShader(fs)
+        canvas.width = 0
+        canvas.height = 0
+        gl.getExtension('WEBGL_lose_context')?.loseContext()
       }
     }, [enabled, panelRef])
 

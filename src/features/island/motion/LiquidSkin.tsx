@@ -72,6 +72,7 @@ export const LiquidSkin = forwardRef<LiquidSkinHandle, LiquidSkinProps>(function
   const suspendDuringMotion = !isNotchContour && moving
 
   const svgRef = useRef<SVGSVGElement | null>(null)
+  const backdropRef = useRef<HTMLDivElement | null>(null)
   const fillPathRef = useRef<SVGPathElement | null>(null)
   const sheenPathRef = useRef<SVGPathElement | null>(null)
   const strokePathRef = useRef<SVGPathElement | null>(null)
@@ -87,7 +88,8 @@ export const LiquidSkin = forwardRef<LiquidSkinHandle, LiquidSkinProps>(function
   const hasObservedRef = useRef(false)
   const imperativeActiveRef = useRef(false)
   const unmountedRef = useRef(false)
-  const breathTweenRef = useRef<gsap.core.Tween | null>(null)
+  const breathTimerRef = useRef<number | null>(null)
+  const breathStartedAtRef = useRef(0)
   const stateRef = useRef({
     moving,
     suspendDuringMotion,
@@ -144,6 +146,9 @@ export const LiquidSkin = forwardRef<LiquidSkinHandle, LiquidSkinProps>(function
           earTension: resolvedEarTension
         })
         svg.setAttribute('viewBox', `0 0 ${w.toFixed(2)} ${h.toFixed(2)}`)
+        if (backdropRef.current) {
+          backdropRef.current.style.clipPath = `path("${notch.fillPath}")`
+        }
         fillPathRef.current?.setAttribute('d', notch.fillPath)
         sheenPathRef.current?.setAttribute('d', notch.fillPath)
         strokePathRef.current?.setAttribute('d', notch.strokePath)
@@ -154,11 +159,14 @@ export const LiquidSkin = forwardRef<LiquidSkinHandle, LiquidSkinProps>(function
   )
 
   const killBreathAnimation = () => {
-    breathTweenRef.current?.kill()
-    breathTweenRef.current = null
+    if (breathTimerRef.current !== null) {
+      window.clearTimeout(breathTimerRef.current)
+      breathTimerRef.current = null
+    }
     const el = breathRimRef.current
     if (el) {
       gsap.killTweensOf(el)
+      el.style.opacity = ''
       gsap.set(el, { clearProps: 'strokeDasharray,strokeDashoffset,opacity,transform,willChange' })
     }
   }
@@ -167,18 +175,24 @@ export const LiquidSkin = forwardRef<LiquidSkinHandle, LiquidSkinProps>(function
     const el = breathRimRef.current
     if (!el || isMotionReduced(stateRef.current.reduced) || stateRef.current.shape === 'line') return
     killBreathAnimation()
+    if (document.hidden) return
     const isQuestion = mode === 'question'
-    breathTweenRef.current = gsap.fromTo(
-      el,
-      { opacity: isQuestion ? 0.16 : 0.1 },
-      {
-        opacity: isQuestion ? 0.52 : 0.3,
-        duration: isQuestion ? 1.15 : 1.55,
-        repeat: -1,
-        yoyo: true,
-        ease: 'sine.inOut'
+    const minOpacity = isQuestion ? 0.16 : 0.1
+    const maxOpacity = isQuestion ? 0.52 : 0.3
+    const halfPeriodMs = (isQuestion ? 1.15 : 1.55) * 1000
+    breathStartedAtRef.current = performance.now()
+    // 改用 ~20fps 轻量定时器正弦驱动，避免 GSAP repeat:-1 锁住 180Hz ticker
+    const step = () => {
+      if (unmountedRef.current || document.hidden || stateRef.current.shape === 'line' || isMotionReduced(stateRef.current.reduced)) {
+        breathTimerRef.current = null
+        return
       }
-    )
+      const elapsed = performance.now() - breathStartedAtRef.current
+      const wave = 0.5 - 0.5 * Math.cos((elapsed / halfPeriodMs) * Math.PI)
+      el.style.opacity = (minOpacity + (maxOpacity - minOpacity) * wave).toFixed(3)
+      breathTimerRef.current = window.setTimeout(step, 50)
+    }
+    step()
   }
 
   useEffect(() => {
@@ -234,6 +248,16 @@ export const LiquidSkin = forwardRef<LiquidSkinHandle, LiquidSkinProps>(function
   }, [])
 
   useEffect(() => {
+    const syncBreathVisibility = () => {
+      if (document.hidden) {
+        killBreathAnimation()
+        return
+      }
+      const cur = stateRef.current
+      if (!cur.reduced && !isMotionReduced(cur.reduced) && cur.shape !== 'line' && (cur.breathState === 'working' || cur.breathState === 'question')) {
+        startBreathLoop(cur.breathState)
+      }
+    }
     if (reduced || isMotionReduced(reduced) || shape === 'line') {
       killBreathAnimation()
       return
@@ -242,6 +266,10 @@ export const LiquidSkin = forwardRef<LiquidSkinHandle, LiquidSkinProps>(function
       startBreathLoop(breathState)
     } else {
       killBreathAnimation()
+    }
+    document.addEventListener('visibilitychange', syncBreathVisibility)
+    return () => {
+      document.removeEventListener('visibilitychange', syncBreathVisibility)
     }
   }, [breathState, shape, reduced])
 
@@ -309,49 +337,85 @@ export const LiquidSkin = forwardRef<LiquidSkinHandle, LiquidSkinProps>(function
     .filter(Boolean)
     .join(' ')
 
-  return (
-    <svg
-      ref={svgRef}
-      className={classNames}
-      viewBox={`0 0 ${drawnSize.width} ${drawnSize.height}`}
-      preserveAspectRatio="none"
-      aria-hidden="true"
-    >
-      {contours.isNotch ? (
-        <>
-          <defs>
-            <radialGradient id={notchGlowId} cx="50%" cy="0%" r="85%">
-              <stop offset="0%" stopColor="#ffffff" stopOpacity="0.06" />
-              <stop offset="100%" stopColor="#ffffff" stopOpacity="0" />
-            </radialGradient>
-          </defs>
-          <path ref={fillPathRef} className="skin-fill" d={contours.fillPath} />
-          <path
-            ref={sheenPathRef}
-            className="skin-top-sheen"
-            d={contours.fillPath}
-            fill={`url(#${notchGlowId})`}
-          />
-          <path ref={strokePathRef} className="skin-stroke" d={contours.strokePath} />
-        </>
-      ) : (
-        <path ref={facePathRef} className="skin" d={contours.facePath} />
-      )}
+  const backdropClasses = [
+    'liquid-skin-backdrop pointer-events-none absolute inset-0 z-0 h-full w-full overflow-hidden',
+    shape === 'expanded' ? 'is-expanded' : 'is-collapsed',
+    suspendDuringMotion ? 'is-suspended invisible' : ''
+  ]
+    .filter(Boolean)
+    .join(' ')
 
-      {showBreathRim && breathRimPath && (
-        <path
-          ref={breathRimRef}
-          className={[
-            'breath-rim',
-            breathState === 'working' ? 'is-working' : '',
-            breathState === 'question' ? 'is-question' : ''
-          ]
-            .filter(Boolean)
-            .join(' ')}
-          d={breathRimPath}
-        />
+  return (
+    <>
+      {contours.isNotch && (
+        <div
+          ref={backdropRef}
+          className={backdropClasses}
+          style={{
+            clipPath: contours.fillPath ? `path("${contours.fillPath}")` : undefined
+          }}
+          aria-hidden="true"
+        >
+          <div className="liquid-skin-backdrop-fill" />
+          <div className="liquid-skin-backdrop-media" />
+          <div className="liquid-skin-backdrop-glow" />
+        </div>
       )}
-    </svg>
+      <svg
+        ref={svgRef}
+        className={classNames}
+        viewBox={`0 0 ${drawnSize.width} ${drawnSize.height}`}
+        preserveAspectRatio="none"
+        aria-hidden="true"
+      >
+        {contours.isNotch ? (
+          <>
+            <defs>
+              <radialGradient id={notchGlowId} cx="50%" cy="0%" r="85%">
+                <stop
+                  offset="0%"
+                  style={{
+                    stopColor: 'var(--custom-highlight-color, #ffffff)',
+                    stopOpacity: 'var(--custom-top-sheen-alpha, 0.06)'
+                  }}
+                />
+                <stop
+                  offset="100%"
+                  style={{
+                    stopColor: 'var(--custom-highlight-color, #ffffff)',
+                    stopOpacity: 0
+                  }}
+                />
+              </radialGradient>
+            </defs>
+            <path ref={fillPathRef} className="skin-fill" d={contours.fillPath} />
+            <path
+              ref={sheenPathRef}
+              className="skin-top-sheen"
+              d={contours.fillPath}
+              fill={`url(#${notchGlowId})`}
+            />
+            <path ref={strokePathRef} className="skin-stroke" d={contours.strokePath} />
+          </>
+        ) : (
+          <path ref={facePathRef} className="skin" d={contours.facePath} />
+        )}
+
+        {showBreathRim && breathRimPath && (
+          <path
+            ref={breathRimRef}
+            className={[
+              'breath-rim',
+              breathState === 'working' ? 'is-working' : '',
+              breathState === 'question' ? 'is-question' : ''
+            ]
+              .filter(Boolean)
+              .join(' ')}
+            d={breathRimPath}
+          />
+        )}
+      </svg>
+    </>
   )
 })
 

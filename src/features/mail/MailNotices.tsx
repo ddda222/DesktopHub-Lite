@@ -6,7 +6,8 @@ import { attachGsapPress, gsap } from '@/lib/gsapMotion'
 import { INSTANT_TRANSITION, type GsapPose } from '@/lib/motionPresets'
 import { invokeHost } from '@/lib/desktop/desktop'
 import { useActiveMotionPreset, useHubStore } from '@/store'
-import { providerName, type MailNotice } from './mail'
+import { type MailNotice } from './mail'
+import { formatMailAccountBadge, resolveMailWebUrl } from './mailFormat'
 import './mail.css'
 
 const COPY_D =
@@ -115,46 +116,54 @@ export function MailNotices({ notices, onError }: MailNoticesProps) {
         >
           {notices.map((item) => {
             const codeCopied = isCopied(item.id)
+            const badge = formatMailAccountBadge(item)
             return (
               <article
                 key={item.id}
-                className="mail-item lg-glass-card grid min-w-0 gap-1 rounded-tile px-2.5 py-2 [overflow-wrap:anywhere]"
+                tabIndex={0}
+                className="mail-item lg-glass-card grid min-w-0 cursor-pointer gap-1 rounded-tile px-2.5 py-2 [overflow-wrap:anywhere]"
+                onClick={() =>
+                  void invokeHost('open_external_url', { url: resolveMailWebUrl(item) }).catch((error) =>
+                    onError?.(String(error))
+                  )
+                }
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' || e.key === ' ') {
+                    e.preventDefault()
+                    void invokeHost('open_external_url', { url: resolveMailWebUrl(item) }).catch((error) =>
+                      onError?.(String(error))
+                    )
+                  }
+                }}
               >
                 <header className="mail-row-top flex items-center justify-between gap-2">
                   <div className="mail-title-group inline-flex items-center gap-1 min-w-0 flex-1">
                     <Icon name="mail" size={14} className="mail-row-icon flex-none text-ink-2" />
-                    <h3
-                      className="m-0 text-[13px] leading-[1.35] font-semibold text-ink truncate select-text"
-                      title={item.subject || '无主题邮件'}
-                    >
+                    <h3 className="m-0 text-[13px] leading-[1.35] font-semibold text-ink truncate">
                       {item.subject || '无主题邮件'}
                     </h3>
+                    <Icon name="external" size={11} className="flex-none text-ink-3 opacity-65" />
                   </div>
                   <div className="mail-row-right inline-flex items-center gap-1 flex-none">
-                    <span className="mail-provider-tag lg-glass-chip font-sans font-medium text-[11px] text-ink-2 px-1.5 py-px rounded-chip whitespace-nowrap">
-                      {providerName[item.provider]}
+                    <span className="mail-provider-tag lg-glass-chip font-mono font-medium text-[10px] text-ink-2 px-1.5 py-px rounded-chip whitespace-nowrap max-w-[140px] truncate">
+                      {badge.accountLabel}
                     </span>
                     <button
                       className="dismiss inline-flex items-center justify-center flex-none min-h-7 min-w-7 px-1.5 text-[11px] text-ink-2 bg-transparent border border-transparent rounded-chip transition-[background-color,border-color,color] duration-[var(--dur-fast)] hover:enabled:bg-[var(--hover)] hover:enabled:border-line-strong hover:enabled:text-ink disabled:opacity-50 disabled:cursor-wait disabled:pointer-events-none"
                       type="button"
                       disabled={busy}
                       aria-label={`移除提醒：${item.subject || '无主题邮件'}`}
-                      onClick={() => void act(item.id, 'dismiss')}
+                      onClick={(e) => {
+                        e.stopPropagation()
+                        void act(item.id, 'dismiss')
+                      }}
                     >
                       移除
                     </button>
                   </div>
                 </header>
-                <p className="mail-meta m-0 line-clamp-2 text-sm leading-[1.45] text-ink-2 select-text">
+                <p className="mail-meta m-0 line-clamp-2 text-sm leading-[1.45] text-ink-2">
                   <span>{item.sender || '未知发件人'}</span>
-                  {item.address && (
-                    <>
-                      <span className="ml-1" aria-hidden="true">
-                        ·
-                      </span>
-                      <span className="ml-1">{item.address}</span>
-                    </>
-                  )}
                 </p>
                 {item.code && (
                   <MailPressButton
@@ -166,7 +175,10 @@ export function MailNotices({ notices, onError }: MailNoticesProps) {
                     }`}
                     type="button"
                     disabled={busy}
-                    onClick={() => void act(item.id, 'copy-code')}
+                    onClick={(e) => {
+                      e.stopPropagation()
+                      void act(item.id, 'copy-code')
+                    }}
                   >
                     <strong className="font-mono text-[15px] leading-[1.2] font-semibold tracking-[0.08em] tabular-nums">
                       {item.code}

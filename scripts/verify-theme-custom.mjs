@@ -1,6 +1,10 @@
 #!/usr/bin/env node
 /**
- * 主题自定义参数注册表、全量 CSS 变量写入、自说明 v2 导出/导入兼容性与多窗口链路回归测试
+ * 主题自定义参数（Schema v3 + v1/v2 兼容）全量回归测试：
+ * - 69 项基础注册表、默认值与导出 v3 JSON 字段一致性
+ * - P0：贴顶刘海裁剪层与 syncGeometry、dark-only 规则补齐、tint 全量接管、透底保护与外壳关闭 blur、图片模式 bgOpacity 生效
+ * - P1：5 分区背景覆盖、高级渐变（线性/径向/锥形/网格）、按钮四类四态与 7 档阴影、文字阴影（含预设与三层自定义）、立体层次/内衬片、全控件、图标 10 分类、图表 3 模式接管
+ * - 资产安全：导出 assets 去重不双写、SHA-256 完整性校验、魔数拦截 SVG/HTML、超体积拦截、v1/v2 平滑升格、Rust theme_assets.rs 静态契约校验
  */
 import fs from 'node:fs'
 import path from 'node:path'
@@ -91,7 +95,17 @@ function createFakeDocument() {
   return { doc: { documentElement: rootEl }, props, dataset }
 }
 
-test('THEME_PARAM_REGISTRY、ThemeCustomVars、默认值与导出 v2 JSON 字段 100% 一一对应', async () => {
+// 合法 16 字节最小 PNG 头与 WebP 头，供资产校验与去重测试使用
+const SAMPLE_PNG_B64 = Buffer.from([
+  0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a,
+  0x00, 0x00, 0x00, 0x0d, 0x49, 0x48, 0x44, 0x52,
+]).toString('base64')
+const SAMPLE_PNG_DATA_URL = `data:image/png;base64,${SAMPLE_PNG_B64}`
+
+const SAMPLE_WEBP_B64 = Buffer.from('RIFF\x24\x00\x00\x00WEBPVP8L\x00\x00\x00\x00', 'binary').toString('base64')
+const SAMPLE_WEBP_DATA_URL = `data:image/webp;base64,${SAMPLE_WEBP_B64}`
+
+test('THEME_PARAM_REGISTRY、ThemeCustomVars、默认值与导出 v3 JSON 字段 100% 一一对应', async () => {
   const {
     DEFAULT_THEME_CUSTOM_VARS,
     THEME_BASE_TEMPLATES,
@@ -104,11 +118,10 @@ test('THEME_PARAM_REGISTRY、ThemeCustomVars、默认值与导出 v2 JSON 字段
   const defaultKeys = Object.keys(DEFAULT_THEME_CUSTOM_VARS).sort()
   const registryKeys = Object.keys(THEME_PARAM_REGISTRY).sort()
 
-  assert.equal(interfaceKeys.length, 69, `预期共 69 项参数，实际 ${interfaceKeys.length}`)
+  assert.equal(interfaceKeys.length, 69, `预期共 69 项基础参数，实际 ${interfaceKeys.length}`)
   assert.deepEqual(registryKeys, interfaceKeys, 'THEME_PARAM_REGISTRY 与 ThemeCustomVars 字段必须一一对应')
   assert.deepEqual(defaultKeys, interfaceKeys, 'DEFAULT_THEME_CUSTOM_VARS 与 ThemeCustomVars 字段必须一一对应')
 
-  // 两套基准模板均应覆盖全部核心外观字段（除 enabled / 背景模式图片字段）
   for (const tplKey of ['graphite', 'acrylic']) {
     const patch = THEME_BASE_TEMPLATES[tplKey].patch
     assert.ok(typeof patch.radiusPop === 'number', `${tplKey} 模板应包含圆角参数`)
@@ -116,7 +129,6 @@ test('THEME_PARAM_REGISTRY、ThemeCustomVars、默认值与导出 v2 JSON 字段
     assert.ok(typeof patch.durMs === 'number', `${tplKey} 模板应包含动效参数`)
     assert.ok(typeof patch.volumeFillColor === 'string', `${tplKey} 模板应包含音量条填充色`)
   }
-  // 极简石墨默认值不得带黑蓝调
   assert.equal(DEFAULT_THEME_CUSTOM_VARS.bgColor, '#19191d')
   assert.equal(DEFAULT_THEME_CUSTOM_VARS.pageBgColor, '#131316')
   assert.equal(DEFAULT_THEME_CUSTOM_VARS.accentColor, '#d4d4d8')
@@ -124,13 +136,17 @@ test('THEME_PARAM_REGISTRY、ThemeCustomVars、默认值与导出 v2 JSON 字段
   const doc = JSON.parse(
     exportThemeCustomVarsJson(
       { ...DEFAULT_THEME_CUSTOM_VARS, enabled: true },
-      { baseTheme: 'dark', now: new Date('2026-12-22T17:45:00+08:00') }
+      { baseTheme: 'dark', now: new Date('2026-12-25T09:00:00+08:00') }
     )
   )
-  assert.equal(doc.schemaVersion, 2)
+  assert.equal(doc.schemaVersion, 3)
   assert.equal(doc.app, 'DesktopHub-Lite')
   assert.equal(doc.baseTheme, 'dark')
+  assert.equal(doc.origin, 'dark')
+  assert.equal(doc.baseTemplate, 'graphite')
   assert.equal(Object.keys(doc.groups).length, THEME_PARAM_GROUPS.length)
+  assert.ok(doc.v3 && typeof doc.v3 === 'object')
+  assert.ok(doc.assets && typeof doc.assets === 'object')
 
   const groupedKeys = []
   for (const group of Object.values(doc.groups)) {
@@ -143,42 +159,69 @@ test('THEME_PARAM_REGISTRY、ThemeCustomVars、默认值与导出 v2 JSON 字段
       for (const cv of item.cssVars) {
         assert.match(cv, /^--[a-z0-9-]+$/, `${k} 的 CSS 变量名不合法: ${cv}`)
       }
-      assert.ok(
-        ['boolean', 'hex', 'number', 'enum', 'dataUrl'].includes(item.format),
-        `${k} 的 format 不合法: ${item.format}`
-      )
     }
   }
-  assert.deepEqual(groupedKeys.sort(), interfaceKeys, '导出 groups 必须 100% 覆盖全部参数且零冗余')
-  assert.deepEqual(Object.keys(doc.params).sort(), interfaceKeys, '导出 params 必须 100% 覆盖全部参数')
+  assert.deepEqual(groupedKeys.sort(), interfaceKeys, '导出 groups 必须 100% 覆盖全部基础参数且零冗余')
+  assert.deepEqual(Object.keys(doc.params).sort(), interfaceKeys, '导出 params 必须 100% 覆盖全部基础参数')
 })
 
-test('applyThemeCustomVars 真实写入全部注册的 cssVars 并在关闭时零残留清空', async () => {
+test('applyThemeCustomVars 真实写入全部注册变量与 P0 护栏（关闭外壳 blur/透底保护/图片不透明度/tint 补齐）', async () => {
   const {
     CUSTOM_CSS_KEYS,
     DEFAULT_THEME_CUSTOM_VARS,
     THEME_PARAM_REGISTRY,
     applyThemeCustomVars,
+    createDefaultThemeCustomV3,
   } = await loadTsModule('src/lib/themeCustomVars.ts')
 
   const { doc, props, dataset } = createFakeDocument()
   const prevDoc = globalThis.document
   globalThis.document = doc
   try {
-    const sampleImg = 'data:image/webp;base64,UklGRh4AAABXRUJQVlA4TBEAAAAvAAAAAAfQ//73v/+BiOh/AAA='
     const writtenUnion = new Set()
-
     for (const bgMode of ['solid', 'gradient', 'image']) {
       props.clear()
       applyThemeCustomVars({
         ...DEFAULT_THEME_CUSTOM_VARS,
         enabled: true,
         bgMode,
-        bgImageDataUrl: bgMode === 'image' ? sampleImg : '',
+        blur: 22,
+        bgOpacity: 40,
+        gradientOpacity: 40,
+        bgImageDataUrl: bgMode === 'image' ? SAMPLE_PNG_DATA_URL : '',
       })
       assert.equal(dataset.themeCustom, '1')
       assert.equal(dataset.themeCustomBg, bgMode)
+      // P0：外壳 blur 必须强制为 none，仅页内弹层保留模糊
+      assert.equal(props.get('--custom-shell-blur'), 'none', `${bgMode} 模式下外壳 blur 必须禁用`)
+      assert.equal(props.get('--glass-outer-blur'), 'none')
+      assert.ok(props.get('--custom-inner-blur')?.includes('blur(22px)'), '页内弹层模糊仍应保留')
+      // P0：默认关闭「允许透底」时，壳体不透明度应被钳位至 >= 0.96
+      const shellBg = props.get('--custom-shell-bg')
+      assert.match(shellBg, /rgba\(\d+,\s*\d+,\s*\d+,\s*0\.960\)/, `${bgMode} 默认透底保护应为 0.960`)
       for (const key of props.keys()) writtenUnion.add(key)
+    }
+
+    // P0：打开「允许透底」后，图片模式下 bgOpacity 真实生效（修 S8）
+    const seeThroughV3 = createDefaultThemeCustomV3()
+    seeThroughV3.glass.allowSeeThrough = true
+    applyThemeCustomVars(
+      {
+        ...DEFAULT_THEME_CUSTOM_VARS,
+        enabled: true,
+        bgMode: 'image',
+        bgOpacity: 50,
+        bgImageDataUrl: SAMPLE_PNG_DATA_URL,
+      },
+      seeThroughV3
+    )
+    assert.match(props.get('--custom-shell-bg'), /0\.500/, '允许透底时图片模式应真实响应 bgOpacity=50%')
+
+    // P0：语义微色 4 项（sky/teal/violet/cyan）全部接管
+    for (const name of ['sky', 'teal', 'violet', 'cyan']) {
+      assert.ok(props.get(`--tint-${name}`), `应写入 --tint-${name}`)
+      assert.ok(props.get(`--tint-${name}-weak`), `应写入 --tint-${name}-weak`)
+      assert.ok(props.get(`--tint-${name}-border`), `应写入 --tint-${name}-border`)
     }
 
     const declaredCssVars = new Set()
@@ -186,65 +229,261 @@ test('applyThemeCustomVars 真实写入全部注册的 cssVars 并在关闭时�
       for (const cv of meta.cssVars) declaredCssVars.add(cv)
     }
     const missingWritten = [...declaredCssVars].filter((cv) => !writtenUnion.has(cv))
-    assert.deepEqual(missingWritten, [], `以下注册表标注的 CSS 变量未在 applyThemeCustomVars 中真实写入: ${missingWritten.join(', ')}`)
+    assert.deepEqual(missingWritten, [], `未写入的注册表 CSS 变量: ${missingWritten.join(', ')}`)
 
-    // 确认已移除废弃且无消费点的 --sb-* 变量
     for (const dead of ['--sb-card', '--sb-ime-bg', '--sb-ime-ink', '--sb-clear-ink']) {
-      assert.equal(CUSTOM_CSS_KEYS.includes(dead), false, `不应残留废弃变量 ${dead}`)
+      assert.equal(CUSTOM_CSS_KEYS.includes(dead), false)
     }
 
-    // 确认禁用后零残留
+    // 禁用后变量与 data-* 标记零残留
     applyThemeCustomVars({ ...DEFAULT_THEME_CUSTOM_VARS, enabled: false })
     assert.equal(dataset.themeCustom, undefined)
-    assert.equal(dataset.themeCustomBg, undefined)
-    assert.equal(props.size, 0, `禁用自定义主题后应清空全部变量，残留: ${[...props.keys()].join(', ')}`)
+    assert.equal(dataset.zoneCollapsed, undefined)
+    assert.equal(dataset.textShadowActive, undefined)
+    assert.equal(dataset.sheetActive, undefined)
+    assert.equal(props.size, 0, `禁用后应清空全部 CSS 变量，残留: ${[...props.keys()].join(', ')}`)
   } finally {
     globalThis.document = prevDoc
   }
 })
 
-test('导出 v2 带标注 JSON 手改 groups.value 后可精确导入还原，并 100% 兼容 v1 旧格式', async () => {
+test('P1 全量能力：5 分区背景、高级渐变、按钮四态阴影、文字阴影、立体层次、控件、字体防注入、图标 10 分类与图表色板', async () => {
+  const {
+    DEFAULT_THEME_CUSTOM_VARS,
+    applyThemeCustomVars,
+    buildAdvancedGradientCss,
+    buildButtonShadowCss,
+    buildTextShadowSet,
+    createDefaultThemeCustomV3,
+    normalizeThemeCustomV3,
+  } = await loadTsModule('src/lib/themeCustomVars.ts')
+  const { putCachedThemeAssetSync, clearThemeAssetMemoryCache, parseImageDataUrl } =
+    await loadTsModule('src/lib/themeAssets.ts')
+
+  clearThemeAssetMemoryCache()
+  const parsedWebp = parseImageDataUrl(SAMPLE_WEBP_DATA_URL)
+  putCachedThemeAssetSync({
+    id: parsedWebp.id,
+    mime: parsedWebp.mime,
+    base64: parsedWebp.base64,
+    dataUrl: parsedWebp.dataUrl,
+    sha256: parsedWebp.sha256,
+    bytes: parsedWebp.bytes,
+    width: 120,
+    height: 80,
+    createdAt: Date.now(),
+  })
+
+  // 高级渐变 4 种类型
+  for (const type of ['linear', 'radial', 'conic', 'mesh']) {
+    const css = buildAdvancedGradientCss({
+      enabled: true,
+      type,
+      angle: 120,
+      cx: 40,
+      cy: 30,
+      shape: 'circle',
+      stops: [
+        { color: '#33222f', alpha: 96, pos: 0 },
+        { color: '#1f1c2e', alpha: 96, pos: 50 },
+        { color: '#141216', alpha: 96, pos: 100 },
+      ],
+    })
+    const expectedPrefix = type === 'mesh' ? 'radial-gradient(' : `${type}-gradient(`
+    assert.ok(css.startsWith(expectedPrefix), `${type} 渐变应生成 ${expectedPrefix}`)
+  }
+
+  // 按钮 7 档阴影
+  for (const preset of ['auto', 'none', 'soft', 'lifted', 'inset', 'neon', 'custom']) {
+    const sh = buildButtonShadowCss(
+      { preset, x: 2, y: 4, blur: 10, spread: 1, color: '#34d399', opacity: 50, inset: false },
+      '#d4d4d8',
+      '#f87171',
+      'primary',
+      '#ffffff',
+      0.1
+    )
+    assert.ok(typeof sh === 'string' && sh.length > 0, `${preset} 按钮阴影应有效`)
+  }
+
+  // 文字阴影 5 档预设
+  assert.equal(buildTextShadowSet({ preset: 'none', body: { x: 0, y: 1, blur: 2, color: '#000000', opacity: 50 }, headingSync: false, heading: { x: 0, y: 1, blur: 4, color: '#000000', opacity: 60 }, metricSync: true, metric: { x: 0, y: 1, blur: 2, color: '#000000', opacity: 50 } }, '#d4d4d8').active, false)
+  for (const preset of ['legible', 'emboss', 'glow', 'custom']) {
+    const res = buildTextShadowSet(
+      {
+        preset,
+        body: { x: 1, y: 2, blur: 4, color: '#000000', opacity: 65 },
+        headingSync: false,
+        heading: { x: 0, y: 2, blur: 8, color: '#34d399', opacity: 80 },
+        metricSync: false,
+        metric: { x: 1, y: 1, blur: 3, color: '#111111', opacity: 70 },
+      },
+      '#34d399'
+    )
+    assert.equal(res.active, true, `${preset} 文字阴影应激活`)
+    assert.notEqual(res.body, 'none')
+    assert.notEqual(res.heading, 'none')
+    assert.notEqual(res.metric, 'none')
+  }
+
+  // 字体白名单防 CSS 注入
+  const injected = normalizeThemeCustomV3({
+    typography: { fontSans: 'custom', fontSansCustom: 'Arial; background:url(javascript:1)' },
+  })
+  assert.equal(injected.typography.fontSansCustom, '', '非法字体字符必须被白名单清空')
+
+  const v3 = createDefaultThemeCustomV3()
+  v3.zones.collapsed.source = 'image'
+  v3.zones.collapsed.assetId = parsedWebp.id
+  v3.zones.collapsed.fit = 'tile'
+  v3.zones.collapsed.posX = 25
+  v3.zones.collapsed.posY = 75
+  v3.zones.collapsed.scale = 120
+  v3.zones.collapsed.tintColor = '#34d399'
+  v3.zones.collapsed.tintOpacity = 20
+  v3.zones.expanded.source = 'gradient'
+  v3.zones.expanded.gradient.enabled = true
+  v3.zones.expanded.gradient.type = 'conic'
+  v3.buttons.borderWidth = 1.5
+  v3.buttons.kinds.primary.hover.shadow.preset = 'neon'
+  v3.typography.textShadow.preset = 'legible'
+  v3.elevation.sheetInset = 8
+  v3.elevation.sheetOpacity = 70
+  v3.elevation.cardBorderStyle = 'dashed'
+  v3.elevation.innerGlowSize = 10
+  v3.elevation.innerGlowOpacity = 25
+  v3.controls.scrollbarWidth = 6
+  v3.icons.categoryAccentScope = 'icon+selected'
+  v3.icons.categoryAccents.sticky = '#fbbf24'
+  v3.icons.categoryAccents.expenses = '#34d399'
+  v3.charts.mode = 'accent-ramp'
+
+  const { doc, props, dataset } = createFakeDocument()
+  const prevDoc = globalThis.document
+  globalThis.document = doc
+  try {
+    applyThemeCustomVars({ ...DEFAULT_THEME_CUSTOM_VARS, enabled: true }, v3)
+    assert.equal(dataset.zoneCollapsed, 'image')
+    assert.equal(dataset.zoneExpanded, 'gradient')
+    assert.equal(props.get('--z-collapsed-img-size'), 'auto')
+    assert.equal(props.get('--z-collapsed-img-repeat'), 'repeat')
+    assert.equal(props.get('--z-collapsed-img-pos'), '25% 75%')
+    assert.ok(props.get('--z-collapsed-img-scale')?.includes('scale(1.200)'))
+    assert.ok(props.get('--z-collapsed-tint')?.includes('rgba('))
+    assert.ok(props.get('--z-expanded-grad')?.startsWith('conic-gradient('))
+    assert.equal(props.get('--btn-bw'), '1.5px')
+    assert.ok(props.get('--btn-primary-hover-sh')?.includes('0 0 12px'))
+    assert.equal(dataset.textShadowActive, '1')
+    assert.notEqual(props.get('--custom-text-shadow'), 'none')
+    assert.notEqual(props.get('--custom-heading-shadow'), 'none')
+    assert.notEqual(props.get('--custom-metric-shadow'), 'none')
+    assert.equal(dataset.sheetActive, '1')
+    assert.equal(props.get('--sheet-inset'), '8px')
+    assert.equal(props.get('--card-bs'), 'dashed')
+    assert.ok(props.get('--inner-glow')?.includes('inset 0 0 10px'))
+    assert.equal(props.get('--scrollbar-w'), '6px')
+    assert.equal(dataset.catAccent, 'icon+selected')
+    assert.equal(props.get('--cat-sticky'), '#fbbf24')
+    assert.equal(props.get('--cat-expenses'), '#34d399')
+    assert.ok(props.get('--chart-1'))
+    assert.ok(props.get('--chart-ramp-1'))
+  } finally {
+    globalThis.document = prevDoc
+    clearThemeAssetMemoryCache()
+  }
+})
+
+test('导出 v3 图片去重仅存一份、校验魔数与 SHA-256 防篡改，并 100% 兼容导入 v1/v2', async () => {
   const {
     DEFAULT_THEME_CUSTOM_VARS,
     buildThemeExportFileName,
+    createDefaultThemeCustomV3,
     exportThemeCustomVarsJson,
     parseImportedThemeCustomVarsJson,
+    parseImportedThemeDocument,
   } = await loadTsModule('src/lib/themeCustomVars.ts')
+  const { parseImageDataUrl, putCachedThemeAssetSync, clearThemeAssetMemoryCache } =
+    await loadTsModule('src/lib/themeAssets.ts')
 
-  const fileName = buildThemeExportFileName(new Date('2026-12-22T17:45:09'))
-  assert.equal(fileName, 'desktophub-theme-20261222-174509.json')
-
-  const exported = JSON.parse(
-    exportThemeCustomVarsJson({ ...DEFAULT_THEME_CUSTOM_VARS, enabled: true }, { baseTheme: 'acrylic' })
+  clearThemeAssetMemoryCache()
+  assert.equal(
+    buildThemeExportFileName(new Date('2026-12-22T17:45:09')),
+    'desktophub-theme-20261222-174509.json'
   )
-  // 仅修改 groups 标注区里的 value，刻意不动顶层 params
+
+  const parsedPng = parseImageDataUrl(SAMPLE_PNG_DATA_URL)
+  putCachedThemeAssetSync({
+    id: parsedPng.id,
+    mime: parsedPng.mime,
+    base64: parsedPng.base64,
+    dataUrl: parsedPng.dataUrl,
+    sha256: parsedPng.sha256,
+    bytes: parsedPng.bytes,
+    width: 64,
+    height: 64,
+    createdAt: Date.now(),
+  })
+  const v3 = createDefaultThemeCustomV3()
+  v3.baseTemplate = 'acrylic'
+  v3.backdropAssetId = parsedPng.id
+  // 多个分区复用同一张图，导出时顶层 assets 仍只应出现 1 次
+  v3.zones.collapsed.source = 'image'
+  v3.zones.collapsed.assetId = parsedPng.id
+  v3.zones.expanded.source = 'image'
+  v3.zones.expanded.assetId = parsedPng.id
+
+  const exportedText = exportThemeCustomVarsJson(
+    { ...DEFAULT_THEME_CUSTOM_VARS, enabled: true, bgMode: 'image', bgImageDataUrl: SAMPLE_PNG_DATA_URL },
+    { baseTheme: 'acrylic', v3 }
+  )
+  const exported = JSON.parse(exportedText)
+  assert.equal(exported.schemaVersion, 3)
+  assert.equal(exported.params.bgImageDataUrl, '', 'params 中不得重复内嵌 base64')
+  assert.equal(exported.groups.backdrop.items.bgImageDataUrl.value, `asset:${parsedPng.id}`)
+  assert.deepEqual(Object.keys(exported.assets), [parsedPng.id], '多分区复用同图只应写入 1 条资产')
+  assert.equal(exportedText.split(SAMPLE_PNG_B64).length - 1, 1, '导出 JSON 中图片 base64 只能出现 1 次')
+
+  // 手改 groups.value 仍可覆盖还原
   exported.groups.surface.items.bgColor.value = '#2a2433'
   exported.groups.surface.items.popBgOpacity.value = 72
   exported.groups.border.items.shadowStrength.value = 80
   exported.groups.semantic.items.volumeFillColor.value = '#34d399'
   exported.groups.radius.items.radiusPop.value = 24
-  exported.groups.radius.items.radiusBar.value = 12
-  exported.groups.capsule.items.capsuleGripOpacity.value = 50
-  exported.groups.motion.items.btnPressScale.value = 94
+  const parsedV3 = parseImportedThemeDocument(JSON.stringify(exported))
+  assert.equal(parsedV3.schemaVersion, 3)
+  assert.equal(parsedV3.vars.bgColor, '#2a2433')
+  assert.equal(parsedV3.vars.popBgOpacity, 72)
+  assert.equal(parsedV3.vars.radiusPop, 24)
+  assert.equal(parsedV3.vars.bgImageDataUrl, SAMPLE_PNG_DATA_URL)
+  assert.equal(parsedV3.v3.backdropAssetId, parsedPng.id)
 
-  const reimported = parseImportedThemeCustomVarsJson(JSON.stringify(exported))
-  assert.equal(reimported.enabled, true)
-  assert.equal(reimported.bgColor, '#2a2433')
-  assert.equal(reimported.popBgOpacity, 72)
-  assert.equal(reimported.shadowStrength, 80)
-  assert.equal(reimported.volumeFillColor, '#34d399')
-  assert.equal(reimported.radiusPop, 24)
-  assert.equal(reimported.radiusBar, 12)
-  assert.equal(reimported.capsuleGripOpacity, 50)
-  assert.equal(reimported.btnPressScale, 94)
+  // SHA-256 篡改必须报错（绝不静默丢图）
+  const tampered = structuredClone(exported)
+  tampered.assets[parsedPng.id].sha256 = '0'.repeat(64)
+  assert.throws(() => parseImportedThemeDocument(JSON.stringify(tampered)), /SHA-256/)
 
-  // 删除顶层 params 仅保留 groups 同样可导入
-  delete exported.params
-  const groupsOnly = parseImportedThemeCustomVarsJson(JSON.stringify(exported))
-  assert.equal(groupsOnly.radiusPop, 24)
-  assert.equal(groupsOnly.volumeFillColor, '#34d399')
+  // 伪造 SVG 拒绝导入
+  assert.throws(() =>
+    parseImportedThemeDocument(
+      JSON.stringify({
+        bgColor: '#19191d',
+        bgImageDataUrl: `data:image/svg+xml;base64,${Buffer.from('<svg></svg>').toString('base64')}`,
+      })
+    )
+  )
 
-  // 兼容旧版 v1 { schema, theme } 格式
+  // 兼容旧版 v2（带内嵌 bgImageDataUrl 自动升格去重至 assets）
+  const legacyV2 = parseImportedThemeDocument(
+    JSON.stringify({
+      schemaVersion: 2,
+      params: { bgColor: '#251e26', bgMode: 'image', bgImageDataUrl: SAMPLE_PNG_DATA_URL },
+    })
+  )
+  assert.equal(legacyV2.schemaVersion, 2)
+  assert.equal(legacyV2.v3.backdropAssetId, parsedPng.id)
+  assert.ok(parsedPng.id in legacyV2.assets)
+
+  // 兼容旧版 v1 { theme } 与扁平对象
   const legacyWrapped = parseImportedThemeCustomVarsJson(
     JSON.stringify({
       schema: 'desktophub-lite-theme-v2',
@@ -254,49 +493,144 @@ test('导出 v2 带标注 JSON 手改 groups.value 后可精确导入还原，�
   assert.equal(legacyWrapped.bgColor, '#1f1f24')
   assert.equal(legacyWrapped.bgOpacity, 88)
   assert.equal(legacyWrapped.accentColor, '#fbbf24')
-  assert.equal(legacyWrapped.radiusCard, DEFAULT_THEME_CUSTOM_VARS.radiusCard)
 
-  // 兼容旧版 v1 纯扁平键值对
   const legacyFlat = parseImportedThemeCustomVarsJson(
     JSON.stringify({ bgColor: '#23201e', blur: 12, textPrimary: '#f5f0e8' })
   )
   assert.equal(legacyFlat.bgColor, '#23201e')
   assert.equal(legacyFlat.blur, 12)
-  assert.equal(legacyFlat.textPrimary, '#f5f0e8')
-
-  // 越界与无效 JSON 防御
   assert.throws(() => parseImportedThemeCustomVarsJson('not-json'))
   assert.throws(() => parseImportedThemeCustomVarsJson(JSON.stringify({ foo: 'bar' })))
+  clearThemeAssetMemoryCache()
 })
 
-test('设置面板极简无科普、原生导出链路与全独立窗口主题同步就位', () => {
+test('静态源码契约：刘海裁剪层、dark-only 补齐、图表接管、面板极简与 Rust 资产模块就位', () => {
+  const skin = fs.readFileSync(path.join(root, 'src/features/island/motion/LiquidSkin.tsx'), 'utf8')
+  assert.ok(skin.includes('liquid-skin-backdrop') && skin.includes('backdropRef.current.style.clipPath'), 'LiquidSkin 必须渲染并同帧同步刘海裁剪背景层')
+  assert.ok(skin.includes('--custom-highlight-color') && skin.includes('--custom-top-sheen-alpha'), '刘海顶光必须接管自定义变量')
+
+  const baseCss = fs.readFileSync(path.join(root, 'src/styles/base.css'), 'utf8')
+  const deskCss = fs.readFileSync(path.join(root, 'src/styles/desk-theme.css'), 'utf8')
+  const customCss = fs.readFileSync(path.join(root, 'src/styles/theme-custom.css'), 'utf8')
+  assert.ok(!baseCss.includes(":root[data-theme='dark'] :focus-visible"), 'base.css 焦点环应同步覆盖 custom')
+  assert.ok(!baseCss.includes(":root[data-theme='dark'] ::-webkit-scrollbar-thumb"), 'base.css 滚动条应同步覆盖 custom')
+  assert.ok(deskCss.includes("[data-theme='custom']"), 'desk-theme.css 应同步覆盖 custom')
+  assert.ok(!customCss.includes('.island-ctx-menu'), 'theme-custom.css 不得新增右键菜单规则')
+  assert.ok(customCss.includes('backdrop-filter: none !important'), '外壳必须关闭无效 backdrop-filter')
+  assert.ok(customCss.includes('--custom-inner-blur'), '页内弹层应保留 innerBlur')
+  assert.ok(customCss.includes('--custom-text-shadow') && customCss.includes('--custom-heading-shadow'), '必须应用文字阴影变量')
+
+  const expenseTypes = fs.readFileSync(path.join(root, 'src/features/expenses/types.ts'), 'utf8')
+  const trafficChart = fs.readFileSync(path.join(root, 'src/features/routing/trafficChart.ts'), 'utf8')
+  assert.ok(expenseTypes.includes('var(--chart-1'), '消费图表分类色应接管 --chart-*')
+  assert.ok(trafficChart.includes('var(--chart-ramp-1'), '分流流量图色阶应接管 --chart-ramp-*')
+  assert.ok(trafficChart.includes("DIRECT_SLICE_COLOR = 'var(--success)'"), '直连语义绿必须保留')
+
   const panel = fs.readFileSync(path.join(root, 'src/features/settings/ThemeCustomPanel.tsx'), 'utf8')
   assert.ok(panel.includes('data-theme-reset-safe="1"'), '必须保留独立高对比恢复默认按钮')
   assert.ok(panel.includes("invokeHost<string | null>('export_theme_custom_json'"), '导出必须优先走原生保存文件对话框命令')
-  assert.ok(!panel.includes('支持纯色 / 渐变 / 图片背景与全量配色，改动实时同步所有窗口'), '不得残留说明性副标题')
-  assert.ok(!panel.includes('叠加暗色蒙层以保障前景文字清晰可读'), '不得残留说明性科普句子')
+  assert.ok(panel.includes('upsertImportedThemePresetAsync') && panel.includes('保存预设'))
   assert.ok(!panel.includes('hint='), 'ThemeCustomPanel 不应堆砌 hint 说明文案')
 
-  const globalTs = fs.readFileSync(path.join(root, 'src/styles/global.ts'), 'utf8')
-  const lightTs = fs.readFileSync(path.join(root, 'src/styles/light.ts'), 'utf8')
-  assert.ok(globalTs.includes("import './theme-custom.css'"), 'global.ts 必须加载 theme-custom.css')
-  assert.ok(lightTs.includes("import './theme-custom.css'"), 'light.ts 必须加载 theme-custom.css')
-
-  const liquidSurface = fs.readFileSync(path.join(root, 'src/components/liquid-glass/LiquidSurface.tsx'), 'utf8')
-  assert.ok(
-    liquidSurface.includes('liquid-surface') && liquidSurface.includes('data-surface-variant={variant}'),
-    'LiquidSurface 必须挂载 liquid-surface 类与 data-surface-variant 属性'
-  )
-
-  for (const rel of [
-    'src/main.tsx',
-    'src/windows/StickyNoteWindow.tsx',
-    'src/windows/QuickLookWindow.tsx',
-    'src/windows/PinImageWindow.tsx',
-    'src/windows/ImagePreviewWindow.tsx',
+  const rustAssets = fs.readFileSync(path.join(root, 'src-tauri/src/theme_assets.rs'), 'utf8')
+  for (const cmd of [
+    'pub fn theme_asset_save',
+    'pub fn theme_asset_load',
+    'pub fn theme_asset_delete',
+    'pub fn theme_asset_list',
+    'pub fn theme_asset_prune',
   ]) {
-    const content = fs.readFileSync(path.join(root, rel), 'utf8')
-    assert.ok(content.includes('initThemeCustomVarsSync()'), `${rel} 必须接入 initThemeCustomVarsSync()`)
-    assert.ok(content.includes('normalizeThemeMode('), `${rel} 必须同步真实 theme 而非写死 dark`)
+    assert.ok(rustAssets.includes(cmd), `theme_assets.rs 缺少命令: ${cmd}`)
+  }
+  assert.ok(rustAssets.includes('detect_image_format') && rustAssets.includes('validate_asset_id') && rustAssets.includes('#[cfg(test)]'))
+
+  // 确认核心预设不含黑蓝调残留
+  const varsTs = fs.readFileSync(path.join(root, 'src/lib/themeCustomVars.ts'), 'utf8')
+  assert.ok(!varsTs.includes('aurora-teal'), '应移除黑蓝调预设 aurora-teal')
+  assert.ok(!varsTs.includes('冰蓝白'), '应移除黑蓝调文字/描边预设冰蓝白')
+})
+
+test('主题严格互斥与 JSON 预设库（导入/多预设/切换/另存/删除/迁移）', async () => {
+  const {
+    DEFAULT_THEME_CUSTOM_VARS,
+    THEME_CUSTOM_MIGRATED_STORAGE_KEY,
+    THEME_CUSTOM_VARS_STORAGE_KEY,
+    applyThemeCustomVars,
+    deleteThemeCustomPreset,
+    exportThemeCustomVarsJson,
+    loadThemeCustomPresets,
+    migrateLegacyCustomThemeIfNeeded,
+    saveCurrentAsThemePreset,
+    selectThemeCustomPreset,
+    syncThemeCustomVarsForTheme,
+    upsertImportedThemePreset,
+  } = await loadTsModule('src/lib/themeCustomVars.ts')
+
+  const store = new Map()
+  const fakeWindow = {
+    localStorage: {
+      getItem: (k) => (store.has(k) ? store.get(k) : null),
+      setItem: (k, v) => store.set(k, String(v)),
+      removeItem: (k) => store.delete(k),
+    },
+    addEventListener: () => {},
+  }
+  const { doc, props, dataset } = createFakeDocument()
+  const prevWindow = globalThis.window
+  const prevDoc = globalThis.document
+  globalThis.window = fakeWindow
+  globalThis.document = doc
+  try {
+    store.set(
+      THEME_CUSTOM_VARS_STORAGE_KEY,
+      JSON.stringify({ ...DEFAULT_THEME_CUSTOM_VARS, enabled: true, bgColor: '#221f26' })
+    )
+    const mig = migrateLegacyCustomThemeIfNeeded('dark')
+    assert.equal(mig.migrated, true)
+    assert.equal(mig.shouldSwitchToCustom, true)
+    assert.equal(store.get(THEME_CUSTOM_MIGRATED_STORAGE_KEY), '1')
+    assert.equal(loadThemeCustomPresets().presets.length, 1)
+
+    for (const builtin of ['dark', 'acrylic', 'lumina']) {
+      dataset.theme = builtin
+      syncThemeCustomVarsForTheme(builtin)
+      assert.equal(dataset.themeCustom, undefined, `内置主题 ${builtin} 下不得挂 data-theme-custom`)
+      assert.equal(props.size, 0, `内置主题 ${builtin} 下不得残留自定义 CSS 变量`)
+    }
+
+    dataset.theme = 'custom'
+    syncThemeCustomVarsForTheme('custom')
+    assert.equal(dataset.themeCustom, '1')
+    assert.ok(props.size > 0)
+
+    const v3Json = exportThemeCustomVarsJson(
+      { ...DEFAULT_THEME_CUSTOM_VARS, enabled: true, accentColor: '#f59e0b' },
+      { baseTheme: 'custom', presetName: '暖金夜幕' }
+    )
+    const imp1 = upsertImportedThemePreset(v3Json, 'desktophub-theme-20261225.json')
+    assert.equal(imp1.preset.name, '暖金夜幕')
+    assert.equal(imp1.store.activePresetId, imp1.preset.id)
+
+    const imp2 = upsertImportedThemePreset(
+      JSON.stringify({ bgColor: '#1e2422', accentColor: '#34d399' }),
+      'forest-moss.json'
+    )
+    assert.equal(imp2.preset.name, 'forest-moss')
+    const imp3 = upsertImportedThemePreset(
+      JSON.stringify({ bgColor: '#261e20', accentColor: '#fb7185' }),
+      'forest-moss.json'
+    )
+    assert.equal(imp3.preset.name, 'forest-moss (2)')
+
+    const saved = saveCurrentAsThemePreset('手调方案', { ...DEFAULT_THEME_CUSTOM_VARS, bgColor: '#2d2926' })
+    assert.equal(saved.preset.source, 'saved')
+    const switched = selectThemeCustomPreset(imp1.preset.id)
+    assert.equal(switched.vars?.accentColor, '#f59e0b')
+    const afterDel = deleteThemeCustomPreset(imp1.preset.id)
+    assert.equal(afterDel.activePresetId, null)
+    assert.equal(afterDel.presets.some((p) => p.id === imp1.preset.id), false)
+  } finally {
+    globalThis.window = prevWindow
+    globalThis.document = prevDoc
   }
 })

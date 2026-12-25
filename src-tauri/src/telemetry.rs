@@ -7,7 +7,9 @@
 //! - 关闭微读数、未勾选指标、灵动岛隐藏或收为全屏避让细线时自动休眠并清空差分基线与释放查询句柄。
 
 use serde::{Deserialize, Serialize};
-use std::collections::{BTreeMap, HashMap};
+use std::collections::BTreeMap;
+#[cfg(test)]
+use std::collections::HashMap;
 use std::time::Instant;
 
 pub const TELEMETRY_EVENT: &str = "island-telemetry";
@@ -168,6 +170,7 @@ pub fn compute_memory_percent(total_phys: u64, avail_phys: u64) -> Option<u8> {
 /// 聚合 Windows PDH `\GPU Engine(*)\Utilization Percentage` 各进程实例样本，
 /// 与任务管理器口径一致：同一物理适配器下按引擎类型（3D/Copy/VideoDecode/Compute 等）分别求和，
 /// 再取各引擎及各适配器中的最高占用率（0..=100）。
+#[cfg(test)]
 pub fn aggregate_gpu_engine_utilization(samples: &[(&str, f64)]) -> Option<u8> {
     if samples.is_empty() {
         return None;
@@ -396,7 +399,7 @@ impl SystemSampler {
 #[cfg(windows)]
 mod platform {
     use super::{
-        aggregate_gpu_engine_utilization, is_active_physical_adapter, AdapterCounter,
+        is_active_physical_adapter, AdapterCounter,
         GpuThermalVram,
     };
     use core::ffi::c_void;
@@ -762,8 +765,10 @@ mod platform {
         counter: *mut c_void,
         warmed: bool,
         consecutive_errors: u8,
-        /// 8 字节对齐缓冲区，复用以减少每秒堆分配。
+        /// 8 字节对齐缓冲区与活跃引擎聚合 Scratch，复用以消除每秒堆分配。
         buffer: Vec<u64>,
+        scratch_name: String,
+        scratch_totals: std::collections::HashMap<String, f64>,
     }
 
     impl Default for GpuEngineReader {
@@ -774,6 +779,8 @@ mod platform {
                 warmed: false,
                 consecutive_errors: 0,
                 buffer: Vec::new(),
+                scratch_name: String::new(),
+                scratch_totals: std::collections::HashMap::new(),
             }
         }
     }
@@ -795,6 +802,12 @@ mod platform {
             self.counter = core::ptr::null_mut();
             self.warmed = false;
             self.consecutive_errors = 0;
+            self.buffer.clear();
+            self.buffer.shrink_to_fit();
+            self.scratch_name.clear();
+            self.scratch_name.shrink_to_fit();
+            self.scratch_totals.clear();
+            self.scratch_totals.shrink_to_fit();
         }
 
         fn ensure_open(&mut self) -> bool {
@@ -891,28 +904,57 @@ mod platform {
                 )
             };
 
-            let mut decoded: Vec<(String, f64)> = Vec::with_capacity(count.min(1024));
+            let mut any_valid = false;
+            self.scratch_totals.clear();
             for item in items {
                 if item.fmt_value.c_status != PDH_CSTATUS_VALID_DATA
                     && item.fmt_value.c_status != PDH_CSTATUS_NEW_DATA
                 {
                     continue;
                 }
-                if item.sz_name.is_null() {
+                let value = item.fmt_value.double_value;
+                if !value.is_finite() || value < 0.0 {
                     continue;
                 }
-                // 读取以 NUL 结尾的 UTF-16 实例名，加安全长度上限。
-                let name = unsafe {
+                any_valid = true;
+                // 95% 以上空闲引擎读数为 0.0，直接跳过 UTF-16 解码与字符串分配
+                if value <= 0.0 || item.sz_name.is_null() {
+                    continue;
+                }
+                self.scratch_name.clear();
+                unsafe {
                     let mut len = 0usize;
                     while len < 512 && *item.sz_name.add(len) != 0 {
                         len += 1;
                     }
-                    String::from_utf16_lossy(core::slice::from_raw_parts(item.sz_name, len))
-                };
-                decoded.push((name, item.fmt_value.double_value));
+                    let slice = core::slice::from_raw_parts(item.sz_name, len);
+                    for ch in char::decode_utf16(slice.iter().copied()) {
+                        let c = ch.unwrap_or(char::REPLACEMENT_CHARACTER);
+                        self.scratch_name.push(c.to_ascii_lowercase());
+                    }
+                }
+                let adapter = self
+                    .scratch_name
+                    .split_once("_luid_")
+                    .map(|(_, rest)| rest.split_once("_eng_").map(|(a, _)| a).unwrap_or(rest))
+                    .unwrap_or("gpu0");
+                let engine = self
+                    .scratch_name
+                    .rsplit_once("_engtype_")
+                    .map(|(_, eng)| eng)
+                    .unwrap_or("other");
+                let key = format!("{adapter}|{engine}");
+                *self.scratch_totals.entry(key).or_insert(0.0) += value;
             }
-            let refs: Vec<(&str, f64)> = decoded.iter().map(|(s, v)| (s.as_str(), *v)).collect();
-            aggregate_gpu_engine_utilization(&refs)
+            if !any_valid {
+                return None;
+            }
+            let peak = self
+                .scratch_totals
+                .values()
+                .copied()
+                .fold(0.0_f64, |acc, v| acc.max(v));
+            Some(peak.round().clamp(0.0, 100.0) as u8)
         }
     }
 

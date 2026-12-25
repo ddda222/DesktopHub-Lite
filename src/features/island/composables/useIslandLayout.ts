@@ -65,6 +65,7 @@ export const ISLAND_SECTIONS: ReadonlyArray<{
     | 'pack'
     | 'routing'
     | 'sticky'
+    | 'expenses'
   readonly label: string
   readonly shortLabel: string
   readonly icon: IconName
@@ -77,7 +78,8 @@ export const ISLAND_SECTIONS: ReadonlyArray<{
   { value: 'audio', label: '音频', shortLabel: '音频', icon: 'volume' },
   { value: 'pack', label: '控制台', shortLabel: '控制', icon: 'terminal' },
   { value: 'routing', label: '分流', shortLabel: '分流', icon: 'route' },
-  { value: 'sticky', label: '便签', shortLabel: '便签', icon: 'sticky-note' }
+  { value: 'sticky', label: '便签', shortLabel: '便签', icon: 'sticky-note' },
+  { value: 'expenses', label: '消费', shortLabel: '消费', icon: 'wallet' }
 ] as const
 
 export const tuckedBaseWidths: Record<IslandVariant, number> = {
@@ -143,6 +145,7 @@ export interface UseIslandLayoutOptions {
     | 'pack'
     | 'routing'
     | 'sticky'
+    | 'expenses'
   paneDir: 1 | -1
   contentHeight: number
   chromeHeight: number
@@ -273,16 +276,6 @@ export function useIslandLayout(options: UseIslandLayoutOptions) {
 
   const paneInitial = useMemo(() => {
     if (options.motionReduced) return false as const
-    // 微粒扫掠开启时取消水平位移，避免与 14° 斜向微晶波前产生双重重影
-    if (appearance.particleEffects === true) {
-      return {
-        opacity: 0.96,
-        x: 0,
-        y: 0,
-        scaleX: 1,
-        scaleY: 1
-      }
-    }
     return {
       opacity: 0.9,
       x: options.paneDir * 6,
@@ -290,7 +283,7 @@ export function useIslandLayout(options: UseIslandLayoutOptions) {
       scaleX: 1,
       scaleY: 1
     }
-  }, [options.motionReduced, options.paneDir, appearance.particleEffects])
+  }, [options.motionReduced, options.paneDir])
 
   const capsuleTextTransition = useMemo(() => {
     if (options.motionReduced) return INSTANT_TRANSITION
@@ -321,8 +314,8 @@ export function useIslandLayout(options: UseIslandLayoutOptions) {
       telemetryGpu: options.telemetryPrefs.telemetryGpu,
       telemetryMemory: options.telemetryPrefs.telemetryMemory,
       telemetryStyle: options.telemetryStyle,
-      reserveSiteChip: appearance.livingMotion !== false,
-      reserveOrcaBot: appearance.livingMotion !== false,
+      reserveSiteChip: false,
+      reserveOrcaBot: false,
       reserveWechat: Boolean(ui.wechatEnabled),
       reserveMail: true,
       peripheralSlotCount: appearance.telemetryPeripherals !== false ? 2 : 0
@@ -330,7 +323,6 @@ export function useIslandLayout(options: UseIslandLayoutOptions) {
     [
       islandShape,
       appearance.showWeather,
-      appearance.livingMotion,
       appearance.telemetryPeripherals,
       options.telemetryPrefs,
       options.telemetryStyle,
@@ -454,12 +446,8 @@ export function useIslandLayout(options: UseIslandLayoutOptions) {
   const useUniformExpandedFrame =
     !options.blockingApproval &&
     !options.viewingOrcaActivity &&
-    !options.viewingMail &&
     !options.ocrPanelOpen &&
     !(options.page === 'clipboard' && ui.detailId)
-
-  const activeAttentionHeight =
-    ui.wechatAttention && !options.blockingApproval ? options.attentionHeight : 0
 
   const packStripHeightBudget = options.showPackStrip
     ? Math.max(PACK_STRIP_MIN_HEIGHT, Math.round(PACK_STRIP_MIN_HEIGHT * scale))
@@ -475,18 +463,17 @@ export function useIslandLayout(options: UseIslandLayoutOptions) {
 
   const rawExpandedHeight = useMemo(() => {
     if (useUniformExpandedFrame) {
-      return UNIFORM_EXPANDED_HEIGHT + activeAttentionHeight
+      return UNIFORM_EXPANDED_HEIGHT
     }
     const bodyHeight = Math.max(options.contentHeight, appContextMenuMinBodyHeight)
     const headerHeight = options.blockingApproval ? 0 : options.chromeHeight
-    return 48 + headerHeight + activeAttentionHeight + bodyHeight
+    return 48 + headerHeight + bodyHeight
   }, [
     useUniformExpandedFrame,
     options.contentHeight,
     appContextMenuMinBodyHeight,
     options.blockingApproval,
-    options.chromeHeight,
-    activeAttentionHeight
+    options.chromeHeight
   ])
 
   const needsOuterScroll =
@@ -815,7 +802,6 @@ export function useIslandLayout(options: UseIslandLayoutOptions) {
     wingCompensation,
     visibleWidth,
     maxExpandedHeight,
-    activeAttentionHeight,
     rawExpandedHeight,
     needsOuterScroll,
     visibleHeight,

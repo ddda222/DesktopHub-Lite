@@ -210,6 +210,57 @@
   --glass-saturate: 100%;
   --glass-rim-shadow: var(--glass-surface-shadow);
   --glass-card-shadow: var(--glass-surface-shadow);
+  /* Schema v3 主题扩展变量默认基线（零副作用保持内置主题原貌） */
+  --chart-1: var(--tint-amber);
+  --chart-2: var(--tint-teal);
+  --chart-3: var(--tint-coral);
+  --chart-4: var(--tint-violet);
+  --chart-5: var(--tint-emerald);
+  --chart-6: var(--accent);
+  --chart-7: var(--tint-cyan);
+  --chart-8: var(--text-2);
+  --chart-9: var(--text-3);
+  --chart-10: var(--line-strong);
+  --chart-ramp-1: #e4e4e7;
+  --chart-ramp-2: #a1a1aa;
+  --chart-ramp-3: #71717a;
+  --chart-ramp-4: #52525b;
+  --chart-ramp-5: #3f3f46;
+  --chart-track: var(--glass-chip-bg);
+  --chart-grid: var(--line-strong);
+  --chart-bar: var(--accent);
+  --chart-bar-dim: color-mix(in srgb, var(--accent) 52%, transparent);
+  --custom-text-shadow: none;
+  --custom-heading-shadow: none;
+  --custom-metric-shadow: none;
+  --scrollbar-w: 5px;
+  --scrollbar-thumb: rgba(255, 255, 255, 0.2);
+  --scrollbar-thumb-hover: rgba(255, 255, 255, 0.34);
+  --focus-ring: rgba(255, 255, 255, 0.22);
+  --focus-ring-w: 1.5px;
+  --focus-ring-offset: 1px;
+  --selection-bg: var(--accent-weak);
+  --selection-fg: inherit;
+  --placeholder: var(--text-3);
+  --caret-color: auto;
+  --checkbox-accent: var(--accent);
+  --text-link: var(--accent-ink);
+  --fw-base: 400;
+  --fw-strong: 600;
+  --tracking: 0em;
+  --icon: currentColor;
+  --icon-active: var(--text);
+  --icon-stroke-scale: 1;
+  --shell-bw: 1px;
+  --card-bw: 1px;
+  --card-bs: solid;
+  --inner-glow: none;
+  --custom-inner-blur: none;
+  --custom-highlight-color: #ffffff;
+  --custom-top-sheen-alpha: 0.06;
+  --sheet-inset: 0px;
+  --sheet-bg: transparent;
+  --sheet-radius: 16px;
 }
 
 :root[data-reduced-motion='1'] *,

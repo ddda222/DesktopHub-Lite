@@ -8,32 +8,39 @@
   transform: rotate(90deg);
 }
 
-/* 唯一滚动区预留滚动条槽位，避免出现/消失时行宽跳动 */
+/* 唯一滚动区预留滚动条槽位，去掉顶部/底部渐隐遮罩以释放全部可视高度 */
 .routing-panel .routing-scroll-area {
   scrollbar-gutter: stable;
-  padding-top: 12px;
-  -webkit-mask-image: linear-gradient(
-    to bottom,
-    transparent 0,
-    #000 10px,
-    #000 calc(100% - 10px),
-    transparent 100%
-  );
-  mask-image: linear-gradient(
-    to bottom,
-    transparent 0,
-    #000 10px,
-    #000 calc(100% - 10px),
-    transparent 100%
-  );
+  padding-top: 0;
+  padding-bottom: 4px;
 }
 
-/* 脚本导入抽屉浮层：覆盖在滚动区上方，不挤压头部与列表高度 */
+/* 顶栏唯一合并状态小标签：适配全部 4 套主题 */
+.routing-panel .routing-status-pill.is-error {
+  background: var(--danger-weak);
+  border: 1px solid color-mix(in srgb, var(--danger) 36%, transparent);
+  color: var(--danger-text, var(--danger));
+}
+.routing-panel .routing-status-pill.is-warning {
+  background: var(--warning-weak);
+  border: 1px solid color-mix(in srgb, var(--warning) 36%, transparent);
+  color: var(--warning);
+}
+
+/* 合并状态浮层与脚本导入抽屉：实色弹窗底避免与底层列表叠影，严格限定在面板内 */
+.routing-panel .routing-status-popover,
 .routing-panel .routing-script-drawer {
   background: var(--pop-bg);
-  border: 1px solid var(--line);
+  border: 1px solid var(--line-strong);
   box-shadow: var(--pop-shadow);
   scrollbar-gutter: stable;
+}
+
+/* 跨配置两级出口选择器浮层：实色弹窗底避免与底层列表叠影，严格限定在面板内 */
+.routing-panel .routing-outlet-sheet {
+  background: var(--pop-bg);
+  border: 1px solid var(--line-strong);
+  box-shadow: var(--pop-shadow);
 }
 
 /* 反馈提示浮动在底部，不占布局；实色底避免与列表文字叠影 */
@@ -56,7 +63,7 @@
 
 /* 「更多」下拉触发器与目标 pill 同规格 */
 .routing-panel .themed-select-trigger.target-more-select {
-  height: 24px;
+  height: 22px;
   min-height: 0;
   font-size: var(--text-xs, 11px);
   font-weight: 500;
@@ -65,12 +72,21 @@
   color: var(--text-2);
 }
 
-/* 流量统计图表视图去除滚动顶部淡出遮罩与多余内边距，释放完整图表空间 */
+/* 流量统计图表视图不滚动，释放完整图表空间 */
 .routing-panel .routing-scroll-area.is-traffic-view {
   padding-top: 2px;
+  padding-bottom: 0;
   scrollbar-gutter: auto;
-  -webkit-mask-image: none;
-  mask-image: none;
+}
+
+@keyframes routing-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.routing-spin:not(.is-reduced) {
+  animation: routing-spin 0.85s linear infinite;
 }
 
 /* SVG 环形图弧段平滑过渡（减弱动效时零动画） */
@@ -101,14 +117,16 @@
 }
 
 :root[data-reduced-motion='1'] .traffic-donut-arc,
-:root[data-reduced-motion='1'] .traffic-dl-pulse {
+:root[data-reduced-motion='1'] .traffic-dl-pulse,
+:root[data-reduced-motion='1'] .routing-spin {
   transition: none !important;
   animation: none !important;
 }
 
 @media (prefers-reduced-motion: reduce) {
   .traffic-donut-arc,
-  .traffic-dl-pulse {
+  .traffic-dl-pulse,
+  .routing-spin {
     transition: none !important;
     animation: none !important;
   }

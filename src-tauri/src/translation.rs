@@ -426,6 +426,33 @@ pub fn cancel_translation(app: AppHandle, window: tauri::WebviewWindow) {
     cancel_for_window(&app, window.label());
 }
 
+/// 判断给定大模型设置是否满足发起调用的最低条件（不泄露密钥）。
+pub(crate) fn is_llm_ready(settings: &TranslationSettings) -> bool {
+    let Ok(url) = validate(settings) else {
+        return false;
+    };
+    if settings.model.trim().is_empty() {
+        return false;
+    }
+    let is_local = matches!(url.host_str(), Some("localhost" | "127.0.0.1" | "[::1]"));
+    if is_local {
+        return true;
+    }
+    credential(settings)
+        .and_then(|entry| entry.get_password().map_err(|_| "未保存密钥".into()))
+        .is_ok_and(|s| !s.trim().is_empty())
+}
+
+/// 复用已配置大模型发送对话请求并返回纯文本响应，绝不向调用方透传或打印密钥。
+pub(crate) async fn complete_messages(
+    settings: &TranslationSettings,
+    messages: Vec<Value>,
+    result_name: &str,
+) -> Result<String, String> {
+    let request = completion_request(settings, messages)?;
+    completion_text(request, result_name).await
+}
+
 fn completion_request(settings: &TranslationSettings, messages: Vec<Value>) -> Result<reqwest::RequestBuilder, String> {
     let url = validate(settings)?;
     if settings.model.trim().is_empty() { return Err("请先在模型与翻译设置中填写模型名称".into()); }

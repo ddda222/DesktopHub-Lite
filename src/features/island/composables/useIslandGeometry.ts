@@ -72,8 +72,6 @@ export interface UseIslandGeometryOptions {
   topShellElRef: RefObject<HTMLElement | null>
   /** 底卡容器元素（split 悬浮卡片）。 */
   cardShellElRef: RefObject<HTMLElement | null>
-  /** 微信提醒条元素。 */
-  attentionElRef: RefObject<HTMLElement | null>
   /** 胶囊主文案元素。 */
   capsuleTextElRef: RefObject<HTMLElement | null>
   /** 胶囊状态文字元素（用于乱码动效）。 */
@@ -177,16 +175,10 @@ export interface UseIslandGeometryOptions {
   setContentHeight: (h: number) => void
   /** 测量的顶栏高度。 */
   setChromeHeight: (h: number) => void
-  /** 测量的微信提醒条高度。 */
-  setAttentionHeight: (h: number) => void
   /** 当前功能页。 */
   page: IslandPageKey
   /** 阻塞直答/审批项。 */
   blockingApproval: unknown
-  /** 正在查看邮件视图。 */
-  viewingMail: boolean
-  /** 邮件面板开关。 */
-  setMailSelected: (value: boolean) => void
   /** 正在查看 Orca 动态视图。 */
   viewingOrcaActivity: boolean
   /** Orca 动态开关。 */
@@ -265,7 +257,6 @@ export function useIslandGeometry(options: UseIslandGeometryOptions) {
     activeMotionEnvelope: null as MotionEnvelope | null,
     coalesceEnvelope: null as { width: number; height: number; region: BarRegion } | null,
     pendingDismissReset: false,
-    pendingMailClose: false,
     pendingOrcaActivityClose: false,
     shellTween: null as gsap.core.Tween | gsap.core.Timeline | null,
     shellSpringW: createAppleSpring(options.topShellWidth, 0.34, 0.11) as AppleSpring,
@@ -763,10 +754,6 @@ export function useIslandGeometry(options: UseIslandGeometryOptions) {
         railEl.style.filter = ''
       }
     }
-    if (rt.pendingMailClose) {
-      rt.pendingMailClose = false
-      if (!o.expanded) o.setMailSelected(false)
-    }
     if (rt.pendingOrcaActivityClose) {
       rt.pendingOrcaActivityClose = false
       if (!o.expanded) o.setOrcaActivityOpen(false)
@@ -860,8 +847,6 @@ export function useIslandGeometry(options: UseIslandGeometryOptions) {
     const hdr = o.chromeRef.current
     const header = hdr?.offsetHeight
     if (header) o.setChromeHeight(header)
-    const att = o.attentionElRef.current
-    o.setAttentionHeight(att && useHubStore.getState().ui.wechatAttention ? att.offsetHeight + 12 : 0)
   }, [])
 
   const beginPageMorph = useCallback((): void => {
@@ -1146,7 +1131,6 @@ export function useIslandGeometry(options: UseIslandGeometryOptions) {
       const wasExpanded = prevExpanded === true
       if (o.expanded) {
         o.setClosingFromExpanded(false)
-        rt.pendingMailClose = false
         rt.pendingOrcaActivityClose = false
         if (
           !rt.dismissSession &&
@@ -1326,10 +1310,8 @@ export function useIslandGeometry(options: UseIslandGeometryOptions) {
     o.setClosingFromExpanded(false)
     rt.activeMotionEnvelope = null
     rt.pendingDismissReset = false
-    rt.pendingMailClose = false
     rt.pendingOrcaActivityClose = false
     if (!o.expanded) {
-      o.setMailSelected(false)
       o.setOrcaActivityOpen(false)
     }
     rt.skipNextShellTween = true
@@ -1392,10 +1374,8 @@ export function useIslandGeometry(options: UseIslandGeometryOptions) {
     o.setClosingFromExpanded(false)
     rt.activeMotionEnvelope = null
     rt.pendingDismissReset = false
-    rt.pendingMailClose = false
     rt.pendingOrcaActivityClose = false
     if (!o.expanded) {
-      o.setMailSelected(false)
       o.setOrcaActivityOpen(false)
     }
     rt.skipNextShellTween = true
@@ -1422,14 +1402,14 @@ export function useIslandGeometry(options: UseIslandGeometryOptions) {
     if (prevPage === options.page) return
     const o = optRef.current
     const rt = rtRef.current
-    if (o.expanded && !o.blockingApproval && !o.viewingOrcaActivity && !o.ocrPanelOpen && !o.viewingMail) {
+    if (o.expanded && !o.blockingApproval && !o.viewingOrcaActivity && !o.ocrPanelOpen) {
       beginPageMorph()
     } else {
       measureContent()
     }
     rt.paneTween?.kill()
     rt.paneTween = null
-    if (!o.expanded || o.blockingApproval || o.viewingOrcaActivity || o.ocrPanelOpen || o.viewingMail) return
+    if (!o.expanded || o.blockingApproval || o.viewingOrcaActivity || o.ocrPanelOpen) return
     if (!prevPage || o.motionReduced || !o.paneInitial) return
     const target = o.ordinaryPaneElRef.current?.firstElementChild as HTMLElement | null
     if (!target) return
@@ -1696,7 +1676,6 @@ export function useIslandGeometry(options: UseIslandGeometryOptions) {
   }, [
     options.page,
     options.expanded,
-    options.viewingMail,
     options.viewingOrcaActivity,
     options.ocrPanelOpen,
     options.compactModeNavLabels
@@ -1830,12 +1809,6 @@ export function useIslandGeometry(options: UseIslandGeometryOptions) {
       },
       set pendingDismissReset(value: boolean) {
         rtRef.current.pendingDismissReset = value
-      },
-      get pendingMailClose(): boolean {
-        return rtRef.current.pendingMailClose
-      },
-      set pendingMailClose(value: boolean) {
-        rtRef.current.pendingMailClose = value
       },
       get pendingOrcaActivityClose(): boolean {
         return rtRef.current.pendingOrcaActivityClose

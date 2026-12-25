@@ -14,7 +14,6 @@ import GsapPresence from '@/components/GsapPresence'
 import MotionSwitch from '@/components/MotionSwitch'
 import SegmentedControl, { type SegmentedOption } from '@/components/SegmentedControl'
 import { GlassRangeSlider } from '@/components/liquid-glass'
-import SettingsDisclosure from './SettingsDisclosure'
 import type { InstrumentZoneId } from './settingsSections'
 import {
   normalizeTelemetryStyle,
@@ -31,7 +30,6 @@ import {
 } from '@/lib/islandShapes'
 import {
   defaultIslandAppearance,
-  emitHost,
   invokeHost,
   listenHost,
   searchWeatherCities,
@@ -43,7 +41,6 @@ import {
 import { normalizeTrackedAccountIds } from '@/features/settings/orcaAccountSelection'
 import {
   buildDesktopAppearanceSignature,
-  buildScopedAppearanceReset,
   pickDesktopOwnedAppearancePatch,
   shouldSkipStoreResyncOnOpen,
 } from '@/features/settings/appearanceSync'
@@ -66,12 +63,9 @@ export interface DesktopFeaturesHandle {
 
 export interface DesktopFeaturesProps {
   activeZone?: InstrumentZoneId
-  tuningOpen?: boolean
   onDirtyChange?: (value: boolean) => void
   onActiveZoneChange?: (zone: InstrumentZoneId) => void
-  onTuningOpenChange?: (open: boolean) => void
   children?: ReactNode
-  motionSlot?: ReactNode
 }
 
 const islandShapeOptions: SegmentedOption<IslandShape>[] = ISLAND_SHAPES.map((value) => ({
@@ -125,13 +119,13 @@ function cloneAppearanceDraftFrom(src: IslandAppearance): IslandAppearance {
 
 /**
  * 「外观」单列极简调校器（DesktopFeatures）：
- * - 按「主题与形态 / 停靠与行为 / 状态读数 / 进阶微调」单列左标右控列表盒组织；
+ * - 按「主题与形态 / 停靠与行为 / 状态读数」单列左标右控列表盒组织；
  * - 全部外观、停靠、缩放、避让、隐私与硬件读数改动均走 240ms 轻防抖即时落盘；
- * - 单一浅色主题模式，保留全部灵动岛形态与行为调校。
+ * - 保留全部灵动岛行为调校与开机汇聚动画。
  */
 const DesktopFeatures = forwardRef<DesktopFeaturesHandle, DesktopFeaturesProps>(
   function DesktopFeatures(
-    { tuningOpen = false, onDirtyChange, onTuningOpenChange, children, motionSlot },
+    { onDirtyChange, children },
     ref,
   ) {
     const storeUi = useHubStore(
@@ -252,7 +246,6 @@ const DesktopFeatures = forwardRef<DesktopFeaturesHandle, DesktopFeaturesProps>(
     const autoSyncTimerRef = useRef<number | null>(null)
     const pendingResyncRef = useRef(false)
     const disposedRef = useRef(false)
-    const latestShowAppNamesReqRef = useRef(0)
 
     useEffect(() => {
       onDirtyChange?.(saving || (dirty && validSettings))
@@ -533,61 +526,6 @@ const DesktopFeatures = forwardRef<DesktopFeaturesHandle, DesktopFeaturesProps>(
       }))
     }
 
-    async function onToggleShowAppNames(next: boolean): Promise<void> {
-      const normalized = Boolean(next)
-      const prevVal = appearance.showAppNames !== false
-      if (prevVal === normalized) return
-      const reqId = ++latestShowAppNamesReqRef.current
-      const wasDirty = stateRef.current.dirty
-      suppressAutoSyncRef.current = true
-      const updatedAppearance = { ...appearance, showAppNames: normalized }
-      setAppearance(updatedAppearance)
-      if (!wasDirty) {
-        setApplied(
-          buildDesktopAppearanceSignature(
-            updatedAppearance,
-            anchor,
-            hoverMs,
-            leaveMs,
-            reducedMotion,
-          ),
-        )
-      }
-      queueMicrotask(() => {
-        suppressAutoSyncRef.current = false
-      })
-      setFailed(false)
-      setFeedback('')
-      try {
-        await saveIslandAppearancePatch({ showAppNames: normalized })
-      } catch (error) {
-        if (reqId === latestShowAppNamesReqRef.current) {
-          suppressAutoSyncRef.current = true
-          const rolledBack = {
-            ...stateRef.current.appearance,
-            showAppNames: useHubStore.getState().ui.islandAppearance.showAppNames !== false,
-          }
-          setAppearance(rolledBack)
-          if (!wasDirty) {
-            setApplied(
-              buildDesktopAppearanceSignature(
-                rolledBack,
-                stateRef.current.anchor,
-                stateRef.current.hoverMs,
-                stateRef.current.leaveMs,
-                stateRef.current.reducedMotion,
-              ),
-            )
-          }
-          queueMicrotask(() => {
-            suppressAutoSyncRef.current = false
-          })
-          setFailed(true)
-          setFeedback(`应用失败：${String(error)}`)
-        }
-      }
-    }
-
     const currentIslandShape = normalizeIslandShape(storeUi.islandShape)
 
     function onIslandShapeChange(val: IslandShape): void {
@@ -611,23 +549,6 @@ const DesktopFeatures = forwardRef<DesktopFeaturesHandle, DesktopFeaturesProps>(
       }
     }
 
-    function restore(): void {
-      const defaults = defaultIslandAppearance()
-      setAppearance((prev) => buildScopedAppearanceReset(prev, defaults))
-      setAnchor('center')
-      setHoverMs(320)
-      setLeaveMs(450)
-      setReducedMotion(false)
-    }
-
-    const tuningSummary = useMemo(() => {
-      const parts = [`${hoverMs}/${leaveMs}ms`]
-      if (!appearance.showAppNames) parts.push('隐藏应用名')
-      if (reducedMotion) parts.push('减少动画')
-      else if (!appearance.webgl) parts.push('光轨关')
-      return parts.join(' · ')
-    }, [hoverMs, leaveMs, appearance.showAppNames, appearance.webgl, reducedMotion])
-
     const presenceTransition = storeUi.islandReducedMotion
       ? INSTANT_TRANSITION
       : activeMotionPreset.popTransition
@@ -649,7 +570,6 @@ const DesktopFeatures = forwardRef<DesktopFeaturesHandle, DesktopFeaturesProps>(
                 onChange={onIslandShapeChange}
               />
             </div>
-            {motionSlot}
           </div>
         </div>
 
@@ -712,52 +632,6 @@ const DesktopFeatures = forwardRef<DesktopFeaturesHandle, DesktopFeaturesProps>(
               />
               <MotionSwitch checked={appearance.livingMotion} asDecorative />
             </label>
-
-            <div className="row-block">
-              <label className="set-row switch-row relative min-h-[44px] py-2 px-3 flex items-center justify-between gap-3">
-                <span className="set-label text-base font-medium text-ink whitespace-nowrap">日常微粒动效</span>
-                <input
-                  checked={appearance.particleEffects}
-                  onChange={(e) =>
-                    setAppearance((prev) => ({ ...prev, particleEffects: e.target.checked }))
-                  }
-                  className="sr-only"
-                  type="checkbox"
-                />
-                <MotionSwitch checked={appearance.particleEffects} asDecorative />
-              </label>
-              {appearance.particleEffects && (
-                <div className="flex flex-wrap items-center gap-1.5 border-t border-line px-3 py-2">
-                  <span className="mr-1 text-xs text-ink-3">岛上预览：</span>
-                  {([
-                    ['copy', 'receipt-copy', '原位刷写'],
-                    ['shell', null, '展开退甲'],
-                    ['tab', null, '切页扫掠'],
-                    ['drop', 'drop-zone', '纳米捕获舱'],
-                    ['notify', 'pulse-wechat', '边缘锁位'],
-                    ['code', 'pulse-mail', '验证码锁框'],
-                    ['volume', 'receipt-volume', '音量微晶'],
-                    ['route', 'receipt-route', '分流掠光'],
-                    ['agent', null, '智能体轨道'],
-                  ] as const).map(([kind, stateAction, label]) => (
-                    <button
-                      key={kind}
-                      type="button"
-                      className="inline-flex h-6 items-center rounded-chip border border-line bg-[var(--glass-chip-bg)] px-2 text-xs font-medium text-ink-2 transition-colors hover:border-line-strong hover:text-ink cursor-pointer"
-                      onClick={() => {
-                        if (stateAction) {
-                          void emitHost('island-preview-state', { action: stateAction }).catch(() => {})
-                        } else {
-                          void emitHost('island-particle-preview', { kind }).catch(() => {})
-                        }
-                      }}
-                    >
-                      {label}
-                    </button>
-                  ))}
-                </div>
-              )}
-            </div>
 
             <div className="set-row relative min-h-[44px] py-2 px-3 flex items-center justify-between gap-3">
               <span className="set-label text-base font-medium text-ink whitespace-nowrap">开机汇聚动画</span>
@@ -1065,93 +939,11 @@ const DesktopFeatures = forwardRef<DesktopFeaturesHandle, DesktopFeaturesProps>(
             </div>
           </div>
         </div>
-
-        {/* 低频折叠区：进阶微调 */}
-        <div data-setting-anchor="appearance-tuning">
-          <SettingsDisclosure
-            title="进阶微调"
-            summary={tuningSummary}
-            open={tuningOpen}
-            onOpenChange={(open) => onTuningOpenChange?.(open)}
-          >
-            <div className="tuning-rows mt-[-10px] mx-[-14px] divide-y divide-line">
-              <div className="set-row relative min-h-[44px] py-2 px-3 flex items-center justify-between gap-3">
-                <label className="set-label text-base font-medium text-ink whitespace-nowrap" htmlFor="island-hover-ms">
-                  展开延时（毫秒）
-                </label>
-                <input
-                  id="island-hover-ms"
-                  value={Number.isFinite(hoverMs) ? hoverMs : ''}
-                  onChange={(e) => {
-                    const next = e.target.valueAsNumber
-                    setHoverMs(Number.isFinite(next) ? next : 0)
-                  }}
-                  className="control control-sm num-input w-full min-w-0 min-h-[32px] py-1 px-2 border border-line-strong rounded-tile bg-[var(--glass-chip-bg)] text-ink text-base placeholder:text-ink-3 transition-[border-color,box-shadow,background] duration-[var(--dur-fast)] ease-[var(--ease)] hover:enabled:border-ink-3 focus-visible:border-accent focus-visible:bg-[var(--glass-chip-bg)] focus-visible:outline-none focus-visible:shadow-[var(--glass-focus-ring)] !min-h-[28px] !text-sm !w-[88px] text-right font-mono tabular-nums"
-                  type="number"
-                  min={100}
-                  max={2000}
-                />
-              </div>
-              <div className="set-row relative min-h-[44px] py-2 px-3 flex items-center justify-between gap-3">
-                <label className="set-label text-base font-medium text-ink whitespace-nowrap" htmlFor="island-leave-ms">
-                  收起延时（毫秒）
-                </label>
-                <input
-                  id="island-leave-ms"
-                  value={Number.isFinite(leaveMs) ? leaveMs : ''}
-                  onChange={(e) => {
-                    const next = e.target.valueAsNumber
-                    setLeaveMs(Number.isFinite(next) ? next : 0)
-                  }}
-                  className="control control-sm num-input w-full min-w-0 min-h-[32px] py-1 px-2 border border-line-strong rounded-tile bg-[var(--glass-chip-bg)] text-ink text-base placeholder:text-ink-3 transition-[border-color,box-shadow,background] duration-[var(--dur-fast)] ease-[var(--ease)] hover:enabled:border-ink-3 focus-visible:border-accent focus-visible:bg-[var(--glass-chip-bg)] focus-visible:outline-none focus-visible:shadow-[var(--glass-focus-ring)] !min-h-[28px] !text-sm !w-[88px] text-right font-mono tabular-nums"
-                  type="number"
-                  min={100}
-                  max={4000}
-                />
-              </div>
-              {!validTiming && (
-                <div className="sub-drawer-alert flex items-center justify-between gap-2 flex-wrap py-2 px-3 border-t border-line text-sm text-danger" role="alert">
-                  <span>展开延时需为 100–2000 毫秒，收起延时需为 100–4000 毫秒，缩放需为 75%–125%。</span>
-                  <button
-                    type="button"
-                    className="btn btn-sm min-h-[30px] py-1 px-3 inline-flex items-center justify-center gap-1 shrink-0 text-ink text-sm font-medium border border-line-strong rounded-tile bg-surface-2 shadow-none cursor-pointer transition-[background,border-color,color,transform] duration-[var(--dur-fast)] ease-[var(--ease)] hover:enabled:bg-[var(--hover)] hover:enabled:border-line-strong active:enabled:scale-[0.98] !min-h-[26px] !py-1 !px-2 !rounded-chip"
-                    onClick={() => rollbackInvalidDraft(false)}
-                  >
-                    恢复已生效值
-                  </button>
-                </div>
-              )}
-              <label className="set-row switch-row relative min-h-[44px] py-2 px-3 flex items-center justify-between gap-3">
-                <span className="set-label text-base font-medium text-ink whitespace-nowrap">应用网格显示名称</span>
-                <input
-                  checked={appearance.showAppNames}
-                  className="sr-only"
-                  type="checkbox"
-                  aria-label="应用网格显示名称"
-                  onChange={(e) => void onToggleShowAppNames(e.target.checked)}
-                />
-                <MotionSwitch checked={appearance.showAppNames} asDecorative />
-              </label>
-              <label className="set-row switch-row relative min-h-[44px] py-2 px-3 flex items-center justify-between gap-3">
-                <span className="set-label text-base font-medium text-ink whitespace-nowrap">减少动画</span>
-                <input
-                  checked={reducedMotion}
-                  onChange={(e) => setReducedMotion(e.target.checked)}
-                  className="sr-only"
-                  type="checkbox"
-                />
-                <MotionSwitch checked={reducedMotion} asDecorative />
-              </label>
-            </div>
-
-            <div className="tuning-footer flex items-center justify-end gap-2 mt-2 pt-2 border-t border-line">
-              {failed && feedback && <span className="error-inline mr-auto text-sm text-danger">{feedback}</span>}
-              <button type="button" className="btn btn-sm min-h-[30px] py-1 px-3 inline-flex items-center justify-center gap-1 shrink-0 text-ink text-sm font-medium border border-line-strong rounded-tile bg-surface-2 shadow-none cursor-pointer transition-[background,border-color,color,transform] duration-[var(--dur-fast)] ease-[var(--ease)] hover:enabled:bg-[var(--hover)] hover:enabled:border-line-strong active:enabled:scale-[0.98] !min-h-[26px] !py-1 !px-2 !rounded-chip" disabled={saving} onClick={restore}>
-                恢复默认
-              </button>
-            </div>
-          </SettingsDisclosure>
-        </div>
+        {failed && feedback && (
+          <p className="inline-feedback error my-1 py-2 px-3 bg-[var(--glass-chip-bg)] border border-line border-l-2 border-l-current rounded-chip text-sm text-danger break-words" role="alert">
+            {feedback}
+          </p>
+        )}
       </section>
     )
   },

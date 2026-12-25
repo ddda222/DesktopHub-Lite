@@ -20,7 +20,7 @@ pub const LEGACY_APPLY_DATA_DIR: &str = r"D:\apply\DesktopHub-Lite\data";
 pub const ISOLATED_FLAG: &str = "portable-isolated.flag";
 pub const LEGACY_PORTABLE_FLAG: &str = "portable.flag";
 
-pub const USER_JSON_FILES: [&str; 16] = [
+pub const USER_JSON_FILES: [&str; 17] = [
     "applications.json",
     "ui-preferences.json",
     "clipboard-index.json",
@@ -37,6 +37,7 @@ pub const USER_JSON_FILES: [&str; 16] = [
     "app-discovery.json",
     "flclash_routing.json",
     "ink-decay-config.json",
+    "expenses.json",
 ];
 
 pub const USER_SUBDIRS: [&str; 2] = ["clipboard-images", "icons"];
@@ -521,6 +522,15 @@ pub fn has_meaningful_data(dir: &Path) -> bool {
             .and_then(Value::as_array)
             .is_some_and(|a| !a.is_empty());
         if has_pending || has_dismissed || has_dismissed_targets {
+            return true;
+        }
+    }
+    if let Ok(Some(val)) = read_json_value(&dir.join("expenses.json")) {
+        if val
+            .get("records")
+            .and_then(Value::as_array)
+            .is_some_and(|a| !a.is_empty())
+        {
             return true;
         }
     }

@@ -9,6 +9,7 @@ import type { IslandSectionValue, ToolbarSectionItem } from './IslandToolbar'
 export interface IslandNavRailProps {
   sections: ReadonlyArray<ToolbarSectionItem>
   page: IslandSectionValue
+  routingHasDot?: boolean
   /** 当前是否有右侧辅助视图（邮件 / Orca 动态 / 识字结果）处于激活态。 */
   auxiliaryActive: boolean
   expanded: boolean
@@ -23,6 +24,7 @@ export interface IslandNavRailProps {
 interface NavRailButtonProps {
   section: ToolbarSectionItem
   selected: boolean
+  hasAlertDot?: boolean
   tabStop: boolean
   actionTapPose?: GsapPose
   onTabHoverEnter?: (page: IslandSectionValue) => void
@@ -34,6 +36,7 @@ interface NavRailButtonProps {
 function NavRailButton({
   section,
   selected,
+  hasAlertDot = false,
   tabStop,
   actionTapPose,
   onTabHoverEnter,
@@ -51,13 +54,21 @@ function NavRailButton({
       aria-label={section.label}
       aria-pressed={selected}
       tabIndex={tabStop ? 0 : -1}
-      className={`relative z-[1] inline-flex h-[30px] w-[30px] flex-none items-center justify-center rounded-tile border border-transparent text-ink-2 transition-colors hover:bg-[var(--glass-hover-bg)] hover:text-ink ${selected ? 'selected lg-glass-selected font-semibold text-ink' : ''}`}
+      className={`relative z-[1] inline-flex h-[28px] w-[28px] flex-none items-center justify-center rounded-tile border border-transparent text-ink-2 transition-colors hover:bg-[var(--glass-hover-bg)] hover:text-ink ${selected ? 'selected lg-glass-selected font-semibold text-ink' : ''}`}
       onMouseEnter={() => {
         onNavHoverChange?.(section.value)
       }}
       onClick={() => onTabClick?.(section.value)}
     >
-      <Icon name={section.icon} size={14} stroke={1.75} />
+      <span className="relative inline-flex items-center justify-center">
+        <Icon name={section.icon} size={14} stroke={1.75} />
+        {hasAlertDot && (
+          <span
+            className="routing-alert-dot absolute -right-1 -top-0.5 h-1.5 w-1.5 rounded-full bg-danger"
+            aria-hidden="true"
+          />
+        )}
+      </span>
     </button>
   )
 }
@@ -70,6 +81,7 @@ function NavRailButton({
 export default function IslandNavRail({
   sections,
   page,
+  routingHasDot = false,
   auxiliaryActive,
   expanded,
   actionTapPose,
@@ -127,6 +139,7 @@ export default function IslandNavRail({
           <NavRailButton
             section={section}
             selected={!auxiliaryActive && page === section.value}
+            hasAlertDot={section.value === 'routing' && routingHasDot}
             tabStop={idx === (sections.findIndex((sec) => sec.value === page) >= 0 ? sections.findIndex((sec) => sec.value === page) : 0)}
             actionTapPose={actionTapPose}
             onTabHoverEnter={onTabHoverEnter}

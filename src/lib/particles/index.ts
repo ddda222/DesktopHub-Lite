@@ -40,9 +40,6 @@ export {
   type PlateRect,
   type PlateWaveDirection,
 } from './nanoPrimitives'
-export * from './nanoScheduler'
-export * from './engine'
-export * from './registry'
 export {
   runNanoArmorCoalesce,
   type NanoArmorCoalesceHandle,
@@ -50,13 +47,3 @@ export {
   type NanoCoalescePerfMetrics,
   type NanoCoalesceSolidifyState,
 } from './effects/lifecycle/startupCoalesce'
-export { shellMorphEffect } from './effects/lifecycle/shellMorph'
-export { navTabSweepEffect } from './effects/nav/tabSweep'
-export { receiptInPlaceWipeEffect } from './effects/flow/inPlaceWipe'
-export { agentOrbitStreamEffect } from './effects/flow/agentOrbit'
-export { createDropGravityField } from './effects/intake/dropGravity'
-export {
-  createNotifyEmberHook,
-  notifyEdgeLockEffect,
-  resolveNotifyColorSlot,
-} from './effects/notify/notifyRipple'

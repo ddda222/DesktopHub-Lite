@@ -3,6 +3,64 @@
  * 所有字段与 `src-tauri/src/flclash.rs` 序列化契约一一对应，绝不包含任何控制密钥。
  */
 
+export type RouteOutletSpec =
+  | { kind: 'direct' }
+  | { kind: 'reject' }
+  | { kind: 'default' }
+  | { kind: 'profile_auto'; profileId: string; profileLabel: string }
+  | { kind: 'profile_node'; profileId: string; profileLabel: string; nodeName: string }
+  | { kind: 'legacy_group'; groupName: string }
+
+export interface FlClashCatalogNode {
+  name: string
+  kernelName: string
+  protocol: string
+  alive?: boolean | null
+  delayMs?: number | null
+}
+
+export interface FlClashProfileCatalogItem {
+  profileId: string
+  label: string
+  prefix: string
+  isActive: boolean
+  extendType: string
+  hasUniversalHook: boolean
+  currentGroupName?: string | null
+  selectedNode?: string | null
+  lastUpdateDate?: number | null
+  usedBytes: number
+  totalBytes: number
+  remainingBytes: number
+  remainingPercent?: number | null
+  expireTimestamp?: number | null
+  totalNodes: number
+  aliveNodes: number
+  severity: HealthSeverity
+  issueCode: SubscriptionIssueCode
+  reason: string
+  muted?: boolean
+  nodes: FlClashCatalogNode[]
+}
+
+export interface SlotAssignmentInfo {
+  slotName: string
+  outlet: RouteOutletSpec
+  resolvedNode?: string | null
+  displayNode?: string | null
+  fallbackUsed: boolean
+  fallbackReason?: string | null
+  ruleCount: number
+}
+
+export interface RefreshPoolResult {
+  profileCount: number
+  nodeCount: number
+  switchedSlots: number
+  reloadedPool: boolean
+  message: string
+}
+
 export interface FlClashDomainRule {
   id: string
   label: string
@@ -10,6 +68,7 @@ export interface FlClashDomainRule {
   matchType: 'DOMAIN-SUFFIX' | 'DOMAIN' | string
   extraDomains: string[]
   target: string
+  outlet?: RouteOutletSpec | null
   enabled: boolean
 }
 
@@ -18,13 +77,86 @@ export interface FlClashAppRule {
   label: string
   processName: string
   target: string
+  outlet?: RouteOutletSpec | null
   enabled: boolean
+}
+
+export type RoutingMode = 'single' | 'multi'
+
+export type HealthSeverity = 'ok' | 'warning' | 'error'
+
+export type SubscriptionIssueCode =
+  | 'none'
+  | 'exhausted'
+  | 'low_traffic'
+  | 'expired'
+  | 'missing'
+  | 'no_alive_nodes'
+  | 'fetch_error'
+
+export interface SubscriptionHealthItem {
+  name: string
+  exists: boolean
+  isPrimary: boolean
+  referencedRuleCount: number
+  usedBytes: number
+  totalBytes: number
+  remainingBytes: number
+  remainingPercent?: number | null
+  expireTimestamp?: number | null
+  totalNodes: number
+  aliveNodes: number
+  nowNode?: string | null
+  nowAlive?: boolean | null
+  severity: HealthSeverity
+  issueCode: SubscriptionIssueCode
+  reason: string
+  muted?: boolean
+}
+
+export interface ProxyErrorRecord {
+  id: number
+  timestampMs: number
+  source: 'proxy' | 'control' | string
+  host: string
+  target: string
+  summary: string
+}
+
+export interface RoutingAlertItem {
+  id: string
+  severity: HealthSeverity
+  code: string
+  target?: string | null
+  title: string
+  detail: string
+  affectedRules: number
+  canMigrate: boolean
+}
+
+export interface RoutingHealthSnapshot {
+  checkedAtMs: number
+  connected: boolean
+  overallSeverity: HealthSeverity
+  hasSevereAlert: boolean
+  alerts: RoutingAlertItem[]
+  subscriptions: SubscriptionHealthItem[]
+  recentErrors: ProxyErrorRecord[]
+  recentErrorWindowCount: number
+  requestErrorAlertActive: boolean
+  controllerError?: string | null
 }
 
 export interface FlClashRoutingConfig {
   schemaVersion: number
   listenPort: number
   flclashDataDir?: string | null
+  routingMode?: RoutingMode
+  primaryGroup?: string | null
+  defaultOutlet?: RouteOutletSpec | null
+  slotBindings?: Record<string, string>
+  mutedProfileIds?: string[]
+  mutedTargets?: string[]
   domainRules: FlClashDomainRule[]
   appRules: FlClashAppRule[]
 }
@@ -42,6 +174,10 @@ export interface FlClashProxyGroup {
   now?: string | null
   isBuiltin: boolean
   isPreferred: boolean
+  aliveNodes?: number
+  totalNodes?: number
+  nowAlive?: boolean | null
+  isSelectableOutlet?: boolean
 }
 
 export interface FlClashActiveDomain {
@@ -54,6 +190,7 @@ export interface FlClashActiveDomain {
   currentTarget: string
   matchedRule: string
   configuredTarget?: string | null
+  configuredOutlet?: RouteOutletSpec | null
   presetId?: string | null
   presetExtraCount: number
 }
@@ -62,6 +199,8 @@ export interface FlClashAppDomainSummary {
   domain: string
   connectionCount: number
   currentTarget: string
+  configuredTarget?: string | null
+  configuredOutlet?: RouteOutletSpec | null
 }
 
 export interface FlClashActiveApp {
@@ -70,6 +209,7 @@ export interface FlClashActiveApp {
   currentTarget: string
   matchedRule: string
   configuredTarget?: string | null
+  configuredOutlet?: RouteOutletSpec | null
   isRecentForeground: boolean
   isBrowser: boolean
   domains: FlClashAppDomainSummary[]
@@ -79,9 +219,14 @@ export interface FlClashSnapshot {
   connected: boolean
   mihomoVersion?: string | null
   controller?: string | null
+  activeProfileId?: string | null
   activeProfileLabel?: string | null
+  activeProfileHasScript?: boolean
   scriptPath?: string | null
   scriptHasHook: boolean
+  scriptHasUniversalHook?: boolean
+  universalPoolMounted?: boolean
+  hubConfigPath?: string | null
   backupExists: boolean
   hookMounted: boolean
   mountedProviderCount: number
@@ -90,6 +235,10 @@ export interface FlClashSnapshot {
   ruleServerError?: string | null
   recentForegroundApp?: string | null
   proxyGroups: FlClashProxyGroup[]
+  profiles?: FlClashProfileCatalogItem[]
+  slotAssignments?: SlotAssignmentInfo[]
+  slotCapacity?: number
+  defaultResolvedNode?: string | null
   /** 仅浏览器进程访问的有效非噪声网站列表。 */
   browserSites: FlClashActiveDomain[]
   /** 全部非浏览器进程按「一应用一行」聚合的活跃应用列表（含默认折叠的子域名摘要）。 */
@@ -100,7 +249,13 @@ export interface FlClashSnapshot {
   activeApps: FlClashActiveApp[]
   config: FlClashRoutingConfig
   presets: SitePreset[]
+  health?: RoutingHealthSnapshot
   error?: string | null
+}
+
+export interface HubConfigInfo {
+  path: string
+  yaml: string
 }
 
 export interface FlClashMutationResult {

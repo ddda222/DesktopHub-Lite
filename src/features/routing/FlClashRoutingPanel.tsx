@@ -2,16 +2,16 @@
  * FlClash / Mihomo 代理出口可视化管理与快捷切换面板。
  *
  * 架构要点：
- * - 快捷切换严格分层为「浏览器网站（仅浏览器进程有效非噪声网站）」与「其他应用（非浏览器进程一应用一行，子域名默认折叠）」；
- * - 每行最多平铺 3 个最常用直达出口按钮，其余出口统一收进右侧紧凑「更多」下拉，视觉克制清爽；
- * - 采用顶部吸顶（flex: none）+ 底部唯一列表滚动区（.routing-scroll-area），严禁出现外层+内层双滚动条；
- * - 所有操作回执均在面板内紧凑状态行呈现，严禁弹出独立 Toast 悬浮窗遮挡灵动岛；
- * - 样式 100% 复用全局主题 CSS 变量，严禁硬编码高对比裸色值。
+ * - 顶栏精简为 2 行紧凑控制区：模式切换 + 默认出口 + 唯一 1 个合并状态小标签 + 刷新按钮，
+ *   以及精简 4 视图标签（快捷 / 规则 / 订阅 / 流量），彻底消除独立整行红/黄横幅；
+ * - 未接管、在用订阅异常与代理请求报错统一收进状态小标签浮层，并提供固定总控配置、脚本升级与单订阅免打扰；
+ * - 非流量视图共享唯一滚动区（.routing-scroll-area），子容器无 overflow-hidden 或分页截断，
+ *   展开任意应用的访问网站后全部子域名均可完整滚动查看并原地切换出口；
+ * - 100% 复用全局主题 CSS 变量（适配全部 4 套互斥主题），无 Toast 遮挡、无 ::after tooltip、零硬编码订阅名。
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { FormEvent } from 'react'
 import Icon from '@/components/Icon'
-import { PagedStrip, useContainerPageSize, usePagedItems } from '@/components/PagedStrip'
 import MotionSwitch from '@/components/MotionSwitch'
 import ThemedSelect, { type SelectOption } from '@/components/ThemedSelect'
 import { invokeHost } from '@/lib/desktop/desktop'
@@ -22,6 +22,29 @@ import {
   syncActiveDownloadsFromTraffic,
   useActiveDownloadsStore
 } from './activeDownloadsStore'
+import {
+  buildSubscriptionHealthMap,
+  formatErrorClock,
+  formatExpiryBadge,
+  formatOutletShortLabel,
+  formatProfileRemaining,
+  formatRemainingTraffic,
+  formatSubscriptionSelectLabel,
+  outletToTargetMirror,
+  pickBestHealthyMigrationTarget,
+  pickBestHealthyOutlet,
+  resolveEffectivePrimaryGroup,
+  resolveOutletStatus,
+  resolveQuickTargets,
+  resolveRuleOutlet,
+  resolveSelectableSubscriptions,
+  summarizeRoutingStatusPill
+} from './routingHealth'
+import { OutletCascadeSheet, OutletTriggerButton } from './OutletCascadePicker'
+import {
+  applyRoutingHealthSnapshot,
+  useRoutingHealthStore
+} from './routingHealthStore'
 import { TrafficChartView } from './TrafficChartView'
 import { filterHighSpeedDownloads } from './trafficChart'
 import {
@@ -34,6 +57,11 @@ import {
   type FlClashSnapshot,
   type FlClashTrafficReportExportResult,
   type FlClashTrafficSnapshot,
+  type HubConfigInfo,
+  type RefreshPoolResult,
+  type RouteOutletSpec,
+  type RoutingHealthSnapshot,
+  type RoutingMode,
   type ScriptApplyResult,
   type ScriptImportPreview,
   type SitePreset
@@ -44,8 +72,18 @@ export interface FlClashRoutingPanelProps {
   active?: boolean
 }
 
-type RoutingSubTab = 'quick' | 'domains' | 'apps' | 'traffic'
+type RoutingTopTab = 'quick' | 'rules' | 'pools' | 'traffic'
+type RulesKind = 'domains' | 'apps'
 type TrafficDimension = 'outlets' | 'domains' | 'apps'
+
+interface CascadePickerState {
+  title: string
+  current: RouteOutletSpec
+  allowDefault: boolean
+  allowDirect: boolean
+  allowReject: boolean
+  onSelect: (outlet: RouteOutletSpec) => void
+}
 
 interface DomainDraft {
   id: string
@@ -54,6 +92,7 @@ interface DomainDraft {
   matchType: 'DOMAIN-SUFFIX' | 'DOMAIN'
   extraText: string
   target: string
+  outlet: RouteOutletSpec
   enabled: boolean
 }
 
@@ -62,6 +101,7 @@ interface AppDraft {
   label: string
   processName: string
   target: string
+  outlet: RouteOutletSpec
   enabled: boolean
 }
 
@@ -74,9 +114,14 @@ const EMPTY_SNAPSHOT: FlClashSnapshot = {
   connected: false,
   mihomoVersion: null,
   controller: null,
+  activeProfileId: null,
   activeProfileLabel: null,
+  activeProfileHasScript: false,
   scriptPath: null,
   scriptHasHook: false,
+  scriptHasUniversalHook: false,
+  universalPoolMounted: false,
+  hubConfigPath: null,
   backupExists: false,
   hookMounted: false,
   mountedProviderCount: 0,
@@ -85,6 +130,10 @@ const EMPTY_SNAPSHOT: FlClashSnapshot = {
   ruleServerError: null,
   recentForegroundApp: null,
   proxyGroups: [],
+  profiles: [],
+  slotAssignments: [],
+  slotCapacity: 16,
+  defaultResolvedNode: null,
   browserSites: [],
   otherApps: [],
   activeDomains: [],
@@ -93,6 +142,12 @@ const EMPTY_SNAPSHOT: FlClashSnapshot = {
     schemaVersion: 1,
     listenPort: 0,
     flclashDataDir: null,
+    routingMode: 'multi',
+    primaryGroup: null,
+    defaultOutlet: null,
+    slotBindings: {},
+    mutedProfileIds: [],
+    mutedTargets: [],
     domainRules: [],
     appRules: []
   },
@@ -121,29 +176,8 @@ const EMPTY_TRAFFIC: FlClashTrafficSnapshot = {
   topRules: []
 }
 
-// 分流出口微标配色：仅保留直连绿与拒绝红语义，其余出口统一回归磨砂银单色
-const TRAFFIC_NEUTRAL_TINT = {
-  color: 'var(--accent)',
-  bg: 'var(--glass-chip-bg)',
-  border: 'var(--line-strong)'
-} as const
-
-function pickTargetTint(target: string) {
-  if (target === 'DIRECT') {
-    return {
-      color: 'var(--success)',
-      bg: 'var(--success-weak)',
-      border: 'color-mix(in srgb, var(--success) 32%, transparent)'
-    }
-  }
-  if (target === 'REJECT') {
-    return {
-      color: 'var(--danger)',
-      bg: 'var(--danger-weak)',
-      border: 'color-mix(in srgb, var(--danger) 32%, transparent)'
-    }
-  }
-  return TRAFFIC_NEUTRAL_TINT
+function isProfileIdLike(raw: string, profiles: FlClashSnapshot['profiles']): boolean {
+  return Boolean(profiles?.some((p) => p.profileId === raw))
 }
 
 export function FlClashRoutingPanel({ active = true }: FlClashRoutingPanelProps) {
@@ -153,15 +187,74 @@ export function FlClashRoutingPanel({ active = true }: FlClashRoutingPanelProps)
   const storeDownloadsUpdatedAt = useActiveDownloadsStore((s) => s.updatedAtMs)
   const requestedSubTab = useActiveDownloadsStore((s) => s.requestedSubTab)
   const requestedSubTabSeq = useActiveDownloadsStore((s) => s.requestedSubTabSeq)
+  const storeHealth = useRoutingHealthStore((s) => s.health)
   const lastHandledSubTabSeqRef = useRef(0)
 
-  const [subTab, setSubTab] = useState<RoutingSubTab>('quick')
+  const [topTab, setTopTab] = useState<RoutingTopTab>('quick')
+  const [quickSection, setQuickSection] = useState<'sites' | 'apps'>('sites')
+  const [rulesKind, setRulesKind] = useState<RulesKind>('domains')
   const [snapshot, setSnapshot] = useState<FlClashSnapshot>(EMPTY_SNAPSHOT)
   const [traffic, setTraffic] = useState<FlClashTrafficSnapshot>(EMPTY_TRAFFIC)
   const [trafficDim, setTrafficDim] = useState<TrafficDimension>('outlets')
   const [loading, setLoading] = useState(false)
+  const [statusPopoverOpen, setStatusPopoverOpen] = useState(false)
+  const [expandedErrorsInPopover, setExpandedErrorsInPopover] = useState(true)
   const [busyKeys, setBusyKeys] = useState<Set<string>>(() => new Set())
   const reqSeqRef = useRef(0)
+  const scrollRef = useRef<HTMLDivElement | null>(null)
+
+  const [feedback, setFeedbackState] = useState<{
+    text: string
+    tone: 'ok' | 'warn' | 'err'
+  } | null>(null)
+  const feedbackTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+
+  const [expandedAppName, setExpandedAppName] = useState<string | null>(null)
+  const [expandedDomainId, setExpandedDomainId] = useState<string | null>(null)
+
+  const [scriptDrawerOpen, setScriptDrawerOpen] = useState(false)
+  const [scriptPreview, setScriptPreview] = useState<ScriptImportPreview | null>(null)
+  const [scriptBusy, setScriptBusy] = useState(false)
+  const [scriptError, setScriptError] = useState('')
+  const [pickerState, setPickerState] = useState<CascadePickerState | null>(null)
+
+  const [ruleQuery, setRuleQuery] = useState('')
+  const [domainFormOpen, setDomainFormOpen] = useState(false)
+  const [domainDraft, setDomainDraft] = useState<DomainDraft>({
+    id: '',
+    label: '',
+    pattern: '',
+    matchType: 'DOMAIN-SUFFIX',
+    extraText: '',
+    target: 'DIRECT',
+    outlet: { kind: 'default' },
+    enabled: true
+  })
+  const [appFormOpen, setAppFormOpen] = useState(false)
+  const [appDraft, setAppDraft] = useState<AppDraft>({
+    id: '',
+    label: '',
+    processName: '',
+    target: 'DIRECT',
+    outlet: { kind: 'default' },
+    enabled: true
+  })
+
+  useEscapeLayer(scriptDrawerOpen && !pickerState, () => {
+    setScriptDrawerOpen(false)
+  })
+  useEscapeLayer(statusPopoverOpen && !scriptDrawerOpen && !pickerState, () => {
+    setStatusPopoverOpen(false)
+  })
+
+  useEffect(() => {
+    if (!active) {
+      setStatusPopoverOpen(false)
+      setScriptDrawerOpen(false)
+      setPickerState(null)
+    }
+  }, [active])
+
   const addBusyKey = useCallback((key: string) => {
     setBusyKeys((prev) => {
       if (prev.has(key)) return prev
@@ -170,6 +263,7 @@ export function FlClashRoutingPanel({ active = true }: FlClashRoutingPanelProps)
       return next
     })
   }, [])
+
   const removeBusyKey = useCallback((key: string) => {
     setBusyKeys((prev) => {
       if (!prev.has(key)) return prev
@@ -178,6 +272,7 @@ export function FlClashRoutingPanel({ active = true }: FlClashRoutingPanelProps)
       return next
     })
   }, [])
+
   const hasBusyPrefix = useCallback(
     (prefix: string) => {
       for (const key of busyKeys) {
@@ -187,150 +282,135 @@ export function FlClashRoutingPanel({ active = true }: FlClashRoutingPanelProps)
     },
     [busyKeys]
   )
-  const [feedback, setFeedbackState] = useState<{
-    text: string
-    tone: 'ok' | 'warn' | 'err'
-  } | null>(null)
-  const feedbackTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
 
-  const [expandedAppName, setExpandedAppName] = useState<string | null>(null)
-
-  const [scriptDrawerOpen, setScriptDrawerOpen] = useState(false)
-  const [scriptPreview, setScriptPreview] = useState<ScriptImportPreview | null>(null)
-  const [scriptBusy, setScriptBusy] = useState(false)
-  const [scriptError, setScriptError] = useState('')
-
-  useEscapeLayer(scriptDrawerOpen, () => {
-    setScriptDrawerOpen(false)
-  })
-
-  useEffect(() => {
-    if (!active) setScriptDrawerOpen(false)
-  }, [active])
-  const scrollRef = useRef<HTMLDivElement | null>(null)
-
-  const [domainQuery, setDomainQuery] = useState('')
-  const [domainFormOpen, setDomainFormOpen] = useState(false)
-  const [expandedDomainId, setExpandedDomainId] = useState<string | null>(null)
-  const [domainDraft, setDomainDraft] = useState<DomainDraft>({
-    id: '',
-    label: '',
-    pattern: '',
-    matchType: 'DOMAIN-SUFFIX',
-    extraText: '',
-    target: 'DIRECT',
-    enabled: true
-  })
-
-  const [appQuery, setAppQuery] = useState('')
-  const [appFormOpen, setAppFormOpen] = useState(false)
-  const [appDraft, setAppDraft] = useState<AppDraft>({
-    id: '',
-    label: '',
-    processName: '',
-    target: 'DIRECT',
-    enabled: true
-  })
-
-  const setFeedback = useCallback(
-    (text: string, tone: 'ok' | 'warn' | 'err' = 'ok') => {
-      if (feedbackTimerRef.current) {
-        clearTimeout(feedbackTimerRef.current)
-        feedbackTimerRef.current = null
-      }
-      setFeedbackState({ text, tone })
-      feedbackTimerRef.current = setTimeout(() => {
-        setFeedbackState(null)
-        feedbackTimerRef.current = null
-      }, 4200)
-    },
-    []
-  )
+  const setFeedback = useCallback((text: string, tone: 'ok' | 'warn' | 'err' = 'ok') => {
+    if (feedbackTimerRef.current) {
+      clearTimeout(feedbackTimerRef.current)
+      feedbackTimerRef.current = null
+    }
+    setFeedbackState({ text, tone })
+    feedbackTimerRef.current = setTimeout(() => {
+      setFeedbackState(null)
+      feedbackTimerRef.current = null
+    }, 3600)
+  }, [])
 
   const browserSites = useMemo(
     () => snapshot.browserSites ?? snapshot.activeDomains ?? [],
     [snapshot.browserSites, snapshot.activeDomains]
   )
-
   const otherApps = useMemo(
     () => snapshot.otherApps ?? snapshot.activeApps.filter((a) => !a.isBrowser),
     [snapshot.otherApps, snapshot.activeApps]
   )
+  const profiles = useMemo(() => snapshot.profiles ?? [], [snapshot.profiles])
+  const slotAssignments = useMemo(() => snapshot.slotAssignments ?? [], [snapshot.slotAssignments])
+  const slotCapacity = snapshot.slotCapacity ?? 16
 
-  const subTabs = useMemo<{ value: RoutingSubTab; label: string; count: string }[]>(
-    () => [
-      { value: 'quick', label: '快捷切换', count: '' },
-      {
-        value: 'domains',
-        label: '域名规则',
-        count: snapshot.config.domainRules.length
-          ? String(snapshot.config.domainRules.length)
-          : ''
-      },
-      {
-        value: 'apps',
-        label: '应用规则',
-        count: snapshot.config.appRules.length ? String(snapshot.config.appRules.length) : ''
-      },
-      {
-        value: 'traffic',
-        label: '流量统计',
-        count: traffic.outlets.length ? String(traffic.outlets.length) : ''
-      }
-    ],
-    [snapshot.config.domainRules.length, snapshot.config.appRules.length, traffic.outlets.length]
+  const health: RoutingHealthSnapshot | undefined = useMemo(
+    () => storeHealth ?? snapshot.health,
+    [storeHealth, snapshot.health]
+  )
+  const healthMap = useMemo(() => buildSubscriptionHealthMap(health), [health])
+
+  const statusPill = useMemo(
+    () => summarizeRoutingStatusPill(snapshot, health),
+    [snapshot, health]
   )
 
-  const targetSelectOptions = useMemo<SelectOption[]>(
+  const selectableSubscriptions = useMemo(
+    () => resolveSelectableSubscriptions(snapshot.proxyGroups),
+    [snapshot.proxyGroups]
+  )
+  const routingMode: RoutingMode = snapshot.config.routingMode === 'single' ? 'single' : 'multi'
+  const effectivePrimaryGroup = useMemo(
+    () => resolveEffectivePrimaryGroup(snapshot.config, snapshot.proxyGroups, health),
+    [snapshot.config, snapshot.proxyGroups, health]
+  )
+  const primaryHealth = useMemo(
+    () => (effectivePrimaryGroup ? healthMap.get(effectivePrimaryGroup) ?? null : null),
+    [effectivePrimaryGroup, healthMap]
+  )
+  const primarySelectOptions = useMemo<SelectOption[]>(
     () =>
-      snapshot.proxyGroups.map((g) => ({
+      selectableSubscriptions.map((g) => ({
         value: g.name,
-        label: g.isBuiltin ? formatTargetLabel(g.name) : g.name
+        label: formatSubscriptionSelectLabel(g, healthMap)
       })),
+    [selectableSubscriptions, healthMap]
+  )
+  const validGroupNames = useMemo(
+    () => new Set(snapshot.proxyGroups.map((g) => g.name)),
     [snapshot.proxyGroups]
   )
 
-  const quickTargets = useMemo(() => {
-    const groups = snapshot.proxyGroups
-    const custom = groups.filter((g) => !g.isBuiltin && g.isPreferred)
-    const direct = groups.find((g) => g.name === 'DIRECT')
-    const picked = [...custom.slice(0, 2)]
-    if (direct) picked.push(direct)
-    if (picked.length < 3) {
-      for (const g of groups) {
-        if (picked.length >= 3) break
-        if (!picked.some((p) => p.name === g.name)) picked.push(g)
+  const targetSelectOptions = useMemo<SelectOption[]>(() => {
+    const base = snapshot.proxyGroups.map((g) => ({
+      value: g.name,
+      label: g.isBuiltin ? formatTargetLabel(g.name) : formatSubscriptionSelectLabel(g, healthMap)
+    }))
+    const seen = new Set(base.map((o) => String(o.value)))
+    for (const h of health?.subscriptions ?? []) {
+      if (!h.exists && !seen.has(h.name)) {
+        seen.add(h.name)
+        base.unshift({ value: h.name, label: `${h.name} · 已失效` })
       }
     }
-    return picked.slice(0, 3)
-  }, [snapshot.proxyGroups])
+    return base
+  }, [snapshot.proxyGroups, healthMap, health?.subscriptions])
 
-  const extraTargets = useMemo<SelectOption[]>(() => {
-    const quickNames = new Set(quickTargets.map((g) => g.name))
-    return snapshot.proxyGroups
-      .filter((g) => !quickNames.has(g.name))
-      .map((g) => ({ value: g.name, label: formatTargetLabel(g.name) }))
-  }, [quickTargets, snapshot.proxyGroups])
+  const quickTargets = useMemo(
+    () => resolveQuickTargets(snapshot.config, snapshot.proxyGroups, health),
+    [snapshot.config, snapshot.proxyGroups, health]
+  )
+  const defaultTargetName = effectivePrimaryGroup || quickTargets[0]?.name || 'DIRECT'
 
-  const defaultTargetName = quickTargets[0]?.name || 'DIRECT'
+  const defaultOutletSpec = useMemo<RouteOutletSpec>(() => {
+    if (snapshot.config.defaultOutlet && snapshot.config.defaultOutlet.kind !== 'default') {
+      return snapshot.config.defaultOutlet
+    }
+    const activeProf = profiles.find((p) => p.isActive) ?? profiles[0]
+    if (activeProf) {
+      return {
+        kind: 'profile_auto',
+        profileId: activeProf.profileId,
+        profileLabel: activeProf.label
+      }
+    }
+    return { kind: 'direct' }
+  }, [snapshot.config.defaultOutlet, profiles])
 
-  const statusTone: 'ok' | 'warn' | 'err' = !snapshot.connected
-    ? 'err'
-    : !snapshot.hookMounted || !snapshot.ruleServerRunning
-      ? 'warn'
-      : 'ok'
+  const defaultOutletProfile = useMemo(() => {
+    if (
+      defaultOutletSpec.kind === 'profile_auto' ||
+      defaultOutletSpec.kind === 'profile_node'
+    ) {
+      return profiles.find((p) => p.profileId === defaultOutletSpec.profileId) ?? null
+    }
+    return profiles.find((p) => p.isActive) ?? profiles[0] ?? null
+  }, [defaultOutletSpec, profiles])
 
-  const statusHeadline = useMemo(() => {
-    if (!snapshot.connected) return '未连 FlClash'
-    const ver = snapshot.mihomoVersion ? `Mihomo ${snapshot.mihomoVersion}` : 'FlClash 已连'
-    if (!snapshot.hookMounted) return `${ver} · 规则源未挂载`
-    return ver
-  }, [snapshot.connected, snapshot.mihomoVersion, snapshot.hookMounted])
+  const defaultQuotaText = useMemo(() => {
+    if (defaultOutletProfile) return formatProfileRemaining(defaultOutletProfile)
+    return formatRemainingTraffic(primaryHealth)
+  }, [defaultOutletProfile, primaryHealth])
 
-  const showMountBanner = !scriptDrawerOpen && snapshot.connected && !snapshot.hookMounted
+  const topTabs = useMemo<{ value: RoutingTopTab; label: string; count: string }[]>(
+    () => [
+      { value: 'quick', label: '快捷', count: '' },
+      {
+        value: 'rules',
+        label: '规则',
+        count: String(snapshot.config.domainRules.length + snapshot.config.appRules.length || '')
+      },
+      { value: 'pools', label: '订阅', count: profiles.length ? String(profiles.length) : '' },
+      { value: 'traffic', label: '流量', count: '' }
+    ],
+    [snapshot.config.domainRules.length, snapshot.config.appRules.length, profiles.length]
+  )
 
   const filteredDomainRules = useMemo(() => {
-    const q = domainQuery.trim().toLowerCase()
+    const q = ruleQuery.trim().toLowerCase()
     const list = snapshot.config.domainRules
     if (!q) return list
     return list.filter(
@@ -340,10 +420,10 @@ export function FlClashRoutingPanel({ active = true }: FlClashRoutingPanelProps)
         r.target.toLowerCase().includes(q) ||
         r.extraDomains.some((d) => d.toLowerCase().includes(q))
     )
-  }, [domainQuery, snapshot.config.domainRules])
+  }, [ruleQuery, snapshot.config.domainRules])
 
   const filteredAppRules = useMemo(() => {
-    const q = appQuery.trim().toLowerCase()
+    const q = ruleQuery.trim().toLowerCase()
     const list = snapshot.config.appRules
     if (!q) return list
     return list.filter(
@@ -352,21 +432,7 @@ export function FlClashRoutingPanel({ active = true }: FlClashRoutingPanelProps)
         r.label.toLowerCase().includes(q) ||
         r.target.toLowerCase().includes(q)
     )
-  }, [appQuery, snapshot.config.appRules])
-
-  const [quickSection, setQuickSection] = useState<'sites' | 'apps'>('sites')
-  const sitesGridRef = useRef<HTMLDivElement | null>(null)
-  const otherAppsListRef = useRef<HTMLDivElement | null>(null)
-  const domainListRef = useRef<HTMLDivElement | null>(null)
-  const appListRef = useRef<HTMLDivElement | null>(null)
-  const siteRowsPerPage = useContainerPageSize(sitesGridRef, 46, 6, 3, 2, 6, `${subTab}:${quickSection}`)
-  const otherAppsPageSize = useContainerPageSize(otherAppsListRef, 76, 4, 2, 1, 6, `${subTab}:${quickSection}:${expandedAppName ?? ''}`, true)
-  const domainRulesPageSize = useContainerPageSize(domainListRef, 36, 4, 5, 2, 10, subTab, true)
-  const appRulesPageSize = useContainerPageSize(appListRef, 36, 4, 5, 2, 10, subTab, true)
-  const browserSitesPager = usePagedItems(browserSites, siteRowsPerPage * 2, quickSection)
-  const otherAppsPager = usePagedItems(otherApps, otherAppsPageSize, quickSection)
-  const domainRulesPager = usePagedItems(filteredDomainRules, domainRulesPageSize, domainQuery)
-  const appRulesPager = usePagedItems(filteredAppRules, appRulesPageSize, appQuery)
+  }, [ruleQuery, snapshot.config.appRules])
 
   const selectableActiveProcesses = useMemo(() => {
     const existing = new Set(snapshot.config.appRules.map((r) => r.processName.toLowerCase()))
@@ -378,45 +444,54 @@ export function FlClashRoutingPanel({ active = true }: FlClashRoutingPanelProps)
   useEffect(() => {
     if (!snapshot.connected) {
       setIslandPageStatus('routing', '分流 · 未连 FlClash', '未连接')
-    } else if (!snapshot.hookMounted) {
-      setIslandPageStatus('routing', '分流 · 待挂载规则源', '待挂载')
+    } else if (!snapshot.hookMounted || !snapshot.universalPoolMounted) {
+      setIslandPageStatus('routing', '分流 · 待接管', '待接管')
     } else {
       const domCount = snapshot.config.domainRules.length
       const appCount = snapshot.config.appRules.length
-      setIslandPageStatus('routing', `分流 · ${domCount} 网站 / ${appCount} 应用`, '已连接')
+      setIslandPageStatus('routing', `分流 · ${domCount} 网站 / ${appCount} 应用`, '已接管')
     }
   }, [
     snapshot.connected,
     snapshot.hookMounted,
+    snapshot.universalPoolMounted,
     snapshot.config.domainRules.length,
     snapshot.config.appRules.length
   ])
 
-  const toggleAppDomains = useCallback((processName: string) => {
-    setExpandedAppName((prev) => (prev === processName ? null : processName))
-  }, [])
-
-  const addSubDomainAsRule = useCallback(
-    (domain: string, fallbackTarget: string) => {
-      const preset = snapshot.presets.find(
-        (p) => p.primaryDomain === domain || p.extraDomains.includes(domain)
-      )
-      setDomainDraft({
-        id: '',
-        label: preset?.label ?? '',
-        pattern: preset?.primaryDomain ?? domain,
-        matchType: 'DOMAIN-SUFFIX',
-        extraText: preset ? preset.extraDomains.join(', ') : '',
-        target: snapshot.proxyGroups.some((g) => g.name === fallbackTarget)
-          ? fallbackTarget
-          : defaultTargetName,
-        enabled: true
-      })
-      setSubTab('domains')
-      setDomainFormOpen(true)
+  const refreshSnapshot = useCallback(
+    async (silent = false) => {
+      const seq = ++reqSeqRef.current
+      setLoading(true)
+      try {
+        const data = await invokeHost<FlClashSnapshot>('flclash_get_snapshot')
+        if (seq !== reqSeqRef.current) return
+        setSnapshot(data)
+        if (data.health) {
+          applyRoutingHealthSnapshot(data.health)
+        }
+        if (!silent && data.error) {
+          setFeedback(data.error, 'warn')
+        }
+      } catch (err) {
+        if (seq !== reqSeqRef.current) return
+        setFeedback(`读取 FlClash 状态失败：${String(err)}`, 'err')
+      } finally {
+        if (seq === reqSeqRef.current) setLoading(false)
+      }
     },
-    [snapshot.presets, snapshot.proxyGroups, defaultTargetName]
+    [setFeedback]
   )
+
+  const refreshAll = useCallback(async () => {
+    addBusyKey('refresh-all')
+    try {
+      await invokeHost<RefreshPoolResult>('flclash_refresh_proxy_pool').catch(() => null)
+      await refreshSnapshot(false)
+    } finally {
+      removeBusyKey('refresh-all')
+    }
+  }, [addBusyKey, removeBusyKey, refreshSnapshot])
 
   const refreshTraffic = useCallback(
     async (silent = false) => {
@@ -441,7 +516,7 @@ export function FlClashRoutingPanel({ active = true }: FlClashRoutingPanelProps)
         enabled: next
       })
       setTraffic(data)
-      setFeedback(next ? '已开启出口流量只读统计' : '已暂停流量统计（后台零轮询）', 'ok')
+      setFeedback(next ? '已开启流量统计' : '已暂停流量统计', 'ok')
     } catch (err) {
       setFeedback(`切换统计状态失败：${String(err)}`, 'err')
     } finally {
@@ -454,9 +529,9 @@ export function FlClashRoutingPanel({ active = true }: FlClashRoutingPanelProps)
     try {
       const data = await invokeHost<FlClashTrafficSnapshot>('flclash_reset_traffic_stats')
       setTraffic(data)
-      setFeedback('已清空累计流量记录', 'ok')
+      setFeedback('已清空累计流量', 'ok')
     } catch (err) {
-      setFeedback(`清空流量记录失败：${String(err)}`, 'err')
+      setFeedback(`清空流量失败：${String(err)}`, 'err')
     } finally {
       removeBusyKey('traffic-reset')
     }
@@ -473,7 +548,7 @@ export function FlClashRoutingPanel({ active = true }: FlClashRoutingPanelProps)
         )
         setFeedback(res.message, 'ok')
       } catch (err) {
-        setFeedback(`生成优化报告失败：${String(err)}`, 'err')
+        setFeedback(`导出报告失败：${String(err)}`, 'err')
       } finally {
         removeBusyKey(key)
       }
@@ -484,21 +559,42 @@ export function FlClashRoutingPanel({ active = true }: FlClashRoutingPanelProps)
   useEffect(() => {
     if (!requestedSubTab || requestedSubTabSeq === lastHandledSubTabSeqRef.current) return
     lastHandledSubTabSeqRef.current = requestedSubTabSeq
-    setSubTab(requestedSubTab)
-    if (requestedSubTab === 'traffic') {
+    if (requestedSubTab === 'domains') {
+      setTopTab('rules')
+      setRulesKind('domains')
+    } else if (requestedSubTab === 'apps') {
+      setTopTab('rules')
+      setRulesKind('apps')
+    } else if (requestedSubTab === 'traffic') {
+      setTopTab('traffic')
       void refreshTraffic(true)
+    } else {
+      setTopTab('quick')
     }
   }, [requestedSubTab, requestedSubTabSeq, refreshTraffic])
 
   useEffect(() => {
-    if (!active || subTab !== 'traffic') return
+    if (!active || topTab !== 'traffic') return
     void refreshTraffic(true)
     if (!traffic.recording) return
     const timer = window.setInterval(() => {
       void refreshTraffic(true)
     }, 2000)
     return () => window.clearInterval(timer)
-  }, [active, subTab, traffic.recording, refreshTraffic])
+  }, [active, topTab, traffic.recording, refreshTraffic])
+
+  useEffect(() => {
+    if (active) void refreshSnapshot(true)
+  }, [active, refreshSnapshot])
+
+  useEffect(() => {
+    return () => {
+      if (feedbackTimerRef.current) {
+        clearTimeout(feedbackTimerRef.current)
+        feedbackTimerRef.current = null
+      }
+    }
+  }, [])
 
   const liveActiveDownloads = useMemo(() => {
     const raw =
@@ -513,36 +609,21 @@ export function FlClashRoutingPanel({ active = true }: FlClashRoutingPanelProps)
       ? storeDownBps
       : (traffic.currentDownloadBps ?? storeDownBps)
 
-  const refreshSnapshot = useCallback(
-    async (silent = false) => {
-      const seq = ++reqSeqRef.current
-      setLoading(true)
-      try {
-        const data = await invokeHost<FlClashSnapshot>('flclash_get_snapshot')
-        if (seq !== reqSeqRef.current) return
-        setSnapshot(data)
-        if (!silent && data.error) {
-          setFeedback(data.error, 'warn')
-        }
-      } catch (err) {
-        if (seq !== reqSeqRef.current) return
-        setFeedback(`读取 FlClash 状态失败：${String(err)}`, 'err')
-      } finally {
-        if (seq === reqSeqRef.current) setLoading(false)
-      }
-    },
-    [setFeedback]
-  )
-
-  const quickAssignDomain = useCallback(
-    async (item: FlClashActiveDomain, target: string) => {
-      const key = `dom:${item.domain}`
+  const quickAssignDomainByHost = useCallback(
+    async (
+      domain: string,
+      target: string,
+      outlet?: RouteOutletSpec,
+      includePresetExtras = true
+    ) => {
+      const key = `dom:${domain}`
       addBusyKey(key)
       try {
         const res = await invokeHost<FlClashMutationResult>('flclash_quick_assign_domain', {
-          domain: item.domain,
-          target,
-          includePresetExtras: true
+          domain,
+          target: outlet ? outletToTargetMirror(outlet) : target,
+          outlet: outlet ?? null,
+          includePresetExtras
         })
         setSnapshot((prev) => ({ ...prev, config: res.config }))
         setFeedback(res.message, res.needsFlclashReload ? 'warn' : 'ok')
@@ -556,14 +637,21 @@ export function FlClashRoutingPanel({ active = true }: FlClashRoutingPanelProps)
     [addBusyKey, removeBusyKey, refreshSnapshot, setFeedback]
   )
 
+  const quickAssignDomain = useCallback(
+    (item: FlClashActiveDomain, target: string, outlet?: RouteOutletSpec) =>
+      quickAssignDomainByHost(item.domain, target, outlet, true),
+    [quickAssignDomainByHost]
+  )
+
   const quickAssignApp = useCallback(
-    async (item: FlClashActiveApp, target: string) => {
+    async (item: FlClashActiveApp, target: string, outlet?: RouteOutletSpec) => {
       const key = `app:${item.processName}`
       addBusyKey(key)
       try {
         const res = await invokeHost<FlClashMutationResult>('flclash_quick_assign_app', {
           processName: item.processName,
-          target
+          target: outlet ? outletToTargetMirror(outlet) : target,
+          outlet: outlet ?? null
         })
         setSnapshot((prev) => ({ ...prev, config: res.config }))
         setFeedback(res.message, res.needsFlclashReload ? 'warn' : 'ok')
@@ -577,20 +665,289 @@ export function FlClashRoutingPanel({ active = true }: FlClashRoutingPanelProps)
     [addBusyKey, removeBusyKey, refreshSnapshot, setFeedback]
   )
 
+  const setDefaultOutlet = useCallback(
+    async (outlet: RouteOutletSpec) => {
+      addBusyKey('mode-switch')
+      try {
+        const res = await invokeHost<FlClashMutationResult>('flclash_set_default_outlet', {
+          outlet
+        })
+        setSnapshot((prev) => ({ ...prev, config: res.config }))
+        setFeedback(res.message, res.needsFlclashReload ? 'warn' : 'ok')
+        await refreshSnapshot(true)
+      } catch (err) {
+        setFeedback(`切换默认出口失败：${String(err)}`, 'err')
+      } finally {
+        removeBusyKey('mode-switch')
+      }
+    },
+    [addBusyKey, removeBusyKey, refreshSnapshot, setFeedback]
+  )
+
+  const switchRoutingMode = useCallback(
+    async (nextMode: RoutingMode, nextPrimary?: string | null) => {
+      const targetPrimary = (nextPrimary ?? effectivePrimaryGroup).trim() || null
+      if (nextMode === 'single' && !targetPrimary && profiles.length === 0) {
+        setFeedback('请先选择可用订阅', 'warn')
+        return
+      }
+      addBusyKey('mode-switch')
+      try {
+        const res = await invokeHost<FlClashMutationResult>('flclash_set_routing_mode', {
+          mode: nextMode,
+          primaryGroup: targetPrimary
+        })
+        setSnapshot((prev) => ({ ...prev, config: res.config }))
+        setFeedback(res.message, res.needsFlclashReload ? 'warn' : 'ok')
+        await refreshSnapshot(true)
+      } catch (err) {
+        setFeedback(`切换模式失败：${String(err)}`, 'err')
+      } finally {
+        removeBusyKey('mode-switch')
+      }
+    },
+    [addBusyKey, removeBusyKey, effectivePrimaryGroup, profiles.length, refreshSnapshot, setFeedback]
+  )
+
+  const toggleProfileMuted = useCallback(
+    async (params: { profileId?: string | null; targetName?: string | null; muted: boolean }) => {
+      const key = `mute:${params.profileId || params.targetName || ''}`
+      addBusyKey(key)
+      try {
+        const res = await invokeHost<FlClashMutationResult>('flclash_set_profile_muted', {
+          profileId: params.profileId ?? null,
+          targetName: params.targetName ?? null,
+          muted: params.muted
+        })
+        setSnapshot((prev) => ({ ...prev, config: res.config }))
+        setFeedback(res.message, 'ok')
+        await refreshSnapshot(true)
+      } catch (err) {
+        setFeedback(`设置免打扰失败：${String(err)}`, 'err')
+      } finally {
+        removeBusyKey(key)
+      }
+    },
+    [addBusyKey, removeBusyKey, refreshSnapshot, setFeedback]
+  )
+
+  const openHubConfigDir = useCallback(async () => {
+    addBusyKey('hub-dir')
+    try {
+      const filePath = await invokeHost<string>('flclash_open_hub_config_dir')
+      setSnapshot((prev) => ({ ...prev, hubConfigPath: filePath }))
+      setFeedback('已打开总控配置目录', 'ok')
+    } catch (err) {
+      setFeedback(`打开目录失败：${String(err)}`, 'err')
+    } finally {
+      removeBusyKey('hub-dir')
+    }
+  }, [addBusyKey, removeBusyKey, setFeedback])
+
+  const copyHubConfigYaml = useCallback(async () => {
+    addBusyKey('hub-copy')
+    try {
+      const info = await invokeHost<HubConfigInfo>('flclash_get_hub_config')
+      if (navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(info.yaml)
+      }
+      setSnapshot((prev) => ({ ...prev, hubConfigPath: info.path }))
+      setFeedback('已复制固定总控配置 YAML', 'ok')
+    } catch (err) {
+      setFeedback(`复制总控配置失败：${String(err)}`, 'err')
+    } finally {
+      removeBusyKey('hub-copy')
+    }
+  }, [addBusyKey, removeBusyKey, setFeedback])
+
+  const migrateOutletRules = useCallback(
+    async (
+      params: { fromProfileId?: string; fromNodeName?: string; fromTarget?: string },
+      toOutlet: RouteOutletSpec
+    ) => {
+      addBusyKey('migrate')
+      try {
+        const res = await invokeHost<FlClashMutationResult>('flclash_migrate_outlet', {
+          fromProfileId: params.fromProfileId ?? null,
+          fromNodeName: params.fromNodeName ?? null,
+          fromTarget: params.fromTarget ?? null,
+          toOutlet
+        })
+        setSnapshot((prev) => ({ ...prev, config: res.config }))
+        setFeedback(res.message, res.needsFlclashReload ? 'warn' : 'ok')
+        await refreshSnapshot(true)
+      } catch (err) {
+        setFeedback(`迁移规则失败：${String(err)}`, 'err')
+      } finally {
+        removeBusyKey('migrate')
+      }
+    },
+    [addBusyKey, removeBusyKey, refreshSnapshot, setFeedback]
+  )
+
+  const migrateTargetRules = useCallback(
+    async (fromTarget: string, toTarget: string) => {
+      addBusyKey('migrate')
+      try {
+        const res = await invokeHost<FlClashMutationResult>('flclash_migrate_target', {
+          fromTargets: [fromTarget],
+          toTarget,
+          switchToSingle: routingMode === 'single' && fromTarget === effectivePrimaryGroup
+        })
+        setSnapshot((prev) => ({ ...prev, config: res.config }))
+        setFeedback(res.message, res.needsFlclashReload ? 'warn' : 'ok')
+        await refreshSnapshot(true)
+      } catch (err) {
+        setFeedback(`迁移规则失败：${String(err)}`, 'err')
+      } finally {
+        removeBusyKey('migrate')
+      }
+    },
+    [addBusyKey, removeBusyKey, routingMode, effectivePrimaryGroup, refreshSnapshot, setFeedback]
+  )
+
+  const installUniversalScript = useCallback(async () => {
+    setScriptBusy(true)
+    try {
+      const res = await invokeHost<ScriptApplyResult>('flclash_install_universal_script')
+      setFeedback(res.message, res.needsFlclashReload ? 'warn' : 'ok')
+      setScriptDrawerOpen(false)
+      await refreshSnapshot(true)
+    } catch (err) {
+      setFeedback(String(err), 'warn')
+    } finally {
+      setScriptBusy(false)
+    }
+  }, [refreshSnapshot, setFeedback])
+
+  const copyUniversalScript = useCallback(async () => {
+    addBusyKey('copy-script')
+    try {
+      const script = await invokeHost<string>('flclash_get_universal_script')
+      if (navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(script)
+      }
+      setFeedback('已复制通用脚本，粘贴到 FlClash 配置脚本页即可', 'ok')
+    } catch (err) {
+      setFeedback(`复制通用脚本失败：${String(err)}`, 'err')
+    } finally {
+      removeBusyKey('copy-script')
+    }
+  }, [addBusyKey, removeBusyKey, setFeedback])
+
+  const reloadAllProviders = useCallback(async () => {
+    addBusyKey('reload-all')
+    try {
+      const msg = await invokeHost<string>('flclash_reload_all_providers')
+      setFeedback(msg, 'ok')
+      await refreshSnapshot(true)
+    } catch (err) {
+      setFeedback(String(err), 'warn')
+    } finally {
+      removeBusyKey('reload-all')
+    }
+  }, [addBusyKey, removeBusyKey, refreshSnapshot, setFeedback])
+
+  const clearRequestErrors = useCallback(async () => {
+    addBusyKey('clear-err')
+    try {
+      const next = await invokeHost<RoutingHealthSnapshot>('flclash_clear_request_errors')
+      applyRoutingHealthSnapshot(next)
+      setFeedback('已清除报错记录', 'ok')
+    } catch (err) {
+      setFeedback(`清除报错失败：${String(err)}`, 'err')
+    } finally {
+      removeBusyKey('clear-err')
+    }
+  }, [addBusyKey, removeBusyKey, setFeedback])
+
+  const testCurrentGroupDelay = useCallback(async () => {
+    const groupName = effectivePrimaryGroup || ''
+    if (!groupName) return
+    addBusyKey('delay-test')
+    try {
+      const next = await invokeHost<RoutingHealthSnapshot>('flclash_test_group_delay', {
+        groupName
+      })
+      applyRoutingHealthSnapshot(next)
+      setFeedback(`已测速「${groupName}」`, 'ok')
+    } catch (err) {
+      setFeedback(String(err), 'warn')
+    } finally {
+      removeBusyKey('delay-test')
+    }
+  }, [addBusyKey, removeBusyKey, effectivePrimaryGroup, setFeedback])
+
+  const loadScriptPreview = useCallback(async () => {
+    setScriptBusy(true)
+    setScriptError('')
+    try {
+      const preview = await invokeHost<ScriptImportPreview>('flclash_preview_script_import')
+      setScriptPreview(preview)
+    } catch (err) {
+      setScriptPreview(null)
+      setScriptError(String(err))
+    } finally {
+      setScriptBusy(false)
+    }
+  }, [])
+
+  const openScriptDrawer = useCallback(async () => {
+    setStatusPopoverOpen(false)
+    setScriptDrawerOpen(true)
+    await loadScriptPreview()
+  }, [loadScriptPreview])
+
+  const applyScriptHook = useCallback(async () => {
+    setScriptBusy(true)
+    try {
+      const res = await invokeHost<ScriptApplyResult>('flclash_apply_script_hook')
+      setFeedback(res.message, res.needsFlclashReload ? 'warn' : 'ok')
+      setScriptDrawerOpen(false)
+      await refreshSnapshot(true)
+    } catch (err) {
+      setFeedback(`写入脚本失败：${String(err)}`, 'err')
+    } finally {
+      setScriptBusy(false)
+    }
+  }, [refreshSnapshot, setFeedback])
+
+  const restoreScriptBackup = useCallback(async () => {
+    setScriptBusy(true)
+    try {
+      const msg = await invokeHost<string>('flclash_restore_script_backup')
+      setFeedback(msg, 'ok')
+      setScriptDrawerOpen(false)
+      await refreshSnapshot(true)
+    } catch (err) {
+      setFeedback(`还原备份失败：${String(err)}`, 'err')
+    } finally {
+      setScriptBusy(false)
+    }
+  }, [refreshSnapshot, setFeedback])
+
+  const openOutletPicker = useCallback((state: CascadePickerState) => {
+    setPickerState(state)
+  }, [])
+
   const openNewDomainForm = useCallback(() => {
+    const defOutlet: RouteOutletSpec =
+      profiles.length > 0 ? { kind: 'default' } : { kind: 'legacy_group', groupName: defaultTargetName }
     setDomainDraft({
       id: '',
       label: '',
       pattern: '',
       matchType: 'DOMAIN-SUFFIX',
       extraText: '',
-      target: defaultTargetName,
+      target: outletToTargetMirror(defOutlet),
+      outlet: defOutlet,
       enabled: true
     })
     setDomainFormOpen(true)
-  }, [defaultTargetName])
+  }, [defaultTargetName, profiles.length])
 
   const editDomainRule = useCallback((rule: FlClashDomainRule) => {
+    const outlet = resolveRuleOutlet(rule)
     setDomainDraft({
       id: rule.id,
       label: rule.label,
@@ -598,6 +955,7 @@ export function FlClashRoutingPanel({ active = true }: FlClashRoutingPanelProps)
       matchType: rule.matchType === 'DOMAIN' ? 'DOMAIN' : 'DOMAIN-SUFFIX',
       extraText: rule.extraDomains.join(', '),
       target: rule.target,
+      outlet,
       enabled: rule.enabled
     })
     setDomainFormOpen(true)
@@ -647,17 +1005,16 @@ export function FlClashRoutingPanel({ active = true }: FlClashRoutingPanelProps)
         .split(/[\n,，\s]+/)
         .map((s) => s.trim())
         .filter(Boolean)
-
-      const rule: FlClashDomainRule = {
+      const ok = await saveDomainRule({
         id: domainDraft.id,
         label: domainDraft.label.trim(),
         pattern,
         matchType: domainDraft.matchType,
         extraDomains,
-        target: domainDraft.target,
+        target: outletToTargetMirror(domainDraft.outlet),
+        outlet: domainDraft.outlet,
         enabled: domainDraft.enabled
-      }
-      const ok = await saveDomainRule(rule)
+      })
       if (ok) setDomainFormOpen(false)
     },
     [domainDraft, saveDomainRule, setFeedback, hasBusyPrefix]
@@ -684,15 +1041,18 @@ export function FlClashRoutingPanel({ active = true }: FlClashRoutingPanelProps)
   )
 
   const openNewAppForm = useCallback(() => {
+    const defOutlet: RouteOutletSpec =
+      profiles.length > 0 ? { kind: 'default' } : { kind: 'legacy_group', groupName: defaultTargetName }
     setAppDraft({
       id: '',
       label: '',
       processName: '',
-      target: defaultTargetName,
+      target: outletToTargetMirror(defOutlet),
+      outlet: defOutlet,
       enabled: true
     })
     setAppFormOpen(true)
-  }, [defaultTargetName])
+  }, [defaultTargetName, profiles.length])
 
   const saveAppRule = useCallback(
     async (rule: FlClashAppRule): Promise<boolean> => {
@@ -723,14 +1083,14 @@ export function FlClashRoutingPanel({ active = true }: FlClashRoutingPanelProps)
         setFeedback('请输入进程名', 'warn')
         return
       }
-      const rule: FlClashAppRule = {
+      const ok = await saveAppRule({
         id: appDraft.id,
         label: appDraft.label.trim(),
         processName,
-        target: appDraft.target,
+        target: outletToTargetMirror(appDraft.outlet),
+        outlet: appDraft.outlet,
         enabled: appDraft.enabled
-      }
-      const ok = await saveAppRule(rule)
+      })
       if (ok) setAppFormOpen(false)
     },
     [appDraft, saveAppRule, setFeedback, hasBusyPrefix]
@@ -756,371 +1116,243 @@ export function FlClashRoutingPanel({ active = true }: FlClashRoutingPanelProps)
     [addBusyKey, removeBusyKey, refreshSnapshot, setFeedback]
   )
 
-  const loadScriptPreview = useCallback(async () => {
-    setScriptBusy(true)
-    setScriptError('')
-    try {
-      const preview = await invokeHost<ScriptImportPreview>('flclash_preview_script_import')
-      setScriptPreview(preview)
-    } catch (err) {
-      setScriptPreview(null)
-      setScriptError(String(err))
-      setFeedback(`读取脚本失败：${String(err)}`, 'err')
-    } finally {
-      setScriptBusy(false)
-    }
-  }, [setFeedback])
-
-  const openScriptDrawer = useCallback(async () => {
-    if (scriptDrawerOpen) {
-      setScriptDrawerOpen(false)
-      return
-    }
-    setScriptDrawerOpen(true)
-    await loadScriptPreview()
-  }, [scriptDrawerOpen, loadScriptPreview])
-
-  const applyScriptHook = useCallback(async () => {
-    setScriptBusy(true)
-    try {
-      const res = await invokeHost<ScriptApplyResult>('flclash_apply_script_hook')
-      setFeedback(res.message, res.needsFlclashReload ? 'warn' : 'ok')
-      setScriptDrawerOpen(false)
-      await refreshSnapshot(true)
-    } catch (err) {
-      setFeedback(`写入脚本钩子失败：${String(err)}`, 'err')
-    } finally {
-      setScriptBusy(false)
-    }
-  }, [refreshSnapshot, setFeedback])
-
-  const restoreScriptBackup = useCallback(async () => {
-    setScriptBusy(true)
-    try {
-      const msg = await invokeHost<string>('flclash_restore_script_backup')
-      setFeedback(msg, 'ok')
-      setScriptDrawerOpen(false)
-      await refreshSnapshot(true)
-    } catch (err) {
-      setFeedback(`恢复脚本备份失败：${String(err)}`, 'err')
-    } finally {
-      setScriptBusy(false)
-    }
-  }, [refreshSnapshot, setFeedback])
-
-  const reloadAllProviders = useCallback(async () => {
-    addBusyKey('reload-all')
-    try {
-      const msg = await invokeHost<string>('flclash_reload_all_providers')
-      setFeedback(msg, 'ok')
-      await refreshSnapshot(true)
-    } catch (err) {
-      setFeedback(String(err), 'warn')
-    } finally {
-      removeBusyKey('reload-all')
-    }
-  }, [addBusyKey, removeBusyKey, refreshSnapshot, setFeedback])
-
-  const onAppExtraSelect = useCallback(
-    (item: FlClashActiveApp, val: string | number) => {
-      const target = String(val || '').trim()
-      if (target) void quickAssignApp(item, target)
-    },
-    [quickAssignApp]
-  )
-
-  useEffect(() => {
-    if (active) void refreshSnapshot(true)
-  }, [active, refreshSnapshot])
-
-  useEffect(() => {
-    return () => {
-      if (feedbackTimerRef.current) {
-        clearTimeout(feedbackTimerRef.current)
-        feedbackTimerRef.current = null
-      }
-    }
-  }, [])
-
   const ghostBtn =
-    'routing-ghost-btn lg-glass-chip inline-flex items-center justify-center gap-1 h-7 px-2.5 rounded-chip text-ink-2 text-xs font-medium whitespace-nowrap transition-colors hover:text-ink disabled:opacity-45 disabled:pointer-events-none'
+    'routing-ghost-btn lg-glass-chip inline-flex items-center justify-center gap-1 h-6 px-2 rounded-chip text-ink-2 text-[11px] font-medium whitespace-nowrap transition-colors hover:text-ink disabled:opacity-45 disabled:pointer-events-none cursor-pointer'
   const ctaBtn =
-    'routing-cta-btn inline-flex items-center justify-center gap-1 h-7 px-3 rounded-chip bg-accent text-accent-text text-xs font-semibold whitespace-nowrap transition-colors hover:bg-accent-hover focus-visible:shadow-[var(--glass-focus-ring)] disabled:opacity-45 disabled:pointer-events-none'
+    'routing-cta-btn inline-flex items-center justify-center gap-1 h-6 px-2.5 rounded-chip bg-accent text-accent-text text-[11px] font-semibold whitespace-nowrap transition-colors hover:bg-accent-hover disabled:opacity-45 disabled:pointer-events-none cursor-pointer'
   const iconBtn =
-    'routing-icon-btn lg-glass-chip inline-flex items-center justify-center gap-1 h-7 min-w-[28px] px-1.5 rounded-chip text-ink-2 text-xs font-medium transition-colors hover:text-ink disabled:opacity-40 disabled:pointer-events-none'
+    'routing-icon-btn lg-glass-chip inline-flex items-center justify-center h-6 w-6 flex-none rounded-chip text-ink-2 transition-colors hover:text-ink disabled:opacity-40 disabled:pointer-events-none cursor-pointer'
   const inputCls =
-    'routing-input lg-glass-input w-full h-7 px-2.5 rounded-chip text-ink text-xs placeholder:text-ink-2 transition-shadow'
+    'routing-input lg-glass-input w-full h-7 px-2 rounded-chip text-ink text-xs placeholder:text-ink-3 transition-shadow'
 
-  const targetPillClass = (selected: boolean, name: string): string => {
-    const base =
-      'routing-target-btn inline-flex items-center justify-center gap-1 h-6 px-2 rounded-chip text-xs font-medium whitespace-nowrap transition-colors disabled:opacity-45 disabled:pointer-events-none'
-    if (selected) {
-      if (name === 'REJECT') {
-        return `${base} is-selected is-reject border bg-danger-weak text-danger border-danger/35 font-semibold`
-      }
-      if (name === 'DIRECT') {
-        return `${base} is-selected is-direct border bg-success-weak text-success border-success/35 font-semibold`
-      }
-      return `${base} is-selected lg-chip-active`
-    }
-    if (name === 'REJECT') {
-      return `${base} is-reject lg-glass-chip text-ink-2 hover:text-danger`
-    }
-    if (name === 'DIRECT') {
-      return `${base} is-direct lg-glass-chip text-ink-2 hover:text-success`
-    }
-    return `${base} lg-glass-chip text-ink-2 hover:text-ink`
-  }
-
-  const targetDotClass = (selected: boolean, name: string): string => {
-    const tone =
-      name === 'DIRECT' ? 'bg-success' : name === 'REJECT' ? 'bg-danger' : 'bg-current'
-    return `routing-target-dot flex-none w-1.5 h-1.5 rounded-full ${tone} ${selected ? 'opacity-100' : 'opacity-55'}`
-  }
+  const refreshing = loading || busyKeys.has('refresh-all')
 
   return (
     <section
-      className="routing-panel relative flex flex-1 min-h-0 h-full max-h-[420px] flex-col gap-2 min-w-0 overflow-hidden text-ink"
+      className="routing-panel relative flex flex-1 min-h-0 h-full max-h-[420px] flex-col gap-1.5 min-w-0 overflow-hidden text-ink"
       aria-label="FlClash 分流管理"
     >
-      <div className="routing-sticky-header flex-none flex flex-col gap-2">
-        <div className="routing-head flex items-center justify-between gap-2 min-w-0 px-0.5 py-0.5">
-          <div className="routing-status flex items-center gap-1.5 min-w-0">
-            <span
-              className={`routing-dot is-${statusTone} flex-none w-2 h-2 rounded-full ${
-                statusTone === 'ok'
-                  ? 'bg-success'
-                  : statusTone === 'warn'
-                    ? 'bg-warning'
-                    : statusTone === 'err'
-                      ? 'bg-danger'
-                      : 'bg-ink-3'
-              }`}
-              aria-hidden="true"
-            />
-            <span className="routing-status-text text-sm font-semibold text-ink truncate">
-              {statusHeadline}
-            </span>
-            {snapshot.activeProfileLabel ? (
-              <span
-                className="routing-profile-chip lg-glass-chip flex-none max-w-[120px] truncate px-1.5 py-0.5 rounded-chip text-ink-2 text-2xs font-medium"
-                title={snapshot.activeProfileLabel}
+      {/* 精简双行顶栏：彻底移除顶部独立占行的红/黄告警横幅 */}
+      <div className="routing-sticky-header flex-none flex flex-col gap-1.5">
+        {/* 第 1 行：模式切换 + 全局默认出口 + 唯一合并状态小标签 + 刷新 */}
+        <div className="routing-mode-bar lg-glass-card flex h-[30px] flex-none items-center justify-between gap-1.5 rounded-tile px-1.5 min-w-0">
+          <div className="flex min-w-0 flex-1 items-center gap-1.5">
+            <div
+              className="routing-mode-seg lg-glass-trough inline-flex flex-none items-center gap-0.5 rounded-[7px] p-0.5"
+              role="group"
+              aria-label="分流模式"
+            >
+              <button
+                type="button"
+                className={`h-[20px] rounded-[5px] px-1.5 text-[10.5px] whitespace-nowrap transition-colors cursor-pointer ${
+                  routingMode === 'single'
+                    ? 'lg-glass-selected font-semibold text-ink'
+                    : 'font-medium text-ink-2 hover:text-ink'
+                }`}
+                disabled={busyKeys.has('mode-switch')}
+                aria-pressed={routingMode === 'single'}
+                onClick={() => void switchRoutingMode('single', effectivePrimaryGroup)}
               >
-                {snapshot.activeProfileLabel}
+                单出口
+              </button>
+              <button
+                type="button"
+                className={`h-[20px] rounded-[5px] px-1.5 text-[10.5px] whitespace-nowrap transition-colors cursor-pointer ${
+                  routingMode === 'multi'
+                    ? 'lg-glass-selected font-semibold text-ink'
+                    : 'font-medium text-ink-2 hover:text-ink'
+                }`}
+                disabled={busyKeys.has('mode-switch')}
+                aria-pressed={routingMode === 'multi'}
+                onClick={() => void switchRoutingMode('multi', effectivePrimaryGroup)}
+              >
+                多配置
+              </button>
+            </div>
+
+            {profiles.length > 0 ? (
+              <OutletTriggerButton
+                outlet={defaultOutletSpec}
+                fallbackTarget={snapshot.defaultResolvedNode ?? effectivePrimaryGroup}
+                profiles={profiles}
+                compact
+                maxWidthClass="max-w-[152px]"
+                disabled={busyKeys.has('mode-switch')}
+                ariaLabel="选择全局默认出口"
+                onClick={() =>
+                  openOutletPicker({
+                    title: '选择全局默认出口',
+                    current: defaultOutletSpec,
+                    allowDefault: false,
+                    allowDirect: true,
+                    allowReject: false,
+                    onSelect: (chosen) => void setDefaultOutlet(chosen)
+                  })
+                }
+              />
+            ) : selectableSubscriptions.length > 0 ? (
+              <ThemedSelect
+                value={effectivePrimaryGroup}
+                options={primarySelectOptions}
+                size="xs"
+                className="min-w-[76px] max-w-[136px] !h-[22px] !min-h-0"
+                disabled={busyKeys.has('mode-switch') || primarySelectOptions.length === 0}
+                placeholder="选择主订阅"
+                ariaLabel="选择主订阅"
+                onChange={(val) => {
+                  const chosen = String(val || '').trim()
+                  if (chosen) void switchRoutingMode(routingMode, chosen)
+                }}
+              />
+            ) : (
+              <span className="truncate text-[11px] font-medium text-ink-2">
+                {snapshot.connected ? 'FlClash 已连' : '未连 FlClash'}
+              </span>
+            )}
+
+            {defaultQuotaText && !statusPill ? (
+              <span className="hidden flex-none truncate rounded bg-[var(--glass-chip-bg)] px-1.5 py-0.5 font-mono text-[10px] tabular-nums text-ink-3 sm:inline">
+                {defaultQuotaText}
               </span>
             ) : null}
           </div>
-          <div className="routing-head-actions flex-none inline-flex items-center gap-1">
-            <button
-              type="button"
-              className={`${iconBtn}${scriptDrawerOpen ? ' is-active lg-glass-selected text-ink font-semibold' : ''}`}
-              title="脚本导入与动态挂载"
-              aria-label="脚本导入与动态挂载"
-              onClick={() => void openScriptDrawer()}
-            >
-              <Icon name="terminal" size={13} stroke={1.8} />
-              <span className="routing-btn-label">脚本</span>
-            </button>
-            {snapshot.connected && snapshot.hookMounted ? (
+
+          <div className="flex flex-none items-center gap-1">
+            {statusPill ? (
               <button
                 type="button"
-                className={iconBtn}
-                disabled={busyKeys.has('reload-all')}
-                title="热重载全部规则集"
-                aria-label="热重载全部规则集"
-                onClick={() => void reloadAllProviders()}
+                className={`routing-status-pill is-${statusPill.severity} inline-flex h-[22px] flex-none items-center gap-1 rounded-full px-2 text-[10.5px] font-semibold whitespace-nowrap transition-opacity hover:opacity-90 cursor-pointer`}
+                aria-expanded={statusPopoverOpen}
+                aria-label={`查看分流状态提醒：${statusPill.label}`}
+                onClick={() => {
+                  setScriptDrawerOpen(false)
+                  setStatusPopoverOpen((prev) => !prev)
+                }}
               >
-                <Icon name="swap" size={13} stroke={1.8} />
+                <span
+                  className={`h-1.5 w-1.5 flex-none rounded-full ${
+                    statusPill.severity === 'error' ? 'bg-danger' : 'bg-warning'
+                  }`}
+                  aria-hidden="true"
+                />
+                <span>{statusPill.label}</span>
               </button>
             ) : null}
             <button
               type="button"
               className={iconBtn}
-              disabled={loading}
-              title="刷新活跃连接"
-              aria-label="刷新活跃连接"
-              onClick={() => void refreshSnapshot(false)}
+              disabled={refreshing}
+              aria-label="刷新节点池与连接"
+              onClick={() => void refreshAll()}
             >
-              <Icon name="refresh" size={13} stroke={1.8} />
+              <Icon
+                name="refresh"
+                size={12}
+                stroke={1.85}
+                className={refreshing ? (motionReduced ? '' : 'routing-spin') : ''}
+              />
             </button>
           </div>
         </div>
 
-        {feedback ? (
+        {/* 第 2 行：4 视图精简标签栏 + 右侧当前视图轻切换 */}
+        <div className="routing-tabs-row flex items-center justify-between gap-2 min-w-0">
           <div
-            className={`routing-feedback is-${feedback.tone} pointer-events-none absolute left-2 right-2 bottom-2 z-30 flex items-center px-2.5 py-1.5 rounded-chip text-xs font-medium shadow-[var(--pop-shadow)]`}
-            role="status"
+            className="routing-tabs lg-glass-trough inline-flex flex-none items-center gap-0.5 p-0.5 rounded-tile"
+            role="tablist"
+            aria-label="分流视图"
           >
-            <span className="routing-feedback-text min-w-0 break-words">{feedback.text}</span>
-          </div>
-        ) : null}
-
-        {showMountBanner ? (
-          <div className="routing-banner flex items-center justify-between gap-2 px-3 py-1.5 rounded-tile bg-warning-weak border border-warning/25 text-xs text-ink">
-            <span className="routing-banner-text flex-1 min-w-0 text-ink-2 truncate">
-              {snapshot.scriptHasHook ? '待激活规则源' : '规则源未挂载'}
-            </span>
-            {!snapshot.scriptHasHook ? (
-              <button type="button" className={ctaBtn} onClick={() => void openScriptDrawer()}>
-                导入并挂载
-              </button>
-            ) : (
-              <button type="button" className={ghostBtn} onClick={() => void refreshSnapshot(false)}>
-                重新检测
-              </button>
-            )}
-          </div>
-        ) : null}
-
-        {scriptDrawerOpen ? (
-          <div className="routing-card routing-script-drawer absolute inset-x-0 top-[52px] bottom-0 z-30 flex flex-col gap-2 p-3 rounded-card overflow-y-auto scroll-y">
-            <div className="routing-card-head flex items-center justify-between gap-2">
-              <span className="routing-card-title text-sm font-semibold text-ink">脚本导入</span>
-              <button
-                type="button"
-                className={ghostBtn}
-                onClick={() => setScriptDrawerOpen(false)}
-              >
-                关闭
-              </button>
-            </div>
-
-            {scriptBusy && !scriptPreview ? (
-              <p className="routing-muted m-0 text-xs text-ink-2">解析中…</p>
-            ) : scriptError ? (
-              <div className="routing-error-box flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-chip bg-danger-weak border border-danger/25 text-xs text-danger">
-                <span className="min-w-0 break-words">{scriptError}</span>
-                <button type="button" className={ghostBtn} onClick={() => void loadScriptPreview()}>
-                  重试
-                </button>
-              </div>
-            ) : scriptPreview ? (
-              <>
-                <div className="routing-meta-row flex items-center justify-between gap-2 text-xs text-ink-2">
-                  <span>
-                    {scriptPreview.domainRules.length} 域名 · {scriptPreview.appRules.length} 应用
-                  </span>
-                  {scriptPreview.backupExists ? (
-                    <span className="routing-chip px-1.5 py-0.5 rounded bg-[var(--glass-chip-bg)] text-ink-2 text-2xs font-mono">
-                      .dhl.bak
-                    </span>
-                  ) : null}
-                </div>
-
-                {scriptPreview.corrections.length ? (
-                  <div className="routing-correction-box flex flex-col gap-1 p-2 max-h-24 overflow-y-auto scroll-y rounded-tile bg-[var(--glass-chip-bg)] text-xs">
-                    {scriptPreview.corrections.map((item) => (
-                      <div key={item.original} className="routing-correction-item flex items-start gap-1.5">
-                        <span className="routing-correction-tag flex-none px-1.5 py-0.5 rounded bg-warning-weak text-warning text-2xs font-semibold">
-                          纠偏
-                        </span>
-                        <span
-                          className="routing-correction-text min-w-0 text-ink-2 font-mono text-2xs whitespace-normal break-all"
-                          title={`${item.original} → ${item.corrected}`}
-                        >
-                          <code>{item.original}</code> → <code>{item.corrected}</code>
-                        </span>
-                      </div>
-                    ))}
-                  </div>
-                ) : null}
-
-                <div className="routing-drawer-actions flex flex-wrap items-center gap-1.5 pt-0.5">
-                  <button
-                    type="button"
-                    className={ctaBtn}
-                    disabled={scriptBusy}
-                    onClick={() => void applyScriptHook()}
-                  >
-                    {scriptPreview.alreadyHooked ? '重新同步' : '导入并写入'}
-                  </button>
-                  {scriptPreview.backupExists ? (
-                    <button
-                      type="button"
-                      className={ghostBtn}
-                      disabled={scriptBusy}
-                      onClick={() => void restoreScriptBackup()}
-                    >
-                      还原备份
-                    </button>
-                  ) : null}
-                </div>
-              </>
-            ) : (
-              <p className="routing-muted m-0 text-xs text-ink-2">未检测到脚本</p>
-            )}
-          </div>
-        ) : null}
-
-        <div className="routing-tabs-row">
-          <div className="routing-tabs lg-glass-trough inline-flex items-center gap-0.5 p-0.5 rounded-tile" role="tablist" aria-label="分流视图">
-            {subTabs.map((tab) => (
+            {topTabs.map((tab) => (
               <button
                 key={tab.value}
                 type="button"
                 role="tab"
-                className={`routing-tab inline-flex h-6 items-center gap-1.5 px-2 rounded-chip border border-transparent text-xs whitespace-nowrap transition-colors ${
-                  subTab === tab.value
+                className={`routing-tab inline-flex h-[22px] items-center gap-1 px-2 rounded-chip border border-transparent text-[11.5px] whitespace-nowrap transition-colors cursor-pointer ${
+                  topTab === tab.value
                     ? 'is-on lg-glass-selected text-ink font-semibold'
                     : 'text-ink-2 font-medium hover:bg-[var(--hover)] hover:text-ink'
                 }`}
                 data-tab={tab.value}
-                aria-selected={subTab === tab.value}
-                onClick={() => setSubTab(tab.value)}
+                aria-selected={topTab === tab.value}
+                onClick={() => setTopTab(tab.value)}
               >
-                <span className="routing-tab-label">{tab.label}</span>
+                <span>{tab.label}</span>
                 {tab.count ? (
-                  <span className="routing-tab-count px-1.5 py-0.5 rounded-full bg-[var(--glass-chip-bg)] text-ink-2 text-2xs font-mono tabular-nums">
+                  <span className="font-mono text-[10px] tabular-nums text-ink-3">
                     {tab.count}
                   </span>
                 ) : null}
               </button>
             ))}
           </div>
-        </div>
 
-        {subTab === 'domains' ? (
-          <div className="routing-toolbar flex items-center gap-2">
-            <div className="routing-search-box lg-glass-input flex-1 min-w-0 inline-flex items-center gap-1.5 h-7 px-2.5 rounded-tile text-ink-2 transition-shadow">
-              <Icon name="search" size={13} />
-              <input
-                value={domainQuery}
-                onChange={(e) => setDomainQuery(e.target.value)}
-                type="search"
-                className="routing-search-input w-full min-w-0 bg-transparent border-0 text-xs text-ink placeholder:text-ink-2"
-                placeholder="筛选域名或出口…"
-                aria-label="筛选域名规则"
-              />
-            </div>
-            <button type="button" className={ghostBtn} onClick={openNewDomainForm}>
-              <Icon name="plus" size={13} />
-              <span>添加域名</span>
-            </button>
-          </div>
-        ) : subTab === 'apps' ? (
-          <div className="routing-toolbar flex items-center gap-2">
-            <div className="routing-search-box lg-glass-input flex-1 min-w-0 inline-flex items-center gap-1.5 h-7 px-2.5 rounded-tile text-ink-2 transition-shadow">
-              <Icon name="search" size={13} />
-              <input
-                value={appQuery}
-                onChange={(e) => setAppQuery(e.target.value)}
-                type="search"
-                className="routing-search-input w-full min-w-0 bg-transparent border-0 text-xs text-ink placeholder:text-ink-2"
-                placeholder="筛选进程或出口…"
-                aria-label="筛选应用规则"
-              />
-            </div>
-            <button type="button" className={ghostBtn} onClick={openNewAppForm}>
-              <Icon name="plus" size={13} />
-              <span>添加应用</span>
-            </button>
-          </div>
-        ) : subTab === 'traffic' ? (
-          <div className="routing-toolbar flex items-center justify-between gap-1.5">
-            <div className="flex items-center gap-1.5 min-w-0">
+          {topTab === 'quick' ? (
+            <div className="inline-flex flex-none items-center gap-1">
               <button
                 type="button"
-                className={`inline-flex items-center gap-1 h-7 px-2.5 rounded-tile text-xs font-medium transition-colors ${
+                className={`h-[22px] px-2 rounded-full text-[11px] font-medium whitespace-nowrap cursor-pointer transition-colors ${
+                  quickSection === 'sites'
+                    ? 'lg-chip-active font-semibold'
+                    : 'lg-glass-chip text-ink-2 hover:text-ink'
+                }`}
+                onClick={() => setQuickSection('sites')}
+              >
+                网站 <span className="font-mono tabular-nums">{browserSites.length}</span>
+              </button>
+              <button
+                type="button"
+                className={`h-[22px] px-2 rounded-full text-[11px] font-medium whitespace-nowrap cursor-pointer transition-colors ${
+                  quickSection === 'apps'
+                    ? 'lg-chip-active font-semibold'
+                    : 'lg-glass-chip text-ink-2 hover:text-ink'
+                }`}
+                onClick={() => setQuickSection('apps')}
+              >
+                应用 <span className="font-mono tabular-nums">{otherApps.length}</span>
+              </button>
+            </div>
+          ) : topTab === 'rules' ? (
+            <div className="inline-flex flex-none items-center gap-1">
+              <button
+                type="button"
+                className={`h-[22px] px-2 rounded-full text-[11px] font-medium whitespace-nowrap cursor-pointer transition-colors ${
+                  rulesKind === 'domains'
+                    ? 'lg-chip-active font-semibold'
+                    : 'lg-glass-chip text-ink-2 hover:text-ink'
+                }`}
+                onClick={() => setRulesKind('domains')}
+              >
+                域名 <span className="font-mono tabular-nums">{snapshot.config.domainRules.length}</span>
+              </button>
+              <button
+                type="button"
+                className={`h-[22px] px-2 rounded-full text-[11px] font-medium whitespace-nowrap cursor-pointer transition-colors ${
+                  rulesKind === 'apps'
+                    ? 'lg-chip-active font-semibold'
+                    : 'lg-glass-chip text-ink-2 hover:text-ink'
+                }`}
+                onClick={() => setRulesKind('apps')}
+              >
+                应用 <span className="font-mono tabular-nums">{snapshot.config.appRules.length}</span>
+              </button>
+            </div>
+          ) : topTab === 'pools' ? (
+            <button
+              type="button"
+              className={ghostBtn}
+              onClick={() => {
+                setScriptDrawerOpen(false)
+                setStatusPopoverOpen(true)
+              }}
+            >
+              <Icon name="sliders" size={11} />
+              <span>总控配置</span>
+            </button>
+          ) : (
+            <div className="inline-flex flex-none items-center gap-1">
+              <button
+                type="button"
+                className={`inline-flex h-[22px] items-center gap-1 rounded-chip px-2 text-[10.5px] font-medium cursor-pointer transition-colors ${
                   traffic.recording
                     ? 'bg-warning-weak text-warning border border-warning/30'
                     : 'bg-accent text-accent-text border border-transparent hover:bg-accent-hover'
@@ -1128,96 +1360,528 @@ export function FlClashRoutingPanel({ active = true }: FlClashRoutingPanelProps)
                 disabled={busyKeys.has('traffic-rec')}
                 onClick={() => void toggleTrafficRecording()}
               >
-                <Icon name={traffic.recording ? 'pause' : 'play'} size={12} />
-                <span>{traffic.recording ? '暂停统计' : '开始统计'}</span>
+                <Icon name={traffic.recording ? 'pause' : 'play'} size={10} />
+                <span>{traffic.recording ? '暂停' : '统计'}</span>
               </button>
               <button
                 type="button"
-                className={ghostBtn}
+                className={iconBtn}
                 disabled={busyKeys.has('traffic-reset') || traffic.sampleCount === 0}
-                title="清空当前累计流量"
+                aria-label="清空累计流量"
                 onClick={() => void resetTrafficStats()}
               >
-                <Icon name="trash" size={12} />
-                <span>清空</span>
+                <Icon name="trash" size={11} />
               </button>
-            </div>
-            <div className="flex items-center gap-1.5 flex-none">
               <button
                 type="button"
-                className={ghostBtn}
+                className={iconBtn}
                 disabled={busyKeys.has('traffic-copy')}
-                title="复制脱敏 Markdown 流量报告，直接粘贴给 Agent 分析优化分流规则"
+                aria-label="复制流量优化报告"
                 onClick={() => void exportTrafficReport(false, true)}
               >
-                <Icon name="copy" size={12} />
-                <span>复制给 Agent</span>
+                <Icon name="copy" size={11} />
               </button>
               <button
                 type="button"
-                className={ghostBtn}
+                className={iconBtn}
                 disabled={busyKeys.has('traffic-export')}
-                title="导出脱敏 Markdown 报告到桌面"
+                aria-label="导出流量优化报告"
                 onClick={() => void exportTrafficReport(true, false)}
               >
-                <Icon name="download" size={12} />
-                <span>导出文档</span>
+                <Icon name="download" size={11} />
               </button>
             </div>
+          )}
+        </div>
+
+        {/* 规则视图单行筛选与添加条 */}
+        {topTab === 'rules' ? (
+          <div className="routing-toolbar flex items-center gap-1.5">
+            <div className="routing-search-box lg-glass-input flex-1 min-w-0 inline-flex items-center gap-1.5 h-[26px] px-2 rounded-tile text-ink-2">
+              <Icon name="search" size={12} />
+              <input
+                value={ruleQuery}
+                onChange={(e) => setRuleQuery(e.target.value)}
+                type="search"
+                className="w-full min-w-0 bg-transparent border-0 text-[11.5px] text-ink placeholder:text-ink-3 focus:outline-none"
+                placeholder={rulesKind === 'domains' ? '筛选域名或出口…' : '筛选进程或出口…'}
+                aria-label="筛选规则"
+              />
+            </div>
+            <button
+              type="button"
+              className={ghostBtn}
+              onClick={rulesKind === 'domains' ? openNewDomainForm : openNewAppForm}
+            >
+              <Icon name="plus" size={11} />
+              <span>添加</span>
+            </button>
           </div>
         ) : null}
       </div>
 
+      {/* 面板内合并状态与总控配置浮层 */}
+      {statusPopoverOpen ? (
+        <div
+          className="routing-status-popover absolute inset-x-0 top-[34px] z-30 flex max-h-[346px] flex-col gap-2 overflow-y-auto scroll-y rounded-card p-2.5"
+          role="dialog"
+          aria-label="分流状态与总控配置"
+        >
+          <div className="flex flex-none items-center justify-between gap-2">
+            <span className="text-xs font-semibold text-ink">
+              {statusPill ? `状态提醒（${statusPill.count}）` : '运行正常 · 总控配置'}
+            </span>
+            <button
+              type="button"
+              className={ghostBtn}
+              onClick={() => setStatusPopoverOpen(false)}
+            >
+              关闭
+            </button>
+          </div>
+
+          {statusPill?.issues.length ? (
+            <div className="flex flex-col gap-1.5">
+              {statusPill.issues.map((issue) => {
+                const alert = issue.alert
+                const migrationTarget =
+                  alert?.canMigrate && alert.target
+                    ? pickBestHealthyMigrationTarget(snapshot.proxyGroups, health, [alert.target])
+                    : null
+                const targetIsProfileId =
+                  alert?.target ? isProfileIdLike(alert.target, profiles) : false
+                return (
+                  <div
+                    key={issue.id}
+                    className="lg-glass-card flex flex-col gap-1.5 rounded-tile p-2"
+                  >
+                    <div className="flex items-start justify-between gap-2 min-w-0">
+                      <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+                        <div className="flex items-center gap-1.5 min-w-0">
+                          <span
+                            className={`h-1.5 w-1.5 flex-none rounded-full ${
+                              issue.severity === 'error' ? 'bg-danger' : 'bg-warning'
+                            }`}
+                            aria-hidden="true"
+                          />
+                          <span className="min-w-0 truncate text-[11.5px] font-semibold text-ink">
+                            {issue.title}
+                          </span>
+                        </div>
+                        {issue.detail ? (
+                          <span className="pl-3 text-[10.5px] text-ink-3 break-words">
+                            {issue.detail}
+                          </span>
+                        ) : null}
+                      </div>
+
+                      {issue.kind === 'disconnected' ? (
+                        <button
+                          type="button"
+                          className={ghostBtn}
+                          disabled={loading}
+                          onClick={() => void refreshSnapshot(false)}
+                        >
+                          重试
+                        </button>
+                      ) : issue.kind === 'unmanaged' ? (
+                        <div className="flex flex-none items-center gap-1">
+                          {snapshot.activeProfileHasScript ? (
+                            <button
+                              type="button"
+                              className={ctaBtn}
+                              disabled={scriptBusy}
+                              onClick={() => void installUniversalScript()}
+                            >
+                              升级脚本
+                            </button>
+                          ) : null}
+                          <button
+                            type="button"
+                            className={ghostBtn}
+                            disabled={busyKeys.has('copy-script')}
+                            onClick={() => void copyUniversalScript()}
+                          >
+                            复制脚本
+                          </button>
+                        </div>
+                      ) : issue.kind === 'request_error' ? (
+                        <div className="flex flex-none items-center gap-1">
+                          <button
+                            type="button"
+                            className={ghostBtn}
+                            onClick={() => setExpandedErrorsInPopover((prev) => !prev)}
+                          >
+                            {expandedErrorsInPopover ? '收起' : '明细'}
+                          </button>
+                          {effectivePrimaryGroup ? (
+                            <button
+                              type="button"
+                              className={ghostBtn}
+                              disabled={busyKeys.has('delay-test')}
+                              onClick={() => void testCurrentGroupDelay()}
+                            >
+                              测速
+                            </button>
+                          ) : null}
+                          <button
+                            type="button"
+                            className={ghostBtn}
+                            disabled={busyKeys.has('clear-err')}
+                            onClick={() => void clearRequestErrors()}
+                          >
+                            清除
+                          </button>
+                        </div>
+                      ) : (
+                        <div className="flex flex-none items-center gap-1">
+                          {alert?.code === 'profile_missing' && alert.target ? (
+                            <button
+                              type="button"
+                              className={ctaBtn}
+                              disabled={busyKeys.has('migrate')}
+                              onClick={() => {
+                                const best = pickBestHealthyOutlet(profiles, alert.target)
+                                openOutletPicker({
+                                  title: '迁移失效配置规则',
+                                  current: best ?? { kind: 'default' },
+                                  allowDefault: true,
+                                  allowDirect: true,
+                                  allowReject: false,
+                                  onSelect: (chosen) =>
+                                    void migrateOutletRules({ fromProfileId: alert.target! }, chosen)
+                                })
+                              }}
+                            >
+                              迁移
+                            </button>
+                          ) : alert?.code === 'node_missing' && alert.target ? (
+                            <button
+                              type="button"
+                              className={ctaBtn}
+                              disabled={busyKeys.has('migrate')}
+                              onClick={() => {
+                                const [pid, nodeName] = alert.target!.split('::')
+                                openOutletPicker({
+                                  title: '重选下线节点出口',
+                                  current: { kind: 'profile_auto', profileId: pid, profileLabel: '' },
+                                  allowDefault: true,
+                                  allowDirect: true,
+                                  allowReject: false,
+                                  onSelect: (chosen) =>
+                                    void migrateOutletRules(
+                                      { fromProfileId: pid, fromNodeName: nodeName },
+                                      chosen
+                                    )
+                                })
+                              }}
+                            >
+                              重选
+                            </button>
+                          ) : alert?.canMigrate && alert.target && migrationTarget ? (
+                            <button
+                              type="button"
+                              className={ctaBtn}
+                              disabled={busyKeys.has('migrate')}
+                              onClick={() => void migrateTargetRules(alert.target!, migrationTarget)}
+                            >
+                              迁移
+                            </button>
+                          ) : alert?.canMigrate && alert.target && profiles.length > 0 ? (
+                            <button
+                              type="button"
+                              className={ctaBtn}
+                              disabled={busyKeys.has('migrate')}
+                              onClick={() => {
+                                const best = pickBestHealthyOutlet(profiles, alert.target)
+                                openOutletPicker({
+                                  title: '迁移异常配置规则',
+                                  current: best ?? { kind: 'default' },
+                                  allowDefault: true,
+                                  allowDirect: true,
+                                  allowReject: false,
+                                  onSelect: (chosen) =>
+                                    void migrateOutletRules({ fromProfileId: alert.target! }, chosen)
+                                })
+                              }}
+                            >
+                              迁移
+                            </button>
+                          ) : null}
+                          {alert?.target && alert.code !== 'node_missing' && alert.code !== 'slot_overflow' ? (
+                            <button
+                              type="button"
+                              className={ghostBtn}
+                              disabled={busyKeys.has(`mute:${alert.target}`)}
+                              onClick={() =>
+                                void toggleProfileMuted({
+                                  profileId: targetIsProfileId ? alert.target : null,
+                                  targetName: targetIsProfileId
+                                    ? profiles.find((p) => p.profileId === alert.target)?.label ?? null
+                                    : alert.target,
+                                  muted: true
+                                })
+                              }
+                            >
+                              免打扰
+                            </button>
+                          ) : null}
+                        </div>
+                      )}
+                    </div>
+
+                    {issue.kind === 'request_error' &&
+                    expandedErrorsInPopover &&
+                    (health?.recentErrors?.length ?? 0) > 0 ? (
+                      <div className="flex max-h-[96px] flex-col gap-0.5 overflow-y-auto scroll-y rounded-chip bg-[var(--glass-chip-bg)] p-1.5 font-mono text-[10px]">
+                        {health!.recentErrors.map((errItem) => (
+                          <div key={errItem.id} className="flex items-center gap-1.5 min-w-0">
+                            <span className="flex-none text-ink-3 tabular-nums">
+                              {formatErrorClock(errItem.timestampMs)}
+                            </span>
+                            <span className="flex-none max-w-[100px] truncate text-ink">
+                              {errItem.host || errItem.source}
+                            </span>
+                            {errItem.target ? (
+                              <span className="flex-none truncate max-w-[80px] text-ink-2">
+                                {errItem.target}
+                              </span>
+                            ) : null}
+                            <span className="min-w-0 flex-1 truncate font-sans text-danger">
+                              {errItem.summary}
+                            </span>
+                          </div>
+                        ))}
+                      </div>
+                    ) : null}
+                  </div>
+                )
+              })}
+            </div>
+          ) : null}
+
+          {/* 固定总控配置与脚本管理 */}
+          <div className="lg-glass-card flex flex-col gap-1.5 rounded-tile p-2">
+            <div className="text-[11px] font-semibold text-ink">固定总控配置</div>
+            <p className="m-0 text-[10.5px] leading-snug text-ink-3">
+              在 FlClash 导入该配置并绑定通用脚本，以后增删订阅无需切配置也不会掉接管。
+            </p>
+            {snapshot.hubConfigPath ? (
+              <div className="truncate rounded bg-[var(--glass-chip-bg)] px-1.5 py-1 font-mono text-[10px] text-ink-2">
+                {snapshot.hubConfigPath}
+              </div>
+            ) : null}
+            <div className="flex flex-wrap items-center gap-1">
+              <button
+                type="button"
+                className={ctaBtn}
+                disabled={busyKeys.has('hub-dir')}
+                onClick={() => void openHubConfigDir()}
+              >
+                打开总控目录
+              </button>
+              <button
+                type="button"
+                className={ghostBtn}
+                disabled={busyKeys.has('hub-copy')}
+                onClick={() => void copyHubConfigYaml()}
+              >
+                复制总控配置
+              </button>
+              <button
+                type="button"
+                className={ghostBtn}
+                disabled={busyKeys.has('copy-script')}
+                onClick={() => void copyUniversalScript()}
+              >
+                复制通用脚本
+              </button>
+              {snapshot.connected && snapshot.hookMounted ? (
+                <button
+                  type="button"
+                  className={ghostBtn}
+                  disabled={busyKeys.has('reload-all')}
+                  onClick={() => void reloadAllProviders()}
+                >
+                  重载规则
+                </button>
+              ) : null}
+              <button
+                type="button"
+                className={ghostBtn}
+                onClick={() => void openScriptDrawer()}
+              >
+                脚本导入
+              </button>
+            </div>
+          </div>
+        </div>
+      ) : null}
+
+      {/* 脚本导入抽屉浮层 */}
+      {scriptDrawerOpen ? (
+        <div className="routing-script-drawer absolute inset-x-0 top-[34px] bottom-0 z-30 flex flex-col gap-2 overflow-y-auto scroll-y rounded-card p-2.5">
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-xs font-semibold text-ink">脚本导入与接管</span>
+            <button
+              type="button"
+              className={ghostBtn}
+              onClick={() => setScriptDrawerOpen(false)}
+            >
+              关闭
+            </button>
+          </div>
+          {scriptBusy && !scriptPreview ? (
+            <p className="m-0 text-xs text-ink-2">解析中…</p>
+          ) : scriptError ? (
+            <div className="flex items-center justify-between gap-2 rounded-chip border border-danger/25 bg-danger-weak px-2.5 py-1.5 text-xs text-danger">
+              <span className="min-w-0 break-words">{scriptError}</span>
+              <button type="button" className={ghostBtn} onClick={() => void loadScriptPreview()}>
+                重试
+              </button>
+            </div>
+          ) : scriptPreview ? (
+            <>
+              <div className="flex items-center justify-between text-xs text-ink-2">
+                <span>
+                  {scriptPreview.domainRules.length} 域名 · {scriptPreview.appRules.length} 应用
+                </span>
+                {scriptPreview.backupExists ? (
+                  <span className="rounded bg-[var(--glass-chip-bg)] px-1.5 py-0.5 font-mono text-[10px]">
+                    .dhl.bak
+                  </span>
+                ) : null}
+              </div>
+              {scriptPreview.corrections.length ? (
+                <div className="flex max-h-24 flex-col gap-1 overflow-y-auto scroll-y rounded-tile bg-[var(--glass-chip-bg)] p-2 text-[10.5px]">
+                  {scriptPreview.corrections.map((item) => (
+                    <div key={item.original} className="flex items-start gap-1.5">
+                      <span className="flex-none rounded bg-warning-weak px-1 py-px text-[10px] font-semibold text-warning">
+                        纠偏
+                      </span>
+                      <span className="min-w-0 break-all font-mono text-ink-2">
+                        {item.original} → {item.corrected}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              ) : null}
+              <div className="flex flex-wrap items-center gap-1.5">
+                <button
+                  type="button"
+                  className={ctaBtn}
+                  disabled={scriptBusy}
+                  onClick={() => void installUniversalScript()}
+                >
+                  升级通用脚本
+                </button>
+                <button
+                  type="button"
+                  className={ghostBtn}
+                  disabled={busyKeys.has('copy-script')}
+                  onClick={() => void copyUniversalScript()}
+                >
+                  复制通用脚本
+                </button>
+                <button
+                  type="button"
+                  className={ghostBtn}
+                  disabled={scriptBusy}
+                  onClick={() => void applyScriptHook()}
+                >
+                  {scriptPreview.alreadyHooked ? '重新同步规则' : '导入并写入'}
+                </button>
+                {scriptPreview.backupExists ? (
+                  <button
+                    type="button"
+                    className={ghostBtn}
+                    disabled={scriptBusy}
+                    onClick={() => void restoreScriptBackup()}
+                  >
+                    还原备份
+                  </button>
+                ) : null}
+              </div>
+            </>
+          ) : (
+            <p className="m-0 text-xs text-ink-2">未检测到当前配置绑定脚本</p>
+          )}
+        </div>
+      ) : null}
+
+      {/* 唯一滚动内容区：所有列表与展开子域名统一在此顺滑滚动，绝无双滚动条或截断 */}
       <div
         ref={scrollRef}
         className={`routing-scroll-area flex flex-1 min-h-0 flex-col ${
-          subTab === 'traffic' ? 'is-traffic-view overflow-hidden' : ''
-        } ${
-          subTab !== 'traffic' &&
-          (domainFormOpen || appFormOpen || expandedAppName !== null || expandedDomainId !== null)
-            ? 'overflow-y-auto scroll-y'
-            : 'overflow-hidden'
+          topTab === 'traffic'
+            ? 'is-traffic-view overflow-hidden'
+            : 'overflow-y-auto overflow-x-hidden scroll-y pr-0.5'
         }`}
       >
-        {subTab === 'quick' ? (
-          <div
-            className="routing-view flex flex-1 min-h-0 flex-col gap-1.5 overflow-hidden"
-            onWheel={quickSection === 'sites' ? browserSitesPager.onWheel : otherAppsPager.onWheel}
-          >
-            <div className="flex flex-none items-center gap-1">
-              <button
-                type="button"
-                className={`h-6 px-2.5 rounded-full text-xs font-medium cursor-pointer transition-colors ${quickSection === 'sites' ? 'lg-chip-active' : 'lg-glass-chip text-ink-2 hover:text-ink'}`}
-                onClick={() => setQuickSection('sites')}
-              >
-                浏览器网站 (<span className="font-mono tabular-nums">{browserSites.length}</span>)
-              </button>
-              <button
-                type="button"
-                className={`h-6 px-2.5 rounded-full text-xs font-medium cursor-pointer transition-colors ${quickSection === 'apps' ? 'lg-chip-active' : 'lg-glass-chip text-ink-2 hover:text-ink'}`}
-                onClick={() => setQuickSection('apps')}
-              >
-                其他应用 (<span className="font-mono tabular-nums">{otherApps.length}</span>)
-              </button>
-            </div>
-
+        {topTab === 'quick' ? (
+          <div className="routing-view flex flex-col gap-1 pb-2">
             {quickSection === 'sites' ? (
-            <div className="routing-group flex flex-1 min-h-0 flex-col gap-1 overflow-hidden" data-group="browser-sites">
-              {browserSites.length ? (
-                <>
-                <div ref={sitesGridRef} className="routing-list grid flex-1 min-h-0 grid-cols-2 content-start gap-1.5 overflow-hidden p-0.5">
-                  {browserSitesPager.pageItems.map((item) => {
+              browserSites.length ? (
+                <div className="grid grid-cols-2 gap-1" data-group="browser-sites">
+                  {browserSites.map((item) => {
+                    const activeOutlet =
+                      item.configuredOutlet ??
+                      resolveRuleOutlet({ target: item.configuredTarget ?? item.currentTarget })
                     const activeTarget = item.configuredTarget || item.currentTarget
-                    const isDirect = activeTarget.toUpperCase() === 'DIRECT'
-                    const isReject = activeTarget.toUpperCase() === 'REJECT'
-                    const pillTone = isReject
-                      ? { bg: 'var(--danger-weak)', color: 'var(--danger)', border: 'color-mix(in srgb, var(--danger) 32%, transparent)', dot: 'var(--danger)' }
-                      : isDirect
-                        ? { bg: 'var(--success-weak)', color: 'var(--success)', border: 'color-mix(in srgb, var(--success) 32%, transparent)', dot: 'var(--success)' }
-                        : { bg: 'var(--glass-chip-bg)', color: 'var(--text)', border: 'var(--line-strong)', dot: 'var(--accent)' }
+                    const outletStatus = resolveOutletStatus(activeOutlet, profiles)
+                    const isDirect =
+                      activeOutlet.kind === 'direct' || activeTarget.toUpperCase() === 'DIRECT'
+                    const isReject =
+                      activeOutlet.kind === 'reject' || activeTarget.toUpperCase() === 'REJECT'
+                    const pillTone =
+                      outletStatus.kind === 'profile_missing' ||
+                      outletStatus.kind === 'profile_error' ||
+                      isReject
+                        ? {
+                            bg: 'var(--danger-weak)',
+                            color: 'var(--danger)',
+                            border: 'color-mix(in srgb, var(--danger) 32%, transparent)',
+                            dot: 'var(--danger)'
+                          }
+                        : outletStatus.kind === 'node_missing'
+                          ? {
+                              bg: 'var(--warning-weak)',
+                              color: 'var(--warning)',
+                              border: 'color-mix(in srgb, var(--warning) 32%, transparent)',
+                              dot: 'var(--warning)'
+                            }
+                          : isDirect
+                            ? {
+                                bg: 'var(--success-weak)',
+                                color: 'var(--success)',
+                                border: 'color-mix(in srgb, var(--success) 32%, transparent)',
+                                dot: 'var(--success)'
+                              }
+                            : {
+                                bg: 'var(--glass-chip-bg)',
+                                color: 'var(--text)',
+                                border: 'var(--line-strong)',
+                                dot: 'var(--accent)'
+                              }
                     const siteName = item.label || item.domain
-                    const initial = (siteName.replace(/^www\./i, '').charAt(0) || 'S').toUpperCase()
-                    const cycleNextTarget = () => {
+                    const shortLabel = formatOutletShortLabel(
+                      item.configuredOutlet,
+                      profiles,
+                      activeTarget
+                    )
+                    const openSitePicker = () => {
+                      if (profiles.length > 0) {
+                        openOutletPicker({
+                          title: `切换 ${siteName} 出口`,
+                          current: item.configuredOutlet ?? { kind: 'default' },
+                          allowDefault: true,
+                          allowDirect: true,
+                          allowReject: true,
+                          onSelect: (chosen) =>
+                            void quickAssignDomain(item, outletToTargetMirror(chosen), chosen)
+                        })
+                        return
+                      }
                       if (!quickTargets.length) return
                       const curIdx = quickTargets.findIndex((g) => g.name === activeTarget)
                       const nextGrp = quickTargets[(curIdx + 1) % quickTargets.length]
@@ -1226,608 +1890,850 @@ export function FlClashRoutingPanel({ active = true }: FlClashRoutingPanelProps)
                     return (
                       <div
                         key={item.domain}
-                        className={`routing-row lg-glass-card flex h-[46px] items-center justify-between gap-2 rounded-tile px-2.5 py-1.5 transition-colors hover:bg-[var(--glass-chip-hover-bg)]${
-                          busyKeys.has(`dom:${item.domain}`) ? ' is-busy opacity-60 pointer-events-none' : ''
+                        className={`lg-glass-card flex h-[38px] items-center justify-between gap-1.5 rounded-tile px-2 py-1 transition-colors hover:bg-[var(--glass-chip-hover-bg)]${
+                          busyKeys.has(`dom:${item.domain}`)
+                            ? ' opacity-60 pointer-events-none'
+                            : ''
                         }`}
                       >
-                        <div className="flex min-w-0 flex-1 items-center gap-2">
-                          <span
-                            className="inline-flex h-6 w-6 flex-none items-center justify-center rounded-chip border font-mono text-[10.5px] font-bold"
-                            style={{
-                              background: pillTone.bg,
-                              color: pillTone.color,
-                              borderColor: pillTone.border
-                            }}
-                            aria-hidden="true"
-                          >
-                            {initial}
+                        <div className="flex min-w-0 flex-1 flex-col">
+                          <span className="truncate text-[11.5px] font-medium leading-tight text-ink">
+                            {siteName}
                           </span>
-                          <div className="flex min-w-0 flex-1 flex-col">
-                            <span className="routing-row-name truncate text-[12px] font-medium leading-tight text-ink" title={siteName}>
-                              {siteName}
-                            </span>
-                            <span className="routing-row-sub truncate font-mono text-[10px] leading-tight text-ink-3" title={`${item.domain} · ${item.connectionCount} 连接`}>
-                              {item.domain}
-                            </span>
-                          </div>
+                          <span className="truncate font-mono text-[9.5px] leading-tight text-ink-3">
+                            {item.domain}
+                          </span>
                         </div>
-
                         <button
                           type="button"
-                          className="inline-flex h-[24px] max-w-[108px] flex-none items-center gap-1 rounded-full border px-2 text-[10.5px] font-semibold leading-none whitespace-nowrap transition-opacity hover:opacity-85 cursor-pointer"
+                          className="inline-flex h-[20px] max-w-[104px] flex-none items-center gap-1 rounded-full border px-1.5 text-[10px] font-semibold leading-none whitespace-nowrap transition-opacity hover:opacity-85 cursor-pointer"
                           style={{
                             background: pillTone.bg,
                             color: pillTone.color,
                             borderColor: pillTone.border
                           }}
                           disabled={busyKeys.has(`dom:${item.domain}`)}
-                          title={`当前出口：${formatTargetLabel(activeTarget)}（点击切换出口）`}
-                          onClick={cycleNextTarget}
+                          aria-label={`切换 ${siteName} 出口`}
+                          onClick={openSitePicker}
                         >
                           <span
                             className="h-1.5 w-1.5 flex-none rounded-full"
                             style={{ background: pillTone.dot }}
                             aria-hidden="true"
                           />
-                          <span className="truncate">{formatTargetLabel(activeTarget)}</span>
+                          <span className="truncate">{shortLabel}</span>
                         </button>
                       </div>
                     )
                   })}
                 </div>
-                <PagedStrip
-                  page={browserSitesPager.page}
-                  totalPages={browserSitesPager.totalPages}
-                  totalItems={browserSites.length}
-                  onPageChange={browserSitesPager.setPage}
-                  ariaLabel="浏览器网站分页导航"
-                />
-                </>
               ) : (
-                <p className="routing-empty m-0 py-4 text-center text-xs text-ink-2">
-                  暂无活跃网站
-                </p>
-              )}
-            </div>
-            ) : (
-            <div className={`routing-group flex flex-1 min-h-0 flex-col gap-1 ${expandedAppName !== null ? 'overflow-visible' : 'overflow-hidden'}`} data-group="other-apps">
-              {otherApps.length ? (
-                <>
-                <div ref={otherAppsListRef} className={`routing-list flex flex-1 min-h-0 flex-col gap-1 ${expandedAppName !== null ? 'overflow-visible' : 'overflow-hidden'}`}>
-                  {otherAppsPager.pageItems.map((item) => {
-                    const activeTarget = item.configuredTarget || item.currentTarget
-                    const extraValue = extraTargets.some((o) => o.value === activeTarget)
-                      ? activeTarget
-                      : ''
-                    const isOpen = expandedAppName === item.processName
-                    return (
-                      <div
-                        key={item.processName}
-                        className={`routing-row lg-glass-card flex flex-col gap-1.5 rounded-card px-2.5 py-2 transition-colors hover:bg-[var(--glass-chip-hover-bg)]${
-                          busyKeys.has(`app:${item.processName}`)
-                            ? ' is-busy opacity-60 pointer-events-none'
-                            : ''
-                        }`}
-                      >
-                        <div className="routing-row-top flex items-center justify-between gap-2 min-w-0">
-                          <div className="routing-row-title-line flex items-center gap-1.5 min-w-0">
-                            {item.domains.length ? (
-                              <button
-                                type="button"
-                                className={`routing-fold-btn flex-none inline-flex items-center justify-center w-5 h-5 rounded text-ink-2 hover:bg-[var(--hover)] hover:text-ink${
-                                  isOpen ? ' is-open' : ''
-                                }`}
-                                aria-expanded={isOpen}
-                                aria-label={`展开或收起 ${item.processName} 连接的域名`}
-                                onClick={() => toggleAppDomains(item.processName)}
-                              >
-                                <Icon name="chevron-right" size={12} />
-                              </button>
-                            ) : null}
-                            <span className="routing-row-name text-sm font-medium text-ink truncate">
-                              {item.processName}
-                            </span>
-                            {item.isRecentForeground ? (
-                              <span className="routing-mini-badge flex-none px-1.5 py-0.5 rounded bg-[var(--glass-chip-bg)] text-ink text-2xs font-semibold">
-                                当前
-                              </span>
-                            ) : null}
-                            {item.domains.length ? (
-                              <span className="routing-mini-badge flex-none px-1.5 py-0.5 rounded bg-[var(--glass-chip-bg)] text-ink-2 text-2xs">
-                                {item.domains.length} 域名
-                              </span>
-                            ) : null}
-                          </div>
-                          <div className="routing-row-meta flex-none text-xs text-ink-2 tabular-nums">
-                            <span>
-                              {item.connectionCount > 0
-                                ? `${item.connectionCount} 连接`
-                                : '最近前台'}
-                            </span>
-                          </div>
-                        </div>
-
-                        <div className="routing-row-bottom flex items-center justify-between gap-2 min-w-0">
-                          <div className="routing-quick-targets flex items-center flex-wrap gap-1 min-w-0">
-                            {quickTargets.map((grp) => (
-                              <button
-                                key={grp.name}
-                                type="button"
-                                className={targetPillClass(activeTarget === grp.name, grp.name)}
-                                disabled={busyKeys.has(`app:${item.processName}`)}
-                                onClick={() => void quickAssignApp(item, grp.name)}
-                              >
-                                <span
-                                  className={targetDotClass(activeTarget === grp.name, grp.name)}
-                                  aria-hidden="true"
-                                />
-                                {formatTargetLabel(grp.name)}
-                              </button>
-                            ))}
-                            {extraTargets.length ? (
-                              <ThemedSelect
-                                value={extraValue}
-                                options={extraTargets}
-                                size="xs"
-                                className="target-more-select !h-6 !min-h-0 !px-2 !text-xs !font-medium !text-ink-2"
-                                placeholder="更多"
-                                ariaLabel={`为 ${item.processName} 选择更多出口`}
-                                onChange={(val) => onAppExtraSelect(item, val)}
-                              />
-                            ) : null}
-                          </div>
-                          <span className="routing-current-tag flex-none text-xs text-ink-2 whitespace-nowrap">
-                            当前 {formatTargetLabel(item.currentTarget)}
+                <p className="m-0 py-6 text-center text-xs text-ink-3">暂无活跃网站</p>
+              )
+            ) : otherApps.length ? (
+              <div className="flex flex-col gap-1" data-group="other-apps">
+                {otherApps.map((item) => {
+                  const activeTarget = item.configuredTarget || item.currentTarget
+                  const isDirect =
+                    item.configuredOutlet?.kind === 'direct' ||
+                    activeTarget.toUpperCase() === 'DIRECT'
+                  const isOpen = expandedAppName === item.processName
+                  return (
+                    <div
+                      key={item.processName}
+                      className={`lg-glass-card flex flex-col rounded-tile transition-colors${
+                        busyKeys.has(`app:${item.processName}`)
+                          ? ' opacity-60 pointer-events-none'
+                          : ''
+                      }`}
+                    >
+                      <div className="flex h-[32px] items-center justify-between gap-1.5 px-2 min-w-0">
+                        <div className="flex min-w-0 flex-1 items-center gap-1">
+                          {item.domains.length ? (
+                            <button
+                              type="button"
+                              className={`routing-fold-btn flex-none inline-flex h-5 w-5 items-center justify-center rounded text-ink-2 hover:bg-[var(--hover)] hover:text-ink cursor-pointer${
+                                isOpen ? ' is-open' : ''
+                              }`}
+                              aria-expanded={isOpen}
+                              aria-label={`展开或收起 ${item.processName} 访问网站`}
+                              onClick={() =>
+                                setExpandedAppName((prev) =>
+                                  prev === item.processName ? null : item.processName
+                                )
+                              }
+                            >
+                              <Icon name="chevron-right" size={11} />
+                            </button>
+                          ) : (
+                            <span className="w-5 flex-none" aria-hidden="true" />
+                          )}
+                          <span className="min-w-0 truncate text-[11.5px] font-medium text-ink">
+                            {item.processName}
                           </span>
+                          {item.isRecentForeground ? (
+                            <span className="flex-none rounded bg-[var(--glass-chip-bg)] px-1 py-px text-[9.5px] font-semibold text-ink">
+                              当前
+                            </span>
+                          ) : null}
+                          {item.domains.length ? (
+                            <button
+                              type="button"
+                              className="flex-none rounded bg-[var(--glass-chip-bg)] px-1 py-px font-mono text-[9.5px] tabular-nums text-ink-3 hover:text-ink cursor-pointer"
+                              onClick={() =>
+                                setExpandedAppName((prev) =>
+                                  prev === item.processName ? null : item.processName
+                                )
+                              }
+                            >
+                              {item.domains.length} 站
+                            </button>
+                          ) : null}
                         </div>
 
-                        {isOpen && item.domains.length ? (
-                          <div className="routing-app-domains flex flex-col gap-1 mt-1 p-2 rounded-tile bg-[var(--glass-chip-bg)] text-xs">
-                            {item.domains.map((sub) => (
+                        <div className="flex flex-none items-center gap-1">
+                          {profiles.length > 0 ? (
+                            <OutletTriggerButton
+                              outlet={item.configuredOutlet ?? null}
+                              fallbackTarget={activeTarget}
+                              profiles={profiles}
+                              compact
+                              maxWidthClass="max-w-[126px]"
+                              disabled={busyKeys.has(`app:${item.processName}`)}
+                              ariaLabel={`选择 ${item.processName} 出口`}
+                              onClick={() =>
+                                openOutletPicker({
+                                  title: `选择 ${item.processName} 出口`,
+                                  current: item.configuredOutlet ?? { kind: 'default' },
+                                  allowDefault: true,
+                                  allowDirect: true,
+                                  allowReject: true,
+                                  onSelect: (chosen) =>
+                                    void quickAssignApp(
+                                      item,
+                                      outletToTargetMirror(chosen),
+                                      chosen
+                                    )
+                                })
+                              }
+                            />
+                          ) : (
+                            <ThemedSelect
+                              value={activeTarget}
+                              options={targetSelectOptions}
+                              size="xs"
+                              className="min-w-[74px] max-w-[116px] !h-[22px] !min-h-0"
+                              disabled={busyKeys.has(`app:${item.processName}`)}
+                              ariaLabel={`选择 ${item.processName} 出口`}
+                              onChange={(val) => {
+                                const t = String(val || '').trim()
+                                if (t) void quickAssignApp(item, t)
+                              }}
+                            />
+                          )}
+                          <button
+                            type="button"
+                            className={`inline-flex h-[22px] items-center rounded-full border px-1.5 text-[10px] font-medium whitespace-nowrap cursor-pointer transition-colors ${
+                              isDirect
+                                ? 'border-success/35 bg-success-weak text-success font-semibold'
+                                : 'lg-glass-chip text-ink-2 hover:text-success'
+                            }`}
+                            disabled={busyKeys.has(`app:${item.processName}`)}
+                            onClick={() =>
+                              void quickAssignApp(item, 'DIRECT', { kind: 'direct' })
+                            }
+                          >
+                            直连
+                          </button>
+                        </div>
+                      </div>
+
+                      {isOpen && item.domains.length ? (
+                        <div className="routing-app-domains flex flex-col gap-0.5 border-t border-line/60 bg-[var(--glass-chip-bg)]/50 py-1 pl-5 pr-2">
+                          {item.domains.map((sub) => {
+                            const subOutlet =
+                              sub.configuredOutlet ??
+                              resolveRuleOutlet({
+                                target: sub.configuredTarget ?? sub.currentTarget
+                              })
+                            const subTarget = sub.configuredTarget || sub.currentTarget
+                            const subBusy = busyKeys.has(`dom:${sub.domain}`)
+                            return (
                               <div
                                 key={sub.domain}
-                                className="routing-app-domain-item flex items-center justify-between gap-2 min-w-0"
+                                className="flex h-[26px] items-center justify-between gap-2 min-w-0"
                               >
-                                <span className="routing-app-domain-host flex-1 min-w-0 text-xs text-ink truncate">
+                                <span className="min-w-0 flex-1 truncate font-mono text-[10.5px] text-ink">
                                   {sub.domain}
                                 </span>
-                                <span className="routing-app-domain-meta flex-none text-xs text-ink-2 tabular-nums">
-                                  {sub.connectionCount} · {formatTargetLabel(sub.currentTarget)}
+                                <span className="flex-none font-mono text-[9.5px] tabular-nums text-ink-3">
+                                  {sub.connectionCount}
                                 </span>
-                                <button
-                                  type="button"
-                                  className="routing-sub-add-btn lg-glass-chip flex-none px-1.5 py-0.5 rounded-chip text-2xs font-medium text-ink-2 hover:text-ink"
-                                  onClick={() => addSubDomainAsRule(sub.domain, sub.currentTarget)}
-                                >
-                                  + 域名规则
-                                </button>
+                                {profiles.length > 0 ? (
+                                  <OutletTriggerButton
+                                    outlet={subOutlet}
+                                    fallbackTarget={subTarget}
+                                    profiles={profiles}
+                                    compact
+                                    maxWidthClass="max-w-[116px]"
+                                    disabled={subBusy}
+                                    ariaLabel={`切换 ${sub.domain} 出口`}
+                                    onClick={() =>
+                                      openOutletPicker({
+                                        title: `切换 ${sub.domain} 出口`,
+                                        current: sub.configuredOutlet ?? { kind: 'default' },
+                                        allowDefault: true,
+                                        allowDirect: true,
+                                        allowReject: true,
+                                        onSelect: (chosen) =>
+                                          void quickAssignDomainByHost(
+                                            sub.domain,
+                                            outletToTargetMirror(chosen),
+                                            chosen,
+                                            false
+                                          )
+                                      })
+                                    }
+                                  />
+                                ) : (
+                                  <ThemedSelect
+                                    value={subTarget}
+                                    options={targetSelectOptions}
+                                    size="xs"
+                                    className="min-w-[68px] max-w-[104px] !h-[20px] !min-h-0"
+                                    disabled={subBusy}
+                                    ariaLabel={`切换 ${sub.domain} 出口`}
+                                    onChange={(val) => {
+                                      const t = String(val || '').trim()
+                                      if (t) void quickAssignDomainByHost(sub.domain, t, undefined, false)
+                                    }}
+                                  />
+                                )}
                               </div>
-                            ))}
-                          </div>
-                        ) : null}
-                      </div>
-                    )
-                  })}
-                </div>
-                <PagedStrip
-                  page={otherAppsPager.page}
-                  totalPages={otherAppsPager.totalPages}
-                  totalItems={otherApps.length}
-                  onPageChange={otherAppsPager.setPage}
-                  ariaLabel="其他应用分页导航"
-                />
-                </>
-              ) : (
-                <p className="routing-empty m-0 py-4 text-center text-xs text-ink-2">
-                  暂无活跃应用
-                </p>
-              )}
-            </div>
+                            )
+                          })}
+                        </div>
+                      ) : null}
+                    </div>
+                  )
+                })}
+              </div>
+            ) : (
+              <p className="m-0 py-6 text-center text-xs text-ink-3">暂无活跃应用</p>
             )}
           </div>
-        ) : subTab === 'domains' ? (
-          <div
-            className={`routing-view flex flex-1 min-h-0 flex-col gap-2 ${domainFormOpen || expandedDomainId !== null ? 'overflow-visible' : 'overflow-hidden'}`}
-            onWheel={domainRulesPager.onWheel}
-          >
-            {domainFormOpen ? (
-              <form
-                className="routing-card routing-form lg-glass-card flex flex-col gap-2 p-3 rounded-card"
-                onSubmit={(e) => void submitDomainForm(e)}
-              >
-                <div className="routing-preset-strip flex items-center flex-wrap gap-1">
-                  {snapshot.presets.map((preset) => (
-                    <button
-                      key={preset.id}
-                      type="button"
-                      className="routing-preset-chip lg-glass-chip px-2 py-0.5 rounded-chip text-ink-2 text-2xs font-medium hover:text-ink transition-colors"
-                      onClick={() => applyPresetToDraft(preset)}
-                    >
-                      {preset.label}
-                    </button>
-                  ))}
-                </div>
-
-                <div className="routing-form-grid grid grid-cols-2 gap-2">
-                  <input
-                    value={domainDraft.pattern}
-                    onChange={(e) =>
-                      setDomainDraft((prev) => ({ ...prev, pattern: e.target.value }))
-                    }
-                    type="text"
-                    className={`${inputCls} font-mono`}
-                    placeholder="主域名"
-                    aria-label="主域名"
-                    required
-                  />
-                  <input
-                    value={domainDraft.label}
-                    onChange={(e) =>
-                      setDomainDraft((prev) => ({ ...prev, label: e.target.value }))
-                    }
-                    type="text"
-                    className={inputCls}
-                    placeholder="站点名称"
-                    aria-label="站点名称"
-                  />
-                </div>
-
-                <div className="routing-form-grid grid grid-cols-2 gap-2">
-                  <ThemedSelect
-                    value={domainDraft.matchType}
-                    options={MATCH_TYPE_OPTIONS}
-                    size="sm"
-                    ariaLabel="匹配类型"
-                    onChange={(val) =>
-                      setDomainDraft((prev) => ({
-                        ...prev,
-                        matchType: String(val) === 'DOMAIN' ? 'DOMAIN' : 'DOMAIN-SUFFIX'
-                      }))
-                    }
-                  />
-                  <ThemedSelect
-                    value={domainDraft.target}
-                    options={targetSelectOptions}
-                    size="sm"
-                    ariaLabel="目标出口"
-                    onChange={(val) =>
-                      setDomainDraft((prev) => ({ ...prev, target: String(val) }))
-                    }
-                  />
-                </div>
-
-                <input
-                  value={domainDraft.extraText}
-                  onChange={(e) =>
-                    setDomainDraft((prev) => ({ ...prev, extraText: e.target.value }))
-                  }
-                  type="text"
-                  className={`${inputCls} font-mono`}
-                  placeholder="关联域名"
-                  aria-label="关联域名列表"
-                />
-
-                <div className="routing-drawer-actions flex items-center gap-1.5 pt-0.5">
-                  <button
-                    type="submit"
-                    className={ctaBtn}
-                    disabled={hasBusyPrefix('save-dom:')}
-                  >
-                    {hasBusyPrefix('save-dom:') ? '保存中…' : '保存并生效'}
-                  </button>
-                  <button
-                    type="button"
-                    className={ghostBtn}
-                    onClick={() => setDomainFormOpen(false)}
-                  >
-                    取消
-                  </button>
-                </div>
-              </form>
-            ) : null}
-
-            {filteredDomainRules.length ? (
+        ) : topTab === 'rules' ? (
+          <div className="routing-view flex flex-col gap-1.5 pb-2">
+            {rulesKind === 'domains' ? (
               <>
-              <div ref={domainListRef} className="routing-list flex flex-1 min-h-0 flex-col gap-1 overflow-hidden">
-                {domainRulesPager.pageItems.map((rule) => {
-                  const isExact = rule.matchType === 'DOMAIN'
-                  const badgeTint = { color: 'var(--text-2)', bg: 'var(--glass-chip-bg)', border: 'var(--line)' }
-                  const rowBusy = busyKeys.has(`save-dom:${rule.id}`) || busyKeys.has(`del-dom:${rule.id}`)
-                  return (
-                  <div
-                    key={rule.id}
-                    className={`routing-rule-item lg-glass-card rounded-tile transition-colors hover:bg-[var(--glass-chip-hover-bg)]${
-                      !rule.enabled ? ' is-disabled opacity-55' : ''
-                    }`}
+                {domainFormOpen ? (
+                  <form
+                    className="lg-glass-card flex flex-col gap-1.5 rounded-tile p-2"
+                    onSubmit={(e) => void submitDomainForm(e)}
                   >
-                    <div className="routing-rule-top flex items-center justify-between gap-2 px-2.5 h-[36px] min-w-0">
+                    <div className="flex flex-wrap items-center gap-1">
+                      {snapshot.presets.map((preset) => (
+                        <button
+                          key={preset.id}
+                          type="button"
+                          className="lg-glass-chip rounded-chip px-1.5 py-0.5 text-[10px] text-ink-2 hover:text-ink cursor-pointer"
+                          onClick={() => applyPresetToDraft(preset)}
+                        >
+                          {preset.label}
+                        </button>
+                      ))}
+                    </div>
+                    <div className="grid grid-cols-2 gap-1.5">
+                      <input
+                        value={domainDraft.pattern}
+                        onChange={(e) =>
+                          setDomainDraft((prev) => ({ ...prev, pattern: e.target.value }))
+                        }
+                        type="text"
+                        className={`${inputCls} font-mono`}
+                        placeholder="主域名"
+                        aria-label="主域名"
+                        required
+                      />
+                      <input
+                        value={domainDraft.label}
+                        onChange={(e) =>
+                          setDomainDraft((prev) => ({ ...prev, label: e.target.value }))
+                        }
+                        type="text"
+                        className={inputCls}
+                        placeholder="站点名称"
+                        aria-label="站点名称"
+                      />
+                    </div>
+                    <div className="grid grid-cols-2 gap-1.5">
+                      <ThemedSelect
+                        value={domainDraft.matchType}
+                        options={MATCH_TYPE_OPTIONS}
+                        size="sm"
+                        ariaLabel="匹配类型"
+                        onChange={(val) =>
+                          setDomainDraft((prev) => ({
+                            ...prev,
+                            matchType: String(val) === 'DOMAIN' ? 'DOMAIN' : 'DOMAIN-SUFFIX'
+                          }))
+                        }
+                      />
+                      {profiles.length > 0 ? (
+                        <OutletTriggerButton
+                          outlet={domainDraft.outlet}
+                          fallbackTarget={domainDraft.target}
+                          profiles={profiles}
+                          maxWidthClass="w-full"
+                          ariaLabel="目标出口"
+                          onClick={() =>
+                            openOutletPicker({
+                              title: '选择域名规则出口',
+                              current: domainDraft.outlet,
+                              allowDefault: true,
+                              allowDirect: true,
+                              allowReject: true,
+                              onSelect: (chosen) =>
+                                setDomainDraft((prev) => ({
+                                  ...prev,
+                                  outlet: chosen,
+                                  target: outletToTargetMirror(chosen)
+                                }))
+                            })
+                          }
+                        />
+                      ) : (
+                        <ThemedSelect
+                          value={domainDraft.target}
+                          options={targetSelectOptions}
+                          size="sm"
+                          ariaLabel="目标出口"
+                          onChange={(val) =>
+                            setDomainDraft((prev) => ({
+                              ...prev,
+                              target: String(val),
+                              outlet: resolveRuleOutlet({ target: String(val) })
+                            }))
+                          }
+                        />
+                      )}
+                    </div>
+                    <input
+                      value={domainDraft.extraText}
+                      onChange={(e) =>
+                        setDomainDraft((prev) => ({ ...prev, extraText: e.target.value }))
+                      }
+                      type="text"
+                      className={`${inputCls} font-mono`}
+                      placeholder="关联域名（逗号分隔）"
+                      aria-label="关联域名列表"
+                    />
+                    <div className="flex items-center gap-1.5">
+                      <button type="submit" className={ctaBtn} disabled={hasBusyPrefix('save-dom:')}>
+                        {hasBusyPrefix('save-dom:') ? '保存中…' : '保存'}
+                      </button>
                       <button
                         type="button"
-                        className="routing-rule-info flex-1 min-w-0 flex items-center gap-2 text-left bg-transparent border-0 p-0 cursor-pointer"
-                        title={rule.label ? `${rule.label} (${rule.pattern})` : rule.pattern}
-                        onClick={() =>
-                          rule.extraDomains.length
-                            ? setExpandedDomainId((prev) => (prev === rule.id ? null : rule.id))
-                            : undefined
-                        }
+                        className={ghostBtn}
+                        onClick={() => setDomainFormOpen(false)}
                       >
-                        <span
-                          className="w-1.5 h-1.5 rounded-full flex-none"
-                          style={{
-                            background: rule.enabled ? 'var(--success)' : 'var(--text-3)',
-                            boxShadow: rule.enabled ? '0 0 5px color-mix(in srgb, var(--success) 55%, transparent)' : 'none'
-                          }}
-                          aria-hidden="true"
-                        />
-                        <span
-                          className="routing-mini-badge flex-none inline-flex items-center justify-center h-5 px-1.5 rounded-[5px] font-mono text-[10.5px] font-semibold"
-                          style={{
-                            color: badgeTint.color,
-                            background: badgeTint.bg,
-                            border: `1px solid ${badgeTint.border}`
-                          }}
-                        >
-                          {isExact ? '精确' : '后缀'}
-                        </span>
-                        <strong className="routing-row-name min-w-0 flex-1 text-xs font-medium text-ink truncate">
-                          {rule.label || rule.pattern}
-                        </strong>
-                        {rule.label ? (
-                          <span className="routing-rule-subline is-mono flex-none max-w-[92px] font-mono text-[10.5px] text-ink-3 truncate">
-                            {rule.pattern}
-                          </span>
-                        ) : null}
-                        {rule.extraDomains.length ? (
-                          <span className="routing-mini-badge tnum flex-none px-1 py-px rounded bg-[var(--glass-chip-bg)] font-mono text-[10px] text-ink-3 tabular-nums">
-                            +{rule.extraDomains.length}
-                          </span>
-                        ) : null}
+                        取消
                       </button>
-
-                      <div className="routing-rule-controls flex-none inline-flex items-center gap-1">
-                        <ThemedSelect
-                          value={rule.target}
-                          options={targetSelectOptions}
-                          size="xs"
-                          className="min-w-[78px] max-w-[104px]"
-                          disabled={rowBusy}
-                          ariaLabel={`修改 ${rule.pattern} 的出口`}
-                          onChange={(val) =>
-                            void saveDomainRule({ ...rule, target: String(val) })
-                          }
-                        />
-                        <MotionSwitch
-                          checked={rule.enabled}
-                          disabled={rowBusy}
-                          size="compact"
-                          label={`启停 ${rule.pattern}`}
-                          onToggle={() =>
-                            void saveDomainRule({ ...rule, enabled: !rule.enabled })
-                          }
-                        />
-                        <button
-                          type="button"
-                          className={iconBtn}
-                          disabled={rowBusy}
-                          title="编辑规则"
-                          aria-label={`编辑 ${rule.pattern}`}
-                          onClick={() => editDomainRule(rule)}
-                        >
-                          <Icon name="edit" size={12} />
-                        </button>
-                        <button
-                          type="button"
-                          className={`${iconBtn} is-danger hover:bg-danger-weak hover:text-danger`}
-                          disabled={rowBusy}
-                          title="删除规则"
-                          aria-label={`删除 ${rule.pattern}`}
-                          onClick={() => void removeDomainRule(rule)}
-                        >
-                          <Icon name="trash" size={12} />
-                        </button>
-                      </div>
                     </div>
+                  </form>
+                ) : null}
 
-                    {expandedDomainId === rule.id && rule.extraDomains.length ? (
-                      <div className="routing-extra-domains flex flex-wrap gap-1 px-2.5 pb-2 pt-1 border-t border-line/60">
-                        {rule.extraDomains.map((extra) => (
-                          <span
-                            key={extra}
-                            className="routing-domain-pill px-1.5 py-0.5 rounded bg-[var(--glass-chip-bg)] font-mono text-2xs text-ink-2"
+                {filteredDomainRules.length ? (
+                  <div className="flex flex-col gap-1">
+                    {filteredDomainRules.map((rule) => {
+                      const isExact = rule.matchType === 'DOMAIN'
+                      const ruleOutlet = resolveRuleOutlet(rule)
+                      const st = resolveOutletStatus(ruleOutlet, profiles)
+                      const isLegacyMissing =
+                        profiles.length === 0 &&
+                        snapshot.connected &&
+                        ruleOutlet.kind === 'legacy_group' &&
+                        !validGroupNames.has(rule.target)
+                      const rowBusy =
+                        busyKeys.has(`save-dom:${rule.id}`) || busyKeys.has(`del-dom:${rule.id}`)
+                      return (
+                        <div
+                          key={rule.id}
+                          className={`routing-rule-item lg-glass-card rounded-tile transition-colors${
+                            !rule.enabled ? ' opacity-55' : ''
+                          }`}
+                        >
+                          <div className="flex h-[32px] items-center justify-between gap-1.5 px-2 min-w-0">
+                            <button
+                              type="button"
+                              className="routing-rule-info flex min-w-0 flex-1 items-center gap-1.5 border-0 bg-transparent p-0 text-left cursor-pointer"
+                              onClick={() =>
+                                rule.extraDomains.length
+                                  ? setExpandedDomainId((prev) =>
+                                      prev === rule.id ? null : rule.id
+                                    )
+                                  : undefined
+                              }
+                            >
+                              <span
+                                className="h-1.5 w-1.5 flex-none rounded-full"
+                                style={{
+                                  background: rule.enabled ? 'var(--success)' : 'var(--text-3)'
+                                }}
+                                aria-hidden="true"
+                              />
+                              <span className="flex-none rounded bg-[var(--glass-chip-bg)] px-1 py-px font-mono text-[9.5px] text-ink-3">
+                                {isExact ? '精确' : '后缀'}
+                              </span>
+                              <strong className="min-w-0 flex-1 truncate text-[11.5px] font-medium text-ink">
+                                {rule.label || rule.pattern}
+                              </strong>
+                              {rule.extraDomains.length ? (
+                                <span className="flex-none font-mono text-[9.5px] tabular-nums text-ink-3">
+                                  +{rule.extraDomains.length}
+                                </span>
+                              ) : null}
+                            </button>
+
+                            <div className="flex flex-none items-center gap-1">
+                              {st.kind === 'profile_missing' ||
+                              st.kind === 'profile_error' ||
+                              isLegacyMissing ? (
+                                <span className="flex-none rounded bg-danger-weak px-1 py-px text-[9.5px] font-semibold text-danger">
+                                  {st.label || '失效'}
+                                </span>
+                              ) : st.kind === 'node_missing' ? (
+                                <span className="flex-none rounded bg-warning-weak px-1 py-px text-[9.5px] font-semibold text-warning">
+                                  {st.label}
+                                </span>
+                              ) : null}
+                              {profiles.length > 0 ? (
+                                <OutletTriggerButton
+                                  outlet={ruleOutlet}
+                                  fallbackTarget={rule.target}
+                                  profiles={profiles}
+                                  compact
+                                  maxWidthClass="max-w-[122px]"
+                                  disabled={rowBusy}
+                                  ariaLabel={`修改 ${rule.pattern} 出口`}
+                                  onClick={() =>
+                                    openOutletPicker({
+                                      title: `修改 ${rule.label || rule.pattern} 出口`,
+                                      current: ruleOutlet,
+                                      allowDefault: true,
+                                      allowDirect: true,
+                                      allowReject: true,
+                                      onSelect: (chosen) =>
+                                        void saveDomainRule({
+                                          ...rule,
+                                          outlet: chosen,
+                                          target: outletToTargetMirror(chosen)
+                                        })
+                                    })
+                                  }
+                                />
+                              ) : (
+                                <ThemedSelect
+                                  value={rule.target}
+                                  options={targetSelectOptions}
+                                  size="xs"
+                                  className="min-w-[72px] max-w-[100px] !h-[22px] !min-h-0"
+                                  disabled={rowBusy}
+                                  ariaLabel={`修改 ${rule.pattern} 出口`}
+                                  onChange={(val) =>
+                                    void saveDomainRule({ ...rule, target: String(val) })
+                                  }
+                                />
+                              )}
+                              <MotionSwitch
+                                checked={rule.enabled}
+                                disabled={rowBusy}
+                                size="compact"
+                                label={`启停 ${rule.pattern}`}
+                                onToggle={() =>
+                                  void saveDomainRule({ ...rule, enabled: !rule.enabled })
+                                }
+                              />
+                              <button
+                                type="button"
+                                className={iconBtn}
+                                disabled={rowBusy}
+                                aria-label={`编辑 ${rule.pattern}`}
+                                onClick={() => editDomainRule(rule)}
+                              >
+                                <Icon name="edit" size={11} />
+                              </button>
+                              <button
+                                type="button"
+                                className={`${iconBtn} hover:bg-danger-weak hover:text-danger`}
+                                disabled={rowBusy}
+                                aria-label={`删除 ${rule.pattern}`}
+                                onClick={() => void removeDomainRule(rule)}
+                              >
+                                <Icon name="trash" size={11} />
+                              </button>
+                            </div>
+                          </div>
+                          {expandedDomainId === rule.id && rule.extraDomains.length ? (
+                            <div className="flex flex-wrap gap-1 border-t border-line/60 px-2 py-1">
+                              {rule.extraDomains.map((extra) => (
+                                <span
+                                  key={extra}
+                                  className="rounded bg-[var(--glass-chip-bg)] px-1.5 py-0.5 font-mono text-[10px] text-ink-2"
+                                >
+                                  {extra}
+                                </span>
+                              ))}
+                            </div>
+                          ) : null}
+                        </div>
+                      )
+                    })}
+                  </div>
+                ) : (
+                  <p className="m-0 py-6 text-center text-xs text-ink-3">
+                    {ruleQuery.trim() ? '无匹配域名规则' : '暂无域名规则'}
+                  </p>
+                )}
+              </>
+            ) : (
+              <>
+                {appFormOpen ? (
+                  <form
+                    className="lg-glass-card flex flex-col gap-1.5 rounded-tile p-2"
+                    onSubmit={(e) => void submitAppForm(e)}
+                  >
+                    {selectableActiveProcesses.length ? (
+                      <div className="flex flex-wrap items-center gap-1">
+                        {selectableActiveProcesses.map((proc) => (
+                          <button
+                            key={proc.processName}
+                            type="button"
+                            className="lg-glass-chip rounded-chip px-1.5 py-0.5 text-[10px] text-ink-2 hover:text-ink cursor-pointer"
+                            onClick={() =>
+                              setAppDraft((prev) => ({ ...prev, processName: proc.processName }))
+                            }
                           >
-                            {extra}
-                          </span>
+                            {proc.processName}
+                          </button>
                         ))}
                       </div>
                     ) : null}
-                  </div>
-                  )
-                })}
-              </div>
-              <PagedStrip
-                page={domainRulesPager.page}
-                totalPages={domainRulesPager.totalPages}
-                totalItems={filteredDomainRules.length}
-                onPageChange={domainRulesPager.setPage}
-                ariaLabel="域名规则分页导航"
-              />
-              </>
-            ) : (
-              <p className="routing-empty m-0 py-6 text-center text-xs text-ink-2">
-                {domainQuery.trim() ? '无匹配域名规则' : '暂无域名规则'}
-              </p>
-            )}
-          </div>
-        ) : subTab === 'apps' ? (
-          <div
-            className={`routing-view flex flex-1 min-h-0 flex-col gap-2 ${appFormOpen ? 'overflow-visible' : 'overflow-hidden'}`}
-            onWheel={appRulesPager.onWheel}
-          >
-            {appFormOpen ? (
-              <form
-                className="routing-card routing-form lg-glass-card flex flex-col gap-2 p-3 rounded-card"
-                onSubmit={(e) => void submitAppForm(e)}
-              >
-                {selectableActiveProcesses.length ? (
-                  <div className="routing-preset-strip flex items-center flex-wrap gap-1">
-                    {selectableActiveProcesses.map((proc) => (
-                      <button
-                        key={proc.processName}
-                        type="button"
-                        className="routing-preset-chip lg-glass-chip px-2 py-0.5 rounded-chip text-2xs text-ink-2 hover:text-ink transition-colors"
-                        onClick={() =>
-                          setAppDraft((prev) => ({ ...prev, processName: proc.processName }))
+                    <div className="grid grid-cols-2 gap-1.5">
+                      <input
+                        value={appDraft.processName}
+                        onChange={(e) =>
+                          setAppDraft((prev) => ({ ...prev, processName: e.target.value }))
                         }
-                      >
-                        {proc.processName}
+                        type="text"
+                        className={`${inputCls} font-mono`}
+                        placeholder="进程名"
+                        aria-label="进程名"
+                        required
+                      />
+                      {profiles.length > 0 ? (
+                        <OutletTriggerButton
+                          outlet={appDraft.outlet}
+                          fallbackTarget={appDraft.target}
+                          profiles={profiles}
+                          maxWidthClass="w-full"
+                          ariaLabel="目标出口"
+                          onClick={() =>
+                            openOutletPicker({
+                              title: '选择应用规则出口',
+                              current: appDraft.outlet,
+                              allowDefault: true,
+                              allowDirect: true,
+                              allowReject: true,
+                              onSelect: (chosen) =>
+                                setAppDraft((prev) => ({
+                                  ...prev,
+                                  outlet: chosen,
+                                  target: outletToTargetMirror(chosen)
+                                }))
+                            })
+                          }
+                        />
+                      ) : (
+                        <ThemedSelect
+                          value={appDraft.target}
+                          options={targetSelectOptions}
+                          size="sm"
+                          ariaLabel="目标出口"
+                          onChange={(val) =>
+                            setAppDraft((prev) => ({
+                              ...prev,
+                              target: String(val),
+                              outlet: resolveRuleOutlet({ target: String(val) })
+                            }))
+                          }
+                        />
+                      )}
+                    </div>
+                    <input
+                      value={appDraft.label}
+                      onChange={(e) => setAppDraft((prev) => ({ ...prev, label: e.target.value }))}
+                      type="text"
+                      className={inputCls}
+                      placeholder="备注名称"
+                      aria-label="应用备注"
+                    />
+                    <div className="flex items-center gap-1.5">
+                      <button type="submit" className={ctaBtn} disabled={hasBusyPrefix('save-app:')}>
+                        {hasBusyPrefix('save-app:') ? '保存中…' : '保存'}
                       </button>
-                    ))}
-                  </div>
+                      <button
+                        type="button"
+                        className={ghostBtn}
+                        onClick={() => setAppFormOpen(false)}
+                      >
+                        取消
+                      </button>
+                    </div>
+                  </form>
                 ) : null}
 
-                <div className="routing-form-grid grid grid-cols-2 gap-2">
-                  <input
-                    value={appDraft.processName}
-                    onChange={(e) =>
-                      setAppDraft((prev) => ({ ...prev, processName: e.target.value }))
-                    }
-                    type="text"
-                    className={`${inputCls} is-mono font-mono`}
-                    placeholder="进程名"
-                    aria-label="进程名"
-                    required
-                  />
-                  <ThemedSelect
-                    value={appDraft.target}
-                    options={targetSelectOptions}
-                    size="sm"
-                    ariaLabel="目标出口"
-                    onChange={(val) =>
-                      setAppDraft((prev) => ({ ...prev, target: String(val) }))
-                    }
-                  />
-                </div>
-
-                <input
-                  value={appDraft.label}
-                  onChange={(e) => setAppDraft((prev) => ({ ...prev, label: e.target.value }))}
-                  type="text"
-                  className={inputCls}
-                  placeholder="备注名称"
-                  aria-label="应用备注"
-                />
-
-                <div className="routing-drawer-actions flex items-center gap-1.5 pt-0.5">
-                  <button
-                    type="submit"
-                    className={ctaBtn}
-                    disabled={hasBusyPrefix('save-app:')}
-                  >
-                    {hasBusyPrefix('save-app:') ? '保存中…' : '保存并生效'}
-                  </button>
-                  <button
-                    type="button"
-                    className={ghostBtn}
-                    onClick={() => setAppFormOpen(false)}
-                  >
-                    取消
-                  </button>
-                </div>
-              </form>
-            ) : null}
-
-            {filteredAppRules.length ? (
-              <>
-              <div ref={appListRef} className="routing-list flex flex-1 min-h-0 flex-col gap-1 overflow-hidden">
-                {appRulesPager.pageItems.map((rule) => {
-                  const badgeTint = { color: 'var(--text-2)', bg: 'var(--glass-chip-bg)', border: 'var(--line)' }
-                  const rowBusy = busyKeys.has(`save-app:${rule.id}`) || busyKeys.has(`del-app:${rule.id}`)
-                  return (
-                  <div
-                    key={rule.id}
-                    className={`routing-rule-item lg-glass-card rounded-tile flex items-center justify-between gap-2 px-2.5 h-[36px] transition-colors hover:bg-[var(--glass-chip-hover-bg)]${
-                      !rule.enabled ? ' is-disabled opacity-55' : ''
-                    }`}
-                  >
-                    <div
-                      className="routing-rule-info is-static flex-1 min-w-0 flex items-center gap-2"
-                      title={rule.label ? `${rule.processName} · ${rule.label}` : rule.processName}
-                    >
-                      <span
-                        className="w-1.5 h-1.5 rounded-full flex-none"
-                        style={{
-                          background: rule.enabled ? 'var(--tint-emerald)' : 'var(--text-3)',
-                          boxShadow: rule.enabled ? '0 0 6px rgba(52, 211, 153, 0.65)' : 'none'
-                        }}
-                        aria-hidden="true"
-                      />
-                      <span
-                        className="routing-mini-badge flex-none inline-flex items-center justify-center h-5 px-1.5 rounded-[5px] font-mono text-[10.5px] font-semibold"
-                        style={{
-                          color: badgeTint.color,
-                          background: badgeTint.bg,
-                          border: `1px solid ${badgeTint.border}`
-                        }}
-                      >
-                        进程
-                      </span>
-                      <strong className="routing-row-name min-w-0 flex-1 text-xs font-medium text-ink truncate">
-                        {rule.processName}
-                      </strong>
-                      {rule.label ? (
-                        <span className="routing-row-sub flex-none max-w-[96px] text-[10.5px] text-ink-3 truncate">
-                          {rule.label}
-                        </span>
-                      ) : null}
-                    </div>
-
-                    <div className="routing-rule-controls flex-none inline-flex items-center gap-1">
-                      <ThemedSelect
-                        value={rule.target}
-                        options={targetSelectOptions}
-                        size="xs"
-                        className="min-w-[78px] max-w-[104px]"
-                        disabled={rowBusy}
-                        ariaLabel={`修改 ${rule.processName} 的出口`}
-                        onChange={(val) => void saveAppRule({ ...rule, target: String(val) })}
-                      />
-                      <MotionSwitch
-                        checked={rule.enabled}
-                        disabled={rowBusy}
-                        size="compact"
-                        label={`启停 ${rule.processName}`}
-                        onToggle={() =>
-                          void saveAppRule({ ...rule, enabled: !rule.enabled })
-                        }
-                      />
-                      <button
-                        type="button"
-                        className={`${iconBtn} is-danger hover:bg-danger-weak hover:text-danger`}
-                        disabled={rowBusy}
-                        title="删除规则"
-                        aria-label={`删除 ${rule.processName}`}
-                        onClick={() => void removeAppRule(rule)}
-                      >
-                        <Icon name="trash" size={12} />
-                      </button>
-                    </div>
+                {filteredAppRules.length ? (
+                  <div className="flex flex-col gap-1">
+                    {filteredAppRules.map((rule) => {
+                      const ruleOutlet = resolveRuleOutlet(rule)
+                      const st = resolveOutletStatus(ruleOutlet, profiles)
+                      const rowBusy =
+                        busyKeys.has(`save-app:${rule.id}`) || busyKeys.has(`del-app:${rule.id}`)
+                      return (
+                        <div
+                          key={rule.id}
+                          className={`routing-rule-item lg-glass-card flex h-[32px] items-center justify-between gap-1.5 rounded-tile px-2 transition-colors${
+                            !rule.enabled ? ' opacity-55' : ''
+                          }`}
+                        >
+                          <div className="routing-rule-info flex min-w-0 flex-1 items-center gap-1.5">
+                            <span
+                              className="h-1.5 w-1.5 flex-none rounded-full"
+                              style={{
+                                background: rule.enabled ? 'var(--success)' : 'var(--text-3)'
+                              }}
+                              aria-hidden="true"
+                            />
+                            <span className="flex-none rounded bg-[var(--glass-chip-bg)] px-1 py-px font-mono text-[9.5px] text-ink-3">
+                              进程
+                            </span>
+                            <strong className="min-w-0 flex-1 truncate text-[11.5px] font-medium text-ink">
+                              {rule.processName}
+                            </strong>
+                            {rule.label ? (
+                              <span className="flex-none max-w-[84px] truncate text-[10px] text-ink-3">
+                                {rule.label}
+                              </span>
+                            ) : null}
+                          </div>
+                          <div className="flex flex-none items-center gap-1">
+                            {st.kind === 'profile_missing' || st.kind === 'profile_error' ? (
+                              <span className="flex-none rounded bg-danger-weak px-1 py-px text-[9.5px] font-semibold text-danger">
+                                {st.label}
+                              </span>
+                            ) : null}
+                            {profiles.length > 0 ? (
+                              <OutletTriggerButton
+                                outlet={ruleOutlet}
+                                fallbackTarget={rule.target}
+                                profiles={profiles}
+                                compact
+                                maxWidthClass="max-w-[122px]"
+                                disabled={rowBusy}
+                                ariaLabel={`修改 ${rule.processName} 出口`}
+                                onClick={() =>
+                                  openOutletPicker({
+                                    title: `修改 ${rule.processName} 出口`,
+                                    current: ruleOutlet,
+                                    allowDefault: true,
+                                    allowDirect: true,
+                                    allowReject: true,
+                                    onSelect: (chosen) =>
+                                      void saveAppRule({
+                                        ...rule,
+                                        outlet: chosen,
+                                        target: outletToTargetMirror(chosen)
+                                      })
+                                  })
+                                }
+                              />
+                            ) : (
+                              <ThemedSelect
+                                value={rule.target}
+                                options={targetSelectOptions}
+                                size="xs"
+                                className="min-w-[72px] max-w-[100px] !h-[22px] !min-h-0"
+                                disabled={rowBusy}
+                                ariaLabel={`修改 ${rule.processName} 出口`}
+                                onChange={(val) =>
+                                  void saveAppRule({ ...rule, target: String(val) })
+                                }
+                              />
+                            )}
+                            <MotionSwitch
+                              checked={rule.enabled}
+                              disabled={rowBusy}
+                              size="compact"
+                              label={`启停 ${rule.processName}`}
+                              onToggle={() =>
+                                void saveAppRule({ ...rule, enabled: !rule.enabled })
+                              }
+                            />
+                            <button
+                              type="button"
+                              className={`${iconBtn} hover:bg-danger-weak hover:text-danger`}
+                              disabled={rowBusy}
+                              aria-label={`删除 ${rule.processName}`}
+                              onClick={() => void removeAppRule(rule)}
+                            >
+                              <Icon name="trash" size={11} />
+                            </button>
+                          </div>
+                        </div>
+                      )
+                    })}
                   </div>
+                ) : (
+                  <p className="m-0 py-6 text-center text-xs text-ink-3">
+                    {ruleQuery.trim() ? '无匹配应用规则' : '暂无应用规则'}
+                  </p>
+                )}
+              </>
+            )}
+          </div>
+        ) : topTab === 'pools' ? (
+          <div className="routing-view flex flex-col gap-1.5 pb-2">
+            {profiles.length > 0 ? (
+              <div className="flex flex-col gap-1">
+                {profiles.map((prof) => {
+                  const isDef =
+                    (defaultOutletSpec.kind === 'profile_auto' ||
+                      defaultOutletSpec.kind === 'profile_node') &&
+                    defaultOutletSpec.profileId === prof.profileId
+                  const isMuted = Boolean(prof.muted)
+                  const dotCls = isMuted
+                    ? 'bg-ink-3'
+                    : prof.severity === 'error'
+                      ? 'bg-danger'
+                      : prof.severity === 'warning'
+                        ? 'bg-warning'
+                        : 'bg-success'
+                  const expText = formatExpiryBadge(prof.expireTimestamp)
+                  const muteBusy = busyKeys.has(`mute:${prof.profileId}`)
+                  return (
+                    <div
+                      key={prof.profileId}
+                      className={`lg-glass-card flex items-center justify-between gap-2 rounded-tile px-2.5 py-1.5${
+                        isMuted ? ' opacity-75' : ''
+                      }`}
+                    >
+                      <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+                        <div className="flex items-center gap-1.5 min-w-0">
+                          <span className={`h-1.5 w-1.5 flex-none rounded-full ${dotCls}`} aria-hidden="true" />
+                          <strong className="min-w-0 truncate text-[11.5px] font-semibold text-ink">
+                            {prof.label || prof.prefix}
+                          </strong>
+                          {prof.isActive ? (
+                            <span className="flex-none rounded bg-[var(--glass-chip-bg)] px-1 py-px text-[9.5px] text-ink-2">
+                              当前
+                            </span>
+                          ) : null}
+                          <span
+                            className={`flex-none rounded px-1 py-px text-[9.5px] font-medium ${
+                              prof.hasUniversalHook
+                                ? 'bg-success-weak text-success'
+                                : 'bg-warning-weak text-warning'
+                            }`}
+                          >
+                            {prof.hasUniversalHook ? '已接管' : '未接管'}
+                          </span>
+                          {isMuted ? (
+                            <span className="flex-none rounded bg-[var(--glass-chip-bg)] px-1 py-px text-[9.5px] text-ink-3">
+                              免打扰
+                            </span>
+                          ) : null}
+                        </div>
+                        <div className="flex items-center gap-2 pl-3 font-mono text-[10px] tabular-nums text-ink-3">
+                          <span>{prof.aliveNodes}/{prof.totalNodes} 节点</span>
+                          <span>{formatProfileRemaining(prof)}</span>
+                          {expText ? <span>{expText}</span> : null}
+                        </div>
+                      </div>
+
+                      <div className="flex flex-none items-center gap-1">
+                        <button
+                          type="button"
+                          className={`${ghostBtn} ${isMuted ? '!text-ink lg-glass-selected' : ''}`}
+                          disabled={muteBusy}
+                          aria-pressed={isMuted}
+                          onClick={() =>
+                            void toggleProfileMuted({
+                              profileId: prof.profileId,
+                              targetName: prof.label,
+                              muted: !isMuted
+                            })
+                          }
+                        >
+                          {isMuted ? '恢复提醒' : '免打扰'}
+                        </button>
+                        <button
+                          type="button"
+                          className={isDef ? ctaBtn : ghostBtn}
+                          disabled={busyKeys.has('mode-switch') || isDef}
+                          onClick={() =>
+                            void setDefaultOutlet({
+                              kind: 'profile_auto',
+                              profileId: prof.profileId,
+                              profileLabel: prof.label
+                            })
+                          }
+                        >
+                          {isDef ? '默认' : '设为默认'}
+                        </button>
+                      </div>
+                    </div>
                   )
                 })}
               </div>
-              <PagedStrip
-                page={appRulesPager.page}
-                totalPages={appRulesPager.totalPages}
-                totalItems={filteredAppRules.length}
-                onPageChange={appRulesPager.setPage}
-                ariaLabel="应用规则分页导航"
-              />
-              </>
             ) : (
-              <p className="routing-empty m-0 py-6 text-center text-xs text-ink-2">
-                {appQuery.trim() ? '无匹配应用规则' : '暂无应用规则'}
+              <p className="m-0 py-6 text-center text-xs text-ink-3">
+                未发现 FlClash 已导入配置
               </p>
             )}
+
+            {slotAssignments.length > 0 ? (
+              <div className="lg-glass-card flex flex-col gap-1 rounded-tile p-2">
+                <div className="flex items-center justify-between text-[10.5px] font-medium text-ink-2">
+                  <span>活跃出口槽位</span>
+                  <span className="font-mono tabular-nums">
+                    {slotAssignments.length}/{slotCapacity}
+                  </span>
+                </div>
+                <div className="flex flex-col gap-0.5">
+                  {slotAssignments.map((slot) => (
+                    <div
+                      key={slot.slotName}
+                      className="flex items-center justify-between gap-2 text-[10px] min-w-0"
+                    >
+                      <span className="flex-none font-mono text-ink-3">{slot.slotName}</span>
+                      <span className="min-w-0 flex-1 truncate text-ink">
+                        {formatOutletShortLabel(slot.outlet, profiles)}
+                      </span>
+                      <span
+                        className={`flex-none rounded px-1 py-px font-mono text-[9.5px] tabular-nums ${
+                          slot.fallbackUsed
+                            ? 'bg-warning-weak text-warning'
+                            : 'bg-[var(--glass-chip-bg)] text-ink-2'
+                        }`}
+                      >
+                        {slot.fallbackUsed ? '已回退' : `${slot.ruleCount} 规则`}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            ) : null}
           </div>
         ) : (
           <TrafficChartView
@@ -1840,6 +2746,28 @@ export function FlClashRoutingPanel({ active = true }: FlClashRoutingPanelProps)
           />
         )}
       </div>
+
+      {/* 面板内底部轻量反馈条（不弹出独立 Toast 遮挡灵动岛） */}
+      {feedback ? (
+        <div
+          className={`routing-feedback is-${feedback.tone} pointer-events-none absolute left-2 right-2 bottom-2 z-30 flex items-center px-2.5 py-1 rounded-chip text-[11px] font-medium shadow-[var(--pop-shadow)]`}
+          role="status"
+        >
+          <span className="min-w-0 truncate">{feedback.text}</span>
+        </div>
+      ) : null}
+
+      <OutletCascadeSheet
+        open={Boolean(pickerState)}
+        title={pickerState?.title ?? '选择出口'}
+        current={pickerState?.current ?? null}
+        profiles={profiles}
+        allowDefault={pickerState?.allowDefault ?? true}
+        allowDirect={pickerState?.allowDirect ?? true}
+        allowReject={pickerState?.allowReject ?? true}
+        onSelect={(chosen) => pickerState?.onSelect(chosen)}
+        onClose={() => setPickerState(null)}
+      />
     </section>
   )
 }

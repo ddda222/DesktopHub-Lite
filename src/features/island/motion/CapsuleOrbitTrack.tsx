@@ -1,5 +1,5 @@
 import { useEffect, useRef } from 'react'
-import { gsap, MotionPathPlugin } from '@/lib/gsapMotion'
+import { MotionPathPlugin } from '@/lib/gsapMotion'
 import './motion.css'
 
 export interface CapsuleOrbitTrackProps {
@@ -65,7 +65,9 @@ export function CapsuleOrbitTrack({
 
   const prevDimRef = useRef<[number, number, number]>([width, height, cornerRadius])
   const runtimeRef = useRef({
-    tickerBound: false,
+    running: false,
+    rafId: 0,
+    timerId: 0,
     phase1: 0,
     lastTickMs: 0,
     cachedKey: '',
@@ -194,15 +196,39 @@ export function CapsuleOrbitTrack({
       placeGlint(d2, rt.cachedRawPath, phase2)
     }
 
-    const stopOrbit = () => {
-      if (rt.tickerBound) {
-        gsap.ticker.remove(tickFrame)
-        rt.tickerBound = false
+    const cancelLoop = () => {
+      rt.running = false
+      if (rt.timerId) {
+        window.clearTimeout(rt.timerId)
+        rt.timerId = 0
       }
+      if (rt.rafId) {
+        window.cancelAnimationFrame(rt.rafId)
+        rt.rafId = 0
+      }
+      rt.lastTickMs = 0
+    }
+
+    const scheduleNext = () => {
+      if (!rt.running || document.hidden || rt.timerId || rt.rafId) return
+      // 脱离 gsap.ticker 避免阻止 autoSleep，改用 ~26fps 定时器 + 单次 rAF 驱动
+      rt.timerId = window.setTimeout(() => {
+        rt.timerId = 0
+        if (!rt.running || document.hidden) return
+        rt.rafId = window.requestAnimationFrame(() => {
+          rt.rafId = 0
+          if (!rt.running || document.hidden) return
+          tickFrame()
+          scheduleNext()
+        })
+      }, 36)
+    }
+
+    const stopOrbit = () => {
+      cancelLoop()
       rt.hostObserver?.disconnect()
       rt.hostObserver = null
       rt.hasObservedBox = false
-      rt.lastTickMs = 0
     }
 
     if (!active || reduced) {
@@ -212,18 +238,15 @@ export function CapsuleOrbitTrack({
 
     const syncVisibility = () => {
       if (document.hidden) {
-        if (rt.tickerBound) {
-          gsap.ticker.remove(tickFrame)
-          rt.tickerBound = false
-        }
+        cancelLoop()
         return
       }
-      if (!rt.tickerBound) {
+      if (!rt.running) {
+        rt.running = true
         rt.lastTickMs = performance.now()
-        gsap.ticker.add(tickFrame)
-        rt.tickerBound = true
+        tickFrame()
+        scheduleNext()
       }
-      tickFrame()
     }
 
     syncCachedBoxFromHost(true)

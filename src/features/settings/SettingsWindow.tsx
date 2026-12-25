@@ -88,6 +88,7 @@ const THEME_OPTIONS: SegmentedOption<ThemeMode>[] = [
   { value: 'dark', label: THEME_LABELS.dark },
   { value: 'acrylic', label: THEME_LABELS.acrylic },
   { value: 'lumina', label: THEME_LABELS.lumina },
+  { value: 'custom', label: THEME_LABELS.custom },
 ]
 
 export default function SettingsWindow({ standalone = false }: SettingsWindowProps) {
@@ -140,7 +141,6 @@ export default function SettingsWindow({ standalone = false }: SettingsWindowPro
 
   /* ---------- 外观与折叠状态 ---------- */
   const [activeInstrumentZone, setActiveInstrumentZone] = useState<InstrumentZoneId>('surface')
-  const [appearanceTuningOpen, setAppearanceTuningOpen] = useState(false)
   const [clipGroupsOpen, setClipGroupsOpen] = useState(false)
   const [snippetGroupsOpen, setSnippetGroupsOpen] = useState(false)
   const [systemStorageOpen, setSystemStorageOpen] = useState(false)
@@ -678,6 +678,7 @@ export default function SettingsWindow({ standalone = false }: SettingsWindowPro
           hostRef={windowElRef}
           enabled={currentTheme === 'lumina'}
           reducedMotion={ui.islandReducedMotion}
+          windowVisible={ui.settingsOpen}
         />
         {/* 左侧边栏：与画板一致的实色内凹双栏层级 */}
         <aside className="sidebar relative z-[1] bg-[var(--w-sidebar)] border-r border-line py-3 px-2 flex flex-col gap-3 h-full min-h-0 overflow-y-auto">
@@ -813,16 +814,8 @@ export default function SettingsWindow({ standalone = false }: SettingsWindowPro
               <DesktopFeatures
                 ref={desktopFeaturesRef}
                 activeZone={activeInstrumentZone}
-                tuningOpen={appearanceTuningOpen}
                 onActiveZoneChange={setActiveInstrumentZone}
-                onTuningOpenChange={setAppearanceTuningOpen}
                 onDirtyChange={setIslandDraftPending}
-                motionSlot={
-                  <div data-setting-anchor="motion-selector" className="set-row relative min-h-[44px] py-2 px-3 flex items-center justify-between gap-3">
-                    <span className="set-label text-base font-medium text-ink whitespace-nowrap">动效节奏</span>
-                    <span className="text-xs font-medium text-ink-2 px-2.5 py-1 rounded-full border border-line bg-[var(--well-bg)]">丝滑流体 · 默认</span>
-                  </div>
-                }
               >
                 <div className="set-row relative min-h-[44px] py-2 px-3 flex items-center justify-between gap-3">
                   <span className="set-text flex-1 min-w-0 flex flex-col gap-px">
@@ -844,7 +837,7 @@ export default function SettingsWindow({ standalone = false }: SettingsWindowPro
                 />
               )}
 
-              <ThemeCustomPanel />
+              {currentTheme === 'custom' && <ThemeCustomPanel />}
 
               {import.meta.env.DEV && (
               <div className="set-group flex flex-col gap-2">

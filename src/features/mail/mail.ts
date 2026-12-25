@@ -6,15 +6,24 @@ export type MailProvider = 'qq' | 'gmail'
 export const providerName: Record<MailProvider, string> = { qq: 'QQ 邮箱', gmail: 'Gmail' }
 
 export interface MailAccount {
+  key?: string
   provider: MailProvider
   address: string
+  state?: 'connected' | 'connecting' | 'error' | string
   status: string
+  lastCheckedAtMs?: number | null
+  lastSuccessAtMs?: number | null
+  errorSummary?: string | null
+  errorDetail?: string | null
+  transport?: string | null
 }
 
 export interface MailNotice {
   id: string
   provider: MailProvider
   address: string
+  accountAddress?: string
+  webUrl?: string
   sender: string
   subject: string
   code: string | null

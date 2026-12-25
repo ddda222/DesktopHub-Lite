@@ -26,8 +26,11 @@ pub const POP: &str = "pop";
 pub const SETTINGS: &str = "settings";
 pub const TRANSLATION: &str = "translation";
 
-/// 副窗（`pop` / `settings`）持续隐藏后自动销毁回收 WebView2 内存的延迟秒数。
-pub const SECONDARY_IDLE_RECYCLE_SECS: u64 = 240;
+/// 副窗（`pop` / `settings` / `translation`）持续隐藏后自动销毁回收 WebView2 内存的延迟秒数。
+pub const SECONDARY_IDLE_RECYCLE_SECS: u64 = 45;
+
+/// 全应用统一的 WebView2 精简浏览器参数（同 `user-data-dir` 下所有窗口必须逐字节一致）。
+pub const WEBVIEW2_BROWSER_ARGS: &str = "--disable-background-networking --disable-component-update --disable-default-apps --disable-domain-reliability --disable-sync --disable-speech-api --metrics-recording-only --disk-cache-size=16777216 --media-cache-size=4194304 --num-raster-threads=1 --js-flags=--max-old-space-size=192";
 
 pub const WINDOW_STATE_FILE: &str = "window-state.json";
 
@@ -299,9 +302,9 @@ pub struct BarRegion {
     pub radius: f64,
 }
 
-/// 判定指定窗口是否属于隐藏满 240 秒后可回收销毁的副窗（`bar` 与 `capture` 永不销毁）。
+/// 判定指定窗口是否属于隐藏满 45 秒后可回收销毁的副窗（`bar` 与 `capture` 永不销毁）。
 pub fn is_recyclable_secondary_window(label: &str) -> bool {
-    matches!(label, POP | SETTINGS)
+    matches!(label, POP | SETTINGS | TRANSLATION)
 }
 
 /// 副窗空闲回收代数控制器：隐藏时递增代数启动定时销毁，重开时递增取消旧定时器。
@@ -1303,6 +1306,7 @@ pub fn ensure_pop(app: &AppHandle) -> Result<WebviewWindow, String> {
     ensure_not_main_thread_for_webview_build(POP)?;
     let window = WebviewWindowBuilder::new(app, POP, WebviewUrl::App("index.html".into()))
         .title("DesktopHub Lite 弹层")
+        .additional_browser_args(WEBVIEW2_BROWSER_ARGS)
         .inner_size(384.0, 480.0)
         .decorations(false)
         .transparent(true)
@@ -1314,6 +1318,7 @@ pub fn ensure_pop(app: &AppHandle) -> Result<WebviewWindow, String> {
         .focused(false)
         .build()
         .map_err(|error| format!("创建弹层窗口失败：{error}"))?;
+    apply_low_memory_target(&window);
     let _ = window.set_background_color(Some(tauri::window::Color(0, 0, 0, 0)));
     if let Err(error) = crate::capture_privacy::sync_new_window(app, &window) {
         let _ = window.hide();
@@ -1332,6 +1337,7 @@ pub fn ensure_settings(app: &AppHandle) -> Result<WebviewWindow, String> {
     ensure_not_main_thread_for_webview_build(SETTINGS)?;
     let window = WebviewWindowBuilder::new(app, SETTINGS, WebviewUrl::App("index.html".into()))
         .title("DesktopHub Lite 设置")
+        .additional_browser_args(WEBVIEW2_BROWSER_ARGS)
         .disable_drag_drop_handler()
         .inner_size(SETTINGS_SIZE.0, SETTINGS_SIZE.1)
         .min_inner_size(700.0, 520.0)
@@ -1343,6 +1349,7 @@ pub fn ensure_settings(app: &AppHandle) -> Result<WebviewWindow, String> {
         .focused(false)
         .build()
         .map_err(|error| format!("创建设置窗口失败：{error}"))?;
+    apply_low_memory_target(&window);
     let _ = window.set_background_color(Some(tauri::window::Color(0, 0, 0, 0)));
     #[cfg(windows)]
     disable_transparent_window_dwm_frame(&window);
@@ -1490,6 +1497,7 @@ pub fn ensure_translation(app: &AppHandle) -> Result<WebviewWindow, String> {
     ensure_not_main_thread_for_webview_build(TRANSLATION)?;
     let window = WebviewWindowBuilder::new(app, TRANSLATION, WebviewUrl::App("index.html".into()))
         .title("DesktopHub Lite 翻译")
+        .additional_browser_args(WEBVIEW2_BROWSER_ARGS)
         .decorations(false)
         .transparent(true)
         .resizable(true)
@@ -1500,6 +1508,7 @@ pub fn ensure_translation(app: &AppHandle) -> Result<WebviewWindow, String> {
         .focused(false)
         .build()
         .map_err(|error| format!("无法打开翻译窗口：{error}"))?;
+    apply_low_memory_target(&window);
     #[cfg(windows)]
     disable_transparent_window_dwm_frame(&window);
     if let Err(error) = crate::capture_privacy::sync_new_window(app, &window) {
@@ -1522,6 +1531,181 @@ fn center_window(window: &WebviewWindow, size: (f64, f64)) {
     let x = area.position.x + (area.size.width as i32 - width).max(0) / 2;
     let y = area.position.y + (area.size.height as i32 - height).max(0) / 2;
     let _ = window.set_position(tauri::Position::Physical(PhysicalPosition::new(x, y)));
+}
+
+#[cfg(windows)]
+mod webview2_mem {
+    use core::ffi::c_void;
+    use windows::core::{GUID, HRESULT, Interface};
+
+    // IID 与虚表槽位直接取自已锁定的 webview2-com-sys 0.39.1
+    const IID_ICOREWEBVIEW2_3: GUID = GUID::from_u128(0xa0d6df20_3b92_416d_aa0c_437a9c727857);
+    const IID_ICOREWEBVIEW2_19: GUID = GUID::from_u128(0x6921f954_79b0_437f_a997_c85811897c68);
+    const IID_TRY_SUSPEND_HANDLER: GUID = GUID::from_u128(0x00f206a7_9d17_4605_91f6_4e8e4de192e3);
+    const IID_IUNKNOWN: GUID = GUID::from_u128(0x00000000_0000_0000_c000_000000000046);
+    const MEMORY_USAGE_TARGET_LEVEL_LOW: i32 = 1;
+    const S_OK: HRESULT = HRESULT(0);
+    const E_NOINTERFACE: HRESULT = HRESULT(0x8000_4002u32 as i32);
+
+    type QueryInterfaceFn =
+        unsafe extern "system" fn(*mut c_void, *const GUID, *mut *mut c_void) -> HRESULT;
+    type ReleaseFn = unsafe extern "system" fn(*mut c_void) -> u32;
+    type SetMemoryUsageTargetLevelFn = unsafe extern "system" fn(*mut c_void, i32) -> HRESULT;
+    type TrySuspendFn = unsafe extern "system" fn(*mut c_void, *mut c_void) -> HRESULT;
+    type ResumeFn = unsafe extern "system" fn(*mut c_void) -> HRESULT;
+
+    #[repr(C)]
+    struct TrySuspendHandlerVtbl {
+        query_interface:
+            unsafe extern "system" fn(*mut c_void, *const GUID, *mut *mut c_void) -> HRESULT,
+        add_ref: unsafe extern "system" fn(*mut c_void) -> u32,
+        release: unsafe extern "system" fn(*mut c_void) -> u32,
+        invoke: unsafe extern "system" fn(*mut c_void, HRESULT, i32) -> HRESULT,
+    }
+
+    #[repr(C)]
+    struct StaticNoopHandler {
+        vtbl: *const TrySuspendHandlerVtbl,
+    }
+
+    unsafe impl Sync for StaticNoopHandler {}
+
+    unsafe extern "system" fn noop_qi(
+        this: *mut c_void,
+        iid: *const GUID,
+        out: *mut *mut c_void,
+    ) -> HRESULT {
+        if out.is_null() || iid.is_null() {
+            return E_NOINTERFACE;
+        }
+        let target = *iid;
+        if target == IID_IUNKNOWN || target == IID_TRY_SUSPEND_HANDLER {
+            *out = this;
+            S_OK
+        } else {
+            *out = core::ptr::null_mut();
+            E_NOINTERFACE
+        }
+    }
+
+    unsafe extern "system" fn noop_add_ref(_this: *mut c_void) -> u32 {
+        1
+    }
+
+    unsafe extern "system" fn noop_release(_this: *mut c_void) -> u32 {
+        1
+    }
+
+    unsafe extern "system" fn noop_invoke(_this: *mut c_void, _hr: HRESULT, _ok: i32) -> HRESULT {
+        S_OK
+    }
+
+    static NOOP_VTBL: TrySuspendHandlerVtbl = TrySuspendHandlerVtbl {
+        query_interface: noop_qi,
+        add_ref: noop_add_ref,
+        release: noop_release,
+        invoke: noop_invoke,
+    };
+
+    static NOOP_HANDLER: StaticNoopHandler = StaticNoopHandler {
+        vtbl: &NOOP_VTBL,
+    };
+
+    unsafe fn vtbl_slot<F: Copy>(obj: *mut c_void, index: usize) -> F {
+        let vtbl = *(obj as *const *const usize);
+        core::mem::transmute_copy(&*vtbl.add(index))
+    }
+
+    unsafe fn query_interface(obj: *mut c_void, iid: &GUID) -> Option<*mut c_void> {
+        if obj.is_null() {
+            return None;
+        }
+        let qi: QueryInterfaceFn = vtbl_slot(obj, 0);
+        let mut out: *mut c_void = core::ptr::null_mut();
+        if qi(obj, iid, &mut out).is_ok() && !out.is_null() {
+            Some(out)
+        } else {
+            None
+        }
+    }
+
+    unsafe fn release(obj: *mut c_void) {
+        if !obj.is_null() {
+            let rel: ReleaseFn = vtbl_slot(obj, 2);
+            let _ = rel(obj);
+        }
+    }
+
+    pub fn set_low_memory(window: &tauri::WebviewWindow) {
+        let _ = window.with_webview(|wv| unsafe {
+            let Ok(core) = wv.controller().CoreWebView2() else {
+                return;
+            };
+            let raw = core.as_raw();
+            if let Some(wv19) = query_interface(raw, &IID_ICOREWEBVIEW2_19) {
+                let set_level: SetMemoryUsageTargetLevelFn = vtbl_slot(wv19, 120);
+                let _ = set_level(wv19, MEMORY_USAGE_TARGET_LEVEL_LOW);
+                release(wv19);
+            }
+        });
+    }
+
+    pub fn try_suspend(window: &tauri::WebviewWindow) {
+        let _ = window.with_webview(|wv| unsafe {
+            let controller = wv.controller();
+            let _ = controller.SetIsVisible(false);
+            let Ok(core) = controller.CoreWebView2() else {
+                return;
+            };
+            let raw = core.as_raw();
+            if let Some(wv3) = query_interface(raw, &IID_ICOREWEBVIEW2_3) {
+                let suspend: TrySuspendFn = vtbl_slot(wv3, 68);
+                let handler = (&NOOP_HANDLER as *const StaticNoopHandler) as *mut c_void;
+                let _ = suspend(wv3, handler);
+                release(wv3);
+            }
+        });
+    }
+
+    pub fn resume(window: &tauri::WebviewWindow) {
+        let _ = window.with_webview(|wv| unsafe {
+            let controller = wv.controller();
+            let _ = controller.SetIsVisible(true);
+            let Ok(core) = controller.CoreWebView2() else {
+                return;
+            };
+            let raw = core.as_raw();
+            if let Some(wv3) = query_interface(raw, &IID_ICOREWEBVIEW2_3) {
+                let resume_fn: ResumeFn = vtbl_slot(wv3, 69);
+                let _ = resume_fn(wv3);
+                release(wv3);
+            }
+        });
+    }
+}
+
+/// 为指定 WebView2 窗口启用低内存目标档位（`COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_LOW`）。
+pub fn apply_low_memory_target(window: &WebviewWindow) {
+    #[cfg(windows)]
+    webview2_mem::set_low_memory(window);
+    #[cfg(not(windows))]
+    let _ = window;
+}
+
+/// 隐藏副窗后立即调用 `SetIsVisible(false)` + `TrySuspend()` 冻结渲染进程内存。
+pub fn suspend_hidden_webview(window: &WebviewWindow) {
+    #[cfg(windows)]
+    webview2_mem::try_suspend(window);
+    #[cfg(not(windows))]
+    let _ = window;
+}
+
+/// 复用隐藏副窗显示前调用 `SetIsVisible(true)` + `Resume()` 恢复 WebView2 渲染。
+pub fn resume_webview(window: &WebviewWindow) {
+    #[cfg(windows)]
+    webview2_mem::resume(window);
+    #[cfg(not(windows))]
+    let _ = window;
 }
 
 #[cfg(test)]
@@ -1798,8 +1982,10 @@ mod tests {
     #[test]
     fn idle_recycle_generation_cancels_on_reopen_and_allows_when_hidden_unchanged() {
         let mut tracker = IdleRecycleTracker::default();
+        assert!(SECONDARY_IDLE_RECYCLE_SECS <= 60, "副窗空闲回收延迟应 <= 60s");
         assert!(is_recyclable_secondary_window(POP));
         assert!(is_recyclable_secondary_window(SETTINGS));
+        assert!(is_recyclable_secondary_window(TRANSLATION));
         assert!(!is_recyclable_secondary_window(BAR));
         assert!(!is_recyclable_secondary_window("capture"));
 
@@ -1807,7 +1993,7 @@ mod tests {
         assert!(tracker.should_destroy(SETTINGS, g1, false));
         assert!(!tracker.should_destroy(SETTINGS, g1, true));
 
-        // 4 分钟内重新打开并再次隐藏：旧定时器代数失效
+        // 回收周期内重新打开并再次隐藏：旧定时器代数失效
         let _reopen = tracker.cancel(SETTINGS);
         assert!(!tracker.should_destroy(SETTINGS, g1, false));
         let g2 = tracker.schedule(SETTINGS);
@@ -1817,6 +2003,19 @@ mod tests {
         // 非可回收窗口永不销毁
         let bar_gen = tracker.schedule(BAR);
         assert!(!tracker.should_destroy(BAR, bar_gen, false));
+    }
+
+    #[test]
+    fn webview2_browser_args_match_tauri_conf_bar_window_exactly() {
+        let raw = include_str!("../tauri.conf.json");
+        let parsed: serde_json::Value =
+            serde_json::from_str(raw).expect("tauri.conf.json 必须是合法 JSON");
+        let bar_args = parsed["app"]["windows"]
+            .as_array()
+            .and_then(|wins| wins.iter().find(|w| w["label"] == BAR))
+            .and_then(|w| w["additionalBrowserArgs"].as_str())
+            .expect("bar 窗口必须显式配置 additionalBrowserArgs");
+        assert_eq!(bar_args, WEBVIEW2_BROWSER_ARGS);
     }
 
     #[test]

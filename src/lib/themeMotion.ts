@@ -40,6 +40,7 @@ export const THEME_MOTION_OVERRIDES: Partial<Record<ThemeMode, ThemeMotionOverri
   dark: CRISP_DARK_MOTION,
   acrylic: CRISP_DARK_MOTION,
   lumina: CRISP_DARK_MOTION,
+  custom: CRISP_DARK_MOTION,
 }
 
 let currentThemeMode: ThemeMode = 'dark'

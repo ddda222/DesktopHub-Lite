@@ -24,6 +24,7 @@ export interface InnerLitLayerProps {
   hostRef: React.RefObject<HTMLElement | null>
   enabled: boolean
   reducedMotion: boolean
+  windowVisible?: boolean
 }
 
 const RESTING_AMBIENT_HOVER = 0.44
@@ -66,6 +67,9 @@ uniform float uPaletteMix;
 uniform vec3 uBaseTop;
 uniform vec3 uBaseBot;
 uniform float uBaseAlpha;
+
+uniform vec2 uComet1;
+uniform vec2 uComet2;
 
 const float TAU = 6.28318530718;
 
@@ -123,21 +127,20 @@ float bayer8(ivec2 c) {
   return float(v) / 64.0;
 }
 
-void evalLightLayers(
+void evalLightLayersWithDepth(
   vec2 p,
-  vec4 rect,
+  float depth,
+  vec2 c1,
+  vec2 c2,
   float hueW,
   vec3 hueA,
   vec3 hueB,
-  out float depth,
   out float stain,
   out float hue,
   out vec3 hueCol,
   out float bright,
   out float comets
 ) {
-  depth = smoothDepth(p, rect);
-
   float frontStain = 28.0 * sin(0.007 * p.x + turn(3.0)) * cos(0.006 * p.y - turn(2.0) + 0.6);
   stain = exp(-max(depth - 14.0 - frontStain, 0.0) / (2.0 * hueW)) * (0.82 + 0.18 * breath(4.0, 0.0));
 
@@ -155,9 +158,6 @@ void evalLightLayers(
   float field = 0.70 * f1 * f1 + 0.45 * f2 * f2;
   bright = exp(-max(depth - 2.0 - frontBright, 0.0) / (0.45 * hueW)) * field * (0.72 + 0.28 * breath(10.0, 2.0));
 
-  float ct = uLoop * 6.0;
-  vec2 c1 = perimeterPoint(ct, rect);
-  vec2 c2 = perimeterPoint(ct + 0.5, rect);
   float r1 = length(p - c1);
   float r2 = length(p - c2);
   float g1 = exp(-(r1 * r1) / (180.0 * 180.0));
@@ -181,8 +181,7 @@ void main() {
   vec2 p = vec2(gl_FragCoord.x, (uResolution.y * uDpr) - gl_FragCoord.y) / uDpr;
 
   if (uCard.z <= 1.0 || uCard.w <= 1.0) {
-    fragColor = vec4(0.0);
-    return;
+    discard;
   }
 
   vec2 halfSize = uCard.zw * 0.5;
@@ -193,8 +192,7 @@ void main() {
   float winMask = 1.0 - smoothstep(-aa, aa, sd);
 
   if (winMask <= 0.001) {
-    fragColor = vec4(0.0);
-    return;
+    discard;
   }
 
   vec3 stainCol  = mix(uStainA,  uStainB,  uPaletteMix);
@@ -205,9 +203,10 @@ void main() {
   float tY = clamp((p.y - uCard.y) / max(uCard.w, 1.0), 0.0, 1.0);
   vec3 surfaceBase = mix(uBaseTop, uBaseBot, tY);
 
-  float depth, stain, hue, bright, comets;
+  float depth = smoothDepth(p, uCard);
+  float stain, hue, bright, comets;
   vec3 hueCol;
-  evalLightLayers(p, uCard, uHueW, hueACol, hueBCol, depth, stain, hue, hueCol, bright, comets);
+  evalLightLayersWithDepth(p, depth, uComet1, uComet2, uHueW, hueACol, hueBCol, stain, hue, hueCol, bright, comets);
 
   // 中心阅读护城河：靠近窗口中部平滑收暗，避免背景干扰设置项与控件对比度
   vec2 normC = (p - center) / max(halfSize, vec2(1.0));
@@ -236,21 +235,29 @@ void main() {
   float whiteEdge = 1.0 - exp(-max(whiteEdgeRaw, 0.0) * 1.1);
   float idleRim = (0.08 + 0.14 * exp(-(ptrDist * ptrDist) / (320.0 * 320.0))) * rim;
 
-  vec3 darkCol = mix(surfaceBase, stainCol, clamp(0.76 * stain * uHover * uIntensity * guardStain, 0.0, 1.0));
-  darkCol += 1.0 - exp(-rawLight * 0.92);
-  darkCol += vec3(whiteEdge * 0.48);
-  darkCol += vec3(idleRim);
-
+  bool needDark = uTheme < 0.999;
+  bool needLight = uTheme > 0.001;
   vec3 midHue = mix(hueACol, hueBCol, 0.5);
-  vec3 lightCol = mix(surfaceBase, midHue, clamp(0.18 * stain * uHover * uIntensity * guardStain, 0.0, 1.0));
-  float peak = max(max(rawLight.r, rawLight.g), rawLight.b);
-  if (peak > 1e-4) {
-    vec3 tint = rawLight / peak;
-    float tintAmt = (1.0 - exp(-peak * 1.4)) * 0.50;
-    lightCol = mix(lightCol, tint, clamp(tintAmt, 0.0, 1.0));
+  vec3 darkCol = vec3(0.0);
+  vec3 lightCol = vec3(0.0);
+
+  if (needDark) {
+    darkCol = mix(surfaceBase, stainCol, clamp(0.76 * stain * uHover * uIntensity * guardStain, 0.0, 1.0));
+    darkCol += 1.0 - exp(-rawLight * 0.92);
+    darkCol += vec3(whiteEdge * 0.48 + idleRim);
   }
-  lightCol += vec3(whiteEdge * 0.28);
-  lightCol = mix(lightCol, vec3(0.78, 0.78, 0.84), rim * 0.28 * (1.0 - uHover * 0.4));
+
+  if (needLight) {
+    lightCol = mix(surfaceBase, midHue, clamp(0.18 * stain * uHover * uIntensity * guardStain, 0.0, 1.0));
+    float peak = max(max(rawLight.r, rawLight.g), rawLight.b);
+    if (peak > 1e-4) {
+      vec3 tint = rawLight / peak;
+      float tintAmt = (1.0 - exp(-peak * 1.4)) * 0.50;
+      lightCol = mix(lightCol, tint, clamp(tintAmt, 0.0, 1.0));
+    }
+    lightCol += vec3(whiteEdge * 0.28);
+    lightCol = mix(lightCol, vec3(0.78, 0.78, 0.84), rim * 0.28 * (1.0 - uHover * 0.4));
+  }
 
   // 内缘几何点阵氛围（实时响应 4 套公式与 Dot reach 滑块，向窗口中心平滑淡出）
   if (uHover > 0.001 && uIntensity > 0.001 && depth < uReach) {
@@ -271,68 +278,84 @@ void main() {
 
       float distToDot = length(p - q);
       float dotMask = 1.0 - smoothstep(dotRadius - aa, dotRadius + aa, distToDot);
-      vec3 darkDotCol = mix(midHue, vec3(0.92, 0.96, 1.0), 0.28);
-      vec3 lightDotCol = mix(midHue, vec3(0.18, 0.20, 0.28), 0.25);
-
-      darkCol += darkDotCol * dotMask * strength;
-      lightCol = mix(lightCol, lightDotCol, clamp(dotMask * strength * 0.55, 0.0, 1.0));
+      if (needDark) {
+        vec3 darkDotCol = mix(midHue, vec3(0.92, 0.96, 1.0), 0.28);
+        darkCol += darkDotCol * dotMask * strength;
+      }
+      if (needLight) {
+        vec3 lightDotCol = mix(midHue, vec3(0.18, 0.20, 0.28), 0.25);
+        lightCol = mix(lightCol, lightDotCol, clamp(dotMask * strength * 0.55, 0.0, 1.0));
+      }
     }
   }
 
-  // 8x8 Bayer 有序像素微光（对齐参考原型 3.8px / 3.5px 精细颗粒）
-  if (uHover > 0.001 && uIntensity > 0.001) {
-    if (uTheme < 0.999) {
+  // 8x8 Bayer 有序像素微光：直接复用主光场求值，消除第二次三角/指数计算
+  if (uHover > 0.001 && uIntensity > 0.001 && depth < 1.55 * uHueW + 28.0) {
+    if (needDark) {
       float cellSz = 3.8;
       vec2 cellIdx = floor(p / cellSz);
       vec2 cellCenter = (cellIdx + 0.5) * cellSz;
-      float dP, stP, hP, bP, cP;
-      vec3 hcP;
-      evalLightLayers(cellCenter, uCard, uHueW, hueACol, hueBCol, dP, stP, hP, hcP, bP, cP);
-      float lvl = clamp((0.55 * hP + 0.9 * bP + 0.8 * cP - 0.12) * uHover * uIntensity, 0.0, 1.0);
+      float lvl = clamp((0.55 * hue + 0.9 * bright + 0.8 * comets - 0.12) * uHover * uIntensity, 0.0, 1.0);
       if (lvl > bayer8(ivec2(cellIdx)) + 0.02) {
         vec2 local = abs(p - cellCenter);
         float halfSq = cellSz * 0.35;
         float sq = 1.0 - smoothstep(halfSq - aa, halfSq + aa, max(local.x, local.y));
-        vec3 pxCol = mix(hcP, vec3(1.0), 0.45);
+        vec3 pxCol = mix(hueCol, vec3(1.0), 0.45);
         darkCol += pxCol * sq * 0.16 * guardPixel;
       }
     }
-    if (uTheme > 0.001) {
+    if (needLight) {
       float cellSzL = 3.5;
       vec2 cellIdxL = floor(p / cellSzL);
       vec2 cellCenterL = (cellIdxL + 0.5) * cellSzL;
-      float dPL, stPL, hPL, bPL, cPL;
-      vec3 hcPL;
-      evalLightLayers(cellCenterL, uCard, uHueW, hueACol, hueBCol, dPL, stPL, hPL, hcPL, bPL, cPL);
-      float lvlL = clamp((0.35 * hPL + 1.1 * bPL + 0.8 * cPL - 0.34) * uHover * uIntensity, 0.0, 1.0);
+      float lvlL = clamp((0.35 * hue + 1.1 * bright + 0.8 * comets - 0.34) * uHover * uIntensity, 0.0, 1.0);
       if (lvlL > bayer8(ivec2(cellIdxL)) + 0.02) {
         vec2 localL = abs(p - cellCenterL);
         float halfSqL = cellSzL * 0.35;
         float sqL = 1.0 - smoothstep(halfSqL - aa, halfSqL + aa, max(localL.x, localL.y));
-        lightCol = mix(lightCol, hcPL * 0.85, clamp(sqL * 0.16 * guardPixel, 0.0, 1.0));
+        lightCol = mix(lightCol, hueCol * 0.85, clamp(sqL * 0.16 * guardPixel, 0.0, 1.0));
       }
     }
   }
 
-  vec3 winCol = clamp(mix(darkCol, lightCol, uTheme), 0.0, 1.0);
+  vec3 winCol = clamp(needDark && needLight ? mix(darkCol, lightCol, uTheme) : (needLight ? lightCol : darkCol), 0.0, 1.0);
   float glowEnergy = clamp(max(max(rawLight.r, rawLight.g), rawLight.b) * 0.75 + whiteEdge * 0.9 + idleRim, 0.0, 1.0);
   float winA = clamp(uBaseAlpha + glowEnergy * (1.0 - uBaseAlpha), 0.0, 1.0);
   fragColor = vec4(winCol * winA * winMask, winA * winMask);
 }`
+
+function perimeterPointTs(phase: number, w: number, h: number): [number, number] {
+  const perim = 2 * (w + h)
+  let s = (phase - Math.floor(phase)) * perim
+  if (s < w) return [s, 0]
+  s -= w
+  if (s < h) return [w, s]
+  s -= h
+  if (s < w) return [w - s, h]
+  s -= w
+  return [0, h - s]
+}
 
 function easeOutCubic(t: number): number {
   return 1 - Math.pow(1 - t, 3)
 }
 
 const InnerLitLayer = forwardRef<InnerLitLayerHandle, InnerLitLayerProps>(
-  function InnerLitLayer({ hostRef, enabled, reducedMotion }, ref) {
+  function InnerLitLayer({ hostRef, enabled, reducedMotion, windowVisible = true }, ref) {
     const canvasRef = useRef<HTMLCanvasElement | null>(null)
     const reducedRef = useRef(reducedMotion)
     reducedRef.current = reducedMotion
+    const visibleRef = useRef(windowVisible)
+    visibleRef.current = windowVisible
 
-    const controllerRef = useRef<{ pulseTuning: () => void }>({
+    const controllerRef = useRef<{ pulseTuning: () => void; syncVisibility: () => void }>({
       pulseTuning: () => {},
+      syncVisibility: () => {},
     })
+
+    useEffect(() => {
+      controllerRef.current.syncVisibility()
+    }, [windowVisible, reducedMotion])
 
     useImperativeHandle(
       ref,
@@ -354,7 +377,8 @@ const InnerLitLayer = forwardRef<InnerLitLayerHandle, InnerLitLayerProps>(
         antialias: false,
         depth: false,
         stencil: false,
-        powerPreference: 'high-performance',
+        preserveDrawingBuffer: false,
+        powerPreference: 'low-power',
       })
       if (!gl) return
 
@@ -427,6 +451,8 @@ const InnerLitLayer = forwardRef<InnerLitLayerHandle, InnerLitLayerProps>(
         uBaseTop: loc('uBaseTop'),
         uBaseBot: loc('uBaseBot'),
         uBaseAlpha: loc('uBaseAlpha'),
+        uComet1: loc('uComet1'),
+        uComet2: loc('uComet2'),
       }
 
       let config: InnerLitConfig = loadInnerLitConfig()
@@ -441,23 +467,49 @@ const InnerLitLayer = forwardRef<InnerLitLayerHandle, InnerLitLayerProps>(
 
       let stageW = 1
       let stageH = 1
+      let stageOriginLeft = 0
+      let stageOriginTop = 0
       let dpr = 1
       let radius = 20
       let loopClock = 0.14
       let hover = config.triggerMode === 'always' ? 1.0 : RESTING_AMBIENT_HOVER
       let isHovered = false
+      let windowFocused = typeof document !== 'undefined' ? document.hasFocus() : true
       let pulseUntil = 0
+      let pointerActiveUntil = 0
       let pointerX = 600
       let pointerY = 48
       let rafId: number | null = null
+      let sleepTimer: number | null = null
+      let scheduledDueAt = 0
       let pulseTimer: number | null = null
       let lastTime = 0
 
+      const readPaletteRgb = (idx: number) => {
+        const p = INNER_LIT_PALETTES[idx]
+        return {
+          stain: hexToRgbTuple(p.stain),
+          hueA: hexToRgbTuple(p.hueA),
+          hueB: hexToRgbTuple(p.hueB),
+          bright: hexToRgbTuple(p.bright),
+          dotType: p.dotType,
+        }
+      }
+      let palRgbA = readPaletteRgb(prevPaletteIndex)
+      let palRgbB = readPaletteRgb(paletteIndex)
+      let surfTopA = hexToRgbTuple(prevSurface.baseTop)
+      let surfTopB = hexToRgbTuple(currSurface.baseTop)
+      let surfBotA = hexToRgbTuple(prevSurface.baseBot)
+      let surfBotB = hexToRgbTuple(currSurface.baseBot)
+
       const measureStage = () => {
         const rect = canvas.getBoundingClientRect()
+        stageOriginLeft = rect.left
+        stageOriginTop = rect.top
         stageW = Math.max(1, rect.width)
         stageH = Math.max(1, rect.height)
-        dpr = Math.min(window.devicePixelRatio || 1, 2)
+        // 设置窗面积大且边缘由外层圆角裁剪，1x 渲染像素量直降 75%，柔和流光观感几乎无差异
+        dpr = Math.min(window.devicePixelRatio || 1, 1.0)
         const targetW = Math.round(stageW * dpr)
         const targetH = Math.round(stageH * dpr)
         if (canvas.width !== targetW || canvas.height !== targetH) {
@@ -497,51 +549,80 @@ const InnerLitLayer = forwardRef<InnerLitLayerHandle, InnerLitLayerProps>(
         gl.uniform1f(U.uReach, config.reach)
         gl.uniform1f(U.uTextGuard, config.guard / 100)
 
-        const pA = INNER_LIT_PALETTES[prevPaletteIndex]
-        const pB = INNER_LIT_PALETTES[paletteIndex]
-        gl.uniform3fv(U.uStainA, hexToRgbTuple(pA.stain))
-        gl.uniform3fv(U.uHueAA, hexToRgbTuple(pA.hueA))
-        gl.uniform3fv(U.uHueBA, hexToRgbTuple(pA.hueB))
-        gl.uniform3fv(U.uBrightA, hexToRgbTuple(pA.bright))
+        gl.uniform3fv(U.uStainA, palRgbA.stain)
+        gl.uniform3fv(U.uHueAA, palRgbA.hueA)
+        gl.uniform3fv(U.uHueBA, palRgbA.hueB)
+        gl.uniform3fv(U.uBrightA, palRgbA.bright)
 
-        gl.uniform3fv(U.uStainB, hexToRgbTuple(pB.stain))
-        gl.uniform3fv(U.uHueAB, hexToRgbTuple(pB.hueA))
-        gl.uniform3fv(U.uHueBB, hexToRgbTuple(pB.hueB))
-        gl.uniform3fv(U.uBrightB, hexToRgbTuple(pB.bright))
+        gl.uniform3fv(U.uStainB, palRgbB.stain)
+        gl.uniform3fv(U.uHueAB, palRgbB.hueA)
+        gl.uniform3fv(U.uHueBB, palRgbB.hueB)
+        gl.uniform3fv(U.uBrightB, palRgbB.bright)
 
-        gl.uniform1i(U.uDotTypeA, pA.dotType)
-        gl.uniform1i(U.uDotTypeB, pB.dotType)
+        gl.uniform1i(U.uDotTypeA, palRgbA.dotType)
+        gl.uniform1i(U.uDotTypeB, palRgbB.dotType)
         gl.uniform1f(U.uPaletteMix, easeOutCubic(paletteBlend))
 
         const sMix = easeOutCubic(surfaceBlend)
-        const sTopA = hexToRgbTuple(prevSurface.baseTop)
-        const sTopB = hexToRgbTuple(currSurface.baseTop)
-        const sBotA = hexToRgbTuple(prevSurface.baseBot)
-        const sBotB = hexToRgbTuple(currSurface.baseBot)
         gl.uniform3f(
           U.uBaseTop,
-          sTopA[0] + (sTopB[0] - sTopA[0]) * sMix,
-          sTopA[1] + (sTopB[1] - sTopA[1]) * sMix,
-          sTopA[2] + (sTopB[2] - sTopA[2]) * sMix,
+          surfTopA[0] + (surfTopB[0] - surfTopA[0]) * sMix,
+          surfTopA[1] + (surfTopB[1] - surfTopA[1]) * sMix,
+          surfTopA[2] + (surfTopB[2] - surfTopA[2]) * sMix,
         )
         gl.uniform3f(
           U.uBaseBot,
-          sBotA[0] + (sBotB[0] - sBotA[0]) * sMix,
-          sBotA[1] + (sBotB[1] - sBotA[1]) * sMix,
-          sBotA[2] + (sBotB[2] - sBotA[2]) * sMix,
+          surfBotA[0] + (surfBotB[0] - surfBotA[0]) * sMix,
+          surfBotA[1] + (surfBotB[1] - surfBotA[1]) * sMix,
+          surfBotA[2] + (surfBotB[2] - surfBotA[2]) * sMix,
         )
         gl.uniform1f(U.uBaseAlpha, prevSurface.baseAlpha + (currSurface.baseAlpha - prevSurface.baseAlpha) * sMix)
+
+        const ct = loopClock * 6.0
+        const c1 = perimeterPointTs(ct, stageW, stageH)
+        const c2 = perimeterPointTs(ct + 0.5, stageW, stageH)
+        gl.uniform2f(U.uComet1, c1[0], c1[1])
+        gl.uniform2f(U.uComet2, c2[0], c2[1])
 
         gl.drawArrays(gl.TRIANGLES, 0, 3)
       }
 
+      const cancelPending = () => {
+        if (rafId !== null) {
+          cancelAnimationFrame(rafId)
+          rafId = null
+        }
+        if (sleepTimer !== null) {
+          window.clearTimeout(sleepTimer)
+          sleepTimer = null
+        }
+        scheduledDueAt = 0
+      }
+
+      const scheduleNext = (delayMs: number) => {
+        const clampedDelay = Math.max(16, delayMs)
+        scheduledDueAt = performance.now() + clampedDelay
+        sleepTimer = window.setTimeout(() => {
+          sleepTimer = null
+          if (rafId === null) {
+            rafId = requestAnimationFrame(tick)
+          }
+        }, clampedDelay)
+      }
+
       const tick = (now: number) => {
         rafId = null
+        scheduledDueAt = 0
+        if (document.hidden || !visibleRef.current) {
+          cancelPending()
+          lastTime = 0
+          return
+        }
         if (!lastTime) lastTime = now
-        const dt = Math.min((now - lastTime) / 1000, 0.05)
+        const dt = Math.min((now - lastTime) / 1000, 0.14)
         lastTime = now
 
-        const pulsing = performance.now() < pulseUntil
+        const pulsing = now < pulseUntil
         const activeTarget = config.triggerMode === 'always' || isHovered || pulsing
         const targetHover = activeTarget ? 1.0 : RESTING_AMBIENT_HOVER
         const tau = targetHover > hover ? 0.18 : 0.36
@@ -566,7 +647,8 @@ const InnerLitLayer = forwardRef<InnerLitLayerHandle, InnerLitLayerProps>(
           surfaceBlend = Math.min(1.0, surfaceBlend + dt / 0.24)
         }
 
-        if (!reducedRef.current && activeTarget) {
+        const shouldAdvance = !reducedRef.current && config.flow > 0 && (pulsing || (windowFocused && activeTarget))
+        if (shouldAdvance) {
           loopClock = (loopClock + (dt * (config.flow / 100)) / 33.6) % 1.0
         }
 
@@ -577,20 +659,30 @@ const InnerLitLayer = forwardRef<InnerLitLayerHandle, InnerLitLayerProps>(
           Math.abs(themeTarget - themeMix) > 0.001 ||
           paletteBlend < 1.0 ||
           surfaceBlend < 1.0
-        const animating = activeTarget && (!reducedRef.current || transitioning)
-
-        if (animating || transitioning) {
-          rafId = requestAnimationFrame(tick)
+        // 失焦且无过渡/调参脉冲时立即停帧保持静态背景（0 fps / 0 Timer）
+        if ((shouldAdvance && (windowFocused || pulsing)) || transitioning) {
+          const highRate = transitioning || pulsing || now < pointerActiveUntil
+          scheduleNext(highRate ? 16 : 38)
         } else {
           lastTime = 0
         }
       }
 
-      const wake = () => {
-        if (rafId === null) {
+      const wake = (urgent = false) => {
+        if (document.hidden || !visibleRef.current) {
+          cancelPending()
           lastTime = 0
-          rafId = requestAnimationFrame(tick)
+          return
         }
+        if (rafId !== null) return
+        if (sleepTimer !== null) {
+          if (!urgent && scheduledDueAt - performance.now() <= 20) return
+          window.clearTimeout(sleepTimer)
+          sleepTimer = null
+          scheduledDueAt = 0
+        }
+        lastTime = 0
+        rafId = requestAnimationFrame(tick)
       }
 
       controllerRef.current.pulseTuning = () => {
@@ -598,30 +690,62 @@ const InnerLitLayer = forwardRef<InnerLitLayerHandle, InnerLitLayerProps>(
         if (pulseTimer !== null) window.clearTimeout(pulseTimer)
         pulseTimer = window.setTimeout(() => {
           pulseTimer = null
-          wake()
+          wake(true)
         }, TUNING_PULSE_MS + 32)
-        wake()
+        wake(true)
+      }
+
+      controllerRef.current.syncVisibility = () => {
+        if (!visibleRef.current || document.hidden) {
+          cancelPending()
+          lastTime = 0
+        } else {
+          wake(true)
+        }
       }
 
       const onPointerEnter = (e: PointerEvent) => {
         isHovered = true
+        pointerActiveUntil = performance.now() + 400
         const sRect = canvas.getBoundingClientRect()
-        pointerX = e.clientX - sRect.left
-        pointerY = e.clientY - sRect.top
-        wake()
+        stageOriginLeft = sRect.left
+        stageOriginTop = sRect.top
+        pointerX = e.clientX - stageOriginLeft
+        pointerY = e.clientY - stageOriginTop
+        wake(true)
       }
 
       const onPointerMove = (e: PointerEvent) => {
         isHovered = true
-        const sRect = canvas.getBoundingClientRect()
-        pointerX = e.clientX - sRect.left
-        pointerY = e.clientY - sRect.top
-        wake()
+        pointerActiveUntil = performance.now() + 400
+        pointerX = e.clientX - stageOriginLeft
+        pointerY = e.clientY - stageOriginTop
+        wake(false)
       }
 
       const onPointerLeave = () => {
         isHovered = false
-        wake()
+        wake(true)
+      }
+
+      const onWindowFocus = () => {
+        windowFocused = true
+        wake(true)
+      }
+
+      const onWindowBlur = () => {
+        windowFocused = false
+        isHovered = false
+        wake(true)
+      }
+
+      const onVisibilityChange = () => {
+        if (document.hidden) {
+          cancelPending()
+          lastTime = 0
+        } else {
+          wake(true)
+        }
       }
 
       const unsubscribe = subscribeInnerLitConfig((next) => {
@@ -629,48 +753,64 @@ const InnerLitLayer = forwardRef<InnerLitLayerHandle, InnerLitLayerProps>(
         if (nextIdx !== paletteIndex) {
           prevPaletteIndex = paletteIndex
           paletteIndex = nextIdx
+          palRgbA = palRgbB
+          palRgbB = readPaletteRgb(paletteIndex)
           paletteBlend = 0.0
         }
         const nextSurface = findInnerLitSurface(next.surfaceId)
         if (nextSurface.id !== currSurface.id) {
           prevSurface = currSurface
           currSurface = nextSurface
+          surfTopA = surfTopB
+          surfBotA = surfBotB
+          surfTopB = hexToRgbTuple(currSurface.baseTop)
+          surfBotB = hexToRgbTuple(currSurface.baseBot)
           surfaceBlend = 0.0
         }
         themeTarget = next.tone === 'light' ? 1.0 : 0.0
         config = next
-        wake()
+        wake(true)
       })
 
       measureStage()
       drawFrame()
-      if (config.triggerMode === 'always') wake()
+      if (config.triggerMode === 'always' && windowFocused && visibleRef.current) wake(true)
 
       host.addEventListener('pointerenter', onPointerEnter, { passive: true })
       host.addEventListener('pointermove', onPointerMove, { passive: true })
       host.addEventListener('pointerleave', onPointerLeave)
+      window.addEventListener('focus', onWindowFocus)
+      window.addEventListener('blur', onWindowBlur)
+      document.addEventListener('visibilitychange', onVisibilityChange)
 
       const ro = new ResizeObserver(() => {
         measureStage()
         drawFrame()
-        wake()
+        wake(true)
       })
       ro.observe(canvas)
       ro.observe(host)
 
       return () => {
-        if (rafId !== null) cancelAnimationFrame(rafId)
+        cancelPending()
         if (pulseTimer !== null) window.clearTimeout(pulseTimer)
         unsubscribe()
         ro.disconnect()
         host.removeEventListener('pointerenter', onPointerEnter)
         host.removeEventListener('pointermove', onPointerMove)
         host.removeEventListener('pointerleave', onPointerLeave)
+        window.removeEventListener('focus', onWindowFocus)
+        window.removeEventListener('blur', onWindowBlur)
+        document.removeEventListener('visibilitychange', onVisibilityChange)
         controllerRef.current.pulseTuning = () => {}
+        controllerRef.current.syncVisibility = () => {}
         gl.deleteVertexArray(vao)
         gl.deleteProgram(prog)
         gl.deleteShader(vs)
         gl.deleteShader(fs)
+        canvas.width = 0
+        canvas.height = 0
+        gl.getExtension('WEBGL_lose_context')?.loseContext()
       }
     }, [enabled, hostRef])
 

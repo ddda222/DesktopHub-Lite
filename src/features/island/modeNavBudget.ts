@@ -47,7 +47,7 @@ export interface ModeNavBudgetResult {
 }
 
 // ---- 顶栏固定几何常量（与 IslandToolbar.tsx / island-controls.css 100% 一致，修改任一侧务必同步） ----
-const NAV_SECTION_COUNT = 9
+const NAV_SECTION_COUNT = 10
 const NAV_PADDING_X2 = 8 // .mode-nav padding: 3px + 1px 边框左右合计
 const NAV_BUTTON_GAP = 2 // .mode-nav 内按钮间统一 gap
 const DOCK_BTN_WIDTH = 24 // 方案 A 图标坞单槽固定宽（24×24）

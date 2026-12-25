@@ -16,6 +16,7 @@ export type LivingReceipt =
   | { kind: 'volume'; key: string; volume: number; muted: boolean; durationMs?: number }
   | { kind: 'copy'; key: string; charCount: number; isUrl: boolean; preview: string; label?: string; lockedWidth?: number; durationMs?: number }
   | { kind: 'route'; key: string; domain: string; target: string; closedCount: number; durationMs?: number }
+  | { kind: 'route-alert'; key: string; title: string; subtitle: string; severity: 'warning' | 'error'; lockedWidth?: number; durationMs?: number }
   | { kind: 'done'; key: string; title: string; subtitle: string; durationMs?: number }
   | { kind: 'peripheral'; key: string; title: string; subtitle: string; durationMs?: number }
 

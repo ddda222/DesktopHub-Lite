@@ -16,12 +16,14 @@ pub const PANEL_FILES: &str = "files";
 pub const PANEL_PACK: &str = "pack";
 pub const PANEL_ROUTING: &str = "routing";
 pub const PANEL_STICKY: &str = "sticky";
+pub const PANEL_EXPENSES: &str = "expenses";
 pub const PANEL_CATEGORY: &str = "category";
 pub const PANEL_OVERFLOW: &str = "overflow";
 
 pub const THEME_DARK: &str = "dark";
 pub const THEME_ACRYLIC: &str = "acrylic";
 pub const THEME_LUMINA: &str = "lumina";
+pub const THEME_CUSTOM: &str = "custom";
 pub const THEME_LIGHT: &str = "light";
 pub const THEME_MIDNIGHT: &str = "midnight";
 pub const THEME_MECHA: &str = "mecha";
@@ -38,6 +40,7 @@ pub fn valid_theme(theme: &str) -> bool {
         THEME_DARK
             | THEME_ACRYLIC
             | THEME_LUMINA
+            | THEME_CUSTOM
             | THEME_LIGHT
             | THEME_MIDNIGHT
             | THEME_MECHA
@@ -50,11 +53,12 @@ pub fn valid_theme(theme: &str) -> bool {
     )
 }
 
-/// 保留极简石墨（dark）、冷灰亚克力（acrylic）与流光内照（lumina），其余历史主题统一归一化为极简石墨（dark）。
+/// 保留极简石墨（dark）、冷灰亚克力（acrylic）、流光内照（lumina）与自定义（custom），其余历史主题统一归一化为极简石墨（dark）。
 pub fn normalize_theme(theme: &str) -> String {
     match theme {
         THEME_ACRYLIC => THEME_ACRYLIC.to_string(),
         THEME_LUMINA => THEME_LUMINA.to_string(),
+        THEME_CUSTOM => THEME_CUSTOM.to_string(),
         _ => THEME_DARK.to_string(),
     }
 }
@@ -337,6 +341,7 @@ pub fn valid_island_page(page: &str) -> bool {
             | PANEL_PACK
             | PANEL_ROUTING
             | PANEL_STICKY
+            | PANEL_EXPENSES
     )
 }
 
@@ -448,6 +453,7 @@ mod tests {
             THEME_DARK,
             THEME_ACRYLIC,
             THEME_LUMINA,
+            THEME_CUSTOM,
             THEME_MIDNIGHT,
             THEME_MECHA,
             THEME_PIXEL,
@@ -460,6 +466,7 @@ mod tests {
             let expected = match valid {
                 THEME_ACRYLIC => THEME_ACRYLIC,
                 THEME_LUMINA => THEME_LUMINA,
+                THEME_CUSTOM => THEME_CUSTOM,
                 _ => THEME_DARK,
             };
             assert_eq!(normalize_theme(valid), expected);
@@ -488,6 +495,7 @@ mod tests {
         assert!(!valid_island_nav_layout("legacy-bar"));
         assert_eq!(normalize_island_nav_layout("legacy-bar"), ISLAND_NAV_LAYOUT_DOCK);
         assert!(valid_island_page(PANEL_STICKY));
+        assert!(valid_island_page(PANEL_EXPENSES));
         assert!(valid_island_page(PANEL_ROUTING));
         assert!(valid_island_page(PANEL_NOTIFICATIONS));
     }

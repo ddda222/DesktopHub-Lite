@@ -251,6 +251,7 @@ export interface UiState {
     | 'pack'
     | 'routing'
     | 'sticky'
+    | 'expenses'
   islandHoverMs: number
   islandLeaveMs: number
   islandReducedMotion: boolean
@@ -272,6 +273,7 @@ export interface UiState {
     | 'pack'
     | 'routing'
     | 'sticky'
+    | 'expenses'
     | 'category'
     | 'overflow'
     | null
@@ -552,6 +554,8 @@ export interface NotificationsSnapshot {
   dnd: boolean
   dndSupported: boolean
   items: NotificationItem[]
+  /** 最近一次清除/清空未能同步移除 Windows 系统通知时的诚实提示 */
+  lastSyncWarning?: string | null
 }
 
 export interface DndStatus {

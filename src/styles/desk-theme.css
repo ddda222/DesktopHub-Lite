@@ -1,6 +1,6 @@
-/* DesktopHub-Lite 极简石墨（Graphite Dark）岛体语义令牌（纯色哑光，关闭 WebGL2 与模糊） */
-:root[data-theme='dark'],
-:root[data-theme='dark'] :is(.island-hit-area, .pop-root) {
+/* DesktopHub-Lite 极简石墨（Graphite Dark）与自定义主题共享基线 */
+:root:is([data-theme='dark'], [data-theme='custom']),
+:root:is([data-theme='dark'], [data-theme='custom']) :is(.island-hit-area, .pop-root) {
   color-scheme: dark;
   --r-bar: 17px;
   --r-pop: 20px;
@@ -11,15 +11,15 @@
   --volume-progress: var(--accent);
   --content-gutter: 16px;
   --desk-expanded-radius: 20px;
-  font-family: 'Noto Sans SC', 'MiSans', 'Segoe UI Variable Text', 'Microsoft YaHei UI', system-ui, sans-serif;
-  letter-spacing: 0;
+  font-family: var(--font-sans, 'Noto Sans SC', 'MiSans', 'Segoe UI Variable Text', 'Microsoft YaHei UI', system-ui, sans-serif);
+  letter-spacing: var(--tracking, 0);
 }
-:root[data-theme='dark'] .island-hit-area .island.expanded:has(.toolbar.is-compact-nav) { --content-gutter: 14px; }
-:root[data-theme='dark'] .island-hit-area .island.expanded.shape-floating { border-radius: var(--desk-expanded-radius, 20px); }
-:root[data-theme='dark'] .island-hit-area.desktop.expanded { --glass-backdrop: none; --island-drop-shadow: var(--glass-outer-shadow); }
+:root:is([data-theme='dark'], [data-theme='custom']) .island-hit-area .island.expanded:has(.toolbar.is-compact-nav) { --content-gutter: 14px; }
+:root:is([data-theme='dark'], [data-theme='custom']) .island-hit-area .island.expanded.shape-floating { border-radius: var(--desk-expanded-radius, 20px); }
+:root:is([data-theme='dark'], [data-theme='custom']) .island-hit-area.desktop.expanded { --glass-backdrop: none; --island-drop-shadow: var(--glass-outer-shadow); }
 /* 极简石墨透明独立弹层与设置窗口外框：清晰 1px 哑光银灰描边叠加顶部微高光 */
-:root[data-theme='dark'] .pop-shell > .liquid-surface,
-:root[data-theme='dark'] .settings-ui .win > .liquid-surface {
+:root:is([data-theme='dark'], [data-theme='custom']) .pop-shell > .liquid-surface,
+:root:is([data-theme='dark'], [data-theme='custom']) .settings-ui .win > .liquid-surface {
   border-color: var(--island-rim);
   box-shadow: var(--glass-outer-shadow);
 }

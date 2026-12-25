@@ -70,7 +70,14 @@ const missingVars = requiredVars.filter((v) => !tokensCss.includes(v))
 check('暗黑主题核心语义 CSS 变量完整', missingVars.length === 0, `缺失: ${missingVars.join(', ')}`)
 
 const themesTs = fs.existsSync(themesTsPath) ? fs.readFileSync(themesTsPath, 'utf8') : ''
-check('src/lib/themes.ts 定义 dark 主题', themesTs.includes("'dark'") && themesTs.includes('THEME_MODES'))
+check(
+  'src/lib/themes.ts 定义 dark/acrylic/lumina/custom 4 个互斥主题',
+  themesTs.includes("'dark'") &&
+    themesTs.includes("'acrylic'") &&
+    themesTs.includes("'lumina'") &&
+    themesTs.includes("'custom'") &&
+    themesTs.includes('THEME_MODES')
+)
 
 const legacyThemes = [
   'macaron',

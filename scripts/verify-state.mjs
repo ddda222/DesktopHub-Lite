@@ -66,6 +66,7 @@ const pureLogicModules = [
   'src/features/island/appSearch.ts',
   'src/features/island/weatherFormat.ts',
   'src/features/mail/mailFormat.ts',
+  'src/features/expenses/expenseAnalytics.ts',
   'src/features/notifications/notificationFormat.ts',
   'src/features/notifications/agentFeedFormat.ts',
   'src/features/files/fileDropState.ts',
