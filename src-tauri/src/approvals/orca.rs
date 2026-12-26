@@ -606,6 +606,10 @@ impl OrcaCompletionTracker {
         self.pending_done.clear();
     }
 
+    pub(crate) fn has_pending_done(&self) -> bool {
+        !self.pending_done.is_empty()
+    }
+
     pub(crate) fn step(
         &mut self,
         snapshot: &OrcaWorktreeSnapshot,
@@ -675,6 +679,86 @@ impl OrcaCompletionTracker {
             self.prev_states.insert(s.id.clone(), s.state.clone());
         }
         completed
+    }
+}
+
+/// Orca 活跃态（含工作/等待/阻塞、状态跳变、完成脉冲防抖、待答问题或活跃 Run）的灵敏轮询周期（秒）。
+pub(crate) const ORCA_POLL_ACTIVE_SECS: u64 = 4;
+/// 全会话 `idle` 且无待答问题/活跃 Run 时的首阶段平滑退避轮询周期（秒）。
+pub(crate) const ORCA_POLL_IDLE_WARM_SECS: u64 = 10;
+/// 连续多轮全空闲后的深度退避轮询周期（秒）。
+pub(crate) const ORCA_POLL_IDLE_DEEP_SECS: u64 = 12;
+/// Orca 未启用或未运行时的低功耗待机探测周期（秒）。
+const ORCA_POLL_DORMANT_SECS: u64 = 8;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct OrcaSubprocessPlan {
+    pub poll_inbox: bool,
+    pub poll_run_list: bool,
+}
+
+/// `island-orca-watch` 自适应分级退避与子进程派生节拍器：
+/// - 存在 `working` / `waiting` / `blocked` 会话、状态跳变、完成防抖或已知待处理/活跃 Run 时保持 `4s` 灵敏轮询；
+/// - 全会话 `idle` 且无待答问题/活跃 Run 时平滑退避至 `10s`，连续空闲 3 轮起退避至 `12s`，
+///   并将 `orchestration inbox`（隔轮）与 `run-list`（每 3 轮错峰）降频派生。
+#[derive(Clone, Debug, Default)]
+pub(crate) struct OrcaWatchPacer {
+    idle_streak: u32,
+    tick: u64,
+}
+
+impl OrcaWatchPacer {
+    pub(crate) fn reset(&mut self) {
+        self.idle_streak = 0;
+        self.tick = 0;
+    }
+
+    pub(crate) fn plan_subprocesses(
+        &mut self,
+        has_active_or_pending_session: bool,
+        has_status_transition_or_completion: bool,
+        has_known_orchestration_work: bool,
+    ) -> OrcaSubprocessPlan {
+        let current_tick = self.tick;
+        self.tick = self.tick.wrapping_add(1);
+
+        if current_tick == 0 {
+            return OrcaSubprocessPlan {
+                poll_inbox: true,
+                poll_run_list: true,
+            };
+        }
+
+        let busy = has_active_or_pending_session
+            || has_status_transition_or_completion
+            || has_known_orchestration_work;
+        if busy {
+            self.idle_streak = 0;
+            OrcaSubprocessPlan {
+                poll_inbox: true,
+                poll_run_list: has_status_transition_or_completion || current_tick % 3 == 0,
+            }
+        } else {
+            // 全空闲静息态：隔轮检查 inbox，每 3 轮错峰检查 run-list，单轮最多派生 1 个编排子进程
+            OrcaSubprocessPlan {
+                poll_inbox: current_tick % 2 == 0,
+                poll_run_list: current_tick % 3 == 1,
+            }
+        }
+    }
+
+    pub(crate) fn next_poll_delay(&mut self, active_or_pending: bool) -> Duration {
+        if active_or_pending {
+            self.idle_streak = 0;
+            Duration::from_secs(ORCA_POLL_ACTIVE_SECS)
+        } else {
+            self.idle_streak = self.idle_streak.saturating_add(1);
+            if self.idle_streak >= 3 {
+                Duration::from_secs(ORCA_POLL_IDLE_DEEP_SECS)
+            } else {
+                Duration::from_secs(ORCA_POLL_IDLE_WARM_SECS)
+            }
+        }
     }
 }
 
@@ -2073,18 +2157,18 @@ pub(crate) async fn activate_orca_worktree(selector: Option<String>) -> Result<(
         .map_err(|_| "激活 Orca 工作区中断".to_string())?
 }
 
-/// 启动 Orca 后台状态监视线程，执行主任务完成脉动推送与多源待处理队列同步。
+/// 启动 Orca 后台状态监视线程，执行主任务完成脉动推送、多源待处理队列同步与空闲自适应退避。
 pub(super) fn start(app: AppHandle) {
     std::thread::Builder::new()
         .name("island-orca-watch".into())
         .spawn(move || {
             let mut tracker = OrcaCompletionTracker::default();
+            let mut pacer = OrcaWatchPacer::default();
             let mut last_status: Option<OrcaStatusSnapshot> = None;
             let mut remembered_connection = false;
             let mut inbox_failures: u32 = 0;
             let mut inbox_backoff: u32 = 0;
             let mut cached_inbox_questions: Vec<OrcaInboxQuestion> = Vec::new();
-            let mut run_list_tick: u64 = 0;
             let mut cached_run_ids: Vec<String> = Vec::new();
             let mut cached_gates: Vec<OrcaPendingGate> = Vec::new();
 
@@ -2096,6 +2180,7 @@ pub(super) fn start(app: AppHandle) {
                 let running = enabled && platform::is_orca_running();
 
                 if !enabled || !running {
+                    pacer.reset();
                     publish_orca_status(
                         &app,
                         &mut last_status,
@@ -2111,32 +2196,34 @@ pub(super) fn start(app: AppHandle) {
                         cached_gates.clear();
                         super::sync_orca_pending_items(&app, Vec::new());
                     }
-                    std::thread::sleep(Duration::from_secs(3));
+                    std::thread::sleep(Duration::from_secs(ORCA_POLL_DORMANT_SECS));
                     continue;
                 }
 
                 let cli_path = PathBuf::from(cfg.unwrap().cli_path);
                 let Some(snapshot) = fetch_orca_worktree_ps(&cli_path) else {
-                    std::thread::sleep(Duration::from_secs(3));
+                    std::thread::sleep(Duration::from_secs(6));
                     continue;
                 };
 
-                publish_orca_status(
-                    &app,
-                    &mut last_status,
-                    summarize_orca_status(true, true, &snapshot.sessions),
-                );
+                let next_status = summarize_orca_status(true, true, &snapshot.sessions);
+                let status_changed = last_status.as_ref() != Some(&next_status);
+                let sessions_busy = next_status.phase != "idle"
+                    || next_status.working_count > 0
+                    || next_status.waiting_count > 0
+                    || next_status.blocked_count > 0;
+                publish_orca_status(&app, &mut last_status, next_status);
 
                 // 1. 严格主任务完成脉动推送（已屏蔽子代理及 blocked/waiting 重复脉冲），并同步写入统一动态流。
                 let fg = platform::is_orca_foreground();
                 let completed = tracker.step(&snapshot, fg);
                 let notify_completion = app
                     .try_state::<AppState>()
-                    .is_none_or(|s| s.ui.snapshot().agent_completion_notify);
-                for sess in completed {
+                    .is_none_or(|s| s.ui.read(|ui| ui.agent_completion_notify));
+                for sess in completed.iter() {
                     let full_msg = fetch_latest_assistant_message(&cli_path, &sess.id);
                     let notice = build_done_pulse_notice(
-                        &sess,
+                        sess,
                         &snapshot,
                         full_msg.as_deref(),
                         now_epoch_ms(),
@@ -2169,24 +2256,39 @@ pub(super) fn start(app: AppHandle) {
                     }
                 }
 
-                // 2. Tier 1: orchestration inbox（每轮检测，失败时指数退避）。
-                if inbox_backoff > 0 {
-                    inbox_backoff -= 1;
-                } else if let Some(questions) = fetch_inbox_questions(&cli_path) {
-                    inbox_failures = 0;
-                    cached_inbox_questions = questions;
-                } else {
-                    inbox_failures = (inbox_failures + 1).min(4);
-                    inbox_backoff = 1 << (inbox_failures - 1);
+                let transition_or_completion =
+                    status_changed || !completed.is_empty() || tracker.has_pending_done();
+                let known_orchestration_work = !cached_run_ids.is_empty()
+                    || !cached_inbox_questions.is_empty()
+                    || !cached_gates.is_empty();
+                let plan = pacer.plan_subprocesses(
+                    sessions_busy,
+                    transition_or_completion,
+                    known_orchestration_work,
+                );
+
+                // 2. Tier 1: orchestration inbox（活跃态每轮检测，全空闲隔轮检测，失败指数退避，新状态跳变立即唤醒）。
+                if status_changed {
+                    inbox_backoff = 0;
+                }
+                if plan.poll_inbox {
+                    if inbox_backoff > 0 {
+                        inbox_backoff -= 1;
+                    } else if let Some(questions) = fetch_inbox_questions(&cli_path) {
+                        inbox_failures = 0;
+                        cached_inbox_questions = questions;
+                    } else {
+                        inbox_failures = (inbox_failures + 1).min(4);
+                        inbox_backoff = 1 << (inbox_failures - 1);
+                    }
                 }
 
-                // 3. Tier 1: orchestration run-list（每 3 轮 = 9 秒刷新）与 pending gates。
-                if run_list_tick % 3 == 0 {
+                // 3. Tier 1: orchestration run-list（活跃/全空闲按节拍错峰刷新）与 pending gates。
+                if plan.poll_run_list {
                     if let Some(run_ids) = fetch_active_run_ids(&cli_path) {
                         cached_run_ids = run_ids;
                     }
                 }
-                run_list_tick = run_list_tick.wrapping_add(1);
 
                 if cached_run_ids.is_empty() {
                     cached_gates.clear();
@@ -2226,9 +2328,14 @@ pub(super) fn start(app: AppHandle) {
                 }
                 let tier2 = detect_tier2_jump_questions(&snapshot, &covered_sessions);
                 desired.extend(tier2);
+                let has_pending_desired = !desired.is_empty();
                 super::sync_orca_pending_items(&app, desired);
 
-                std::thread::sleep(Duration::from_secs(3));
+                let active_after_poll = sessions_busy
+                    || transition_or_completion
+                    || has_pending_desired
+                    || !cached_run_ids.is_empty();
+                std::thread::sleep(pacer.next_poll_delay(active_after_poll));
             }
         })
         .ok();
@@ -2761,5 +2868,69 @@ mod tests {
         let qs = parse_orchestration_inbox_questions(inbox_raw.as_bytes()).unwrap();
         assert_eq!(qs.len(), 1);
         assert_eq!(qs[0].id, "msg_real_q");
+    }
+
+    #[test]
+    fn adaptive_watch_pacer_backs_off_when_idle_and_wakes_immediately_on_activity() {
+        let mut pacer = OrcaWatchPacer::default();
+
+        // 首轮（tick=0）即使全空闲也必须同时拉取 inbox 与 run-list 建立基线，随后进入第 1 档 10s 空闲退避
+        let plan0 = pacer.plan_subprocesses(false, false, false);
+        assert_eq!(
+            plan0,
+            OrcaSubprocessPlan {
+                poll_inbox: true,
+                poll_run_list: true
+            }
+        );
+        assert_eq!(pacer.next_poll_delay(false), Duration::from_secs(10));
+
+        // 连续第 2 轮全空闲（tick=1）：仅错峰查 run-list，跳过 inbox，维持 10s 退避
+        let plan1 = pacer.plan_subprocesses(false, false, false);
+        assert_eq!(
+            plan1,
+            OrcaSubprocessPlan {
+                poll_inbox: false,
+                poll_run_list: true
+            }
+        );
+        assert_eq!(pacer.next_poll_delay(false), Duration::from_secs(10));
+
+        // 连续第 3 轮全空闲（tick=2）：隔轮查 inbox、跳过 run-list，并升级至 12s 深度空闲退避
+        let plan2 = pacer.plan_subprocesses(false, false, false);
+        assert_eq!(
+            plan2,
+            OrcaSubprocessPlan {
+                poll_inbox: true,
+                poll_run_list: false
+            }
+        );
+        assert_eq!(pacer.next_poll_delay(false), Duration::from_secs(12));
+
+        // 连续第 4 轮全空闲（tick=3）：inbox 与 run-list 均跳过（仅保留 worktree ps），保持 12s
+        let plan3 = pacer.plan_subprocesses(false, false, false);
+        assert_eq!(
+            plan3,
+            OrcaSubprocessPlan {
+                poll_inbox: false,
+                poll_run_list: false
+            }
+        );
+        assert_eq!(pacer.next_poll_delay(false), Duration::from_secs(12));
+
+        // 一旦会话进入 working / waiting / blocked 或出现新状态跳变：立即恢复 inbox + run-list 并切回 4s 灵敏轮询
+        let active_plan = pacer.plan_subprocesses(true, true, false);
+        assert_eq!(
+            active_plan,
+            OrcaSubprocessPlan {
+                poll_inbox: true,
+                poll_run_list: true
+            }
+        );
+        assert_eq!(pacer.next_poll_delay(true), Duration::from_secs(4));
+
+        // 活动结束后重新回到空闲，从第 1 档 10s 重新平滑退避
+        let _ = pacer.plan_subprocesses(false, false, false);
+        assert_eq!(pacer.next_poll_delay(false), Duration::from_secs(10));
     }
 }

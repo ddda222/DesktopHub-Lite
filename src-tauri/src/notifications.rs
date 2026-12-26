@@ -19,8 +19,28 @@ pub const NOTIFICATIONS_EVENT: &str = "notifications-changed";
 /// 新到达的一条通知（仅新 ID，payload 为 `NotificationItem`）。
 pub const NOTIFICATION_TOAST_EVENT: &str = "notification-toast";
 
-/// 防漏轮询间隔（毫秒）；`NotificationChanged` 事件会即时唤醒，不依赖轮询延迟。
-const POLL_INTERVAL_MS: u64 = 900;
+/// WinRT `NotificationChanged` 事件订阅已就绪且权限为 `allowed` 时的低频防漏兜底间隔（毫秒）。
+const POLL_EVENT_DRIVEN_MS: u64 = 15_000;
+/// 事件订阅未就绪或回退 `wpndatabase.db` 只读通道时的轮询间隔（毫秒）。
+const POLL_FALLBACK_MS: u64 = 3_000;
+/// 系统通知监听开关关闭时的低功耗休眠等待间隔（毫秒）。
+const POLL_DISABLED_MS: u64 = 15_000;
+
+/// 根据通知监听开关、WinRT 事件订阅状态与权限级别选择 `wait_timeout` 等待时长（毫秒）。
+fn select_watcher_poll_ms(
+    notifications_enabled: bool,
+    has_event_token: bool,
+    access: &str,
+) -> u64 {
+    if !notifications_enabled {
+        return POLL_DISABLED_MS;
+    }
+    if has_event_token && access == "allowed" {
+        POLL_EVENT_DRIVEN_MS
+    } else {
+        POLL_FALLBACK_MS
+    }
+}
 
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
@@ -120,6 +140,8 @@ pub struct NotificationsState {
     wpn_cache: Mutex<WpnCache>,
     /// 监听线程是否已成功完成首次基线采集。
     primed: AtomicBool,
+    /// 供 WinRT `NotificationChanged` 与设置开关变更即时唤醒监听线程的条件变量。
+    wake: std::sync::Arc<(Mutex<bool>, std::sync::Condvar)>,
 }
 
 impl Default for NotificationsState {
@@ -131,6 +153,7 @@ impl Default for NotificationsState {
             dismissed: Mutex::new(DismissedStore::default()),
             wpn_cache: Mutex::new(WpnCache::default()),
             primed: AtomicBool::new(false),
+            wake: std::sync::Arc::new((Mutex::new(false), std::sync::Condvar::new())),
         }
     }
 }
@@ -150,7 +173,17 @@ impl NotificationsState {
             dismissed: Mutex::new(dismissed),
             wpn_cache: Mutex::new(WpnCache::default()),
             primed: AtomicBool::new(false),
+            wake: std::sync::Arc::new((Mutex::new(false), std::sync::Condvar::new())),
         }
+    }
+
+    /// 立即唤醒后台通知监听线程。
+    pub fn wake_watcher(&self) {
+        let (lock, cv) = &*self.wake;
+        if let Ok(mut dirty) = lock.lock() {
+            *dirty = true;
+        }
+        cv.notify_all();
     }
 
     fn snapshot(&self) -> NotificationsSnapshot {
@@ -1099,8 +1132,8 @@ mod platform {
         })
     }
 
-    /// 监听线程主循环：订阅 `NotificationChanged` 即时唤醒 + 900ms 防漏轮询；
-    /// 当 WinRT 权限未就绪或不可用时自动切换 `wpndatabase.db` 只读兜底通道。
+    /// 监听线程主循环：订阅 `NotificationChanged` 0ms 即时唤醒 + 15s 低频防漏兜底；
+    /// 当 WinRT 事件订阅未就绪或回退 `wpndatabase.db` 通道时自动采用 3s 轮询。
     pub fn run_watcher(app: tauri::AppHandle) {
         use tauri::Manager;
 
@@ -1119,7 +1152,7 @@ mod platform {
             let _ = ensure_access(l);
         }
 
-        let wake = std::sync::Arc::new((Mutex::new(false), std::sync::Condvar::new()));
+        let wake = app.state::<NotificationsState>().wake.clone();
         let token = listener.as_ref().and_then(|l| {
             let wake_handler = wake.clone();
             let handler = windows::Foundation::TypedEventHandler::<
@@ -1141,7 +1174,7 @@ mod platform {
             let (still_running, notifications_enabled) = match app_state.as_ref() {
                 Some(s) => (
                     s.running.load(Ordering::Relaxed),
-                    s.ui.snapshot().enable_system_notifications,
+                    s.ui.read(|ui| ui.enable_system_notifications),
                 ),
                 None => (true, true),
             };
@@ -1150,13 +1183,14 @@ mod platform {
             }
             let state = app.state::<NotificationsState>();
             if !notifications_enabled {
-                // 系统通知监听关闭时休眠降载：不轮询、不广播；关闭期间到达的通知不计入新到达提示。
+                // 系统通知监听关闭时休眠降载：不轮询、不广播；重新打开开关时通过 notify_watcher 即时唤醒。
                 state.primed.store(false, Ordering::Relaxed);
+                let wait_ms = select_watcher_poll_ms(false, token.is_some(), "");
                 let (lock, cv) = &*wake;
                 let mut dirty = lock.lock().unwrap_or_else(|e| e.into_inner());
                 if !*dirty {
                     let (guard, _) = cv
-                        .wait_timeout(dirty, Duration::from_millis(POLL_INTERVAL_MS))
+                        .wait_timeout(dirty, Duration::from_millis(wait_ms))
                         .unwrap_or_else(|e| e.into_inner());
                     dirty = guard;
                 }
@@ -1187,6 +1221,7 @@ mod platform {
                     ("unavailable".to_string(), src, Ok(fb_items))
                 }
             };
+            let wait_ms = select_watcher_poll_ms(true, token.is_some(), &access);
 
             match polled {
                 Ok(items) => {
@@ -1219,12 +1254,12 @@ mod platform {
                 }
             }
 
-            // 等待事件唤醒或轮询超时（防漏）。
+            // 等待事件唤醒或防漏兜底超时。
             let (lock, cv) = &*wake;
             let mut dirty = lock.lock().unwrap_or_else(|e| e.into_inner());
             if !*dirty {
                 let (guard, _) = cv
-                    .wait_timeout(dirty, Duration::from_millis(POLL_INTERVAL_MS))
+                    .wait_timeout(dirty, Duration::from_millis(wait_ms))
                     .unwrap_or_else(|e| e.into_inner());
                 dirty = guard;
             }
@@ -1233,6 +1268,14 @@ mod platform {
         if let (Some(l), Some(token)) = (listener.as_ref(), token) {
             let _ = l.RemoveNotificationChanged(token);
         }
+    }
+}
+
+/// 唤醒后台通知监听线程（供通知监听开关变更等入口调用）。
+pub fn notify_watcher(app: &tauri::AppHandle) {
+    use tauri::Manager;
+    if let Some(state) = app.try_state::<NotificationsState>() {
+        state.wake_watcher();
     }
 }
 
@@ -1725,5 +1768,18 @@ mod tests {
         assert!(state.dismiss_local(201).items.is_empty());
         let (repolled, _, _) = state.apply_polled_snapshot(snap);
         assert!(repolled.items.is_empty());
+    }
+
+    #[test]
+    fn select_watcher_poll_ms_uses_15s_when_event_subscribed_and_3s_on_fallback() {
+        // WinRT NotificationChanged 订阅生效且权限为 allowed 时放宽至 15_000ms 防漏兜底
+        assert_eq!(select_watcher_poll_ms(true, true, "allowed"), 15_000);
+        // 事件订阅未就绪或回退 wpndatabase.db（denied / unspecified / unavailable）时采用 3_000ms 轮询
+        assert_eq!(select_watcher_poll_ms(true, false, "allowed"), 3_000);
+        assert_eq!(select_watcher_poll_ms(true, true, "denied"), 3_000);
+        assert_eq!(select_watcher_poll_ms(true, true, "unavailable"), 3_000);
+        assert_eq!(select_watcher_poll_ms(true, false, "unavailable"), 3_000);
+        // 关闭系统通知监听时采用 15_000ms 低功耗待机
+        assert_eq!(select_watcher_poll_ms(false, true, "allowed"), 15_000);
     }
 }

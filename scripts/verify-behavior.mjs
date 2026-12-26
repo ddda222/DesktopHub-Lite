@@ -917,3 +917,73 @@ test('expenseAnalytics: 日/周/月聚合、环比、退货防负弧与分类/�
   assert.equal(formatDeltaLabel(50), '↑50.0%')
   assert.equal(formatDeltaLabel(-12.3), '↓12.3%')
 })
+
+test('telemetryReadout: areTelemetryReadoutsVisuallyEqual 阻断同读数微小抖动并精准捕获数值与告警跨档', async () => {
+  const {
+    areTelemetryReadoutsVisuallyEqual,
+    buildTelemetryReadout,
+    normalizeTelemetryPrefs
+  } = await loadTsModule('src/features/island/telemetryReadout.ts')
+
+  const prefs = normalizeTelemetryPrefs({
+    telemetryMode: 'always',
+    telemetryNet: true,
+    telemetryCpu: true,
+    telemetryGpu: true,
+    telemetryMemory: true
+  })
+
+  const s1 = buildTelemetryReadout(
+    {
+      netState: 'ready',
+      downBps: 120,
+      upBps: 80,
+      cpuPercent: 4.12,
+      gpuPercent: 2.08,
+      gpuTempC: 43.1,
+      memoryPercent: 48.21
+    },
+    prefs
+  )
+  const s2 = buildTelemetryReadout(
+    {
+      netState: 'ready',
+      downBps: 240,
+      upBps: 310,
+      cpuPercent: 4.44,
+      gpuPercent: 2.41,
+      gpuTempC: 43.9,
+      memoryPercent: 48.49
+    },
+    prefs
+  )
+  assert.equal(areTelemetryReadoutsVisuallyEqual(s1, s2), true, '可见文本、整数百分比与告警级别一致时必须判定等价')
+
+  const sCpuChanged = buildTelemetryReadout(
+    {
+      netState: 'ready',
+      downBps: 240,
+      upBps: 310,
+      cpuPercent: 5.1,
+      gpuPercent: 2.41,
+      gpuTempC: 43.9,
+      memoryPercent: 48.49
+    },
+    prefs
+  )
+  assert.equal(areTelemetryReadoutsVisuallyEqual(s1, sCpuChanged), false, '整数百分比跨档时必须判定不等价')
+
+  const sGpuThermalAlert = buildTelemetryReadout(
+    {
+      netState: 'ready',
+      downBps: 240,
+      upBps: 310,
+      cpuPercent: 4.44,
+      gpuPercent: 2.41,
+      gpuTempC: 79.2,
+      memoryPercent: 48.49
+    },
+    prefs
+  )
+  assert.equal(areTelemetryReadoutsVisuallyEqual(s1, sGpuThermalAlert), false, 'GPU 高温告警跨阈值时必须判定不等价')
+})

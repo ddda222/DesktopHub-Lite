@@ -81,6 +81,7 @@ import { useNotificationPulse } from './composables/useNotificationPulse'
 import { useOrcaAccounts } from './composables/useOrcaAccounts'
 import { shouldKeepTranslationOpen } from './dismissGesture'
 import {
+  HIGH_SPEED_DOWNLOAD_BPS,
   resolveLivingState,
   type ActiveSiteExitContext,
   type LivingReceipt
@@ -837,45 +838,53 @@ export default function IslandEntry() {
   const [contextMenuOpen, setContextMenuOpen] = useState(false)
   const [appContextMenuOpen, setAppContextMenuOpen] = useState(false)
 
+  const livingMotionEnabled = islandAppearance.livingMotion !== false
+  const hasBlockingApproval = Boolean(blockingApproval)
+  const hasQuestionPrompt = Boolean(questionCapsulePrompt)
+  const hasActivePulseBanner = Boolean(pulse.activePulseBanner)
+  const hasLegacyFeedback = Boolean(capsule.feedbackText)
+  const isHighSpeedDown =
+    livingMotionEnabled && (capsule.telemetrySample?.downBps ?? 0) >= HIGH_SPEED_DOWNLOAD_BPS
+
   const livingState = useMemo(
     () =>
       resolveLivingState({
-        enabled: islandAppearance.livingMotion !== false,
+        enabled: livingMotionEnabled,
         expanded,
         tucked,
-        blockingApproval: Boolean(blockingApproval),
-        hasQuestionPrompt: Boolean(questionCapsulePrompt),
+        blockingApproval: hasBlockingApproval,
+        hasQuestionPrompt,
         dropZoneMorphActive,
         liquidChargeActive: false,
         showQuickOcr: capsule.showQuickOcr,
         showQuickCode: capsule.showQuickCode,
         orcaQuickCardOpen,
-        hasActivePulseBanner: Boolean(pulse.activePulseBanner),
-        hasLegacyFeedback: Boolean(capsule.feedbackText),
+        hasActivePulseBanner,
+        hasLegacyFeedback,
         hasWorkingTask: capsule.hasWorkingTask,
         livingReceipt,
         orcaStatus: capsule.orcaStatus,
         pendingPromptCount,
-        downBps: capsule.telemetrySample?.downBps ?? 0,
+        downBps: isHighSpeedDown ? HIGH_SPEED_DOWNLOAD_BPS : 0,
         activeSiteExit
       }),
     [
-      islandAppearance.livingMotion,
+      livingMotionEnabled,
       expanded,
       tucked,
-      blockingApproval,
-      questionCapsulePrompt,
+      hasBlockingApproval,
+      hasQuestionPrompt,
       dropZoneMorphActive,
       capsule.showQuickOcr,
       capsule.showQuickCode,
       orcaQuickCardOpen,
-      pulse.activePulseBanner,
-      capsule.feedbackText,
+      hasActivePulseBanner,
+      hasLegacyFeedback,
       capsule.hasWorkingTask,
       livingReceipt,
       capsule.orcaStatus,
       pendingPromptCount,
-      capsule.telemetrySample,
+      isHighSpeedDown,
       activeSiteExit
     ]
   )

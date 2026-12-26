@@ -1094,10 +1094,12 @@ const IslandInnerLitLayer = forwardRef<IslandInnerLitLayerHandle, IslandInnerLit
       const initialTrigger = propsRef.current.customEdgeLight?.trigger ?? config.triggerMode
       let hover = initialTrigger === 'always' ? 1.0 : 0.0
       let isHovered = false
+      const IDLE_FREEZE_AFTER_MS = 10_000
       let pointerX = stageW - 18
       let pointerY = 16
       let pointerActiveUntil = 0
       let expandPulseUntil = 0
+      let lastActiveAt = performance.now()
       let resolvedWinRadius = Math.max(8, propsRef.current.cornerRadius)
       let rafId: number | null = null
       let timerId: number | null = null
@@ -1468,8 +1470,21 @@ const IslandInnerLitLayer = forwardRef<IslandInnerLitLayerHandle, IslandInnerLit
           surfaceBlend < 1.0 ||
           pulsed
         const animating = hover > 0.001 && effFlow > 0 && !cur.reducedMotion
+        const idleCollapsed =
+          !cur.expanded &&
+          cur.surfaceMode !== 'window' &&
+          !isHovered &&
+          !cur.moving &&
+          overrideSizeRef.current === null &&
+          now >= pointerActiveUntil &&
+          !transitioning
+        if (!idleCollapsed) {
+          lastActiveAt = now
+        }
+        // 收起态无交互满 10 秒后自动停帧，保持当前 hover=1.0 完整流光与点阵帧静止留在画布上（0 fps / 0 Timer）
+        const idleFrozen = idleCollapsed && now - lastActiveAt >= IDLE_FREEZE_AFTER_MS
 
-        if (animating || transitioning) {
+        if ((animating && !idleFrozen) || transitioning) {
           const fastMode =
             transitioning ||
             cur.moving ||
@@ -1490,6 +1505,9 @@ const IslandInnerLitLayer = forwardRef<IslandInnerLitLayerHandle, IslandInnerLit
           lastTime = 0
           return
         }
+        if (urgent) {
+          lastActiveAt = performance.now()
+        }
         if (rafId !== null) return
         if (timerId !== null) {
           if (!urgent && scheduledDueAt - performance.now() <= 20) return
@@ -1502,7 +1520,9 @@ const IslandInnerLitLayer = forwardRef<IslandInnerLitLayerHandle, IslandInnerLit
       }
       wakeRef.current = () => wake(true)
       pulseRef.current = () => {
-        expandPulseUntil = performance.now() + 900
+        const now = performance.now()
+        lastActiveAt = now
+        expandPulseUntil = now + 900
         wake(true)
       }
       applyCustomRef.current = () => {
@@ -1516,13 +1536,16 @@ const IslandInnerLitLayer = forwardRef<IslandInnerLitLayerHandle, IslandInnerLit
       syncRef.current = (nextW: number, nextH: number) => {
         const cur = propsRef.current
         if (!cur.windowVisible || cur.tucked || cur.shape === 'line' || document.hidden) return
+        lastActiveAt = performance.now()
         geometryDirty = true
         drawFrame(nextW, nextH)
       }
 
       const onPointerEnter = (e: PointerEvent) => {
         isHovered = true
-        pointerActiveUntil = performance.now() + 400
+        const now = performance.now()
+        lastActiveAt = now
+        pointerActiveUntil = now + 400
         const r = refreshPanelOrigin()
         pointerX = e.clientX - r.left
         pointerY = e.clientY - r.top
@@ -1531,7 +1554,9 @@ const IslandInnerLitLayer = forwardRef<IslandInnerLitLayerHandle, IslandInnerLit
 
       const onPointerMove = (e: PointerEvent) => {
         isHovered = true
-        pointerActiveUntil = performance.now() + 400
+        const now = performance.now()
+        lastActiveAt = now
+        pointerActiveUntil = now + 400
         pointerX = e.clientX - panelOriginLeft
         pointerY = e.clientY - panelOriginTop
         if (propsRef.current.expanded) {

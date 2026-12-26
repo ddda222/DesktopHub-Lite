@@ -14,13 +14,15 @@
 }
 
 @keyframes liquid-breath-working {
-  0%, 100% { opacity: 0.1; }
-  50% { opacity: 0.3; }
+  0% { opacity: 0.1; }
+  50% { opacity: 0.32; }
+  100% { opacity: 0.22; }
 }
 
 @keyframes liquid-breath-question {
-  0%, 100% { opacity: 0.16; }
+  0% { opacity: 0.16; }
   50% { opacity: 0.52; }
+  100% { opacity: 0.36; }
 }
 
 .orbit-overlay {
@@ -109,11 +111,13 @@
   stroke-linecap: round; stroke-linejoin: round; pointer-events: none; opacity: 0;
 }
 .liquid-skin .breath-rim.is-working {
-  animation: liquid-breath-working 3.1s ease-in-out infinite;
+  opacity: 0.22;
+  animation: liquid-breath-working 2.4s ease-in-out 2 forwards;
 }
 .liquid-skin .breath-rim.is-question {
   stroke: var(--warning, #d97706);
-  animation: liquid-breath-question 2.3s ease-in-out infinite;
+  opacity: 0.36;
+  animation: liquid-breath-question 2s ease-in-out 2 forwards;
 }
 :root[data-theme='custom'][data-custom-tone='light'] .liquid-skin .breath-rim.is-working {
   stroke: rgba(148, 163, 184, 0.58);

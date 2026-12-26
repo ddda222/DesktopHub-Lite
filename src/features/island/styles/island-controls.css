@@ -73,7 +73,8 @@
 .island .capsule-text { display: flex; flex: 1 1 auto; min-width: 0; overflow: hidden; align-items: center; justify-content: center; gap: 6px; }
 .island .capsule-prompt-dot {
   width: 6px; height: 6px; border-radius: 50%; flex: none; background: var(--warning);
-  box-shadow: 0 0 6px var(--warning); animation: capsule-prompt-breathe 1.6s ease-in-out infinite;
+  box-shadow: 0 0 6px var(--warning); opacity: 1; transform: scale(1);
+  animation: capsule-prompt-breathe 1.6s ease-in-out 3 forwards;
 }
 .island .capsule-prompt-dot.is-reduced { animation: none; }
 
@@ -88,10 +89,10 @@
 .island .capsule-badge.is-clickable:hover { background: var(--glass-chip-hover-bg); }
 .island .capsule-badge.is-clickable:active { transform: scale(0.97); }
 .island .orca-indicator-core { position: relative; display: inline-flex; align-items: center; justify-content: center; }
-.island .orca-indicator-core svg { animation: orca-icon-breathe 2.2s ease-in-out infinite; }
+.island .orca-indicator-core svg { animation: orca-icon-breathe 2.2s ease-in-out 2 forwards; }
 .island .orca-pulse-ring {
   position: absolute; inset: -3px; border-radius: 999px; border: 1.5px solid var(--accent);
-  animation: orca-ring-pulse 1.9s var(--ease-out) infinite; pointer-events: none;
+  opacity: 0; animation: orca-ring-pulse 1.9s var(--ease-out) 3 forwards; pointer-events: none;
 }
 .island .capsule-badge.is-orca-indicator.is-reduced :is(.orca-pulse-ring, .orca-indicator-core svg) { animation: none; }
 .island .pack-bar > i,

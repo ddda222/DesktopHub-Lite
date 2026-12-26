@@ -552,8 +552,29 @@ test('流光内照（Lumina）贴顶刘海同源 SDF、完整闭合顶边光照�
   assert.ok(innerLitSrc.includes('WEBGL_lose_context'), 'IslandInnerLitLayer 卸载必须释放 WebGL 上下文')
   assert.ok(innerLitSrc.includes('uSheetRect') && innerLitSrc.includes('discard;'), 'IslandInnerLitLayer 必须使用单遍 uSheetRect 柔化并 discard 外部透明像素')
   assert.ok(innerLitSrc.includes('effFlow > 0') && innerLitSrc.includes("cur.shape === 'line'"), 'IslandInnerLitLayer 必须在 flow=0 与细线态休眠')
+  assert.ok(innerLitSrc.includes('IDLE_FREEZE_AFTER_MS') && innerLitSrc.includes('idleFrozen'), 'IslandInnerLitLayer 必须在收起态静置满冷却阈值后停帧保持静态画面')
   assert.ok(!innerLitSrc.includes('evalLightLayersWithDepth(cellCenter'), 'IslandInnerLitLayer 禁止在 Bayer 阶段重复求值光场')
   assert.ok(!innerLitSrc.includes('const delayMs = fastMode ? 0'), 'IslandInnerLitLayer 禁止 delayMs=0 跑满 180Hz')
+  assert.ok(!entrySrc.includes('capsule.telemetrySample,'), 'IslandEntry livingState useMemo 禁止直接依赖每秒换新引用的 capsule.telemetrySample 对象')
+
+  const controlsCss = readIsland('styles/island-controls.css')
+  const subcomponentsCss = readIsland('styles/island-subcomponents.css')
+  const motionCss = readIsland('motion/motion.css')
+  for (const [animName, cssText, label] of [
+    ['orca-icon-breathe', controlsCss, 'island-controls.css'],
+    ['orca-ring-pulse', controlsCss, 'island-controls.css'],
+    ['capsule-prompt-breathe', controlsCss, 'island-controls.css'],
+    ['wechat-breathe-ring', subcomponentsCss, 'island-subcomponents.css'],
+    ['morph-ant-sway', subcomponentsCss, 'island-subcomponents.css'],
+    ['morph-eye-blink', subcomponentsCss, 'island-subcomponents.css'],
+    ['liquid-breath-working', motionCss, 'motion.css'],
+    ['liquid-breath-question', motionCss, 'motion.css']
+  ]) {
+    const infiniteRe = new RegExp(`animation:\\s*${animName}[^;]*\\binfinite\\b`)
+    assert.ok(!infiniteRe.test(cssText), `${label} 中 ${animName} 严禁使用常驻 infinite 锁死 180Hz 合成器`)
+  }
+  assert.ok(!subcomponentsCss.includes('periph-charge-glow') && !/filter:\s*brightness\(/.test(subcomponentsCss), '外设充电指示严禁使用 filter: brightness 连续重光栅化动画')
+  assert.ok(!/animation:\s*tel-pulse-breathe[^;]*\binfinite\b/.test(subcomponentsCss), '高负载遥测脉冲柱严禁使用常驻 infinite 动画')
 
   assert.ok(
     /:root\[data-theme='lumina'\]\s+\.island\.shape-floating\.variant-standard\s*\{[^}]*backdrop-filter:\s*none/s.test(luminaCss),

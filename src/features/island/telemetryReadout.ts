@@ -260,6 +260,41 @@ export function buildTelemetryReadout(
   }
 }
 
+/**
+ * 判断相邻两次遥测读数的可见展示文本、整数百分比与分级告警状态是否完全一致：
+ * 用于在非 `wave` 滚动波形样式下保持对象引用稳定，阻断每秒无效重渲染。
+ */
+export function areTelemetryReadoutsVisuallyEqual(
+  a: TelemetryReadout | null,
+  b: TelemetryReadout | null
+): boolean {
+  if (a === b) return true
+  if (!a || !b) return false
+  if (
+    a.metricCount !== b.metricCount ||
+    a.text !== b.text ||
+    a.segments.length !== b.segments.length
+  ) {
+    return false
+  }
+  for (let i = 0; i < a.segments.length; i++) {
+    const sa = a.segments[i]
+    const sb = b.segments[i]
+    if (
+      sa.metric !== sb.metric ||
+      sa.prefix !== sb.prefix ||
+      sa.value !== sb.value ||
+      sa.accent !== sb.accent ||
+      sa.percent !== sb.percent ||
+      sa.alertLevel !== sb.alertLevel ||
+      sa.thermalAlert !== sb.thermalAlert
+    ) {
+      return false
+    }
+  }
+  return true
+}
+
 export type TelemetryShellShape = 'floating' | 'notch'
 export type SiteChipMode = 'full' | 'compact' | 'target-only' | 'hidden'
 

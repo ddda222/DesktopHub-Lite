@@ -1,7 +1,8 @@
-import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { Fragment, memo, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { CSSProperties } from 'react'
 import { gsap } from '@/lib/gsapMotion'
 import {
+  areTelemetryReadoutsVisuallyEqual,
   getTelemetrySegmentSlotWidth,
   type TelemetryReadout,
   type TelemetryStyle
@@ -90,7 +91,7 @@ function pulseTempoClass(percent: number | null | undefined): string {
  * - 彻底移除旧版 DOM 自动裁项逻辑，任何已启用指标（如 RAM）均 100% 展示；
  * - 数值从 5% 跳到 100% 或 2K/s 跳到 145M/s 时，右侧各模块起点坐标 0px 抖动。
  */
-export default function TelemetryCapsuleReadout({
+function TelemetryCapsuleReadoutInner({
   readout,
   styleMode,
   reduced = false
@@ -183,16 +184,11 @@ export default function TelemetryCapsuleReadout({
   )
 
   useEffect(() => {
+    if (styleMode !== 'wave') return
     pushWaveSample('cpu', cpuTarget)
-  }, [cpuTarget, pushWaveSample])
-
-  useEffect(() => {
     pushWaveSample('gpu', gpuTarget)
-  }, [gpuTarget, pushWaveSample])
-
-  useEffect(() => {
     pushWaveSample('memory', memoryTarget)
-  }, [memoryTarget, pushWaveSample])
+  }, [readout, styleMode, cpuTarget, gpuTarget, memoryTarget, pushWaveSample])
 
   useEffect(() => {
     const waveTweens = waveTweensRef.current
@@ -462,3 +458,23 @@ export default function TelemetryCapsuleReadout({
     </span>
   )
 }
+
+function areTelemetryCapsulePropsEqual(
+  prev: TelemetryCapsuleReadoutProps,
+  next: TelemetryCapsuleReadoutProps
+): boolean {
+  if (
+    prev.styleMode !== next.styleMode ||
+    Boolean(prev.reduced) !== Boolean(next.reduced) ||
+    Boolean(prev.compact) !== Boolean(next.compact)
+  ) {
+    return false
+  }
+  if (next.styleMode === 'wave') {
+    return prev.readout === next.readout
+  }
+  return areTelemetryReadoutsVisuallyEqual(prev.readout, next.readout)
+}
+
+const TelemetryCapsuleReadout = memo(TelemetryCapsuleReadoutInner, areTelemetryCapsulePropsEqual)
+export default TelemetryCapsuleReadout

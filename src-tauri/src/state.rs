@@ -218,6 +218,14 @@ impl UiStateHandle {
         self.0.lock().map(|s| s.clone()).unwrap_or_default()
     }
 
+    /// 零克隆只读读取 `UiState` 字段，避免后台轮询线程高频深拷贝整份界面状态。
+    pub fn read<R, F: FnOnce(&UiState) -> R>(&self, f: F) -> R {
+        match self.0.lock() {
+            Ok(guard) => f(&guard),
+            Err(poisoned) => f(&poisoned.into_inner()),
+        }
+    }
+
     /// 修改状态并返回快照。锁中毒时不 panic，返回当前默认值。
     pub fn update<F: FnOnce(&mut UiState)>(&self, f: F) -> UiState {
         match self.0.lock() {
