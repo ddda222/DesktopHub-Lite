@@ -1,14 +1,24 @@
 /**
- * 灵动岛「消费」账单分类与个人记账管家面板：
+ * 灵动岛「消费」账单分类与个人记账管家面板（无框大数字抬头 + 3px 活体预算条 + 发丝线流水 + 防裁切 IslandPopover 分类气泡）：
  * - 秒开读取本地缓存（expenses.json），仅在面板打开且超过 30 分钟未同步时静默拉取 QQ 邮箱招行明细与月结账单；
- * - 固定高度 + 顶部吸顶控制栏（28px 同高）+ 单一滚动区（零双滚动条、零 Toast 遮挡灵动岛）；
- * - 集成 5 大核心能力：周期性隐形订阅识别、月度预算进度条与超支红线、手动快速补记 CRUD、UTF-8 BOM CSV 导出、外币入账人民币校准；
- * - 原生 SVG 双视图交互图表（分类占比环形图 + 消费趋势柱状图），全部金额优先使用校准后实付人民币参与统计。
+ * - 100% 保留：日/周/月/订阅、双图联动筛选（X 轴绝对定位零截断）、招行同步、AI 分类、外币就地校准、手动补记 CRUD、订阅扫/确认/忽略、CSV 导出与月预算。
  */
-import { startTransition, useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react'
+import {
+  startTransition,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type FormEvent
+} from 'react'
 import Icon from '@/components/Icon'
+import {
+  IslandPopover,
+  IslandPopoverItem,
+  IslandPopoverSeparator
+} from '@/components/IslandPopover'
 import { UiButton } from '@/components/UiButton'
-import { GlassLens } from '@/components/liquid-glass'
 import {
   expenseAddManual,
   expenseCalibrateFx,
@@ -25,7 +35,6 @@ import {
   expenseUpdateManual,
   onExpensesChanged
 } from '@/lib/desktop/desktop'
-import { useReducedMotion } from '@/store'
 import ExpenseBudgetBar from './ExpenseBudgetBar'
 import ExpenseManualForm, { type ExpenseManualFormValues } from './ExpenseManualForm'
 import ExpenseSubscriptionsView from './ExpenseSubscriptionsView'
@@ -74,8 +83,8 @@ const VIEW_TABS: ReadonlyArray<readonly [ExpenseViewMode, string]> = [
 ]
 
 const AUTO_SYNC_COOLDOWN_MS = 30 * 60 * 1000
-const INITIAL_EXPENSE_GROUPS = 3
-const EXPENSE_GROUPS_STEP = 4
+const INITIAL_EXPENSE_GROUPS = 4
+const EXPENSE_GROUPS_STEP = 5
 
 const EMPTY_SNAPSHOT: ExpenseSnapshot = {
   records: [],
@@ -107,7 +116,6 @@ function formatCompactDateTag(dateKey: string): string {
 }
 
 export default function ExpensesPanel({ active = true }: ExpensesPanelProps) {
-  const motionReduced = useReducedMotion()
   const initialCachedSnapshot = useRef<ExpenseSnapshot | null | undefined>(undefined)
   if (initialCachedSnapshot.current === undefined) {
     initialCachedSnapshot.current = getCachedExpenseSnapshot()
@@ -134,17 +142,19 @@ export default function ExpensesPanel({ active = true }: ExpensesPanelProps) {
   const [scanningSubs, setScanningSubs] = useState(false)
   const [busySubId, setBusySubId] = useState<string | null>(null)
   const [exporting, setExporting] = useState(false)
-  const [exportMenuOpen, setExportMenuOpen] = useState(false)
+  const [moreMenuOpen, setMoreMenuOpen] = useState(false)
   const [manualFormOpen, setManualFormOpen] = useState(false)
   const [editingManualRecord, setEditingManualRecord] = useState<ExpenseRecord | null>(null)
-  const [editingRowId, setEditingRowId] = useState<string | null>(null)
+  const [editingRowRecord, setEditingRowRecord] = useState<ExpenseRecord | null>(null)
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null)
   const [fxEditingId, setFxEditingId] = useState<string | null>(null)
   const [fxDraft, setFxDraft] = useState('')
   const [fxError, setFxError] = useState<string | null>(null)
   const [savingFx, setSavingFx] = useState(false)
   const [feedback, setFeedback] = useState<{ text: string; tone: 'ok' | 'err' } | null>(null)
-  const modeSegRef = useRef<HTMLDivElement | null>(null)
+
+  const moreBtnRef = useRef<HTMLButtonElement | null>(null)
+  const catAnchorRef = useRef<HTMLButtonElement | null>(null)
   const fxInputRef = useRef<HTMLInputElement | null>(null)
   const feedbackTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
   const autoSyncedRef = useRef(false)
@@ -245,7 +255,6 @@ export default function ExpensesPanel({ active = true }: ExpensesPanelProps) {
     [applySnapshot, showFeedback, syncing]
   )
 
-  // 低功耗按需同步：仅在展开激活且距上次同步超 30 分钟时静默拉取一次，无后台轮询
   useEffect(() => {
     if (!active || !loaded || autoSyncedRef.current || syncing) return
     const lastSync = snapshot.meta.lastSyncMs || 0
@@ -277,7 +286,7 @@ export default function ExpensesPanel({ active = true }: ExpensesPanelProps) {
 
   const handleUpdateCategory = useCallback(
     async (record: ExpenseRecord, nextCategory: string | null) => {
-      setEditingRowId(null)
+      setEditingRowRecord(null)
       try {
         const nextSnap = await expenseUpdateCategory(record.id, nextCategory)
         if (nextSnap) applySnapshot(nextSnap)
@@ -291,7 +300,7 @@ export default function ExpensesPanel({ active = true }: ExpensesPanelProps) {
   const handleDeleteRecord = useCallback(
     async (record: ExpenseRecord) => {
       setConfirmDeleteId(null)
-      setEditingRowId(null)
+      setEditingRowRecord(null)
       try {
         const nextSnap =
           record.source === 'manual'
@@ -395,7 +404,7 @@ export default function ExpensesPanel({ active = true }: ExpensesPanelProps) {
     async (scope: 'range' | 'all', dateFrom?: string, dateTo?: string) => {
       if (exporting) return
       setExporting(true)
-      setExportMenuOpen(false)
+      setMoreMenuOpen(false)
       try {
         const res = await expenseExportCsv({
           scope,
@@ -416,7 +425,7 @@ export default function ExpensesPanel({ active = true }: ExpensesPanelProps) {
   )
 
   const openFxEditor = (record: ExpenseRecord) => {
-    setEditingRowId(null)
+    setEditingRowRecord(null)
     setConfirmDeleteId(null)
     if (fxEditingId === record.id) {
       setFxEditingId(null)
@@ -468,30 +477,6 @@ export default function ExpensesPanel({ active = true }: ExpensesPanelProps) {
       setSavingFx(false)
     }
   }
-
-  // 点击弹层外关闭行内分类菜单
-  useEffect(() => {
-    if (!editingRowId) return
-    const onPointerDown = (e: PointerEvent) => {
-      const target = e.target as HTMLElement | null
-      if (target?.closest('.expenses-cat-popover') || target?.closest('.expenses-cat-trigger')) {
-        return
-      }
-      setEditingRowId(null)
-    }
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        e.stopPropagation()
-        setEditingRowId(null)
-      }
-    }
-    document.addEventListener('pointerdown', onPointerDown, true)
-    document.addEventListener('keydown', onKeyDown, true)
-    return () => {
-      document.removeEventListener('pointerdown', onPointerDown, true)
-      document.removeEventListener('keydown', onKeyDown, true)
-    }
-  }, [editingRowId])
 
   const summary = useMemo(
     () => buildExpenseSummary(snapshot.records, periodMode, anchorDate, todayKey),
@@ -592,10 +577,10 @@ export default function ExpensesPanel({ active = true }: ExpensesPanelProps) {
     setViewMode(nextView)
     setFilterDate(null)
     setHoveredBarDate(null)
-    setEditingRowId(null)
+    setEditingRowRecord(null)
     setConfirmDeleteId(null)
     setFxEditingId(null)
-    setExportMenuOpen(false)
+    setMoreMenuOpen(false)
     setBudgetEditing(false)
   }
 
@@ -606,9 +591,9 @@ export default function ExpensesPanel({ active = true }: ExpensesPanelProps) {
   }
 
   const openAddManual = () => {
-    setEditingRowId(null)
+    setEditingRowRecord(null)
     setFxEditingId(null)
-    setExportMenuOpen(false)
+    setMoreMenuOpen(false)
     if (manualFormOpen && !editingManualRecord) {
       setManualFormOpen(false)
       return
@@ -618,10 +603,10 @@ export default function ExpensesPanel({ active = true }: ExpensesPanelProps) {
   }
 
   const openEditManual = (record: ExpenseRecord) => {
-    setEditingRowId(null)
+    setEditingRowRecord(null)
     setFxEditingId(null)
     setConfirmDeleteId(null)
-    setExportMenuOpen(false)
+    setMoreMenuOpen(false)
     setEditingManualRecord(record)
     setManualFormOpen(true)
   }
@@ -631,22 +616,10 @@ export default function ExpensesPanel({ active = true }: ExpensesPanelProps) {
     snapshot.monthlyBudgetCents !== null && snapshot.monthlyBudgetCents > 0
 
   return (
-    <div className="expenses-panel relative flex flex-1 min-h-0 flex-col gap-2 overflow-hidden text-ink">
-      {/* 1. 顶部控制栏：日/周/月/订阅分段 + 右侧动作按钮（统一 28px 高，周期翻页已下沉至 KPI 卡首行防撞车） */}
+    <div className="expenses-panel relative flex flex-1 min-h-0 flex-col gap-1.5 overflow-hidden text-ink">
+      {/* Row 1：28px 纯字周期页签 + 条件显露静默 AI 分类 + 同步 + 唯一主钮补记 + 更多菜单 */}
       <header className="dhl-page-toolbar justify-between gap-2 min-w-0">
-        <div
-          ref={modeSegRef}
-          className="seg dhl-seg dhl-seg-md has-thumb relative inline-flex flex-none items-center"
-          role="tablist"
-          aria-label="消费视图切换"
-        >
-          <GlassLens
-            containerRef={modeSegRef}
-            activeKey={viewMode}
-            activeSelector=".expenses-mode-btn.is-on"
-            radius="var(--r-inner, 6px)"
-            disabled={motionReduced}
-          />
+        <nav className="dhl-tabs-text" role="tablist" aria-label="消费视图切换">
           {VIEW_TABS.map(([tab, label]) => {
             const selected = viewMode === tab
             return (
@@ -655,28 +628,47 @@ export default function ExpensesPanel({ active = true }: ExpensesPanelProps) {
                 type="button"
                 role="tab"
                 aria-selected={selected}
-                className={`expenses-mode-btn seg-item relative z-[1] gap-1 whitespace-nowrap${
-                  selected ? ' is-on is-active' : ''
-                }`}
+                className={`expenses-mode-btn dhl-tab-text${selected ? ' is-active is-on' : ''}`}
                 onClick={() => onSwitchView(tab)}
               >
                 <span>{label}</span>
                 {tab === 'subscriptions' && subStats.activeCount > 0 && (
-                  <span className="rounded-badge bg-[var(--accent-weak)] px-1 font-mono text-[9px] leading-[13px] text-ink tabular-nums">
-                    {subStats.activeCount}
-                  </span>
+                  <span className="dhl-tab-count">{subStats.activeCount}</span>
                 )}
               </button>
             )
           })}
-        </div>
+        </nav>
 
-        {/* 操作按钮组 */}
         <div className="flex flex-none items-center gap-1">
+          {(uncategorizedCount > 0 || classifying) && (
+            <button
+              type="button"
+              className="dhl-btn-verb dhl-btn-verb-md px-1.5 text-[11.5px]"
+              disabled={classifying}
+              onClick={() => void handleClassify()}
+            >
+              <Icon name="sparkles" size={12} stroke={1.85} />
+              <span>{classifying ? '分类中…' : `AI分类 ${uncategorizedCount}`}</span>
+            </button>
+          )}
+          <button
+            type="button"
+            className="dhl-btn-verb dhl-btn-verb-md px-1.5 text-[11.5px]"
+            disabled={syncing}
+            aria-label={syncing ? '正在同步招行邮件' : '同步招行邮件'}
+            onClick={() => void handleSync(false)}
+          >
+            <span className={syncing ? 'expenses-spin-icon inline-flex' : 'inline-flex'}>
+              <Icon name="refresh" size={12} stroke={1.85} />
+            </span>
+            <span>{syncing ? '同步中…' : '同步'}</span>
+          </button>
           <UiButton
             variant="primary"
             size="md"
-            leadingIcon={<Icon name="plus" size={12} stroke={2.1} />}
+            pill
+            leadingIcon={<Icon name="plus" size={12} stroke={2.2} />}
             active={manualFormOpen && !editingManualRecord}
             aria-label="手动补记一笔"
             onClick={openAddManual}
@@ -684,86 +676,20 @@ export default function ExpensesPanel({ active = true }: ExpensesPanelProps) {
             <span>补记</span>
           </UiButton>
           <UiButton
-            variant="secondary"
-            size="md"
-            disabled={classifying}
-            leadingIcon={<Icon name="sparkles" size={12} stroke={1.85} />}
-            onClick={() => void handleClassify()}
-          >
-            <span>{classifying ? '分类中…' : 'AI分类'}</span>
-            {!classifying && uncategorizedCount > 0 && (
-              <span className="rounded-badge bg-[var(--accent-weak)] px-1 font-mono text-[9.5px] leading-[14px] text-ink tabular-nums">
-                {uncategorizedCount}
-              </span>
-            )}
-          </UiButton>
-          <UiButton
-            variant="secondary"
+            ref={moreBtnRef}
+            variant="ghost"
             size="md"
             iconOnly
-            disabled={syncing}
-            aria-label={syncing ? '正在同步招行邮件' : '同步招行邮件'}
-            title="同步招行邮件"
-            onClick={() => void handleSync(false)}
+            active={moreMenuOpen}
+            aria-label="更多操作"
+            aria-haspopup="menu"
+            aria-expanded={moreMenuOpen}
+            onClick={() => setMoreMenuOpen((prev) => !prev)}
           >
-            <span className={syncing ? 'expenses-spin-icon inline-flex' : 'inline-flex'}>
-              <Icon name="refresh" size={13} stroke={1.85} />
-            </span>
-          </UiButton>
-          <UiButton
-            variant="secondary"
-            size="md"
-            iconOnly
-            active={exportMenuOpen}
-            disabled={exporting}
-            aria-label={exporting ? '正在导出 CSV' : '导出 CSV 账单'}
-            title="导出 CSV"
-            onClick={() => {
-              setManualFormOpen(false)
-              setEditingManualRecord(null)
-              setExportMenuOpen((prev) => !prev)
-            }}
-          >
-            <Icon name="download" size={13} stroke={1.85} />
+            <Icon name="more" size={15} />
           </UiButton>
         </div>
       </header>
-
-      {/* 就地导出范围条（零独立浮窗与 Toast） */}
-      {exportMenuOpen && (
-        <div className="lg-glass-card flex flex-none items-center justify-between gap-2 rounded-card px-3 py-1.5">
-          <div className="flex min-w-0 items-center gap-1.5">
-            <span className="text-[11px] font-medium text-ink whitespace-nowrap">导出 CSV</span>
-            <UiButton
-              variant="secondary"
-              size="sm"
-              disabled={exporting}
-              onClick={() =>
-                void handleExportCsv('range', summary.range.start, summary.range.end)
-              }
-            >
-              当前周期（{summary.txCount} 笔）
-            </UiButton>
-            <UiButton
-              variant="secondary"
-              size="sm"
-              disabled={exporting}
-              onClick={() => void handleExportCsv('all')}
-            >
-              全部账单（{snapshot.records.length} 笔）
-            </UiButton>
-          </div>
-          <UiButton
-            variant="ghost"
-            size="sm"
-            iconOnly
-            aria-label="关闭导出栏"
-            onClick={() => setExportMenuOpen(false)}
-          >
-            <Icon name="close" size={12} stroke={2} />
-          </UiButton>
-        </div>
-      )}
 
       {/* 就地手动补记/编辑内联表单 */}
       {manualFormOpen && (
@@ -779,7 +705,7 @@ export default function ExpensesPanel({ active = true }: ExpensesPanelProps) {
         />
       )}
 
-      {/* 2. KPI 摘要条（日/周/月视图）或订阅视图内嵌反馈 */}
+      {/* Row 2：去外框 KPI 大数字抬头 + 翻月 + 副指标 + 底部 3px 活体可点预算条 */}
       {viewMode === 'subscriptions' ? (
         feedback && (
           <div className="flex flex-none justify-end" aria-live="polite">
@@ -793,10 +719,10 @@ export default function ExpensesPanel({ active = true }: ExpensesPanelProps) {
           </div>
         )
       ) : (
-        <div className="lg-glass-card flex flex-none flex-col gap-1 rounded-card px-3 py-2">
-          {/* 第 1 行：周期翻页 + 筛选胶囊/内联反馈 + 右侧未设态「设月预算」按钮 */}
-          <div className="flex h-[24px] items-center justify-between gap-2 min-w-0">
-            <div className="flex min-w-0 flex-1 items-center gap-1.5">
+        <div className="flex flex-none flex-col gap-1 border-b border-line pb-2">
+          {/* 轻翻月与筛选撤销行 */}
+          <div className="flex h-[22px] items-center justify-between gap-2 min-w-0">
+            <div className="flex min-w-0 flex-1 items-center gap-1">
               <div className="flex flex-none items-center gap-0.5">
                 <UiButton
                   variant="ghost"
@@ -808,16 +734,15 @@ export default function ExpensesPanel({ active = true }: ExpensesPanelProps) {
                     setFilterDate(null)
                   }}
                 >
-                  <Icon name="back" size={13} stroke={1.9} />
+                  <Icon name="back" size={12} stroke={1.9} />
                 </UiButton>
-                <UiButton
-                  variant="ghost"
-                  size="sm"
-                  className="max-w-[116px] px-1.5 font-mono tabular-nums"
+                <button
+                  type="button"
+                  className="dhl-live-trigger h-5 min-h-5 max-w-[120px] px-1 font-mono text-[11.5px] tabular-nums"
                   onClick={onJumpLatest}
                 >
                   <span className="truncate">{summary.periodLabel}</span>
-                </UiButton>
+                </button>
                 <UiButton
                   variant="ghost"
                   size="sm"
@@ -828,7 +753,7 @@ export default function ExpensesPanel({ active = true }: ExpensesPanelProps) {
                     setFilterDate(null)
                   }}
                 >
-                  <Icon name="chevron-right" size={13} stroke={1.9} />
+                  <Icon name="chevron-right" size={12} stroke={1.9} />
                 </UiButton>
               </div>
 
@@ -871,43 +796,43 @@ export default function ExpensesPanel({ active = true }: ExpensesPanelProps) {
             </div>
 
             {periodMode === 'month' && !hasMonthlyBudget && !budgetEditing && (
-              <UiButton
-                variant="ghost"
-                size="sm"
-                className="flex-none"
+              <button
+                type="button"
+                className="dhl-btn-verb flex-none px-1.5 text-[11px]"
                 onClick={() => setBudgetEditing(true)}
               >
                 设月预算
-              </UiButton>
+              </button>
             )}
           </div>
 
-          {/* 第 2 行：主金额 + 环比 + 笔数 + 日均 */}
-          <div className="flex h-[20px] items-baseline gap-2 min-w-0 whitespace-nowrap">
-            <span className="font-mono text-[15px] font-semibold leading-none tracking-tight text-ink tabular-nums">
-              {loaded ? formatCny(summary.netTotalCents) : '—'}
-            </span>
-            {loaded && deltaLabel && (
-              <span
-                className={`rounded-badge px-1.5 py-0.5 font-mono text-[9.5px] font-medium leading-none tabular-nums ${
-                  summary.deltaPercent !== null && summary.deltaPercent > 0
-                    ? 'bg-danger-weak text-[var(--danger-text,var(--danger))]'
-                    : summary.deltaPercent !== null && summary.deltaPercent < 0
-                      ? 'bg-success-weak text-success'
-                      : 'bg-[var(--glass-chip-bg)] text-ink-2'
-                }`}
-              >
-                {deltaLabel}
+          {/* 26–28px 大数字抬头与副指标 */}
+          <div className="dhl-hero-head">
+            <div className="flex min-w-0 items-baseline gap-2 whitespace-nowrap">
+              <span className="dhl-hero-num dhl-hero-num-lg">
+                {loaded ? formatCny(summary.netTotalCents) : '—'}
               </span>
-            )}
-            <span className="text-[10.5px] text-ink-2 tabular-nums">
-              {loaded ? `${summary.txCount} 笔` : '加载中…'}
+              {loaded && deltaLabel && (
+                <span
+                  className={`font-mono text-[10.5px] font-medium leading-none tabular-nums ${
+                    summary.deltaPercent !== null && summary.deltaPercent > 0
+                      ? 'text-[var(--danger-text,var(--danger))]'
+                      : summary.deltaPercent !== null && summary.deltaPercent < 0
+                        ? 'text-success'
+                        : 'text-ink-3'
+                  }`}
+                >
+                  {deltaLabel}
+                </span>
+              )}
+            </div>
+            <span className="dhl-hero-sub font-mono">
+              {loaded
+                ? periodMode !== 'day'
+                  ? `${summary.txCount} 笔 · 日均 ${formatCnyCompact(summary.dailyAvgCents)}`
+                  : `${summary.txCount} 笔`
+                : '加载中…'}
             </span>
-            {loaded && periodMode !== 'day' && (
-              <span className="font-mono text-[10px] text-ink-3 tabular-nums">
-                日均 {formatCnyCompact(summary.dailyAvgCents)}
-              </span>
-            )}
           </div>
 
           {periodMode === 'month' && (
@@ -926,7 +851,7 @@ export default function ExpensesPanel({ active = true }: ExpensesPanelProps) {
 
       {/* 3. 单滚动内容区 */}
       <div
-        className="expenses-scroll-area flex flex-1 min-h-0 flex-col gap-1.5 overflow-y-auto scroll-y pr-0.5 pb-1"
+        className="expenses-scroll-area flex flex-1 min-h-0 flex-col gap-2 overflow-y-auto scroll-y pr-0.5 pb-1"
         onScroll={handleScrollExpandGroups}
       >
         {viewMode === 'subscriptions' ? (
@@ -939,8 +864,8 @@ export default function ExpensesPanel({ active = true }: ExpensesPanelProps) {
           />
         ) : (
           <>
-            {/* 双视图原生 SVG 统计图表卡片 */}
-            <div className="lg-glass-card flex h-[136px] flex-none items-stretch gap-2.5 rounded-card p-3">
+            {/* 双图联动筛选区（无外框，底部发丝线分隔，保留绝对定位不截断 X 轴刻度层） */}
+            <div className="flex h-[120px] flex-none items-stretch gap-2.5 border-b border-line pb-2 pt-0.5">
               {/* 左栏：分类占比环形图 + 紧凑联动图例 */}
               <div
                 className="flex w-[224px] flex-none items-center gap-2 border-r border-line pr-2"
@@ -1027,7 +952,7 @@ export default function ExpensesPanel({ active = true }: ExpensesPanelProps) {
                         <button
                           key={slice.category}
                           type="button"
-                          className={`flex h-[20px] w-full items-center justify-between gap-1 rounded-inner px-1 text-left transition-colors ${
+                          className={`flex h-[19px] w-full items-center justify-between gap-1 rounded-inner px-1 text-left transition-colors ${
                             selected
                               ? 'bg-[var(--glass-selected-bg)] text-ink'
                               : 'text-ink-2 hover:bg-[var(--hover)] hover:text-ink'
@@ -1127,10 +1052,10 @@ export default function ExpensesPanel({ active = true }: ExpensesPanelProps) {
                   })}
                 </div>
 
+                {/* 独立绝对定位 X 轴刻度层：绝不截断多位数日期 */}
                 <div className="relative h-[14px] flex-none select-none">
                   {summary.bars.map((bar, idx) => {
                     if (!bar.tickLabel) return null
-                    // 仅在密集刻度（如月视图 31 天）对首末刻度贴边防裁；日/周视图全部严格居中对齐柱体正下方
                     const denseTicks = summary.bars.length > 14
                     const isEdgeStart = denseTicks && idx === 0
                     const isEdgeEnd = denseTicks && idx === summary.bars.length - 1
@@ -1155,9 +1080,9 @@ export default function ExpensesPanel({ active = true }: ExpensesPanelProps) {
               </div>
             </div>
 
-            {/* 每日消费明细分组列表 */}
+            {/* 每日无框消费流水（日抬头细线 + 无框发丝线行） */}
             {dayGroups.length === 0 ? (
-              <div className="lg-glass-card flex flex-1 min-h-[116px] flex-col items-center justify-center gap-2 rounded-card px-3 py-4">
+              <div className="flex flex-1 min-h-[116px] flex-col items-center justify-center gap-2 py-6">
                 <span className="text-xs text-ink-2">
                   {!loaded
                     ? '加载账单中…'
@@ -1179,29 +1104,29 @@ export default function ExpensesPanel({ active = true }: ExpensesPanelProps) {
                 ) : null}
               </div>
             ) : (
-              <div className="flex flex-col gap-1.5">
+              <div className="flex flex-col gap-2">
                 {visibleDayGroups.map((group) => (
-                  <div key={group.date} className="expenses-day-card lg-glass-card rounded-card px-3 py-1.5">
-                    <div className="flex h-[22px] items-center justify-between gap-2 border-b border-line text-[10.5px]">
+                  <div key={group.date} className="expenses-day-group flex flex-col">
+                    <div className="flex h-[22px] items-center justify-between gap-2 border-b border-line px-1 text-[10.5px]">
                       <div className="flex items-center gap-1.5">
-                        <span className="font-medium text-ink">{group.dateLabel}</span>
+                        <span className="font-semibold text-ink-2">{group.dateLabel}</span>
                         <span className="text-[9.5px] text-ink-3 tabular-nums">{group.count}笔</span>
                       </div>
                       <span
                         className={`font-mono text-[10.5px] font-semibold tabular-nums ${
-                          group.netCents < 0 ? 'text-success' : 'text-ink'
+                          group.netCents < 0 ? 'text-success' : 'text-ink-2'
                         }`}
                       >
                         {formatCny(group.netCents)}
                       </span>
                     </div>
 
-                    <div className="flex flex-col divide-y divide-[var(--line)]">
+                    <div className="flex flex-col">
                       {group.items.map((item) => {
                         const catName = resolveCategoryName(item)
                         const isUncat = catName === UNCATEGORIZED_LABEL
                         const catColor = resolveCategoryColor(catName)
-                        const isEditingCat = editingRowId === item.id
+                        const isEditingCat = editingRowRecord?.id === item.id
                         const isManual = item.source === 'manual'
                         const isFx = item.currency.toUpperCase() !== 'CNY'
                         const cnyDisplay = formatEffectiveCnyDisplay(item)
@@ -1209,10 +1134,10 @@ export default function ExpensesPanel({ active = true }: ExpensesPanelProps) {
                         const isEditingFx = fxEditingId === item.id
 
                         return (
-                          <div key={item.id} className="group relative flex flex-col">
-                            <div className="flex min-h-[30px] items-center justify-between gap-2 py-1 text-[11px]">
+                          <div key={item.id} className="dhl-row-flat flex flex-col">
+                            <div className="flex min-h-[34px] items-center justify-between gap-2 px-1 py-1 text-[11.5px]">
                               <div className="flex min-w-0 flex-1 items-center gap-1.5">
-                                <span className="w-[34px] flex-none font-mono text-[9.5px] text-ink-3 tabular-nums">
+                                <span className="w-[34px] flex-none font-mono text-[10px] text-ink-3 tabular-nums">
                                   {item.time.slice(0, 5)}
                                 </span>
                                 <div className="flex min-w-0 flex-1 flex-col">
@@ -1221,33 +1146,33 @@ export default function ExpensesPanel({ active = true }: ExpensesPanelProps) {
                                       {item.merchant}
                                     </span>
                                     {isManual && (
-                                      <span className="flex-none rounded-badge bg-[var(--accent-weak)] px-1 text-[9px] leading-[14px] text-ink-2">
+                                      <span className="flex-none text-[9.5px] text-ink-3">
                                         {item.channel || '手动'}
                                       </span>
                                     )}
                                     {item.isRefund && (
-                                      <span className="flex-none rounded-badge bg-success-weak px-1 text-[9px] font-medium leading-[14px] text-success">
+                                      <span className="flex-none text-[9.5px] font-medium text-success">
                                         退
                                       </span>
                                     )}
                                   </div>
                                   {item.note && (
-                                    <span className="min-w-0 truncate text-[9.5px] leading-tight text-ink-3">
+                                    <span className="min-w-0 truncate text-[10px] leading-tight text-ink-3">
                                       {item.note}
                                     </span>
                                   )}
                                 </div>
                                 <button
                                   type="button"
-                                  className={`expenses-cat-trigger inline-flex h-5 flex-none items-center gap-1 rounded-pill border px-1.5 text-[9.5px] transition-colors ${
-                                    isUncat
-                                      ? 'border-transparent bg-[var(--glass-chip-bg)] text-ink-3 hover:text-ink'
-                                      : 'border-[var(--glass-chip-border)] bg-[var(--glass-chip-bg)] text-ink-2 hover:text-ink'
+                                  className={`expenses-cat-trigger inline-flex h-5 flex-none items-center gap-1 rounded-full border-0 bg-transparent px-1.5 text-[10px] transition-colors hover:bg-[var(--hover)] cursor-pointer ${
+                                    isUncat ? 'text-warning font-medium' : 'text-ink-2 hover:text-ink'
                                   }`}
-                                  onClick={() => {
+                                  aria-expanded={isEditingCat}
+                                  onClick={(e) => {
                                     setConfirmDeleteId(null)
                                     setFxEditingId(null)
-                                    setEditingRowId(isEditingCat ? null : item.id)
+                                    catAnchorRef.current = e.currentTarget
+                                    setEditingRowRecord(isEditingCat ? null : item)
                                   }}
                                 >
                                   <span
@@ -1261,14 +1186,14 @@ export default function ExpensesPanel({ active = true }: ExpensesPanelProps) {
 
                               <div className="flex flex-none items-center gap-1 whitespace-nowrap">
                                 {isFx && (
-                                  <span className="rounded-badge bg-[var(--glass-chip-bg)] px-1 font-mono text-[9px] leading-[14px] text-ink-3 tabular-nums">
+                                  <span className="font-mono text-[9.5px] text-ink-3 tabular-nums">
                                     {formatOriginalCurrency(item.amountCents, item.currency)}
                                   </span>
                                 )}
                                 {isFx ? (
                                   <button
                                     type="button"
-                                    className={`expenses-fx-trigger min-w-[60px] text-right font-mono text-[11px] font-semibold tabular-nums ${
+                                    className={`expenses-fx-trigger min-w-[60px] text-right font-mono text-[11.5px] font-semibold tabular-nums ${
                                       cnyDisplay.cents < 0 ? 'text-success' : 'text-ink'
                                     }`}
                                     aria-label={
@@ -1287,7 +1212,7 @@ export default function ExpensesPanel({ active = true }: ExpensesPanelProps) {
                                   </button>
                                 ) : (
                                   <span
-                                    className={`min-w-[60px] text-right font-mono text-[11px] font-semibold tabular-nums ${
+                                    className={`min-w-[60px] text-right font-mono text-[11.5px] font-semibold tabular-nums ${
                                       cnyDisplay.cents < 0 ? 'text-success' : 'text-ink'
                                     }`}
                                   >
@@ -1315,14 +1240,13 @@ export default function ExpensesPanel({ active = true }: ExpensesPanelProps) {
                                     </UiButton>
                                   </div>
                                 ) : (
-                                  <div className="flex items-center gap-0.5">
+                                  <span className="dhl-row-hover-actions">
                                     {isManual && (
                                       <UiButton
                                         variant="ghost"
                                         size="sm"
                                         iconOnly
                                         aria-label="编辑此条补记"
-                                        className="opacity-0 group-hover:opacity-100 focus-visible:opacity-100"
                                         onClick={() => openEditManual(item)}
                                       >
                                         <Icon name="edit" size={11} stroke={1.85} />
@@ -1333,16 +1257,16 @@ export default function ExpensesPanel({ active = true }: ExpensesPanelProps) {
                                       size="sm"
                                       iconOnly
                                       aria-label={isManual ? '删除此条补记' : '删除此条记录'}
-                                      className="opacity-0 group-hover:opacity-100 focus-visible:opacity-100 hover:!bg-danger-weak hover:!text-danger"
+                                      className="hover:!bg-danger-weak hover:!text-danger"
                                       onClick={() => {
-                                        setEditingRowId(null)
+                                        setEditingRowRecord(null)
                                         setFxEditingId(null)
                                         setConfirmDeleteId(item.id)
                                       }}
                                     >
                                       <Icon name="trash" size={11} stroke={1.85} />
                                     </UiButton>
-                                  </div>
+                                  </span>
                                 )}
                               </div>
                             </div>
@@ -1350,7 +1274,7 @@ export default function ExpensesPanel({ active = true }: ExpensesPanelProps) {
                             {/* 外币实际入账人民币就地校准条 */}
                             {isEditingFx && (
                               <form
-                                className="expenses-inline-drawer mb-1 flex flex-wrap items-center gap-1.5 px-2 py-1"
+                                className="expenses-inline-drawer mx-1 mb-1.5 flex flex-wrap items-center gap-1.5 px-2 py-1"
                                 onSubmit={(e) => void handleSubmitFx(e, item)}
                               >
                                 <label
@@ -1422,34 +1346,6 @@ export default function ExpensesPanel({ active = true }: ExpensesPanelProps) {
                                 )}
                               </form>
                             )}
-
-                            {/* 就地紧凑分类选择气泡 */}
-                            {isEditingCat && (
-                              <div className="expenses-cat-popover absolute right-6 top-[calc(100%-2px)] z-[40] grid w-[228px] grid-cols-3 gap-1 rounded-menu p-1.5">
-                                {categories.map((cat) => {
-                                  const activeCat = item.category === cat
-                                  return (
-                                    <button
-                                      key={cat}
-                                      type="button"
-                                      className={`flex h-6 items-center justify-center gap-1 rounded-inner px-1 text-[10px] transition-colors ${
-                                        activeCat
-                                          ? 'bg-[var(--glass-selected-bg)] font-semibold text-ink'
-                                          : 'bg-[var(--glass-chip-bg)] text-ink-2 hover:bg-[var(--glass-chip-hover-bg)] hover:text-ink'
-                                      }`}
-                                      onClick={() => void handleUpdateCategory(item, cat)}
-                                    >
-                                      <span
-                                        className="h-1.5 w-1.5 flex-none rounded-full"
-                                        style={{ background: resolveCategoryColor(cat) }}
-                                        aria-hidden="true"
-                                      />
-                                      <span className="truncate">{cat}</span>
-                                    </button>
-                                  )
-                                })}
-                              </div>
-                            )}
                           </div>
                         )
                       })}
@@ -1461,6 +1357,102 @@ export default function ExpensesPanel({ active = true }: ExpensesPanelProps) {
           </>
         )}
       </div>
+
+      {/* 共享防裁切「更多」菜单（CSV 导出 / 预算 / AI 分类） */}
+      <IslandPopover
+        open={moreMenuOpen}
+        onClose={() => setMoreMenuOpen(false)}
+        anchorRef={moreBtnRef}
+        align="end"
+        minWidth={172}
+        maxWidth={220}
+        ariaLabel="消费更多操作"
+      >
+        <IslandPopoverItem
+          icon="sparkles"
+          hint={uncategorizedCount > 0 ? `${uncategorizedCount} 笔` : undefined}
+          disabled={classifying}
+          onClick={() => {
+            setMoreMenuOpen(false)
+            void handleClassify()
+          }}
+        >
+          AI 智能分类
+        </IslandPopoverItem>
+        <IslandPopoverItem
+          icon="sliders"
+          hint={hasMonthlyBudget ? formatCnyCompact(snapshot.monthlyBudgetCents!) : undefined}
+          onClick={() => {
+            setMoreMenuOpen(false)
+            if (viewMode === 'subscriptions') setViewMode('month')
+            setBudgetEditing(true)
+          }}
+        >
+          {hasMonthlyBudget ? '修改月度预算' : '设置月度预算'}
+        </IslandPopoverItem>
+        <IslandPopoverSeparator />
+        <IslandPopoverItem
+          icon="download"
+          hint={`${summary.txCount} 笔`}
+          disabled={exporting}
+          onClick={() =>
+            void handleExportCsv('range', summary.range.start, summary.range.end)
+          }
+        >
+          导出当前周期 CSV
+        </IslandPopoverItem>
+        <IslandPopoverItem
+          icon="download"
+          hint={`${snapshot.records.length} 笔`}
+          disabled={exporting}
+          onClick={() => void handleExportCsv('all')}
+        >
+          导出全部账单 CSV
+        </IslandPopoverItem>
+      </IslandPopover>
+
+      {/* 防裁切分类选择气泡（Portal 至 body，底行自动向上翻转） */}
+      <IslandPopover
+        open={Boolean(editingRowRecord)}
+        onClose={() => setEditingRowRecord(null)}
+        anchorRef={catAnchorRef}
+        align="end"
+        minWidth={228}
+        maxWidth={240}
+        maxHeight={220}
+        role="menu"
+        ariaLabel="选择消费分类"
+        className="expenses-cat-popover"
+      >
+        {editingRowRecord && (
+          <div className="grid grid-cols-3 gap-1 p-0.5">
+            {categories.map((cat) => {
+              const activeCat = editingRowRecord.category === cat
+              return (
+                <button
+                  key={cat}
+                  type="button"
+                  role="menuitemradio"
+                  aria-checked={activeCat}
+                  className={`flex h-6 items-center justify-center gap-1 rounded-inner border-0 px-1 text-[10.5px] transition-colors cursor-pointer ${
+                    activeCat
+                      ? 'bg-[var(--glass-selected-bg)] font-semibold text-ink'
+                      : 'bg-transparent text-ink-2 hover:bg-[var(--hover)] hover:text-ink'
+                  }`}
+                  onClick={() => void handleUpdateCategory(editingRowRecord, cat)}
+                >
+                  <span
+                    className="h-1.5 w-1.5 flex-none rounded-full"
+                    style={{ background: resolveCategoryColor(cat) }}
+                    aria-hidden="true"
+                  />
+                  <span className="truncate">{cat}</span>
+                </button>
+              )
+            })}
+          </div>
+        )}
+      </IslandPopover>
     </div>
   )
 }

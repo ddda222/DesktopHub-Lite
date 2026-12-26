@@ -218,34 +218,33 @@
   mask-image: linear-gradient(to right, transparent 0, #000 20px, #000 calc(100% - 22px), transparent 100%);
 }
 .island .categories button {
-  display: inline-flex; align-items: center; flex: none; height: 24px; padding: 0 8px;
-  border-radius: 999px; border: 1px solid var(--glass-chip-border);
-  background: var(--glass-chip-bg);
-  color: var(--text-2); font-size: 11px; cursor: pointer; white-space: nowrap;
-  transition: background-color 90ms ease-out, color 90ms ease-out, border-color 90ms ease-out, box-shadow 90ms ease-out, transform 120ms var(--ease-out);
+  display: inline-flex; align-items: center; flex: none; height: 24px; padding: 0 7px;
+  border-radius: var(--r-inner, 6px); border: 0;
+  background: transparent; box-shadow: none;
+  color: var(--text-3); font-size: var(--fs-xs, 11px); font-weight: 500; cursor: pointer; white-space: nowrap;
+  transition: background-color 90ms ease-out, color 90ms ease-out, transform 120ms var(--ease-out);
 }
-.island .categories button:hover { background: var(--glass-chip-hover-bg); box-shadow: var(--glass-chip-hover-shadow); color: var(--text); }
+.island .categories button:hover { background: var(--hover); box-shadow: none; color: var(--text); }
 .island .categories button:active:not(:disabled) { transform: scale(0.97); }
 .island .categories button.selected {
-  background: var(--accent); border-color: transparent;
-  box-shadow: none; color: var(--accent-text); font-weight: 600;
+  background: var(--accent-weak); border: 0;
+  box-shadow: none; color: var(--seg-thumb-fg, var(--text)); font-weight: 600;
 }
 .island .categories button.selected:hover {
-  background: var(--accent-hover); box-shadow: none; color: var(--accent-text);
+  background: var(--accent-weak); box-shadow: none; color: var(--seg-thumb-fg, var(--text));
 }
 .island .categories.overflow-chip-bar .overflow-chip-spring-pill {
-  background: var(--accent);
+  background: var(--accent-weak);
+  border: 0;
+  border-radius: var(--r-inner, 6px);
   box-shadow: none;
 }
 .island .categories.overflow-chip-bar button.selected,
 .island .categories.overflow-chip-bar button.selected:hover {
   background: transparent;
-  border-color: transparent;
+  border: 0;
   box-shadow: none;
-  color: var(--accent-text);
-}
-.island .categories button.selected .category-match-dot {
-  background: var(--accent-text);
+  color: var(--seg-thumb-fg, var(--text));
 }
 .island .app-grid { grid-template-columns: repeat(7, minmax(0, 1fr)); max-height: none; }
 .island-hit-area.narrow .island .app-grid { grid-template-columns: repeat(6, minmax(0, 1fr)); }

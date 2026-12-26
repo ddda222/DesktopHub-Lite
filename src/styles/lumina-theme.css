@@ -114,12 +114,12 @@
   --tile-rest-bg: rgba(20, 20, 40, 0.032);
   --tile-surface: rgba(255, 255, 255, 0.82);
 
-  --text: #141422;
-  --text-2: rgba(20, 20, 40, 0.64);
-  --text-3: rgba(20, 20, 40, 0.44);
+  --text: #11111d;
+  --text-2: rgba(18, 18, 34, 0.78);
+  --text-3: rgba(18, 18, 34, 0.62);
 
-  --line: rgba(20, 20, 40, 0.07);
-  --line-strong: rgba(20, 20, 40, 0.14);
+  --line: rgba(18, 18, 34, 0.1);
+  --line-strong: rgba(18, 18, 34, 0.18);
 
   --hover: rgba(20, 20, 40, 0.055);
   --active: rgba(20, 20, 40, 0.1);
@@ -433,11 +433,18 @@
 }
 
 /* 未选中筛选胶囊与光学磨砂次按钮 */
-:root[data-theme='lumina'] .island .lg-glass-chip,
-:root[data-theme='lumina'] .island .categories button:not(.selected) {
+:root[data-theme='lumina'] .island .lg-glass-chip {
   background: var(--lumina-btn-glass-bg);
   border: 1px solid var(--lumina-btn-glass-border);
   box-shadow: var(--lumina-btn-glass-shadow);
+}
+
+/* 无框文字筛选条：仅以轻量底色区隔当前选中态 */
+:root[data-theme='lumina'] .island .categories button:not(.selected) {
+  background: transparent;
+  border: 0;
+  box-shadow: none;
+  color: var(--text-3);
 }
 
 :root[data-theme='lumina'] .island .clipboard-pop .lg-glass-chip,
@@ -446,18 +453,22 @@
 }
 
 @media (hover: hover) and (pointer: fine) {
-  :root[data-theme='lumina'] .island button.lg-glass-chip:not(.lg-glass-selected):not(:disabled):hover,
-  :root[data-theme='lumina'] .island .categories button:not(.selected):hover {
+  :root[data-theme='lumina'] .island button.lg-glass-chip:not(.lg-glass-selected):not(:disabled):hover {
     color: var(--text);
     background: var(--lumina-btn-glass-hover);
     border-color: var(--lumina-btn-glass-top-rim);
     box-shadow: var(--lumina-btn-glass-shadow);
   }
+  :root[data-theme='lumina'] .island .categories button:not(.selected):hover {
+    color: var(--text);
+    background: var(--hover);
+    border-color: transparent;
+    box-shadow: none;
+  }
 }
 
-/* 中性陶瓷白/墨黑主按钮与选中筛选胶囊 */
+/* 中性陶瓷白/墨黑主按钮与无框文字筛选条选中态 */
 :root[data-theme='lumina'] .lg-chip-active,
-:root[data-theme='lumina'] .island .categories button.selected,
 :root[data-theme='lumina'] .island .empty-guide-cta,
 :root[data-theme='lumina'] .island button.bg-accent {
   background: var(--accent);
@@ -466,36 +477,47 @@
   box-shadow: var(--lumina-btn-primary-shadow);
 }
 
+:root[data-theme='lumina'] .island .categories button.selected {
+  background: var(--lumina-btn-glass-hover);
+  border: 0;
+  color: var(--text);
+  box-shadow: none;
+}
+
 :root[data-theme='lumina'] button.lg-chip-active:not(:disabled):hover,
-:root[data-theme='lumina'] .island .categories button.selected:hover,
 :root[data-theme='lumina'] .island .empty-guide-cta:hover,
 :root[data-theme='lumina'] .island button.bg-accent:hover {
   background: var(--accent-hover);
   color: var(--accent-text);
 }
 
+:root[data-theme='lumina'] .island .categories button.selected:hover {
+  background: var(--lumina-btn-glass-hover);
+  color: var(--text);
+}
+
 :root[data-theme='lumina'] .island .categories.overflow-chip-bar .overflow-chip-spring-pill {
-  background: var(--accent);
-  border: 1px solid transparent;
-  box-shadow: var(--lumina-btn-primary-shadow);
+  background: var(--lumina-btn-glass-hover);
+  border: 0;
+  box-shadow: none;
 }
 
 :root[data-theme='lumina'] .island .categories.overflow-chip-bar button.selected,
 :root[data-theme='lumina'] .island .categories.overflow-chip-bar button.selected:hover {
   background: transparent;
-  border-color: transparent;
+  border: 0;
   box-shadow: none;
-  color: var(--accent-text);
+  color: var(--text);
 }
 
-/* 轻透蚀刻列表行与指针跟随镜面微光 */
+/* 轻透蚀刻列表行与指针跟随镜面微光（严格排除 .dhl-row-flat 无框发丝线行） */
 :root[data-theme='lumina'] .island .lg-glass-card {
   background: var(--lumina-row-bg);
   border: 1px solid var(--lumina-row-border);
   box-shadow: none;
 }
 
-:root[data-theme='lumina'] .island :is(.clip-list > .row, .notif-card, .shelf-row, .app-tile, .sound-channel) {
+:root[data-theme='lumina'] .island :is(.clip-list > .row:not(.dhl-row-flat), .notif-card:not(.dhl-row-flat), .shelf-row:not(.dhl-row-flat), .app-tile, .sound-channel:not(.dhl-row-flat)) {
   position: relative;
   overflow: hidden;
   border-radius: var(--r-card);
@@ -508,12 +530,12 @@
     transform 140ms var(--ease-out);
 }
 
-:root[data-theme='lumina'] .island :is(.clip-list > .row, .notif-card, .shelf-row, .app-tile, .sound-channel) > * {
+:root[data-theme='lumina'] .island :is(.clip-list > .row:not(.dhl-row-flat), .notif-card:not(.dhl-row-flat), .shelf-row:not(.dhl-row-flat), .app-tile, .sound-channel:not(.dhl-row-flat)) > * {
   position: relative;
   z-index: 1;
 }
 
-:root[data-theme='lumina'] .island :is(.clip-list > .row, .notif-card, .shelf-row, .app-tile, .sound-channel)::before {
+:root[data-theme='lumina'] .island :is(.clip-list > .row:not(.dhl-row-flat), .notif-card:not(.dhl-row-flat), .shelf-row:not(.dhl-row-flat), .app-tile, .sound-channel:not(.dhl-row-flat))::before {
   content: '';
   position: absolute;
   inset: 0;
@@ -528,30 +550,30 @@
   transition: opacity 180ms var(--ease-out);
 }
 
-:root[data-theme='lumina'] .island .clip-list > .row.is-active:not(:hover) {
+:root[data-theme='lumina'] .island .clip-list > .row.is-active:not(.dhl-row-flat):not(:hover) {
   background: rgba(255, 255, 255, 0.055);
   border-color: rgba(255, 255, 255, 0.08);
   box-shadow: none;
 }
 
-:root[data-theme='lumina'][data-lumina-tone='light'] .island .clip-list > .row.is-active:not(:hover) {
+:root[data-theme='lumina'][data-lumina-tone='light'] .island .clip-list > .row.is-active:not(.dhl-row-flat):not(:hover) {
   background: rgba(20, 20, 40, 0.055);
   border-color: rgba(20, 20, 40, 0.08);
 }
 
 @media (hover: hover) and (pointer: fine) {
-  :root[data-theme='lumina'] .island :is(.clip-list > .row, .notif-card, .shelf-row, .app-tile, .sound-channel):hover {
+  :root[data-theme='lumina'] .island :is(.clip-list > .row:not(.dhl-row-flat), .notif-card:not(.dhl-row-flat), .shelf-row:not(.dhl-row-flat), .app-tile, .sound-channel:not(.dhl-row-flat)):hover {
     background: var(--lumina-btn-glass-hover);
     border-color: var(--lumina-btn-glass-border);
     box-shadow: var(--lumina-btn-glass-shadow);
   }
 
-  :root[data-theme='lumina'] .island :is(.clip-list > .row, .notif-card, .shelf-row, .app-tile, .sound-channel):hover::before {
+  :root[data-theme='lumina'] .island :is(.clip-list > .row:not(.dhl-row-flat), .notif-card:not(.dhl-row-flat), .shelf-row:not(.dhl-row-flat), .app-tile, .sound-channel:not(.dhl-row-flat)):hover::before {
     opacity: 0.75;
   }
 }
 
-/* 剪贴板类型徽标与右侧操作组渐显 */
+/* 剪贴板类型徽标与右侧操作组渐显（不干扰 .dhl-row-hover-actions 悬停显露规则） */
 :root[data-theme='lumina'] .island .clipboard-pop .clip-badge {
   background: var(--well-bg) !important;
   border-color: var(--lumina-btn-glass-border) !important;
@@ -561,13 +583,13 @@
   letter-spacing: 0.04em;
 }
 
-:root[data-theme='lumina'] .island .clipboard-pop .clip-row-actions {
+:root[data-theme='lumina'] .island .clipboard-pop .clip-row-actions:not(.dhl-row-hover-actions) {
   opacity: 0.65;
   transition: opacity 160ms var(--ease-out);
 }
 
-:root[data-theme='lumina'] .island .clipboard-pop .row:hover .clip-row-actions,
-:root[data-theme='lumina'] .island .clipboard-pop .row:focus-within .clip-row-actions {
+:root[data-theme='lumina'] .island .clipboard-pop .row:hover .clip-row-actions:not(.dhl-row-hover-actions),
+:root[data-theme='lumina'] .island .clipboard-pop .row:focus-within .clip-row-actions:not(.dhl-row-hover-actions) {
   opacity: 1;
 }
 
@@ -588,6 +610,25 @@
 }
 
 /* 其他独立窗口与弹出层统一承载克制整窗氛围，内部卡片保持高可读 */
+/* 无框发丝线列表行：免除流光硬边框与卡片阴影压制 */
+:root[data-theme='lumina'] .island .dhl-row-flat {
+  background: transparent;
+  border-width: 0 0 1px 0;
+  border-style: solid;
+  border-color: var(--line);
+  box-shadow: none;
+}
+
+:root[data-theme='lumina'] .island .dhl-row-flat:hover,
+:root[data-theme='lumina'] .island .dhl-row-flat:focus-within,
+:root[data-theme='lumina'] .island .dhl-row-flat.is-active,
+:root[data-theme='lumina'] .island .dhl-row-flat.is-menu-open {
+  background: var(--hover);
+  border-color: var(--line);
+  box-shadow: none;
+}
+
+:root[data-theme='lumina'] .dhl-island-popover,
 :root[data-theme='lumina'] .pop-shell > .liquid-surface[data-surface-variant='shell']:not(.pop-shell-empty),
 :root[data-theme='lumina'] .translation-window > .liquid-surface[data-surface-variant='shell'],
 :root[data-theme='lumina'] .sticky-win-root > .liquid-surface[data-surface-variant='shell'],

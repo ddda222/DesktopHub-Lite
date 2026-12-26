@@ -9,16 +9,14 @@ import {
 } from 'react'
 import type { KeyboardEvent as ReactKeyboardEvent } from 'react'
 import Icon from '@/components/Icon'
-import { PagedStrip, usePagedItems } from '@/components/PagedStrip'
+import { PagedStrip, useContainerPageSize, usePagedItems } from '@/components/PagedStrip'
 import UiButton from '@/components/UiButton'
-import { GlassLens, GlassSearch, LiquidSurface } from '@/components/liquid-glass'
+import { LiquidSurface } from '@/components/liquid-glass'
 import type { IconName } from '@/components/icon-data'
 import { detectPreviewCategory, formatFileSize } from '@/features/files/filePreviewFormat'
 import { openDesktopQuickLook } from '@/features/files/shelf'
 import {
-  DESKTOP_FILES_VIEW_STORAGE_KEY,
   isHtmlDesktopFile,
-  normalizeDesktopFilesViewMode,
   type DesktopFilesViewMode
 } from '@/features/island/desktopFileUtils'
 import { invokeHost } from '@/lib/desktop/desktop'
@@ -41,18 +39,14 @@ export interface DesktopFileItem {
 export interface DesktopFilesTabProps {
   actionTapPose?: GsapPose
   reducedMotion?: boolean
+  searchQuery?: string
+  onSearchQueryChange?: (q: string) => void
+  viewMode?: DesktopFilesViewMode
+  onCountsChange?: (info: { total: number; filtered: number; loading: boolean }) => void
 }
 
 export interface DesktopFilesTabHandle {
   refresh: () => Promise<void>
-}
-
-function readSavedViewMode(): DesktopFilesViewMode {
-  try {
-    return normalizeDesktopFilesViewMode(window.localStorage.getItem(DESKTOP_FILES_VIEW_STORAGE_KEY))
-  } catch {
-    return 'list'
-  }
 }
 
 function iconForItem(item: DesktopFileItem): IconName {
@@ -118,16 +112,25 @@ function formatRelativeTime(ms: number): string {
  *   系统默认程序打开、资源管理器定位与同源 Quick Look 预览。
  */
 const DesktopFilesTab = forwardRef<DesktopFilesTabHandle, DesktopFilesTabProps>(
-  function DesktopFilesTab({ actionTapPose: _actionTapPose, reducedMotion = false }, ref) {
+  function DesktopFilesTab(
+    {
+      actionTapPose: _actionTapPose,
+      reducedMotion: _reducedMotion = false,
+      searchQuery = '',
+      onSearchQueryChange,
+      viewMode = 'list',
+      onCountsChange
+    },
+    ref
+  ) {
     const [files, setFiles] = useState<DesktopFileItem[]>([])
     const [loading, setLoading] = useState(false)
     const [loadError, setLoadError] = useState('')
     const [inlineNotice, setInlineNotice] = useState('')
-    const [searchQuery, setSearchQuery] = useState('')
-    const [viewMode, setViewModeState] = useState<DesktopFilesViewMode>(() => readSavedViewMode())
     const [selectedPath, setSelectedPath] = useState<string | null>(null)
 
-    const viewSegRef = useRef<HTMLDivElement | null>(null)
+    const listRef = useRef<HTMLUListElement | null>(null)
+    const gridRef = useRef<HTMLUListElement | null>(null)
     const listReqSeqRef = useRef(0)
     const noticeTimerRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
     const dragItemPointerRef = useRef<{ item: DesktopFileItem; x: number; y: number } | undefined>(
@@ -135,15 +138,6 @@ const DesktopFilesTab = forwardRef<DesktopFilesTabHandle, DesktopFilesTabProps>(
     )
     const itemDraggedRef = useRef(false)
     const itemDraggingOutRef = useRef(false)
-
-    function setViewMode(mode: DesktopFilesViewMode): void {
-      setViewModeState(mode)
-      try {
-        window.localStorage.setItem(DESKTOP_FILES_VIEW_STORAGE_KEY, mode)
-      } catch {
-        // 受限环境静默忽略
-      }
-    }
 
     const showInlineNotice = useCallback((msg: string) => {
       setInlineNotice(msg)
@@ -179,20 +173,42 @@ const DesktopFilesTab = forwardRef<DesktopFilesTabHandle, DesktopFilesTabProps>(
       return files.filter((item) => matchTextQuery(item.name, q))
     }, [files, searchQuery])
 
+    const listPageSize = useContainerPageSize(
+      listRef,
+      40,
+      0,
+      7,
+      3,
+      10,
+      `${viewMode}:${filteredFiles.length > 0}`
+    )
+    const gridRowsPerPage = useContainerPageSize(
+      gridRef,
+      72,
+      8,
+      4,
+      2,
+      6,
+      `${viewMode}:${filteredFiles.length > 0}`
+    )
     const filesPager = usePagedItems(
       filteredFiles,
-      viewMode === 'grid' ? 6 : 5,
+      viewMode === 'grid' ? gridRowsPerPage * 2 : listPageSize,
       `${viewMode}::${searchQuery.trim()}`
     )
+
+    useEffect(() => {
+      onCountsChange?.({
+        total: files.length,
+        filtered: filteredFiles.length,
+        loading
+      })
+    }, [files.length, filteredFiles.length, loading, onCountsChange])
 
     const selectedItem = useMemo(
       () => filesPager.pageItems.find((f) => f.path === selectedPath) ?? filesPager.pageItems[0] ?? null,
       [filesPager.pageItems, selectedPath]
     )
-
-    const countText = searchQuery.trim()
-      ? `${filteredFiles.length} / ${files.length} 项`
-      : `共 ${files.length} 项`
 
     const releaseItemDrag = useCallback(() => {
       dragItemPointerRef.current = undefined
@@ -284,7 +300,7 @@ const DesktopFilesTab = forwardRef<DesktopFilesTabHandle, DesktopFilesTabProps>(
       if (event.key === 'Escape' && searchQuery) {
         event.preventDefault()
         event.stopPropagation()
-        setSearchQuery('')
+        onSearchQueryChange?.('')
       }
     }
 
@@ -311,60 +327,6 @@ const DesktopFilesTab = forwardRef<DesktopFilesTabHandle, DesktopFilesTabProps>(
             <span>{inlineNotice}</span>
           </div>
         )}
-
-        <div className="df-toolbar dhl-page-toolbar flex items-center gap-2">
-          <GlassSearch
-            className="df-search-box min-w-0 flex-1"
-            value={searchQuery}
-            placeholder="搜索"
-            ariaLabel="搜索桌面文件"
-            clearAriaLabel="清空桌面文件搜索"
-            onChange={setSearchQuery}
-          />
-
-          <span className="df-count inline-flex h-7 flex-none items-center px-1.5 font-mono text-2xs text-ink-3 tabular-nums" title={`桌面条目：${countText}`}>
-            {countText}
-          </span>
-
-          <div ref={viewSegRef} className="df-view-toggle seg dhl-seg dhl-seg-md has-thumb relative" role="group" aria-label="桌面文件视图切换">
-            <GlassLens
-              containerRef={viewSegRef}
-              activeKey={viewMode}
-              activeSelector=".df-view-btn.is-on"
-              radius="var(--r-inner, 6px)"
-              disabled={reducedMotion}
-            />
-            <button
-              type="button"
-              className={`df-view-btn seg-item${viewMode === 'list' ? ' is-on is-active' : ''}`}
-              aria-pressed={viewMode === 'list'}
-              onClick={() => setViewMode('list')}
-            >
-              列表
-            </button>
-            <button
-              type="button"
-              className={`df-view-btn seg-item${viewMode === 'grid' ? ' is-on is-active' : ''}`}
-              aria-pressed={viewMode === 'grid'}
-              onClick={() => setViewMode('grid')}
-            >
-              网格
-            </button>
-          </div>
-
-          <UiButton
-            variant="secondary"
-            size="md"
-            iconOnly
-            className={`df-refresh-btn${loading && !reducedMotion ? ' is-loading' : ''}`}
-            disabled={loading}
-            title="刷新桌面文件"
-            aria-label="刷新桌面文件"
-            onClick={() => void loadDesktopFiles()}
-          >
-            <Icon name="refresh" size={14} />
-          </UiButton>
-        </div>
 
         {loading && !files.length ? (
           <LiquidSurface flat variant="card" className="empty-guide-card df-empty flex flex-col items-center justify-center gap-2 rounded-card px-4 py-8 text-center" role="status">
@@ -398,13 +360,13 @@ const DesktopFilesTab = forwardRef<DesktopFilesTabHandle, DesktopFilesTabProps>(
             <strong className="empty-guide-title">
               {searchQuery ? '未找到匹配的桌面文件' : '桌面暂无临时文件'}
             </strong>
-            {searchQuery && (
+            {searchQuery && onSearchQueryChange && (
               <UiButton
                 variant="primary"
                 size="md"
                 className="empty-guide-cta"
                 leadingIcon={<Icon name="close" size={13} />}
-                onClick={() => setSearchQuery('')}
+                onClick={() => onSearchQueryChange('')}
               >
                 <span>清空搜索</span>
               </UiButton>
@@ -417,6 +379,7 @@ const DesktopFilesTab = forwardRef<DesktopFilesTabHandle, DesktopFilesTabProps>(
           >
             {viewMode === 'grid' ? (
               <ul
+                ref={gridRef}
                 className="df-list is-grid m-0 grid min-h-0 flex-1 list-none grid-cols-2 content-start gap-2 overflow-hidden p-0.5"
                 aria-label="桌面临时文件网格"
               >
@@ -522,7 +485,8 @@ const DesktopFilesTab = forwardRef<DesktopFilesTabHandle, DesktopFilesTabProps>(
             ) : (
               <div className="flex min-h-0 flex-1 gap-2 overflow-hidden">
                 <ul
-                  className="df-list m-0 flex w-[54%] flex-none list-none flex-col gap-1 overflow-hidden p-0.5"
+                  ref={listRef}
+                  className="df-list m-0 flex w-[54%] flex-none list-none flex-col gap-0 overflow-hidden p-0"
                   aria-label="桌面临时文件列表"
                 >
                   {filesPager.pageItems.map((item) => {
@@ -532,7 +496,7 @@ const DesktopFilesTab = forwardRef<DesktopFilesTabHandle, DesktopFilesTabProps>(
                     return (
                       <li
                         key={item.path}
-                        className={`df-item group relative flex h-[40px] cursor-pointer items-center gap-2 rounded-control border px-3 py-1 text-ink transition-colors${isSelected ? ' border-[var(--glass-selected-border)] bg-[var(--glass-selected-bg)] shadow-[var(--glass-selected-shadow)]' : ' border-[var(--glass-surface-border)] bg-[var(--glass-surface-bg)] shadow-[var(--glass-surface-shadow)] hover:bg-[var(--hover)]'}${item.isDir ? ' is-dir' : ''}${htmlFile ? ' is-html' : ''}`}
+                        className={`df-item dhl-row-flat group relative flex h-[40px] flex-none cursor-pointer items-center gap-2 px-2 py-1 text-ink${isSelected ? ' is-active bg-[var(--glass-selected-bg)]' : ''}${item.isDir ? ' is-dir' : ''}${htmlFile ? ' is-html' : ''}`}
                         tabIndex={0}
                         role="button"
                         aria-selected={isSelected}

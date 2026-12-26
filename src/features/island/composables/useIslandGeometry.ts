@@ -821,7 +821,7 @@ export function useIslandGeometry(options: UseIslandGeometryOptions) {
   const measureContent = useCallback((natural = false): void => {
     const o = optRef.current
     const rt = rtRef.current
-    // 固定高度展开框（528×396）无需读取 scrollHeight / offsetHeight，避免切页帧内同步回流与整树重渲染
+    // 固定高度展开框（528×456）无需读取 scrollHeight / offsetHeight，避免切页帧内同步回流与整树重渲染
     if (o.useUniformExpandedFrame) return
     const el = o.contentRef.current
     if (rt.pageMorphActive && !rt.pageMorphMeasureReady && !natural) return

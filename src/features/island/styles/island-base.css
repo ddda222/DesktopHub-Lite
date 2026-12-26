@@ -61,8 +61,8 @@
 /* 展开/收起动画途中锁定内容区目标高度，由外层壳体 overflow:hidden 平滑揭开，避免 Flex 子网格被压扁成 0px */
 .island-hit-area.moving > .island.expanded > .island-body-shell > .expanded-content {
   flex: none;
-  height: var(--expanded-body-height, 348px);
-  min-height: var(--expanded-body-height, 348px);
+  height: var(--expanded-body-height, 408px);
+  min-height: var(--expanded-body-height, 408px);
   max-height: none;
 }
 

@@ -58,7 +58,7 @@
 
   --text: #f1f5f9;
   --text-2: #cbd5e1;
-  --text-3: #94a3b8;
+  --text-3: #a8b7ca;
 
   --line: rgba(203, 213, 225, 0.15);
   --line-strong: rgba(186, 206, 232, 0.34);
@@ -125,7 +125,7 @@
   --glass-hover-bg: rgba(226, 232, 240, 0.14);
   --glass-text-1: #f1f5f9;
   --glass-text-2: #cbd5e1;
-  --glass-text-3: #94a3b8;
+  --glass-text-3: #a8b7ca;
   --glass-focus-ring: 0 0 0 1.5px rgba(125, 211, 252, 0.45);
 
   /* 收起态胶囊微件令牌 */
@@ -243,15 +243,20 @@
   background: rgba(125, 211, 252, 0.3);
   color: #ffffff;
 }
+:root[data-theme='acrylic'] .island .categories.overflow-chip-bar button {
+  background: transparent;
+  border: 0;
+  box-shadow: none;
+}
 :root[data-theme='acrylic'] .island .categories.overflow-chip-bar .overflow-chip-spring-pill {
-  background: rgba(125, 211, 252, 0.22);
-  border: 1px solid rgba(186, 230, 253, 0.3);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.22);
+  background: rgba(125, 211, 252, 0.16);
+  border: 0;
+  box-shadow: none;
 }
 :root[data-theme='acrylic'] .island .categories.overflow-chip-bar button.selected,
 :root[data-theme='acrylic'] .island .categories.overflow-chip-bar button.selected:hover {
   background: transparent;
-  border-color: transparent;
+  border: 0;
   box-shadow: none;
   color: #ffffff;
 }
@@ -311,6 +316,27 @@
 }
 :root[data-theme='acrylic'] .telemetry-readout-wrap .tel-bar-fill {
   background: linear-gradient(90deg, #38bdf8, #2dd4bf);
+}
+
+:root[data-theme='acrylic'] .dhl-row-flat {
+  border-color: rgba(203, 213, 225, 0.16);
+}
+:root[data-theme='acrylic'] .dhl-row-flat:hover,
+:root[data-theme='acrylic'] .dhl-row-flat:focus-within,
+:root[data-theme='acrylic'] .dhl-row-flat.is-active,
+:root[data-theme='acrylic'] .dhl-row-flat.is-menu-open {
+  background: rgba(226, 232, 240, 0.1);
+}
+:root[data-theme='acrylic'] .dhl-tab-text:is(.is-active, .is-on, [aria-selected='true']) {
+  color: #ffffff;
+  border-bottom-color: var(--accent);
+}
+:root[data-theme='acrylic'] .dhl-island-popover {
+  background: linear-gradient(145deg, rgba(36, 46, 64, 0.92) 0%, rgba(24, 32, 46, 0.9) 100%);
+  border-color: rgba(186, 206, 232, 0.34);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.2), 0 18px 42px rgba(0, 0, 0, 0.52);
+  backdrop-filter: blur(18px) saturate(165%);
+  -webkit-backdrop-filter: blur(18px) saturate(165%);
 }
 
 /* 设置窗口：外层保持全透明消除多余直角黑框，氛围底景仅渲染在 20px 圆角 .win 壳体内 */

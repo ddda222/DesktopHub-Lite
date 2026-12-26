@@ -3,7 +3,6 @@ import {
   useCallback,
   useEffect,
   useImperativeHandle,
-  useLayoutEffect,
   useMemo,
   useRef,
   useState
@@ -15,19 +14,16 @@ import type {
   MouseEvent as ReactMouseEvent,
   PointerEvent as ReactPointerEvent
 } from 'react'
-import { createPortal } from 'react-dom'
 import Icon from '@/components/Icon'
+import {
+  IslandPopover,
+  IslandPopoverItem,
+  IslandPopoverSeparator
+} from '@/components/IslandPopover'
 import { ThemedSelect } from '@/components/ThemedSelect'
 import { UiButton } from '@/components/UiButton'
-import { LiquidSurface } from '@/components/liquid-glass'
 import { invokeHost } from '@/lib/desktop/desktop'
-import { useEscapeLayer } from '@/lib/escapeLayers'
 import { setIslandPageStatus } from '../island/pageStatus'
-import {
-  computeStickyMenuPosition,
-  type StickyMenuAnchorRect,
-  type StickyMenuBounds
-} from './stickyMenuPosition'
 import {
   computeCycleStatus,
   CYCLE_MODE_OPTIONS,
@@ -64,49 +60,9 @@ export interface StickyNotesViewHandle {
 interface StickyRowMenuState {
   itemId: string
   index: number
-  left: number
-  top: number
-  placement: 'bottom' | 'top'
-  transformOrigin: string
   fromButton: boolean
-  anchorRect: StickyMenuAnchorRect | null
-  clientX: number
-  clientY: number
-}
-
-const STICKY_MENU_EST_WIDTH = 136
-const STICKY_MENU_EST_HEIGHT = 152
-const ISLAND_DISMISS_HANDLE_SAFE_BOTTOM = 22
-
-function resolveMenuBounds(anchorEl: HTMLElement | null, workspaceEl: HTMLElement | null): StickyMenuBounds {
-  const refEl = anchorEl ?? workspaceEl
-  const islandEl = refEl?.closest<HTMLElement>('.island')
-  if (islandEl && islandEl.clientHeight > 0) {
-    const rect = islandEl.getBoundingClientRect()
-    return {
-      left: rect.left,
-      top: rect.top,
-      right: rect.right,
-      // 严守 Win32 HRGN 并避让底部 20px 拖拽收起热区
-      bottom: Math.max(rect.top + 80, rect.bottom - ISLAND_DISMISS_HANDLE_SAFE_BOTTOM)
-    }
-  }
-  const winRoot = refEl?.closest<HTMLElement>('.sticky-win-root')
-  if (winRoot && winRoot.clientHeight > 0) {
-    const rect = winRoot.getBoundingClientRect()
-    return {
-      left: rect.left + 6,
-      top: rect.top + 6,
-      right: rect.right - 6,
-      bottom: rect.bottom - 6
-    }
-  }
-  return {
-    left: 0,
-    top: 0,
-    right: window.innerWidth,
-    bottom: window.innerHeight
-  }
+  anchorEl: HTMLElement | null
+  anchorPoint: { x: number; y: number } | null
 }
 
 function makeItem(text = ''): StickyNoteItem {
@@ -199,12 +155,14 @@ const StickyNotesView = forwardRef<StickyNotesViewHandle, StickyNotesViewProps>(
     // 根容器与列表 DOM 引用
     const workspaceRef = useRef<HTMLElement | null>(null)
     const numberedListRef = useRef<HTMLOListElement | null>(null)
-    const rowMenuRef = useRef<HTMLDivElement | null>(null)
+    const catMenuBtnRef = useRef<HTMLButtonElement | null>(null)
+    const rowMenuAnchorRef = useRef<HTMLElement | null>(null)
     const addCategoryInputRef = useRef<HTMLInputElement | null>(null)
     const renameCategoryInputRef = useRef<HTMLInputElement | null>(null)
     const quickAddInputRef = useRef<HTMLInputElement | null>(null)
 
     // 类别管理内联状态
+    const [catMenuOpen, setCatMenuOpen] = useState(false)
     const [addingCategory, setAddingCategory] = useState(false)
     const [newCategoryName, setNewCategoryName] = useState('')
     const cancelAddCategoryGuardRef = useRef(false)
@@ -798,76 +756,18 @@ const StickyNotesView = forwardRef<StickyNotesViewHandle, StickyNotesViewProps>(
         clientY: number,
         anchorBtn: HTMLElement | null
       ): void => {
-        const rawRect = anchorBtn?.getBoundingClientRect() ?? null
-        const anchorRect: StickyMenuAnchorRect | null = rawRect
-          ? { left: rawRect.left, top: rawRect.top, right: rawRect.right, bottom: rawRect.bottom }
-          : null
-        const bounds = resolveMenuBounds(anchorBtn, workspaceRef.current)
-        const pos = computeStickyMenuPosition({
-          anchorRect,
-          clientX,
-          clientY,
-          menuWidth: STICKY_MENU_EST_WIDTH,
-          menuHeight: STICKY_MENU_EST_HEIGHT,
-          bounds,
-          gap: 4,
-          margin: 8
-        })
-
+        rowMenuAnchorRef.current = anchorBtn
         setConfirmMenuDelete(false)
         setRowMenu({
           itemId: item.id,
           index: idx,
-          left: pos.left,
-          top: pos.top,
-          placement: pos.placement,
-          transformOrigin: pos.transformOrigin,
           fromButton: Boolean(anchorBtn),
-          anchorRect,
-          clientX,
-          clientY
+          anchorEl: anchorBtn,
+          anchorPoint: anchorBtn ? null : { x: clientX, y: clientY }
         })
       },
       []
     )
-
-    useLayoutEffect(() => {
-      if (!rowMenu || !rowMenuRef.current) return
-      const menuRect = rowMenuRef.current.getBoundingClientRect()
-      const menuW = menuRect.width || STICKY_MENU_EST_WIDTH
-      const menuH = menuRect.height || STICKY_MENU_EST_HEIGHT
-      const bounds = resolveMenuBounds(null, workspaceRef.current)
-      const pos = computeStickyMenuPosition({
-        anchorRect: rowMenu.anchorRect,
-        clientX: rowMenu.clientX,
-        clientY: rowMenu.clientY,
-        menuWidth: menuW,
-        menuHeight: menuH,
-        bounds,
-        gap: 4,
-        margin: 8
-      })
-      if (
-        pos.left !== rowMenu.left ||
-        pos.top !== rowMenu.top ||
-        pos.placement !== rowMenu.placement ||
-        pos.transformOrigin !== rowMenu.transformOrigin
-      ) {
-        setRowMenu((cur) =>
-          cur && cur.itemId === rowMenu.itemId
-            ? {
-                ...cur,
-                left: pos.left,
-                top: pos.top,
-                placement: pos.placement,
-                transformOrigin: pos.transformOrigin
-              }
-            : cur
-        )
-      }
-    }, [rowMenu, confirmMenuDelete])
-
-    useEscapeLayer(Boolean(rowMenu), closeRowMenu)
 
     const toggleRowMoreMenu = useCallback(
       (event: ReactMouseEvent<HTMLButtonElement>, idx: number, item: StickyNoteItem): void => {
@@ -947,41 +847,6 @@ const StickyNotesView = forwardRef<StickyNotesViewHandle, StickyNotesViewProps>(
     useEffect(() => {
       closeRowMenu()
     }, [selectedCategoryId, viewTab, lockedArchiveId, closeRowMenu])
-
-    useEffect(() => {
-      if (!rowMenu) return
-      const onGlobalPointerDown = (event: PointerEvent) => {
-        const target = event.target as HTMLElement | null
-        if (target && (rowMenuRef.current?.contains(target) || target.closest('.row-more-btn'))) {
-          return
-        }
-        closeRowMenu()
-      }
-      const onGlobalKeydown = (event: KeyboardEvent) => {
-        if (event.key === 'Escape') {
-          event.preventDefault()
-          event.stopPropagation()
-          closeRowMenu()
-        }
-      }
-      const onGlobalScroll = (event: Event) => {
-        const target = event.target as Node | null
-        if (target && rowMenuRef.current?.contains(target)) return
-        closeRowMenu()
-      }
-      document.addEventListener('pointerdown', onGlobalPointerDown, true)
-      document.addEventListener('keydown', onGlobalKeydown, true)
-      window.addEventListener('scroll', onGlobalScroll, true)
-      window.addEventListener('resize', closeRowMenu)
-      window.addEventListener('blur', closeRowMenu)
-      return () => {
-        document.removeEventListener('pointerdown', onGlobalPointerDown, true)
-        document.removeEventListener('keydown', onGlobalKeydown, true)
-        window.removeEventListener('scroll', onGlobalScroll, true)
-        window.removeEventListener('resize', closeRowMenu)
-        window.removeEventListener('blur', closeRowMenu)
-      }
-    }, [rowMenu, closeRowMenu])
 
     /* ---------- 左侧手柄 Pointer 拖拽排序 ---------- */
 
@@ -1415,169 +1280,84 @@ const StickyNotesView = forwardRef<StickyNotesViewHandle, StickyNotesViewProps>(
           </>
         ) : (
           <div
-            className={`wb flex-1 min-h-0 min-w-0 ${
-              embedded ? 'grid grid-cols-[152px_minmax(0,1fr)] gap-0' : 'flex flex-col gap-2'
+            className={`wb flex-1 min-h-0 min-w-0 flex flex-col ${
+              embedded ? 'gap-1.5' : 'gap-2'
             }`}
           >
-            {/* 灵动岛内嵌视图：左栏控制台 */}
+            {/* 灵动岛内嵌视图：撤销 152px 左侧栏，改全宽 472px 单栏（Row1 类别下拉+纯字页签+静默动作 / Row2 极轻周期与超期提醒条） */}
             {embedded && (
-              <aside
-                className="wb-rail self-stretch flex flex-col gap-2.5 h-full min-h-0 overflow-hidden pr-3 border-r border-line min-w-0"
-                aria-label="便签控制栏"
-              >
-                <div className="rail-sec flex-[0_1_auto] min-h-0 flex flex-col gap-1.5 overflow-hidden">
-                  <div className="rail-label flex-none text-[11px] font-semibold text-ink-2 tracking-wide px-0.5">
-                    类别
-                  </div>
-                  <div className="cat-tabs vchips scroll-y min-h-0 overflow-y-auto overflow-x-hidden flex flex-wrap content-start gap-1 pr-0.5" role="tablist" aria-label="便签类别">
-                    {store.categories.map((cat) => {
-                      const active = activeCategory?.id === cat.id
-                      const nonEmpty = countNonEmptyItems(cat)
-                      return (
-                        <button
-                          key={cat.id}
-                          type="button"
-                          role="tab"
-                          className={`cat-tab inline-flex items-center gap-1 h-6 px-2 rounded-control text-xs max-w-full transition-colors ${
-                            active
-                              ? 'is-active lg-glass-selected text-ink font-semibold'
-                              : 'lg-glass-chip text-ink-2 font-medium hover:text-ink'
-                          }`}
-                          aria-selected={active}
-                          onClick={() => selectCategory(cat.id)}
-                          onDoubleClick={() => beginRenameCategory(cat.id)}
-                        >
-                          <span className="cat-name truncate">{cat.name}</span>
-                          {nonEmpty > 0 && (
-                            <span className="cat-badge tnum text-2xs text-ink-2 tabular-nums">
-                              {nonEmpty}
-                            </span>
-                          )}
-                        </button>
-                      )
-                    })}
-
-                    {addingCategory ? (
-                      <form
-                        className="cat-add-form w-full"
-                        onSubmit={(e) => {
-                          e.preventDefault()
-                          commitAddCategory()
-                        }}
-                      >
-                        <input
-                          ref={addCategoryInputRef}
-                          value={newCategoryName}
-                          onChange={(e) => setNewCategoryName(e.target.value)}
-                          className="sticky-cat-input lg-glass-input w-full h-6 px-2 rounded-control text-ink text-xs placeholder:text-ink-2"
-                          type="text"
-                          maxLength={30}
-                          placeholder="类别名"
-                          onBlur={commitAddCategory}
-                          onKeyDown={(e) => {
-                            if (e.key === 'Escape') {
-                              e.preventDefault()
-                              e.stopPropagation()
-                              cancelAddCategory()
-                            }
-                          }}
-                        />
-                      </form>
-                    ) : (
-                      <UiButton
-                        variant="ghost"
-                        size="sm"
-                        className="cat-add-btn border-dashed !border-line-strong hover:!border-accent hover:!text-accent-ink"
-                        leadingIcon={<Icon name="plus" size={12} />}
-                        title="新建自定义便签类别"
-                        aria-label="新建便签类别"
-                        onClick={startAddCategory}
-                      >
-                        <span className="cat-add-text">新建类别</span>
-                      </UiButton>
-                    )}
-                  </div>
-                </div>
-
-                {activeCategory && (
-                  <div
-                    className="view-seg vseg flex-none flex flex-col gap-0.5 pt-2 border-t border-line"
-                    role="tablist"
-                    aria-label="便签视图"
-                  >
+              <header className="sticky-embedded-header flex-none flex flex-col gap-1">
+                <div className="dhl-page-toolbar justify-between gap-2 min-w-0">
+                  <div className="flex min-w-0 flex-1 items-center gap-3">
                     <button
+                      ref={catMenuBtnRef}
                       type="button"
-                      role="tab"
-                      className={`seg-tab relative flex items-center justify-between h-7 px-2.5 rounded-control text-xs transition-colors ${
-                        viewTab === 'current'
-                          ? 'is-active lg-glass-selected text-ink font-semibold'
-                          : 'text-ink-2 font-medium hover:bg-[var(--hover)] hover:text-ink'
-                      }`}
-                      aria-selected={viewTab === 'current'}
-                      onClick={() => switchViewTab('current')}
+                      className={`dhl-live-trigger max-w-[160px] text-[13px] font-semibold text-ink${catMenuOpen ? ' is-open' : ''}`}
+                      aria-haspopup="menu"
+                      aria-expanded={catMenuOpen}
+                      aria-label="切换或管理便签类别"
+                      onClick={() => setCatMenuOpen((prev) => !prev)}
                     >
-                      当前
-                    </button>
-                    <button
-                      type="button"
-                      role="tab"
-                      className={`seg-tab relative flex items-center justify-between h-7 px-2.5 rounded-control text-xs transition-colors ${
-                        viewTab === 'history'
-                          ? 'is-active lg-glass-selected text-ink font-semibold'
-                          : 'text-ink-2 font-medium hover:bg-[var(--hover)] hover:text-ink'
-                      }`}
-                      aria-selected={viewTab === 'history'}
-                      onClick={() => switchViewTab('history')}
-                    >
-                      <span>历史</span>
-                      {activeCategory.archives.length > 0 && (
-                        <span className="seg-count tnum px-1.5 py-0.5 rounded-full bg-[var(--glass-chip-bg)] text-2xs text-ink-2 tabular-nums">
-                          {activeCategory.archives.length}
+                      <span className="min-w-0 truncate">{activeCategory?.name || '便签'}</span>
+                      {activeCategory && countNonEmptyItems(activeCategory) > 0 && (
+                        <span className="font-mono text-[10.5px] font-normal text-ink-3 tabular-nums">
+                          {countNonEmptyItems(activeCategory)}
                         </span>
                       )}
+                      <Icon name="chevron-down" size={11} className="flex-none text-ink-3" />
                     </button>
-                  </div>
-                )}
 
-                {activeCategory && cycleStatus && (
-                  <LiquidSurface flat variant="card" className="rail-card flex-none mt-auto flex flex-col gap-1.5 p-2 rounded-card">
-                    <div className="meta-info flex items-center gap-1.5 min-w-0 text-xs text-ink-2">
-                      <span className="meta-text tnum truncate tabular-nums" title={compactCycleLine}>{shortRangeLabel}</span>
-                      {cycleStatus.isOverdue && (
-                        <span
-                          className="meta-overdue-dot flex-none w-1.5 h-1.5 rounded-full bg-danger"
-                          title={`本期已过截止时间（${cycleStatus.deadlineLabel}）`}
-                        />
-                      )}
-                      {saving && <span className="save-dot flex-none text-accent-ink">保存中…</span>}
-                    </div>
-                    <div className="meta-actions rail-inline flex items-center gap-1">
+                    {activeCategory && (
+                      <nav className="dhl-tabs-text" role="tablist" aria-label="便签视图">
+                        <button
+                          type="button"
+                          role="tab"
+                          aria-selected={viewTab === 'current'}
+                          className={`dhl-tab-text text-[12px]${viewTab === 'current' ? ' is-active is-on' : ''}`}
+                          onClick={() => switchViewTab('current')}
+                        >
+                          当前
+                        </button>
+                        <button
+                          type="button"
+                          role="tab"
+                          aria-selected={viewTab === 'history'}
+                          className={`dhl-tab-text text-[12px]${viewTab === 'history' ? ' is-active is-on' : ''}`}
+                          onClick={() => switchViewTab('history')}
+                        >
+                          <span>历史</span>
+                          {activeCategory.archives.length > 0 && (
+                            <span className="dhl-tab-count">{activeCategory.archives.length}</span>
+                          )}
+                        </button>
+                      </nav>
+                    )}
+                  </div>
+
+                  {activeCategory && (
+                    <div className="flex flex-none items-center gap-0.5">
                       {viewTab === 'current' && (
                         <>
-                          <UiButton
-                            variant="ghost"
-                            size="sm"
-                            iconOnly
-                            active={copiedNotice}
-                            className={copiedNotice ? '!bg-success-weak !text-success' : ''}
+                          <button
+                            type="button"
+                            className={`dhl-btn-verb px-1.5 text-[11.5px]${copiedNotice ? ' is-active text-success' : ''}`}
                             disabled={!hasNonEmptyItems}
                             title="整理为 1. 2. 3. 格式复制到剪贴板"
                             aria-label="复制汇报要点"
                             onClick={() => void copyItemsAsReport(activeCategory.items)}
                           >
-                            <Icon name={copiedNotice ? 'check' : 'copy'} size={14} />
-                          </UiButton>
-                          <UiButton
-                            variant="ghost"
-                            size="sm"
-                            iconOnly
+                            {copiedNotice ? '已复制' : '复制汇报'}
+                          </button>
+                          <button
+                            type="button"
+                            className="dhl-btn-verb px-1.5 text-[11.5px]"
                             disabled={!hasNonEmptyItems}
                             title="将本期要点存入历史记录并开启下一周期"
                             aria-label="归档本期"
                             onClick={openArchivePrompt}
                           >
-                            <Icon name="bookmark" size={14} />
-                          </UiButton>
+                            归档
+                          </button>
                         </>
                       )}
                       <UiButton
@@ -1589,25 +1369,165 @@ const StickyNotesView = forwardRef<StickyNotesViewHandle, StickyNotesViewProps>(
                         aria-label="周期与类别设置"
                         onClick={() => setShowCycleEditor((v) => !v)}
                       >
-                        <Icon name="settings" size={14} />
+                        <Icon name="settings" size={13} />
                       </UiButton>
                       {!standalone && (
                         <UiButton
                           variant="ghost"
                           size="sm"
                           iconOnly
-                          className="pin-action-btn ml-auto"
+                          className="pin-action-btn"
                           title="将当前类别以独立无边框窗口钉在屏幕上（支持会议/录屏隐身）"
-                          aria-label="钉到屏幕"
+                          aria-label="钉到桌面"
                           onClick={() => void handlePinCurrent()}
                         >
-                          <Icon name="pin" size={14} />
+                          <Icon name="pin" size={13} />
                         </UiButton>
                       )}
                     </div>
-                  </LiquidSurface>
+                  )}
+                </div>
+
+                {/* 内嵌新建类别内联条 */}
+                {addingCategory && (
+                  <form
+                    className="cat-add-form flex items-center gap-1.5 border-b border-line pb-1"
+                    onSubmit={(e) => {
+                      e.preventDefault()
+                      commitAddCategory()
+                    }}
+                  >
+                    <input
+                      ref={addCategoryInputRef}
+                      value={newCategoryName}
+                      onChange={(e) => setNewCategoryName(e.target.value)}
+                      className="sticky-cat-input lg-glass-input flex-1 min-w-0 h-6 px-2 rounded-control text-ink text-xs placeholder:text-ink-3"
+                      type="text"
+                      maxLength={30}
+                      placeholder="输入新类别名称…"
+                      onBlur={commitAddCategory}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Escape') {
+                          e.preventDefault()
+                          e.stopPropagation()
+                          cancelAddCategory()
+                        }
+                      }}
+                    />
+                    <UiButton variant="primary" size="sm" type="submit">
+                      添加
+                    </UiButton>
+                  </form>
                 )}
-              </aside>
+
+                {/* Row 2：极轻周期与超期归档提醒条 */}
+                {activeCategory && cycleStatus && (
+                  <div className="dhl-live-strip text-[11px]">
+                    <div className="flex min-w-0 flex-1 items-center gap-1.5">
+                      {cycleStatus.isOverdue ? (
+                        <>
+                          <span className="h-1.5 w-1.5 flex-none rounded-full bg-warning" aria-hidden="true" />
+                          <span className="min-w-0 truncate font-medium text-warning">
+                            已过截止（{cycleStatus.deadlineLabel}）
+                          </span>
+                        </>
+                      ) : (
+                        <span className="min-w-0 truncate text-ink-3 tabular-nums" title={compactCycleLine}>
+                          {compactCycleLine || shortRangeLabel}
+                        </span>
+                      )}
+                      {saving && <span className="flex-none text-accent-ink">保存中…</span>}
+                    </div>
+                    <div className="flex flex-none items-center gap-1.5">
+                      {cycleStatus.isOverdue ? (
+                        <button
+                          type="button"
+                          className="dhl-btn-verb h-5 min-h-5 px-1.5 text-[11px] font-semibold text-warning"
+                          onClick={openArchivePrompt}
+                        >
+                          一键归档
+                        </button>
+                      ) : (
+                        <span className="font-mono text-[10.5px] text-ink-3 tabular-nums">
+                          {activeCategory.items.filter((i) => i.done && i.text.trim()).length}/
+                          {countNonEmptyItems(activeCategory)} 完成
+                        </span>
+                      )}
+                    </div>
+                  </div>
+                )}
+
+                {/* 类别切换/新建/重命名/删除 防裁切浮层 */}
+                <IslandPopover
+                  open={catMenuOpen}
+                  onClose={() => {
+                    setCatMenuOpen(false)
+                    setConfirmDeleteCategory(false)
+                  }}
+                  anchorRef={catMenuBtnRef}
+                  align="start"
+                  minWidth={176}
+                  maxWidth={224}
+                  ariaLabel="便签类别管理"
+                >
+                  {store.categories.map((cat) => {
+                    const isCur = activeCategory?.id === cat.id
+                    const count = countNonEmptyItems(cat)
+                    return (
+                      <IslandPopoverItem
+                        key={cat.id}
+                        role="menuitemradio"
+                        active={isCur}
+                        hint={count > 0 ? String(count) : undefined}
+                        onClick={() => {
+                          selectCategory(cat.id)
+                          setCatMenuOpen(false)
+                        }}
+                      >
+                        {cat.name}
+                      </IslandPopoverItem>
+                    )
+                  })}
+                  <IslandPopoverSeparator />
+                  <IslandPopoverItem
+                    icon="plus"
+                    onClick={() => {
+                      setCatMenuOpen(false)
+                      startAddCategory()
+                    }}
+                  >
+                    新建类别
+                  </IslandPopoverItem>
+                  {activeCategory && (
+                    <IslandPopoverItem
+                      icon="edit"
+                      onClick={() => {
+                        setCatMenuOpen(false)
+                        startRenameCategory()
+                      }}
+                    >
+                      重命名当前类别
+                    </IslandPopoverItem>
+                  )}
+                  {activeCategory && store.categories.length > 1 && (
+                    <IslandPopoverItem
+                      icon="trash"
+                      danger
+                      active={confirmDeleteCategory}
+                      onClick={() => {
+                        if (!confirmDeleteCategory) {
+                          setConfirmDeleteCategory(true)
+                          return
+                        }
+                        setCatMenuOpen(false)
+                        removeActiveCategory()
+                      }}
+                    >
+                      {confirmDeleteCategory ? '再次点击确认删除' : '删除当前类别'}
+                    </IslandPopoverItem>
+                  )}
+                </IslandPopover>
+              </header>
             )}
 
             {/* 非内嵌视图：精简两行低噪头部 */}
@@ -1811,7 +1731,7 @@ const StickyNotesView = forwardRef<StickyNotesViewHandle, StickyNotesViewProps>(
               </header>
             )}
 
-            <div className={`wb-main relative flex-1 h-full min-h-0 min-w-0 overflow-hidden flex flex-col gap-2${embedded ? ' pl-3' : ''}`}>
+            <div className="wb-main relative flex-1 h-full min-h-0 min-w-0 overflow-hidden flex flex-col gap-1.5">
               {/* 类别重命名内联输入 */}
               {renamingCategoryId && activeCategory && (
                 <div className="inline-bar flex-none flex items-center gap-1.5 p-1.5 rounded-control bg-[var(--glass-chip-bg)] border border-line">
@@ -1845,8 +1765,8 @@ const StickyNotesView = forwardRef<StickyNotesViewHandle, StickyNotesViewProps>(
                 </div>
               )}
 
-              {/* 超期归档轻提示 */}
-              {cycleStatus?.isOverdue && (
+              {/* 独立窗/非内嵌态超期归档轻提示（内嵌态已并入 Row 2 极轻条） */}
+              {!embedded && cycleStatus?.isOverdue && (
                 <div
                   className="overdue-bar flex-none flex items-center justify-between gap-2 px-3 py-1.5 rounded-control bg-warning-weak border border-warning/25 text-xs text-warning"
                   role="status"
@@ -2095,8 +2015,11 @@ const StickyNotesView = forwardRef<StickyNotesViewHandle, StickyNotesViewProps>(
                         {displayedItems.map((item, localIdx) => {
                           const idx = displayedItemOffset + localIdx
                           const rowClass = [
-                            'note-row group relative flex flex-col rounded-control border border-[var(--line)] bg-[var(--glass-surface-bg)] py-1 px-2 transition-colors hover:bg-[var(--hover)]',
-                            item.done ? 'is-done opacity-75' : '',
+                            'note-row group relative flex flex-col py-1 px-1.5',
+                            embedded
+                              ? 'dhl-row-flat'
+                              : 'rounded-control border border-[var(--line)] bg-[var(--glass-surface-bg)] transition-colors hover:bg-[var(--hover)]',
+                            item.done ? 'is-done opacity-70' : '',
                             draggingItemIdx === idx ? 'is-dragging opacity-45 bg-[var(--glass-chip-bg)]' : '',
                             dragOverIdx === idx && dragInsertPos === 'before'
                               ? 'is-drop-before'
@@ -2116,7 +2039,7 @@ const StickyNotesView = forwardRef<StickyNotesViewHandle, StickyNotesViewProps>(
                               <div className="note-line flex items-center gap-1.5 min-w-0 min-h-[28px]">
                                 <button
                                   type="button"
-                                  className="drag-handle flex-none inline-flex items-center justify-center w-3.5 h-5 rounded text-ink-3 opacity-40 cursor-grab transition-opacity touch-none select-none group-hover:opacity-100 hover:text-ink focus-visible:opacity-100 disabled:opacity-30 disabled:cursor-default"
+                                  className="drag-handle flex-none inline-flex items-center justify-center w-3.5 h-5 rounded text-ink-3 opacity-35 cursor-grab transition-opacity touch-none select-none group-hover:opacity-100 hover:text-ink focus-visible:opacity-100 disabled:opacity-25 disabled:cursor-default"
                                   disabled={activeCategory.items.length <= 1}
                                   aria-label="拖拽排序"
                                   onPointerDown={(e) => onDragHandlePointerDown(e, idx)}
@@ -2127,6 +2050,12 @@ const StickyNotesView = forwardRef<StickyNotesViewHandle, StickyNotesViewProps>(
                                 >
                                   <Icon name="grip" size={11} />
                                 </button>
+                                <span
+                                  className="w-4 flex-none text-right font-mono text-[10.5px] text-ink-3 tabular-nums select-none"
+                                  aria-hidden="true"
+                                >
+                                  {idx + 1}.
+                                </span>
                                 <button
                                   type="button"
                                   role="checkbox"
@@ -2417,81 +2346,53 @@ const StickyNotesView = forwardRef<StickyNotesViewHandle, StickyNotesViewProps>(
                 </div>
               ) : null}
 
-              {/* 轻量行浮层菜单（portal 到 body，视口坐标定位） */}
-              {rowMenu &&
-                activeRowMenuItem &&
-                activeCategory &&
-                createPortal(
-                  <div
-                    ref={rowMenuRef}
-                    data-island-floating-menu="true"
-                    className="row-ctx-menu fixed z-[140] min-w-[132px] p-1 rounded-menu bg-[var(--pop-bg)] border border-line shadow-[var(--pop-shadow)] flex flex-col gap-0.5"
-                    role="menu"
-                    aria-label="便签条目操作菜单"
-                    style={{
-                      left: `${rowMenu.left}px`,
-                      top: `${rowMenu.top}px`,
-                      transformOrigin: rowMenu.transformOrigin
-                    }}
-                    onPointerDown={(e) => e.stopPropagation()}
-                    onContextMenu={(e) => {
-                      e.preventDefault()
-                      e.stopPropagation()
-                    }}
-                  >
-                    <button
-                      type="button"
-                      role="menuitem"
-                      className="row-ctx-item flex items-center gap-2 w-full px-2 py-1.5 rounded-control text-left text-xs text-ink transition-colors hover:bg-[var(--hover)]"
-                      onClick={handleMenuToggleRemark}
-                    >
-                      <Icon name="edit" size={12} />
-                      <span>{getMenuRemarkActionLabel(activeRowMenuItem)}</span>
-                    </button>
-                    <button
-                      type="button"
-                      role="menuitem"
-                      className="row-ctx-item flex items-center gap-2 w-full px-2 py-1.5 rounded-control text-left text-xs text-ink transition-colors hover:bg-[var(--hover)] disabled:opacity-40 disabled:pointer-events-none"
+              {/* 共享防裁切行浮层菜单（按钮触发与右键触发统一走 IslandPopover） */}
+              <IslandPopover
+                open={Boolean(rowMenu && activeRowMenuItem && activeCategory)}
+                onClose={closeRowMenu}
+                anchorRef={rowMenu?.fromButton ? rowMenuAnchorRef : undefined}
+                anchorPoint={rowMenu?.anchorPoint ?? null}
+                align="end"
+                minWidth={136}
+                maxWidth={184}
+                role="menu"
+                ariaLabel="便签条目操作菜单"
+                className="row-ctx-menu"
+              >
+                {activeRowMenuItem && activeCategory && (
+                  <>
+                    <IslandPopoverItem icon="edit" onClick={handleMenuToggleRemark}>
+                      {getMenuRemarkActionLabel(activeRowMenuItem)}
+                    </IslandPopoverItem>
+                    <IslandPopoverItem
+                      leading={<span className="w-3 text-center text-ink-2" aria-hidden="true">↑</span>}
                       disabled={activeRowMenuIndex <= 0}
                       onClick={() => handleMenuMove(-1)}
                     >
-                      <span className="row-ctx-arrow w-3 text-center text-ink-2" aria-hidden="true">
-                        ↑
-                      </span>
-                      <span>上移</span>
-                    </button>
-                    <button
-                      type="button"
-                      role="menuitem"
-                      className="row-ctx-item flex items-center gap-2 w-full px-2 py-1.5 rounded-control text-left text-xs text-ink transition-colors hover:bg-[var(--hover)] disabled:opacity-40 disabled:pointer-events-none"
+                      上移
+                    </IslandPopoverItem>
+                    <IslandPopoverItem
+                      leading={<span className="w-3 text-center text-ink-2" aria-hidden="true">↓</span>}
                       disabled={
                         activeRowMenuIndex < 0 ||
                         activeRowMenuIndex >= activeCategory.items.length - 1
                       }
                       onClick={() => handleMenuMove(1)}
                     >
-                      <span className="row-ctx-arrow w-3 text-center text-ink-2" aria-hidden="true">
-                        ↓
-                      </span>
-                      <span>下移</span>
-                    </button>
-                    <div className="row-ctx-sep my-0.5 h-px bg-line" aria-hidden="true" />
-                    <button
-                      type="button"
-                      role="menuitem"
-                      className={`row-ctx-item is-danger flex items-center gap-2 w-full px-2 py-1.5 rounded-control text-left text-xs transition-colors ${
-                        confirmMenuDelete
-                          ? 'bg-danger-weak text-danger font-semibold'
-                          : 'text-danger hover:bg-danger-weak'
-                      }`}
+                      下移
+                    </IslandPopoverItem>
+                    <IslandPopoverSeparator />
+                    <IslandPopoverItem
+                      icon="trash"
+                      danger
+                      active={confirmMenuDelete}
                       onClick={handleMenuRemove}
                     >
-                      <Icon name="trash" size={12} />
-                      <span>{confirmMenuDelete ? '确认删除' : '删除'}</span>
-                    </button>
-                  </div>,
-                  document.body
+                      {confirmMenuDelete ? '确认删除' : '删除'}
+                    </IslandPopoverItem>
+                  </>
                 )}
+              </IslandPopover>
             </div>
           </div>
         )}

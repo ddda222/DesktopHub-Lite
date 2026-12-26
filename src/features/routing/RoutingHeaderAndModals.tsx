@@ -1,17 +1,21 @@
 /**
- * FlClash 分流面板顶栏（模式切换、默认出口、合并状态胶囊、4 视图标签）与状态/总控配置浮层。
+ * FlClash 分流面板无框三行顶栏（纯字 4 页签 / 26px 大数字抬头 / 活体控制流）与状态总控浮层。
  *
  * 注意：返回 React Fragment（不额外包一层 div），确保 .routing-sticky-header 与
  * .routing-status-popover 继续作为 .routing-panel 的直接子元素，不破坏 gap 与绝对定位。
  */
 import { useRef, useState } from 'react'
 import Icon from '@/components/Icon'
+import {
+  IslandPopover,
+  IslandPopoverItem,
+  IslandPopoverSeparator
+} from '@/components/IslandPopover'
 import ThemedSelect, { type SelectOption } from '@/components/ThemedSelect'
 import { UiButton } from '@/components/UiButton'
-import { GlassLens } from '@/components/liquid-glass'
-import { OutletTriggerButton } from './OutletCascadePicker'
 import {
   formatErrorClock,
+  formatOutletShortLabel,
   pickBestHealthyMigrationTarget,
   pickBestHealthyOutlet
 } from './routingHealth'
@@ -22,13 +26,16 @@ import {
   type RoutingTopTab,
   type RulesKind
 } from './routingPanelTypes'
-import type {
-  FlClashProfileCatalogItem,
-  FlClashSnapshot,
-  FlClashTrafficSnapshot,
-  RouteOutletSpec,
-  RoutingHealthSnapshot,
-  RoutingMode
+import {
+  formatDownloadSpeed,
+  formatTrafficBytes,
+  type FlClashProfileCatalogItem,
+  type FlClashSnapshot,
+  type FlClashTrafficSnapshot,
+  type RouteOutletSpec,
+  type RoutingHealthSnapshot,
+  type RoutingMode,
+  type SlotAssignmentInfo
 } from './types'
 
 export interface RoutingHeaderAndModalsProps {
@@ -44,6 +51,14 @@ export interface RoutingHeaderAndModalsProps {
   primarySelectOptions: SelectOption[]
   defaultOutletSpec: RouteOutletSpec
   defaultQuotaText: string
+  heroOutletLabel: string
+  heroOutletDelayMs: number | null
+  totalRulesCount: number
+  slotAssignments: SlotAssignmentInfo[]
+  slotCapacity: number
+  healthySlotCount: number
+  healthyProfileCount: number
+  liveDownloadBps: number
   topTab: RoutingTopTab
   topTabs: { value: RoutingTopTab; label: string; count: string }[]
   quickSection: QuickSection
@@ -108,6 +123,14 @@ export function RoutingHeaderAndModals(props: RoutingHeaderAndModalsProps) {
     primarySelectOptions,
     defaultOutletSpec,
     defaultQuotaText,
+    heroOutletLabel,
+    heroOutletDelayMs,
+    totalRulesCount,
+    slotAssignments,
+    slotCapacity,
+    healthySlotCount,
+    healthyProfileCount,
+    liveDownloadBps,
     topTab,
     topTabs,
     quickSection,
@@ -122,156 +145,133 @@ export function RoutingHeaderAndModals(props: RoutingHeaderAndModalsProps) {
     statusPopoverOpen
   } = props
 
-  const modeSegRef = useRef<HTMLDivElement | null>(null)
-  const topTabsSegRef = useRef<HTMLDivElement | null>(null)
+  const moreBtnRef = useRef<HTMLButtonElement | null>(null)
+  const [moreMenuOpen, setMoreMenuOpen] = useState(false)
   const [expandedErrorsInPopover, setExpandedErrorsInPopover] = useState(true)
+
+  const openDefaultPicker = () => {
+    props.onOpenOutletPicker({
+      title: '选择全局默认出口',
+      current: defaultOutletSpec,
+      allowDefault: false,
+      allowDirect: true,
+      allowReject: false,
+      onSelect: (chosen) => void props.onSetDefaultOutlet(chosen)
+    })
+  }
+
+  const defaultShortLabel = formatOutletShortLabel(
+    defaultOutletSpec,
+    profiles,
+    snapshot.defaultResolvedNode ?? effectivePrimaryGroup
+  )
+
+  const delayToneClass =
+    heroOutletDelayMs === null
+      ? 'text-ink-3'
+      : heroOutletDelayMs < 200
+        ? 'text-success'
+        : heroOutletDelayMs < 500
+          ? 'text-warning'
+          : 'text-danger'
+
+  const healthDotColor = statusPill
+    ? statusPill.severity === 'error'
+      ? 'bg-danger'
+      : 'bg-warning'
+    : snapshot.connected
+      ? 'bg-success'
+      : 'bg-ink-3'
 
   return (
     <>
-      {/* 精简分层双行顶栏：Row 1 主视图 28px + Row 2 轻出口条 24px（总高 56px，主次分明） */}
+      {/* 无框三行顶栏：Row 1 纯字4页签 + Row 2 大数字抬头 + Row 3 活体控制流 */}
       <div className="routing-sticky-header flex-none flex flex-col gap-1">
-        {/* 第 1 行：4 视图分段 + 上下文紧凑切换 + 刷新 */}
+        {/* Row 1：28px 纯字页签 + 上下文轻切 + 刷新 + 更多菜单 */}
         <div className="routing-tabs-row dhl-page-toolbar justify-between min-w-0">
-          <div
-            ref={topTabsSegRef}
-            className="routing-tabs seg dhl-seg dhl-seg-md has-thumb relative flex-none inline-flex items-center"
+          <nav
+            className="routing-tabs dhl-tabs-text"
             role="tablist"
             aria-label="分流视图"
           >
-            <GlassLens
-              containerRef={topTabsSegRef}
-              activeKey={topTab}
-              activeSelector=".routing-tab.is-on"
-              radius="var(--r-inner, 6px)"
-              disabled={motionReduced}
-            />
-            {topTabs.map((tab) => (
-              <button
-                key={tab.value}
-                type="button"
-                role="tab"
-                className={`routing-tab seg-item relative z-[1] gap-1 whitespace-nowrap${
-                  topTab === tab.value ? ' is-on is-active' : ''
-                }`}
-                data-tab={tab.value}
-                aria-selected={topTab === tab.value}
-                onClick={() => props.onSelectTopTab(tab.value)}
-              >
-                <span>{tab.label}</span>
-                {tab.count ? (
-                  <span className="font-mono text-[10px] tabular-nums text-ink-3">
-                    {tab.count}
-                  </span>
-                ) : null}
-              </button>
-            ))}
-          </div>
+            {topTabs.map((tab) => {
+              const selected = topTab === tab.value
+              return (
+                <button
+                  key={tab.value}
+                  type="button"
+                  role="tab"
+                  className={`routing-tab dhl-tab-text${selected ? ' is-active is-on' : ''}`}
+                  data-tab={tab.value}
+                  aria-selected={selected}
+                  onClick={() => props.onSelectTopTab(tab.value)}
+                >
+                  <span>{tab.label}</span>
+                  {tab.count ? <span className="dhl-tab-count">{tab.count}</span> : null}
+                </button>
+              )
+            })}
+          </nav>
 
-          <div className="flex flex-none items-center gap-1">
+          <div className="flex flex-none items-center gap-0.5">
             {topTab === 'quick' ? (
-              <>
-                <UiButton
-                  variant="secondary"
-                  size="sm"
-                  pill
-                  active={quickSection === 'sites'}
+              <div className="inline-flex items-center gap-0.5 mr-1" role="tablist" aria-label="快捷分类">
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={quickSection === 'sites'}
+                  className={`dhl-btn-verb px-1.5 text-[11.5px]${quickSection === 'sites' ? ' is-active' : ''}`}
                   onClick={() => props.onSelectQuickSection('sites')}
                 >
-                  网站 <span className="font-mono tabular-nums">{browserSitesCount}</span>
-                </UiButton>
-                <UiButton
-                  variant="secondary"
-                  size="sm"
-                  pill
-                  active={quickSection === 'apps'}
+                  网站 <span className="font-mono text-[10px] text-ink-3 tabular-nums">{browserSitesCount}</span>
+                </button>
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={quickSection === 'apps'}
+                  className={`dhl-btn-verb px-1.5 text-[11.5px]${quickSection === 'apps' ? ' is-active' : ''}`}
                   onClick={() => props.onSelectQuickSection('apps')}
                 >
-                  应用 <span className="font-mono tabular-nums">{otherAppsCount}</span>
-                </UiButton>
-              </>
+                  应用 <span className="font-mono text-[10px] text-ink-3 tabular-nums">{otherAppsCount}</span>
+                </button>
+              </div>
             ) : topTab === 'rules' ? (
-              <>
-                <UiButton
-                  variant="secondary"
-                  size="sm"
-                  pill
-                  active={rulesKind === 'domains'}
+              <div className="inline-flex items-center gap-0.5 mr-1" role="tablist" aria-label="规则分类">
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={rulesKind === 'domains'}
+                  className={`dhl-btn-verb px-1.5 text-[11.5px]${rulesKind === 'domains' ? ' is-active' : ''}`}
                   onClick={() => props.onSelectRulesKind('domains')}
                 >
-                  域名 <span className="font-mono tabular-nums">{snapshot.config.domainRules.length}</span>
-                </UiButton>
-                <UiButton
-                  variant="secondary"
-                  size="sm"
-                  pill
-                  active={rulesKind === 'apps'}
+                  域名 <span className="font-mono text-[10px] text-ink-3 tabular-nums">{snapshot.config.domainRules.length}</span>
+                </button>
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={rulesKind === 'apps'}
+                  className={`dhl-btn-verb px-1.5 text-[11.5px]${rulesKind === 'apps' ? ' is-active' : ''}`}
                   onClick={() => props.onSelectRulesKind('apps')}
                 >
-                  应用 <span className="font-mono tabular-nums">{snapshot.config.appRules.length}</span>
-                </UiButton>
-              </>
-            ) : topTab === 'pools' ? (
+                  应用 <span className="font-mono text-[10px] text-ink-3 tabular-nums">{snapshot.config.appRules.length}</span>
+                </button>
+              </div>
+            ) : topTab === 'traffic' ? (
               <UiButton
-                variant="secondary"
-                size="md"
-                leadingIcon={<Icon name="sliders" size={12} />}
-                onClick={() => {
-                  props.onCloseScriptDrawer()
-                  props.onOpenStatusPopover()
-                }}
+                variant={traffic.recording ? 'secondary' : 'primary'}
+                size="sm"
+                pill
+                className={`mr-1 ${traffic.recording ? '!bg-warning-weak !text-warning' : ''}`}
+                leadingIcon={<Icon name={traffic.recording ? 'pause' : 'play'} size={10} />}
+                disabled={busyKeys.has('traffic-rec')}
+                onClick={() => void props.onToggleTrafficRecording()}
               >
-                <span>总控配置</span>
+                <span>{traffic.recording ? '暂停' : '统计'}</span>
               </UiButton>
-            ) : (
-              <>
-                <UiButton
-                  variant={traffic.recording ? 'secondary' : 'primary'}
-                  size="sm"
-                  className={traffic.recording ? '!bg-warning-weak !text-warning !border-warning/30' : ''}
-                  leadingIcon={<Icon name={traffic.recording ? 'pause' : 'play'} size={10} />}
-                  disabled={busyKeys.has('traffic-rec')}
-                  onClick={() => void props.onToggleTrafficRecording()}
-                >
-                  <span>{traffic.recording ? '暂停' : '统计'}</span>
-                </UiButton>
-                <UiButton
-                  variant="ghost"
-                  size="sm"
-                  iconOnly
-                  className="routing-icon-btn"
-                  disabled={busyKeys.has('traffic-reset') || traffic.sampleCount === 0}
-                  aria-label="清空累计流量"
-                  onClick={() => void props.onResetTrafficStats()}
-                >
-                  <Icon name="trash" size={12} />
-                </UiButton>
-                <UiButton
-                  variant="ghost"
-                  size="sm"
-                  iconOnly
-                  className="routing-icon-btn"
-                  disabled={busyKeys.has('traffic-copy')}
-                  aria-label="复制流量优化报告"
-                  onClick={() => void props.onExportTrafficReport(false, true)}
-                >
-                  <Icon name="copy" size={12} />
-                </UiButton>
-                <UiButton
-                  variant="ghost"
-                  size="sm"
-                  iconOnly
-                  className="routing-icon-btn"
-                  disabled={busyKeys.has('traffic-export')}
-                  aria-label="导出流量优化报告"
-                  onClick={() => void props.onExportTrafficReport(true, false)}
-                >
-                  <Icon name="download" size={12} />
-                </UiButton>
-              </>
-            )}
+            ) : null}
 
             <UiButton
-              variant="secondary"
+              variant="ghost"
               size="md"
               iconOnly
               className="routing-icon-btn"
@@ -282,90 +282,187 @@ export function RoutingHeaderAndModals(props: RoutingHeaderAndModalsProps) {
               <Icon
                 name="refresh"
                 size={14}
-                stroke={1.85}
+                stroke={1.8}
                 className={refreshing ? (motionReduced ? '' : 'routing-spin') : ''}
               />
+            </UiButton>
+
+            <UiButton
+              ref={moreBtnRef}
+              variant="ghost"
+              size="md"
+              iconOnly
+              active={moreMenuOpen}
+              className="routing-icon-btn"
+              aria-label="更多操作"
+              aria-haspopup="menu"
+              aria-expanded={moreMenuOpen}
+              onClick={() => setMoreMenuOpen((prev) => !prev)}
+            >
+              <Icon name="more" size={15} />
             </UiButton>
           </div>
         </div>
 
-        {/* 第 2 行：轻量 24px 出口条（单出口/多配置 + 默认出口 + 合并状态/配额小标签） */}
-        <div className="routing-mode-bar flex h-6 min-h-6 flex-none items-center justify-between gap-1.5 min-w-0">
+        {/* Row 2：26–28px tabular-nums 大数字抬头 */}
+        <div className="dhl-hero-head min-h-[34px] py-0.5">
+          {topTab === 'quick' ? (
+            <>
+              {profiles.length > 0 ? (
+                <button
+                  type="button"
+                  className="dhl-hero-trigger max-w-[340px]"
+                  disabled={busyKeys.has('mode-switch')}
+                  aria-label="点击切换主出口"
+                  onClick={openDefaultPicker}
+                >
+                  <span className={`h-2 w-2 flex-none rounded-full ${healthDotColor}`} aria-hidden="true" />
+                  <span className="dhl-hero-num dhl-hero-num-lg truncate">{heroOutletLabel}</span>
+                  {heroOutletDelayMs !== null ? (
+                    <span className={`font-mono text-[14px] font-semibold tabular-nums flex-none ${delayToneClass}`}>
+                      {heroOutletDelayMs}ms
+                    </span>
+                  ) : null}
+                  <Icon name="chevron-down" size={13} className="flex-none text-ink-3" />
+                </button>
+              ) : selectableSubscriptions.length > 0 ? (
+                <div className="flex items-center gap-2 min-w-0">
+                  <span className={`h-2 w-2 flex-none rounded-full ${healthDotColor}`} aria-hidden="true" />
+                  <ThemedSelect
+                    value={effectivePrimaryGroup}
+                    options={primarySelectOptions}
+                    size="sm"
+                    variant="ghost"
+                    className="min-w-[112px] max-w-[240px] text-[18px] font-semibold"
+                    disabled={busyKeys.has('mode-switch') || primarySelectOptions.length === 0}
+                    placeholder="选择主订阅"
+                    ariaLabel="选择主订阅"
+                    onChange={(val) => {
+                      const chosen = String(val || '').trim()
+                      if (chosen) void props.onSwitchRoutingMode(routingMode, chosen)
+                    }}
+                  />
+                </div>
+              ) : (
+                <div className="flex items-center gap-2 min-w-0">
+                  <span className={`h-2 w-2 flex-none rounded-full ${healthDotColor}`} aria-hidden="true" />
+                  <span className="dhl-hero-num truncate">
+                    {snapshot.connected ? 'FlClash 已连' : '未连 FlClash'}
+                  </span>
+                </div>
+              )}
+
+              <span className="dhl-hero-sub font-mono truncate">
+                {defaultQuotaText || `${totalRulesCount} 条规则`}
+              </span>
+            </>
+          ) : topTab === 'rules' ? (
+            <>
+              <div className="flex items-baseline gap-2 min-w-0">
+                <span className="dhl-hero-num dhl-hero-num-lg">{totalRulesCount}</span>
+                <span className="dhl-hero-sub">
+                  条规则 · {snapshot.config.domainRules.length} 域名 · {snapshot.config.appRules.length} 应用
+                </span>
+              </div>
+              <UiButton
+                variant="primary"
+                size="sm"
+                pill
+                leadingIcon={<Icon name="plus" size={11} stroke={2.2} />}
+                onClick={rulesKind === 'domains' ? props.onOpenNewDomainForm : props.onOpenNewAppForm}
+              >
+                添加
+              </UiButton>
+            </>
+          ) : topTab === 'pools' ? (
+            <>
+              <div className="flex items-baseline gap-2 min-w-0">
+                <span className="dhl-hero-num dhl-hero-num-lg">
+                  {slotAssignments.length > 0
+                    ? `${healthySlotCount}/${slotCapacity}`
+                    : `${healthyProfileCount}/${profiles.length}`}
+                </span>
+                <span className="dhl-hero-sub">
+                  {slotAssignments.length > 0 ? '槽位健康' : '订阅健康'}
+                </span>
+              </div>
+              <div className="flex flex-none items-center gap-[3px]" aria-label="16 槽位健康状态">
+                {Array.from({ length: Math.min(16, slotCapacity) }).map((_, idx) => {
+                  const slot = slotAssignments[idx]
+                  const cls = !slot
+                    ? 'bg-[var(--glass-chip-bg)]'
+                    : slot.fallbackUsed
+                      ? 'bg-warning'
+                      : 'bg-success'
+                  return (
+                    <span
+                      key={idx}
+                      className={`routing-slot-dot ${cls}`}
+                      title={
+                        slot
+                          ? `${slot.slotName} · ${slot.fallbackUsed ? '已回退' : `${slot.ruleCount} 规则`}`
+                          : `槽位 ${idx + 1} 空闲`
+                      }
+                    />
+                  )
+                })}
+              </div>
+            </>
+          ) : (
+            <>
+              <div className="flex items-baseline gap-2 min-w-0">
+                <span className="dhl-hero-num dhl-hero-num-lg">
+                  {formatTrafficBytes(traffic.totalBytes)}
+                </span>
+                <span className="dhl-hero-sub font-mono">
+                  ↓{formatTrafficBytes(traffic.totalDownloadBytes)} · ↑{formatTrafficBytes(traffic.totalUploadBytes)} · {traffic.totalConnections} 连接
+                </span>
+              </div>
+              {liveDownloadBps > 0 ? (
+                <span className="flex-none font-mono text-[11px] font-semibold text-success tabular-nums">
+                  ↓{formatDownloadSpeed(liveDownloadBps)}
+                </span>
+              ) : null}
+            </>
+          )}
+        </div>
+
+        {/* Row 3：24–26px 活体控制流（单出口/多配置 + 默认出口 + 状态报错健康入口） */}
+        <div className="routing-mode-bar dhl-live-strip">
           <div className="flex min-w-0 flex-1 items-center gap-1.5">
-            <div
-              ref={modeSegRef}
-              className="routing-mode-seg seg dhl-seg dhl-seg-sm has-thumb relative flex-none inline-flex items-center"
-              role="group"
-              aria-label="分流模式"
+            <button
+              type="button"
+              className="dhl-live-trigger"
+              disabled={busyKeys.has('mode-switch')}
+              aria-label="切换单出口或多配置模式"
+              onClick={() =>
+                void props.onSwitchRoutingMode(
+                  routingMode === 'multi' ? 'single' : 'multi',
+                  effectivePrimaryGroup
+                )
+              }
             >
-              <GlassLens
-                containerRef={modeSegRef}
-                activeKey={routingMode}
-                activeSelector=".routing-mode-btn.is-on"
-                radius="var(--r-inner, 6px)"
-                disabled={motionReduced}
-              />
-              <button
-                type="button"
-                className={`routing-mode-btn seg-item relative z-[1] whitespace-nowrap${
-                  routingMode === 'single' ? ' is-on is-active' : ''
-                }`}
-                disabled={busyKeys.has('mode-switch')}
-                aria-pressed={routingMode === 'single'}
-                onClick={() => void props.onSwitchRoutingMode('single', effectivePrimaryGroup)}
-              >
-                单出口
-              </button>
-              <button
-                type="button"
-                className={`routing-mode-btn seg-item relative z-[1] whitespace-nowrap${
-                  routingMode === 'multi' ? ' is-on is-active' : ''
-                }`}
-                disabled={busyKeys.has('mode-switch')}
-                aria-pressed={routingMode === 'multi'}
-                onClick={() => void props.onSwitchRoutingMode('multi', effectivePrimaryGroup)}
-              >
-                多配置
-              </button>
-            </div>
+              <span>{routingMode === 'multi' ? '多配置' : '单出口'}</span>
+              <Icon name="chevron-down" size={11} className="opacity-65" />
+            </button>
+
+            <span className="text-ink-3/60 text-[11px]" aria-hidden="true">·</span>
 
             {profiles.length > 0 ? (
-              <OutletTriggerButton
-                outlet={defaultOutletSpec}
-                fallbackTarget={snapshot.defaultResolvedNode ?? effectivePrimaryGroup}
-                profiles={profiles}
-                compact
-                maxWidthClass="max-w-[164px]"
+              <button
+                type="button"
+                className="dhl-live-trigger max-w-[200px]"
                 disabled={busyKeys.has('mode-switch')}
-                ariaLabel="选择全局默认出口"
-                onClick={() =>
-                  props.onOpenOutletPicker({
-                    title: '选择全局默认出口',
-                    current: defaultOutletSpec,
-                    allowDefault: false,
-                    allowDirect: true,
-                    allowReject: false,
-                    onSelect: (chosen) => void props.onSetDefaultOutlet(chosen)
-                  })
-                }
-              />
-            ) : selectableSubscriptions.length > 0 ? (
-              <ThemedSelect
-                value={effectivePrimaryGroup}
-                options={primarySelectOptions}
-                size="xs"
-                className="min-w-[76px] max-w-[144px]"
-                disabled={busyKeys.has('mode-switch') || primarySelectOptions.length === 0}
-                placeholder="选择主订阅"
-                ariaLabel="选择主订阅"
-                onChange={(val) => {
-                  const chosen = String(val || '').trim()
-                  if (chosen) void props.onSwitchRoutingMode(routingMode, chosen)
-                }}
-              />
+                aria-label="选择全局默认出口"
+                onClick={openDefaultPicker}
+              >
+                <span className="text-ink-3 font-normal">默认</span>
+                <span className="min-w-0 truncate text-ink">{defaultShortLabel}</span>
+                <Icon name="chevron-down" size={11} className="flex-none opacity-65" />
+              </button>
             ) : (
-              <span className="truncate text-[11px] font-medium text-ink-2">
-                {snapshot.connected ? 'FlClash 已连' : '未连 FlClash'}
+              <span className="truncate text-[11px] text-ink-3">
+                {snapshot.connected ? (effectivePrimaryGroup || '已连接') : '未连接'}
               </span>
             )}
           </div>
@@ -374,7 +471,7 @@ export function RoutingHeaderAndModals(props: RoutingHeaderAndModalsProps) {
             {statusPill ? (
               <button
                 type="button"
-                className={`routing-status-pill is-${statusPill.severity} inline-flex h-6 flex-none items-center gap-1 rounded-full px-2 text-[10.5px] font-semibold whitespace-nowrap transition-opacity hover:opacity-90 cursor-pointer`}
+                className={`routing-status-pill is-${statusPill.severity} inline-flex h-[22px] flex-none items-center gap-1 rounded-full px-2 text-[10.5px] font-semibold whitespace-nowrap transition-opacity hover:opacity-90 cursor-pointer`}
                 aria-expanded={statusPopoverOpen}
                 aria-label={`查看分流状态提醒：${statusPill.label}`}
                 onClick={() => {
@@ -390,44 +487,168 @@ export function RoutingHeaderAndModals(props: RoutingHeaderAndModalsProps) {
                 />
                 <span>{statusPill.label}</span>
               </button>
-            ) : defaultQuotaText ? (
-              <span className="inline-flex h-5 max-w-[140px] flex-none items-center truncate rounded-badge bg-[var(--glass-chip-bg)] px-1.5 font-mono text-[10px] tabular-nums text-ink-3">
-                {defaultQuotaText}
-              </span>
-            ) : null}
+            ) : (
+              <button
+                type="button"
+                className={`dhl-live-trigger text-[11px]${statusPopoverOpen ? ' is-open' : ''}`}
+                aria-expanded={statusPopoverOpen}
+                aria-label="查看运行状态与总控配置"
+                onClick={() => {
+                  props.onCloseScriptDrawer()
+                  props.onToggleStatusPopover()
+                }}
+              >
+                <span className={`h-1.5 w-1.5 flex-none rounded-full ${healthDotColor}`} aria-hidden="true" />
+                <span>{snapshot.connected ? '总控正常' : '总控配置'}</span>
+              </button>
+            )}
           </div>
         </div>
 
-        {/* 规则视图单行筛选与添加条 */}
+        {/* 规则视图：无框发丝线筛选行 */}
         {topTab === 'rules' ? (
-          <div className="routing-toolbar flex items-center gap-2">
-            <div className="routing-search-box lg-glass-input flex-1 min-w-0 inline-flex items-center gap-1.5 h-7 px-2 rounded-control text-ink-2">
-              <Icon name="search" size={12} />
-              <input
-                value={ruleQuery}
-                onChange={(e) => props.onChangeRuleQuery(e.target.value)}
-                type="search"
-                className="w-full min-w-0 bg-transparent border-0 text-[11.5px] text-ink placeholder:text-ink-3 focus:outline-none"
-                placeholder={rulesKind === 'domains' ? '筛选域名或出口…' : '筛选进程或出口…'}
-                aria-label="筛选规则"
-              />
-            </div>
-            <UiButton
-              variant="secondary"
-              size="md"
-              leadingIcon={<Icon name="plus" size={12} />}
-              onClick={rulesKind === 'domains' ? props.onOpenNewDomainForm : props.onOpenNewAppForm}
-            >
-              <span>添加</span>
-            </UiButton>
+          <div className="routing-toolbar flex h-[28px] items-center gap-2 border-b border-line px-0.5">
+            <Icon name="search" size={12} className="flex-none text-ink-3" />
+            <input
+              value={ruleQuery}
+              onChange={(e) => props.onChangeRuleQuery(e.target.value)}
+              type="search"
+              className="w-full min-w-0 bg-transparent border-0 text-[12px] text-ink placeholder:text-ink-3 focus:outline-none"
+              placeholder={rulesKind === 'domains' ? '筛选域名或出口…' : '筛选进程或出口…'}
+              aria-label="筛选规则"
+            />
+            {ruleQuery ? (
+              <button
+                type="button"
+                className="dhl-btn-verb px-1.5 text-[11px]"
+                onClick={() => props.onChangeRuleQuery('')}
+              >
+                清除
+              </button>
+            ) : null}
           </div>
         ) : null}
       </div>
 
+      {/* 共享防裁切「更多」操作菜单 */}
+      <IslandPopover
+        open={moreMenuOpen}
+        onClose={() => setMoreMenuOpen(false)}
+        anchorRef={moreBtnRef}
+        align="end"
+        minWidth={168}
+        maxWidth={210}
+        ariaLabel="分流更多操作"
+      >
+        <IslandPopoverItem
+          icon="plus"
+          onClick={() => {
+            setMoreMenuOpen(false)
+            props.onSelectTopTab('rules')
+            props.onSelectRulesKind('domains')
+            props.onOpenNewDomainForm()
+          }}
+        >
+          添加域名规则
+        </IslandPopoverItem>
+        <IslandPopoverItem
+          icon="plus"
+          onClick={() => {
+            setMoreMenuOpen(false)
+            props.onSelectTopTab('rules')
+            props.onSelectRulesKind('apps')
+            props.onOpenNewAppForm()
+          }}
+        >
+          添加应用规则
+        </IslandPopoverItem>
+        <IslandPopoverSeparator />
+        {effectivePrimaryGroup ? (
+          <IslandPopoverItem
+            icon="refresh"
+            disabled={busyKeys.has('delay-test')}
+            onClick={() => {
+              setMoreMenuOpen(false)
+              void props.onTestCurrentGroupDelay()
+            }}
+          >
+            测速当前主组
+          </IslandPopoverItem>
+        ) : null}
+        {snapshot.connected && snapshot.hookMounted ? (
+          <IslandPopoverItem
+            icon="swap"
+            disabled={busyKeys.has('reload-all')}
+            onClick={() => {
+              setMoreMenuOpen(false)
+              void props.onReloadAllProviders()
+            }}
+          >
+            重载全部规则
+          </IslandPopoverItem>
+        ) : null}
+        <IslandPopoverItem
+          icon="sliders"
+          onClick={() => {
+            setMoreMenuOpen(false)
+            props.onCloseScriptDrawer()
+            props.onOpenStatusPopover()
+          }}
+        >
+          总控配置与诊断
+        </IslandPopoverItem>
+        <IslandPopoverItem
+          icon="terminal"
+          onClick={() => {
+            setMoreMenuOpen(false)
+            void props.onOpenScriptDrawer()
+          }}
+        >
+          脚本导入与接管
+        </IslandPopoverItem>
+        {topTab === 'traffic' ? (
+          <>
+            <IslandPopoverSeparator />
+            <IslandPopoverItem
+              icon="copy"
+              disabled={busyKeys.has('traffic-copy')}
+              onClick={() => {
+                setMoreMenuOpen(false)
+                void props.onExportTrafficReport(false, true)
+              }}
+            >
+              复制流量优化报告
+            </IslandPopoverItem>
+            <IslandPopoverItem
+              icon="download"
+              disabled={busyKeys.has('traffic-export')}
+              onClick={() => {
+                setMoreMenuOpen(false)
+                void props.onExportTrafficReport(true, false)
+              }}
+            >
+              导出流量优化报告
+            </IslandPopoverItem>
+            <IslandPopoverItem
+              icon="trash"
+              danger
+              disabled={busyKeys.has('traffic-reset') || traffic.sampleCount === 0}
+              onClick={() => {
+                setMoreMenuOpen(false)
+                void props.onResetTrafficStats()
+              }}
+            >
+              清空累计流量
+            </IslandPopoverItem>
+          </>
+        ) : null}
+      </IslandPopover>
+
       {/* 面板内合并状态与总控配置浮层 */}
       {statusPopoverOpen ? (
         <div
-          className="routing-status-popover absolute inset-x-0 top-[60px] z-30 flex max-h-[320px] flex-col gap-2 overflow-y-auto scroll-y rounded-card p-3"
+          data-island-keep-open="true"
+          className="routing-status-popover absolute inset-x-0 top-[68px] z-30 flex max-h-[304px] flex-col gap-2 overflow-y-auto scroll-y rounded-card p-3"
           role="dialog"
           aria-label="分流状态与总控配置"
         >
@@ -457,7 +678,7 @@ export function RoutingHeaderAndModals(props: RoutingHeaderAndModalsProps) {
                 return (
                   <div
                     key={issue.id}
-                    className="lg-glass-card flex flex-col gap-1.5 rounded-control p-2.5"
+                    className="dhl-row-flat flex flex-col gap-1.5 px-2.5 py-2"
                   >
                     <div className="flex items-start justify-between gap-2 min-w-0">
                       <div className="flex min-w-0 flex-1 flex-col gap-0.5">
@@ -681,11 +902,8 @@ export function RoutingHeaderAndModals(props: RoutingHeaderAndModalsProps) {
           ) : null}
 
           {/* 固定总控配置与脚本管理 */}
-          <div className="lg-glass-card flex flex-col gap-1.5 rounded-control p-2.5">
+          <div className="flex flex-col gap-1.5 pt-1 border-t border-line">
             <div className="text-[11px] font-semibold text-ink">固定总控配置</div>
-            <p className="m-0 text-[10.5px] leading-snug text-ink-3">
-              在 FlClash 导入该配置并绑定通用脚本，以后增删订阅无需切配置也不会掉接管。
-            </p>
             {snapshot.hubConfigPath ? (
               <div className="truncate rounded-inner bg-[var(--glass-chip-bg)] px-2 py-1 font-mono text-[10px] text-ink-2">
                 {snapshot.hubConfigPath}

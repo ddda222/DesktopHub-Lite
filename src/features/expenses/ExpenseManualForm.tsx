@@ -105,7 +105,7 @@ export default function ExpenseManualForm({
 
   return (
     <form
-      className="lg-glass-card flex flex-none flex-col gap-1.5 rounded-card px-3 py-2"
+      className="flex flex-none flex-col gap-1.5 border-b border-line pb-2 pt-0.5"
       onSubmit={(e) => void handleSubmit(e)}
       onKeyDown={(e) => {
         if (e.key === 'Escape') {

@@ -1,5 +1,5 @@
 /**
- * FlClash 分流面板「快捷」视图（活跃网站 2 列网格、活跃应用与可滚动子域名列表）。
+ * FlClash 分流面板「快捷」视图（无框发丝线列表行 + 悬停原位显露切出口/直连操作，保留活跃应用子域名展开）。
  */
 import { useState } from 'react'
 import Icon from '@/components/Icon'
@@ -62,20 +62,11 @@ export function QuickRoutingTab({
 }: QuickRoutingTabProps) {
   const [expandedAppName, setExpandedAppName] = useState<string | null>(null)
 
-  const useSingleCol = browserSites.length <= 4
-  const anyDistinctSiteLabel = browserSites.some((site) => {
-    const lbl = (site.label ?? '').trim()
-    return lbl.length > 0 && lbl.toLowerCase() !== site.domain.trim().toLowerCase()
-  })
-
   return (
-    <div className="routing-view flex flex-col gap-1 pb-2">
+    <div className="routing-view flex flex-col pb-2">
       {quickSection === 'sites' ? (
         browserSites.length ? (
-          <div
-            className={useSingleCol ? 'flex flex-col gap-1' : 'grid grid-cols-2 gap-1.5'}
-            data-group="browser-sites"
-          >
+          <div className="flex flex-col" data-group="browser-sites">
             {browserSites.map((item) => {
               const activeOutlet =
                 item.configuredOutlet ??
@@ -86,53 +77,38 @@ export function QuickRoutingTab({
                 activeOutlet.kind === 'direct' || activeTarget.toUpperCase() === 'DIRECT'
               const isReject =
                 activeOutlet.kind === 'reject' || activeTarget.toUpperCase() === 'REJECT'
-              const pillTone =
+              const dotColor =
                 outletStatus.kind === 'profile_missing' ||
                 outletStatus.kind === 'profile_error' ||
                 isReject
-                  ? {
-                      bg: 'var(--danger-weak)',
-                      color: 'var(--danger)',
-                      border: 'color-mix(in srgb, var(--danger) 32%, transparent)',
-                      dot: 'var(--danger)'
-                    }
+                  ? 'var(--danger)'
                   : outletStatus.kind === 'node_missing'
-                    ? {
-                        bg: 'var(--warning-weak)',
-                        color: 'var(--warning)',
-                        border: 'color-mix(in srgb, var(--warning) 32%, transparent)',
-                        dot: 'var(--warning)'
-                      }
+                    ? 'var(--warning)'
                     : isDirect
-                      ? {
-                          bg: 'var(--success-weak)',
-                          color: 'var(--success)',
-                          border: 'color-mix(in srgb, var(--success) 32%, transparent)',
-                          dot: 'var(--success)'
-                        }
-                      : {
-                          bg: 'var(--glass-chip-bg)',
-                          color: 'var(--text)',
-                          border: 'var(--line-strong)',
-                          dot: 'var(--accent)'
-                        }
+                      ? 'var(--success)'
+                      : 'var(--accent)'
+              const labelToneClass =
+                outletStatus.kind === 'profile_missing' ||
+                outletStatus.kind === 'profile_error' ||
+                isReject
+                  ? 'text-danger'
+                  : outletStatus.kind === 'node_missing'
+                    ? 'text-warning'
+                    : isDirect
+                      ? 'text-success'
+                      : 'text-ink-2'
               const rawLabel = (item.label ?? '').trim()
               const rawDomain = item.domain.trim()
               const hasDistinctLabel =
                 rawLabel.length > 0 && rawLabel.toLowerCase() !== rawDomain.toLowerCase()
               const siteName = hasDistinctLabel ? rawLabel : rawDomain
-              const cardHeightClass = useSingleCol
-                ? hasDistinctLabel
-                  ? 'h-[38px]'
-                  : 'h-[34px]'
-                : anyDistinctSiteLabel
-                  ? 'h-[38px]'
-                  : 'h-[34px]'
               const shortLabel = formatOutletShortLabel(
                 item.configuredOutlet,
                 profiles,
                 activeTarget
               )
+              const isBusy = busyKeys.has(`dom:${item.domain}`)
+
               const openSitePicker = () => {
                 if (profiles.length > 0) {
                   onOpenOutletPicker({
@@ -151,75 +127,106 @@ export function QuickRoutingTab({
                 const nextGrp = quickTargets[(curIdx + 1) % quickTargets.length]
                 if (nextGrp) void onQuickAssignDomain(item, nextGrp.name)
               }
+
+              const toggleDirect = () => {
+                if (isDirect) {
+                  if (profiles.length > 0) {
+                    onOpenOutletPicker({
+                      title: `切换 ${siteName} 出口`,
+                      current: item.configuredOutlet ?? { kind: 'default' },
+                      allowDefault: true,
+                      allowDirect: true,
+                      allowReject: true,
+                      onSelect: (chosen) =>
+                        void onQuickAssignDomain(item, outletToTargetMirror(chosen), chosen)
+                    })
+                  } else {
+                    const fallback = quickTargets.find((g) => g.name !== 'DIRECT')?.name
+                    if (fallback) void onQuickAssignDomain(item, fallback)
+                  }
+                  return
+                }
+                void onQuickAssignDomain(item, 'DIRECT', { kind: 'direct' })
+              }
+
               return (
                 <div
                   key={item.domain}
-                  className={`lg-glass-card flex ${cardHeightClass} items-center justify-between gap-1.5 rounded-control px-2.5 py-1 transition-colors hover:bg-[var(--glass-chip-hover-bg)]${
-                    busyKeys.has(`dom:${item.domain}`)
-                      ? ' opacity-60 pointer-events-none'
-                      : ''
+                  className={`dhl-row-flat dhl-row-swap-on-hover flex min-h-[38px] items-center justify-between gap-2 px-2 py-1${
+                    isBusy ? ' opacity-55 pointer-events-none' : ''
                   }`}
                 >
                   <div className="flex min-w-0 flex-1 flex-col">
                     <span
-                      className={`truncate text-[11.5px] font-medium leading-tight text-ink${
+                      className={`truncate text-[12px] font-medium leading-tight text-ink${
                         hasDistinctLabel ? '' : ' font-mono'
                       }`}
                     >
                       {siteName}
                     </span>
                     {hasDistinctLabel ? (
-                      <span className="truncate font-mono text-[9.5px] leading-tight text-ink-3">
+                      <span className="truncate font-mono text-[10px] leading-tight text-ink-3">
                         {rawDomain}
                       </span>
                     ) : null}
                   </div>
-                  <button
-                    type="button"
-                    className={`inline-flex h-[20px] ${
-                      useSingleCol ? 'max-w-[148px]' : 'max-w-[92px]'
-                    } flex-none items-center gap-1 rounded-full border px-1.5 text-[10px] font-semibold leading-none whitespace-nowrap transition-opacity hover:opacity-85 cursor-pointer`}
-                    style={{
-                      background: pillTone.bg,
-                      color: pillTone.color,
-                      borderColor: pillTone.border
-                    }}
-                    disabled={busyKeys.has(`dom:${item.domain}`)}
-                    aria-label={`切换 ${siteName} 出口`}
-                    onClick={openSitePicker}
-                  >
+
+                  <div className="relative flex flex-none items-center justify-end gap-1 min-w-[108px]">
                     <span
-                      className="h-1.5 w-1.5 flex-none rounded-full"
-                      style={{ background: pillTone.dot }}
-                      aria-hidden="true"
-                    />
-                    <span className="truncate">{shortLabel}</span>
-                  </button>
+                      className={`dhl-row-rest-meta inline-flex max-w-[138px] items-center gap-1.5 text-[11px] font-medium whitespace-nowrap transition-opacity ${labelToneClass}`}
+                    >
+                      <span
+                        className="h-1.5 w-1.5 flex-none rounded-full"
+                        style={{ background: dotColor }}
+                        aria-hidden="true"
+                      />
+                      <span className="truncate">{shortLabel}</span>
+                    </span>
+
+                    <span className="dhl-row-hover-actions absolute right-0 top-1/2 -translate-y-1/2">
+                      <button
+                        type="button"
+                        className="dhl-btn-verb text-[11px] px-1.5"
+                        disabled={isBusy}
+                        aria-label={`切换 ${siteName} 出口`}
+                        onClick={openSitePicker}
+                      >
+                        切出口
+                      </button>
+                      <button
+                        type="button"
+                        className={`dhl-btn-verb text-[11px] px-1.5${isDirect ? ' is-active' : ''}`}
+                        disabled={isBusy}
+                        onClick={toggleDirect}
+                      >
+                        {isDirect ? '代理' : '直连'}
+                      </button>
+                    </span>
+                  </div>
                 </div>
               )
             })}
           </div>
         ) : (
-          <p className="m-0 py-6 text-center text-xs text-ink-3">暂无活跃网站</p>
+          <p className="m-0 py-8 text-center text-xs text-ink-3">暂无活跃网站</p>
         )
       ) : otherApps.length ? (
-        <div className="flex flex-col gap-1" data-group="other-apps">
+        <div className="flex flex-col" data-group="other-apps">
           {otherApps.map((item) => {
             const activeTarget = item.configuredTarget || item.currentTarget
             const isDirect =
               item.configuredOutlet?.kind === 'direct' ||
               activeTarget.toUpperCase() === 'DIRECT'
             const isOpen = expandedAppName === item.processName
+            const isBusy = busyKeys.has(`app:${item.processName}`)
             return (
               <div
                 key={item.processName}
-                className={`lg-glass-card flex flex-col rounded-card transition-colors${
-                  busyKeys.has(`app:${item.processName}`)
-                    ? ' opacity-60 pointer-events-none'
-                    : ''
+                className={`dhl-row-flat flex flex-col${
+                  isBusy ? ' opacity-55 pointer-events-none' : ''
                 }`}
               >
-                <div className="flex h-[32px] items-center justify-between gap-1.5 px-3 min-w-0">
+                <div className="flex h-[36px] items-center justify-between gap-2 px-1.5 min-w-0">
                   <div className="flex min-w-0 flex-1 items-center gap-1">
                     {item.domains.length ? (
                       <button
@@ -240,7 +247,7 @@ export function QuickRoutingTab({
                     ) : (
                       <span className="w-5 flex-none" aria-hidden="true" />
                     )}
-                    <span className="min-w-0 truncate text-[11.5px] font-medium text-ink">
+                    <span className="min-w-0 truncate text-[12px] font-medium text-ink">
                       {item.processName}
                     </span>
                     {item.isRecentForeground ? (
@@ -251,7 +258,7 @@ export function QuickRoutingTab({
                     {item.domains.length ? (
                       <button
                         type="button"
-                        className="flex-none rounded-badge bg-[var(--glass-chip-bg)] px-1 py-px font-mono text-[9.5px] tabular-nums text-ink-3 hover:text-ink cursor-pointer"
+                        className="dhl-btn-verb h-5 min-h-5 px-1 font-mono text-[10px] text-ink-3 tabular-nums"
                         onClick={() =>
                           setExpandedAppName((prev) =>
                             prev === item.processName ? null : item.processName
@@ -270,8 +277,8 @@ export function QuickRoutingTab({
                         fallbackTarget={activeTarget}
                         profiles={profiles}
                         compact
-                        maxWidthClass="max-w-[126px]"
-                        disabled={busyKeys.has(`app:${item.processName}`)}
+                        maxWidthClass="max-w-[132px]"
+                        disabled={isBusy}
                         ariaLabel={`选择 ${item.processName} 出口`}
                         onClick={() =>
                           onOpenOutletPicker({
@@ -295,7 +302,7 @@ export function QuickRoutingTab({
                         options={targetSelectOptions}
                         size="xs"
                         className="min-w-[74px] max-w-[116px]"
-                        disabled={busyKeys.has(`app:${item.processName}`)}
+                        disabled={isBusy}
                         ariaLabel={`选择 ${item.processName} 出口`}
                         onChange={(val) => {
                           const t = String(val || '').trim()
@@ -305,12 +312,10 @@ export function QuickRoutingTab({
                     )}
                     <button
                       type="button"
-                      className={`inline-flex h-6 items-center rounded-full border px-2 text-[10px] font-medium whitespace-nowrap cursor-pointer transition-colors ${
-                        isDirect
-                          ? 'border-success/35 bg-success-weak text-success font-semibold'
-                          : 'lg-glass-chip text-ink-2 hover:text-success'
+                      className={`dhl-btn-verb px-1.5 text-[11px]${
+                        isDirect ? ' is-active text-success' : ''
                       }`}
-                      disabled={busyKeys.has(`app:${item.processName}`)}
+                      disabled={isBusy}
                       onClick={() =>
                         void onQuickAssignApp(item, 'DIRECT', { kind: 'direct' })
                       }
@@ -321,7 +326,7 @@ export function QuickRoutingTab({
                 </div>
 
                 {isOpen && item.domains.length ? (
-                  <div className="routing-app-domains flex flex-col gap-0.5 border-t border-line/60 bg-[var(--glass-chip-bg)]/50 py-1 pl-6 pr-3">
+                  <div className="routing-app-domains flex flex-col border-t border-line/60 py-1 pl-6 pr-2">
                     {item.domains.map((sub) => {
                       const subOutlet =
                         sub.configuredOutlet ??
@@ -335,10 +340,10 @@ export function QuickRoutingTab({
                           key={sub.domain}
                           className="flex h-7 items-center justify-between gap-2 min-w-0"
                         >
-                          <span className="min-w-0 flex-1 truncate font-mono text-[10.5px] text-ink">
+                          <span className="min-w-0 flex-1 truncate font-mono text-[11px] text-ink-2">
                             {sub.domain}
                           </span>
-                          <span className="flex-none font-mono text-[9.5px] tabular-nums text-ink-3">
+                          <span className="flex-none font-mono text-[10px] tabular-nums text-ink-3">
                             {sub.connectionCount}
                           </span>
                           {profiles.length > 0 ? (
@@ -347,7 +352,7 @@ export function QuickRoutingTab({
                               fallbackTarget={subTarget}
                               profiles={profiles}
                               compact
-                              maxWidthClass="max-w-[116px]"
+                              maxWidthClass="max-w-[118px]"
                               disabled={subBusy}
                               ariaLabel={`切换 ${sub.domain} 出口`}
                               onClick={() =>
@@ -393,7 +398,7 @@ export function QuickRoutingTab({
           })}
         </div>
       ) : (
-        <p className="m-0 py-6 text-center text-xs text-ink-3">暂无活跃应用</p>
+        <p className="m-0 py-8 text-center text-xs text-ink-3">暂无活跃应用</p>
       )}
     </div>
   )

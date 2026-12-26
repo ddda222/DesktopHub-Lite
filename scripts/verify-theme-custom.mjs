@@ -796,6 +796,7 @@ test('批次1回归：像素底座 Token、UiButton/ui-primitives、12项 v3 断
     '.imgprev-root',
     '.themed-select-menu',
     '.overflow-chip-menu',
+    '.dhl-island-popover',
     '.row-ctx-menu',
     '.app-name-tip',
   ]) {

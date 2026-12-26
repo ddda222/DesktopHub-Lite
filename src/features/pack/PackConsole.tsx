@@ -10,12 +10,12 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import GsapPresence from '@/components/GsapPresence'
 import Icon from '@/components/Icon'
-import { PagedStrip, usePagedItems } from '@/components/PagedStrip'
-import { GlassLens, LiquidSurface } from '@/components/liquid-glass'
+import { PagedStrip, useContainerPageSize, usePagedItems } from '@/components/PagedStrip'
+import { GlassSearch, LiquidSurface } from '@/components/liquid-glass'
 import MotionSwitch from '@/components/MotionSwitch'
 import ThemedSelect from '@/components/ThemedSelect'
 import { UiButton } from '@/components/UiButton'
-import PortSentinel from './PortSentinel'
+import PortSentinel, { type PortSentinelHandle } from './PortSentinel'
 import { gsap, startPulseLoop } from '@/lib/gsapMotion'
 import { INSTANT_TRANSITION } from '@/lib/motionPresets'
 import { invokeHost, listenHost, pickApplicationTarget } from '@/lib/desktop/desktop'
@@ -99,9 +99,13 @@ export function PackConsole() {
   const [dismissedRunKey, setDismissedRunKey] = useState('')
   const [logExpanded, setLogExpanded] = useState(false)
   const [portSummary, setPortSummary] = useState('')
+  const [portDevOnly, setPortDevOnly] = useState(true)
+  const [portQuery, setPortQuery] = useState('')
+  const [portCounts, setPortCounts] = useState({ devCount: 0, totalCount: 0, loading: false })
 
   const progressFillRef = useRef<HTMLSpanElement | null>(null)
-  const subTabSegRef = useRef<HTMLDivElement | null>(null)
+  const portSentinelRef = useRef<PortSentinelHandle | null>(null)
+  const scriptListRef = useRef<HTMLUListElement | null>(null)
   const runDotRef = useRef<HTMLSpanElement | null>(null)
   const logRef = useRef<HTMLPreElement | null>(null)
   const logFollowRef = useRef(true)
@@ -112,7 +116,29 @@ export function PackConsole() {
   const logLines = useMemo(() => log.slice(-80), [log])
   const runKey = `${task.startedAt}:${task.stage}`
   const showRunCard = task.stage !== 'idle' && (running || dismissedRunKey !== runKey)
-  const scriptPager = usePagedItems(scripts, showRunCard ? 2 : 4, showRunCard)
+  const scriptPageSize = useContainerPageSize(
+    scriptListRef,
+    50,
+    0,
+    showRunCard ? 3 : 6,
+    2,
+    10,
+    `${showRunCard}:${scripts.length > 0}:${Boolean(editing)}`
+  )
+  const scriptPager = usePagedItems(scripts, scriptPageSize, showRunCard)
+
+  const handlePortCountsChange = useCallback(
+    (info: { devCount: number; totalCount: number; loading: boolean }) => {
+      setPortCounts((prev) =>
+        prev.devCount === info.devCount &&
+        prev.totalCount === info.totalCount &&
+        prev.loading === info.loading
+          ? prev
+          : info
+      )
+    },
+    []
+  )
 
   useEffect(() => {
     setLogExpanded(false)
@@ -603,26 +629,16 @@ export function PackConsole() {
 
   return (
     <div className="pack-console flex flex-1 h-full min-h-0 flex-col gap-2 min-w-0 overflow-hidden text-ink">
-      <div className="dhl-page-toolbar min-w-0">
-        <div
-          ref={subTabSegRef}
-          className="console-subtabs seg dhl-seg dhl-seg-md has-thumb relative shrink-0 inline-flex items-center"
+      <div className="dhl-page-toolbar justify-between gap-2 min-w-0">
+        <nav
+          className="console-subtabs dhl-tabs-text gap-2.5"
           role="tablist"
           aria-label="控制台视图"
         >
-          <GlassLens
-            containerRef={subTabSegRef}
-            activeKey={subTab}
-            activeSelector=".subtab-btn.is-on"
-            radius="var(--r-inner, 6px)"
-            disabled={reduced}
-          />
           <button
             type="button"
             role="tab"
-            className={`subtab-btn seg-item relative z-[1] inline-flex items-center gap-1.5 whitespace-nowrap${
-              subTab === 'scripts' ? ' is-on is-active' : ''
-            }`}
+            className={`subtab-btn dhl-tab-text${subTab === 'scripts' ? ' is-active is-on' : ''}`}
             aria-selected={subTab === 'scripts'}
             onClick={() => setSubTab('scripts')}
           >
@@ -631,20 +647,82 @@ export function PackConsole() {
           <button
             type="button"
             role="tab"
-            className={`subtab-btn seg-item relative z-[1] inline-flex items-center gap-1.5 whitespace-nowrap${
-              subTab === 'ports' ? ' is-on is-active' : ''
-            }`}
+            className={`subtab-btn dhl-tab-text${subTab === 'ports' ? ' is-active is-on' : ''}`}
             aria-selected={subTab === 'ports'}
             onClick={() => setSubTab('ports')}
           >
             端口哨兵
           </button>
-        </div>
+        </nav>
+
+        {subTab === 'scripts' ? (
+          <button
+            type="button"
+            className="add-script dhl-btn-verb dhl-btn-verb-md px-1.5 text-[11.5px]"
+            title="新增脚本"
+            aria-label="新增脚本"
+            onClick={newScript}
+          >
+            <Icon name="plus" size={13} />
+            <span>新增脚本</span>
+          </button>
+        ) : (
+          <div className="flex min-w-0 flex-1 items-center justify-end gap-1">
+            <div className="filter-pills inline-flex flex-none items-center gap-0.5" role="group" aria-label="端口范围">
+              <button
+                type="button"
+                aria-pressed={portDevOnly}
+                className={`pill-btn dhl-btn-verb px-1.5 text-[11px]${portDevOnly ? ' is-active' : ''}`}
+                onClick={() => setPortDevOnly(true)}
+              >
+                <span>仅开发</span>
+                <span className="dhl-tab-count">{portCounts.devCount}</span>
+              </button>
+              <button
+                type="button"
+                aria-pressed={!portDevOnly}
+                className={`pill-btn dhl-btn-verb px-1.5 text-[11px]${!portDevOnly ? ' is-active' : ''}`}
+                onClick={() => setPortDevOnly(false)}
+              >
+                <span>全部</span>
+                <span className="dhl-tab-count">{portCounts.totalCount}</span>
+              </button>
+            </div>
+
+            <GlassSearch
+              className="search-box min-w-[80px] flex-1 max-w-[152px]"
+              value={portQuery}
+              placeholder="端口 / 进程…"
+              ariaLabel="筛选端口或进程"
+              clearAriaLabel="清空端口搜索"
+              onChange={setPortQuery}
+            />
+
+            <button
+              type="button"
+              className="refresh-btn dhl-btn-verb dhl-btn-verb-md w-7 px-0"
+              disabled={portCounts.loading}
+              title="刷新本地监听端口"
+              aria-label="刷新端口列表"
+              onClick={() => void portSentinelRef.current?.refresh()}
+            >
+              <Icon name="refresh" size={14} className={portCounts.loading ? 'spin' : undefined} />
+            </button>
+          </div>
+        )}
       </div>
 
       {subTab === 'ports' ? (
         <div className="pack-scroll flex flex-1 min-h-0 flex-col overflow-hidden">
-          <PortSentinel onSummary={setPortSummary} />
+          <PortSentinel
+            ref={portSentinelRef}
+            devOnly={portDevOnly}
+            query={portQuery}
+            onDevOnlyChange={setPortDevOnly}
+            onQueryChange={setPortQuery}
+            onCountsChange={handlePortCountsChange}
+            onSummary={setPortSummary}
+          />
         </div>
       ) : (
         <>
@@ -871,17 +949,13 @@ export function PackConsole() {
             </LiquidSurface>
           ) : null}
 
-          <LiquidSurface
-            flat
-            variant="card"
-            className={`adb-strip px-3 py-2 rounded-card${
-              adbReady ? ' is-ok' : ''
-            }`}
+          <div
+            className={`adb-strip dhl-live-strip${adbReady ? ' is-ok' : ''}`}
             aria-label="设备连接状态"
           >
-            <div className="status-bar flex items-center gap-2 min-w-0">
+            <div className="status-bar flex flex-1 items-center gap-2 min-w-0">
               <span
-                className={`status-dot flex-none w-2 h-2 rounded-full ${
+                className={`status-dot flex-none w-1.5 h-1.5 rounded-full ${
                   adbStateTone === 'is-on'
                     ? 'is-on bg-success'
                     : adbStateTone === 'is-err'
@@ -894,6 +968,7 @@ export function PackConsole() {
                 {adbReady && (adb?.devices.length ?? 0) > 1 ? (
                   <ThemedSelect
                     className="device-select"
+                    variant="ghost"
                     size="sm"
                     value={adb?.serial ?? ''}
                     options={adbDeviceOptions}
@@ -901,25 +976,25 @@ export function PackConsole() {
                     onChange={(val) => void chooseDevice(String(val))}
                   />
                 ) : (
-                  <b
-                    className="status-title text-sm font-semibold text-ink truncate"
+                  <span
+                    className="status-title text-xs font-medium text-ink truncate"
                     title={adbReady ? adb?.serial : undefined}
                   >
                     {adbReady ? connectedDeviceLabel : '未连接设备'}
-                  </b>
+                  </span>
                 )}
                 {statusNote ? (
-                  <small className="status-note text-xs text-ink-2 truncate">{statusNote}</small>
+                  <small className="status-note text-[11px] font-mono text-ink-3 truncate tabular-nums">{statusNote}</small>
                 ) : null}
               </div>
 
               {adbReady ? (
                 <div className="adb-port flex-none inline-flex items-center gap-1">
                   <label
-                    className="port-box lg-glass-chip inline-flex items-center h-6 px-1.5 rounded-control font-mono text-xs text-ink-2"
+                    className="port-box inline-flex items-center h-6 px-1.5 rounded-inner bg-[var(--well-bg)] border border-[var(--line)] font-mono text-xs text-ink-2"
                     title="本地反向转发端口（1～65535）"
                   >
-                    <span className="port-prefix text-ink-2">:</span>
+                    <span className="port-prefix text-ink-3">:</span>
                     <input
                       value={reversePort}
                       onChange={(e) => setReversePort(Number(e.target.value))}
@@ -928,7 +1003,7 @@ export function PackConsole() {
                       min={1}
                       max={65535}
                       aria-label="ADB 转发端口"
-                      className="w-12 bg-transparent border-0 text-xs font-mono text-ink tabular-nums"
+                      className="w-12 bg-transparent border-0 text-xs font-mono text-ink tabular-nums outline-none"
                       onBlur={() => void onPortCommit()}
                       onKeyDown={(e) => {
                         if (e.key === 'Enter') {
@@ -938,47 +1013,31 @@ export function PackConsole() {
                       }}
                     />
                   </label>
-                  <UiButton
-                    variant="secondary"
-                    size="sm"
+                  <button
+                    type="button"
+                    className="dhl-btn-verb px-1.5 text-[11.5px]"
                     disabled={adbBusy}
                     onClick={() => void reversePortNow()}
                   >
                     转发
-                  </UiButton>
+                  </button>
                 </div>
               ) : null}
 
-              <UiButton
-                variant="ghost"
-                size="sm"
-                iconOnly
-                className="status-refresh"
+              <button
+                type="button"
+                className="status-refresh dhl-btn-verb w-6 px-0"
                 disabled={adbBusy}
                 title="重新检测设备"
                 aria-label="重新检测设备"
                 onClick={() => void loadAdb()}
               >
                 <Icon name="refresh" size={13} className={adbBusy ? 'spin' : undefined} />
-              </UiButton>
+              </button>
             </div>
-          </LiquidSurface>
+          </div>
 
-          <section className="scripts-section flex flex-col gap-1.5 min-w-0" aria-label="脚本">
-            <header className="section-head flex items-center justify-between px-0.5">
-              <h3 className="m-0 text-xs font-semibold text-ink-2 tracking-wide">脚本</h3>
-              <UiButton
-                variant="ghost"
-                size="sm"
-                iconOnly
-                className="add-script"
-                title="新增脚本"
-                aria-label="新增脚本"
-                onClick={newScript}
-              >
-                <Icon name="plus" size={14} />
-              </UiButton>
-            </header>
+          <section className="scripts-section flex flex-1 min-h-0 flex-col gap-1.5 min-w-0" aria-label="脚本">
 
             {editing ? (
               <div
@@ -1181,18 +1240,20 @@ export function PackConsole() {
               <p className="empty-hint m-0 py-5 text-center text-xs text-ink-2">暂无脚本</p>
             ) : (
               <div className="flex flex-1 min-h-0 flex-col gap-1 overflow-hidden">
-                <ul className="script-list lg-glass-card list-none m-0 p-0 rounded-card overflow-hidden">
-                  {scriptPager.pageItems.map((script) => (
+                <ul ref={scriptListRef} className="script-list list-none m-0 p-0 flex flex-1 min-h-0 flex-col overflow-hidden">
+                  {scriptPager.pageItems.map((script) => {
+                    const isPromptOpen = confirmDelete === script.id || confirmRun?.id === script.id
+                    return (
                   <li
                     key={script.id}
-                    className={`script-row group flex flex-col border-b border-line last:border-b-0 transition-colors hover:bg-[var(--hover)]${
+                    className={`script-row dhl-row-flat group flex flex-col flex-none${
                       script.env === 'remote' ? ' is-remote' : ''
-                    }`}
+                    }${isPromptOpen ? ' is-menu-open' : ''}`}
                   >
-                    <div className="script-line flex items-center justify-between gap-2 px-3 py-2">
+                    <div className="script-line flex items-center justify-between gap-2 px-1.5 py-2">
                       <div className="script-info flex-1 min-w-0 flex flex-col gap-0.5" title={scriptMetaTitle(script)}>
                         <div className="script-name-row flex items-center gap-1.5 min-w-0">
-                          <strong className="text-sm font-medium text-ink truncate">
+                          <strong className="text-[12.5px] font-medium text-ink truncate">
                             {script.name}
                           </strong>
                           {script.env === 'remote' ? (
@@ -1206,7 +1267,7 @@ export function PackConsole() {
                             </span>
                           ) : null}
                         </div>
-                        <p className="script-sub m-0 flex items-center gap-1 text-xs text-ink-2 truncate">
+                        <p className="script-sub m-0 flex items-center gap-1 text-[11px] text-ink-3 truncate">
                           <span className="tnum flex-none font-mono tabular-nums">
                             {estimateText(script)}
                           </span>
@@ -1236,8 +1297,8 @@ export function PackConsole() {
                         </p>
                       </div>
 
-                      <div className="script-ops flex-none inline-flex items-center gap-1.5">
-                        <div className="script-secondary inline-flex items-center gap-0.5 opacity-60 transition-opacity group-hover:opacity-100 group-focus-within:opacity-100">
+                      <div className="script-ops flex-none inline-flex items-center gap-1">
+                        <div className="script-secondary dhl-row-hover-actions inline-flex items-center gap-0.5">
                           <UiButton
                             variant="ghost"
                             size="sm"
@@ -1269,18 +1330,6 @@ export function PackConsole() {
                         >
                           运行
                         </UiButton>
-                        <span className="run-arrow hidden" aria-hidden="true">
-                          <svg
-                            viewBox="0 0 24 24"
-                            fill="none"
-                            stroke="currentColor"
-                            strokeWidth="1.6"
-                            strokeLinecap="round"
-                            strokeLinejoin="round"
-                          >
-                            <path d="M5 12h14M13 6l6 6-6 6" />
-                          </svg>
-                        </span>
                       </div>
                     </div>
 
@@ -1372,7 +1421,8 @@ export function PackConsole() {
                       ) : null}
                     </GsapPresence>
                   </li>
-                ))}
+                    )
+                  })}
                 </ul>
                 <PagedStrip
                   page={scriptPager.page}

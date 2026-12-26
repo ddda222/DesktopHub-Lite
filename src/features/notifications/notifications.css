@@ -23,13 +23,13 @@
   border-color: color-mix(in srgb, var(--text) 24%, var(--glass-surface-border));
 }
 
-.notifications-center .notif-card-close {
+.notifications-center .notif-card .notif-card-close {
   opacity: 0.6;
   transition: opacity var(--dur-fast) var(--ease), background-color var(--dur-fast) var(--ease);
 }
 
 .notifications-center .notif-card:hover .notif-card-close,
-.notifications-center .notif-card-close:focus-visible {
+.notifications-center .notif-card .notif-card-close:focus-visible {
   opacity: 1;
 }
 

@@ -9,21 +9,35 @@ import {
   useRef,
   useState
 } from 'react'
-import type { ButtonHTMLAttributes, FocusEvent as ReactFocusEvent, MouseEvent as ReactMouseEvent, PointerEvent as ReactPointerEvent, SyntheticEvent, WheelEvent as ReactWheelEvent } from 'react'
+import type { FocusEvent as ReactFocusEvent, MouseEvent as ReactMouseEvent, PointerEvent as ReactPointerEvent, SyntheticEvent, WheelEvent as ReactWheelEvent } from 'react'
 import { createPortal } from 'react-dom'
 import Icon from '@/components/Icon'
 import OverflowChipBar from '@/components/OverflowChipBar'
 import { PagedStrip, useContainerPageSize, usePagedItems } from '@/components/PagedStrip'
 import UiButton from '@/components/UiButton'
-import { GlassLens, GlassSearch, LiquidSurface } from '@/components/liquid-glass'
+import { GlassSearch, LiquidSurface } from '@/components/liquid-glass'
+import {
+  DESKTOP_FILES_VIEW_STORAGE_KEY,
+  normalizeDesktopFilesViewMode,
+  type DesktopFilesViewMode
+} from '@/features/island/desktopFileUtils'
 import type { HubApp } from '@/lib/desktop/types'
 import { useGsapHover, useGsapPress } from '@/lib/gsapMotion'
 import type { GsapPose } from '@/lib/motionPresets'
 import { ensureAppIconsHydrated, iconFor, useHubStore } from '@/store'
 import type { AppDragState } from '../composables/useAppDragReorder'
+import type { DesktopFilesTabHandle } from './DesktopFilesTab'
 import '../styles/island-subcomponents.css'
 
 const DesktopFilesTab = lazy(() => import('./DesktopFilesTab'))
+
+function readDesktopFilesViewMode(): DesktopFilesViewMode {
+  try {
+    return normalizeDesktopFilesViewMode(window.localStorage.getItem(DESKTOP_FILES_VIEW_STORAGE_KEY))
+  } catch {
+    return 'list'
+  }
+}
 
 export interface AppCategoryItem {
   id: string
@@ -64,15 +78,6 @@ export interface IslandAppLauncherProps {
 
 export interface IslandAppLauncherHandle {
   hideAppNameTip: () => void
-}
-
-interface PressButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
-  pressPose?: GsapPose
-}
-
-function PressButton({ pressPose, ...rest }: PressButtonProps) {
-  const ref = useGsapPress<HTMLButtonElement>(pressPose)
-  return <button ref={ref} {...rest} />
 }
 
 interface AppTileButtonProps {
@@ -242,10 +247,17 @@ const IslandAppLauncher = forwardRef<IslandAppLauncherHandle, IslandAppLauncherP
     }, [expanded, appsCount])
 
     const [activeTab, setActiveTab] = useState<'apps' | 'files'>('apps')
+    const [desktopQuery, setDesktopQuery] = useState('')
+    const [desktopViewMode, setDesktopViewModeState] = useState<DesktopFilesViewMode>(() =>
+      readDesktopFilesViewMode()
+    )
+    const [desktopMeta, setDesktopMeta] = useState<{
+      total: number
+      filtered: number
+      loading: boolean
+    }>({ total: 0, filtered: 0, loading: false })
     const [appNameTip, setAppNameTip] = useState<{ text: string; x: number; y: number } | null>(null)
-    const [catFade, setCatFade] = useState<{ left: boolean; right: boolean }>({ left: false, right: false })
-    const launcherSegRef = useRef<HTMLDivElement | null>(null)
-    const categoriesNavRef = useRef<HTMLElement | null>(null)
+    const desktopFilesRef = useRef<DesktopFilesTabHandle | null>(null)
     const appGridRef = useRef<HTMLDivElement | null>(null)
     const mergedAppGridRef = useCallback(
       (el: HTMLDivElement | null) => {
@@ -254,6 +266,29 @@ const IslandAppLauncher = forwardRef<IslandAppLauncherHandle, IslandAppLauncherP
       },
       [bindAppGridEl]
     )
+
+    const setDesktopViewMode = useCallback((mode: DesktopFilesViewMode) => {
+      setDesktopViewModeState(mode)
+      try {
+        window.localStorage.setItem(DESKTOP_FILES_VIEW_STORAGE_KEY, mode)
+      } catch {
+        // 受限环境静默忽略
+      }
+    }, [])
+
+    const handleDesktopCountsChange = useCallback(
+      (info: { total: number; filtered: number; loading: boolean }) => {
+        setDesktopMeta((prev) =>
+          prev.total === info.total &&
+          prev.filtered === info.filtered &&
+          prev.loading === info.loading
+            ? prev
+            : info
+        )
+      },
+      []
+    )
+
     const gridCols = showAppNames ? (narrow ? 5 : 6) : (narrow ? 6 : 7)
     const tileRowHeight = showAppNames ? 52 : 40
     const appRowsPerPage = useContainerPageSize(
@@ -270,33 +305,6 @@ const IslandAppLauncher = forwardRef<IslandAppLauncherHandle, IslandAppLauncherP
       appRowsPerPage * gridCols,
       `${activeCategoryId}::${modelValue}::${showAppNames ? 'names' : 'icons'}::${narrow ? 'narrow' : 'wide'}`
     )
-
-    // 监测分类导航栏横向溢出状态，用于边缘渐隐提示避免尾项看起来像被硬裁
-    const syncCatFade = useCallback(() => {
-      const nav = categoriesNavRef.current
-      if (!nav) {
-        setCatFade((prev) => (prev.left || prev.right ? { left: false, right: false } : prev))
-        return
-      }
-      const left = nav.scrollLeft > 2
-      const right = nav.scrollLeft + nav.clientWidth < nav.scrollWidth - 2
-      setCatFade((prev) => (prev.left === left && prev.right === right ? prev : { left, right }))
-    }, [])
-
-    useEffect(() => {
-      if (activeTab !== 'apps') return
-      syncCatFade()
-      const nav = categoriesNavRef.current
-      if (!nav) return
-      const onScroll = () => syncCatFade()
-      nav.addEventListener('scroll', onScroll, { passive: true })
-      const ro = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(syncCatFade) : null
-      ro?.observe(nav)
-      return () => {
-        nav.removeEventListener('scroll', onScroll)
-        ro?.disconnect()
-      }
-    }, [activeTab, categories, expanded, syncCatFade])
 
     const isSearchActive = searchActive !== undefined ? searchActive : Boolean(modelValue.trim())
 
@@ -424,42 +432,48 @@ const IslandAppLauncher = forwardRef<IslandAppLauncherHandle, IslandAppLauncherP
 
     const resolveIcon = (target: string): string => iconsMap[target] ?? iconFor(target)
 
+    const dfCountBadge = desktopQuery.trim()
+      ? `${desktopMeta.filtered}/${desktopMeta.total}`
+      : `${desktopMeta.total}`
+    const dfCountTitle = desktopQuery.trim()
+      ? `桌面条目：${desktopMeta.filtered} / ${desktopMeta.total} 项`
+      : `桌面条目：共 ${desktopMeta.total} 项`
+
     return (
       <>
         <div className="applications flex min-h-0 flex-1 flex-col gap-2 text-ink">
-          <div className="app-toolbar dhl-page-toolbar flex items-center justify-between gap-2">
-            <div ref={launcherSegRef} className="launcher-mode-seg seg dhl-seg dhl-seg-md has-thumb relative" role="tablist" aria-label="应用面板视图切换">
-              <GlassLens
-                containerRef={launcherSegRef}
-                activeKey={activeTab}
-                activeSelector=".launcher-mode-btn.is-on"
-                radius="var(--r-inner, 6px)"
-                disabled={reducedMotion}
-              />
-              <PressButton
-                pressPose={actionTapPose}
+          <div className="app-toolbar dhl-page-toolbar flex items-center justify-between gap-2 min-w-0">
+            <nav
+              className="launcher-mode-tabs dhl-tabs-text"
+              role="tablist"
+              aria-label="应用面板视图切换"
+            >
+              <button
                 type="button"
                 role="tab"
-                className={`launcher-mode-btn seg-item gap-1${activeTab === 'apps' ? ' is-on is-active' : ''}`}
+                className={`launcher-mode-btn dhl-tab-text${activeTab === 'apps' ? ' is-active is-on' : ''}`}
                 aria-selected={activeTab === 'apps'}
                 onClick={() => setActiveTab('apps')}
               >
-                <Icon name="grid" size={14} />
                 <span>应用</span>
-              </PressButton>
-              <PressButton
-                pressPose={actionTapPose}
+              </button>
+              <button
                 type="button"
                 role="tab"
-                className={`launcher-mode-btn seg-item gap-1${activeTab === 'files' ? ' is-on is-active' : ''}`}
+                className={`launcher-mode-btn dhl-tab-text${activeTab === 'files' ? ' is-active is-on' : ''}`}
                 aria-selected={activeTab === 'files'}
                 onClick={() => setActiveTab('files')}
               >
-                <Icon name="folder" size={14} />
                 <span>桌面文件</span>
-              </PressButton>
-            </div>
-            {activeTab === 'apps' && (
+                {(activeTab === 'files' || desktopMeta.total > 0) && (
+                  <span className="dhl-tab-count" title={dfCountTitle}>
+                    {dfCountBadge}
+                  </span>
+                )}
+              </button>
+            </nav>
+
+            {activeTab === 'apps' ? (
               <GlassSearch
                 className="min-w-0 flex-1 max-w-[230px]"
                 inputRef={bindAppSearchEl}
@@ -475,6 +489,45 @@ const IslandAppLauncher = forwardRef<IslandAppLauncherHandle, IslandAppLauncherP
                   }
                 }}
               />
+            ) : (
+              <div className="flex min-w-0 flex-1 items-center justify-end gap-1">
+                <GlassSearch
+                  className="df-search-box min-w-[96px] flex-1 max-w-[190px]"
+                  value={desktopQuery}
+                  placeholder="搜索"
+                  ariaLabel="搜索桌面文件"
+                  clearAriaLabel="清空桌面文件搜索"
+                  onChange={setDesktopQuery}
+                />
+                <div className="inline-flex flex-none items-center gap-0.5" role="group" aria-label="桌面文件视图切换">
+                  <button
+                    type="button"
+                    className={`df-view-btn dhl-btn-verb px-1.5 text-[11.5px]${desktopViewMode === 'list' ? ' is-active' : ''}`}
+                    aria-pressed={desktopViewMode === 'list'}
+                    onClick={() => setDesktopViewMode('list')}
+                  >
+                    列表
+                  </button>
+                  <button
+                    type="button"
+                    className={`df-view-btn dhl-btn-verb px-1.5 text-[11.5px]${desktopViewMode === 'grid' ? ' is-active' : ''}`}
+                    aria-pressed={desktopViewMode === 'grid'}
+                    onClick={() => setDesktopViewMode('grid')}
+                  >
+                    网格
+                  </button>
+                </div>
+                <button
+                  type="button"
+                  className={`df-refresh-btn dhl-btn-verb dhl-btn-verb-md w-7 px-0${desktopMeta.loading && !reducedMotion ? ' is-loading' : ''}`}
+                  disabled={desktopMeta.loading}
+                  title="刷新桌面文件"
+                  aria-label="刷新桌面文件"
+                  onClick={() => void desktopFilesRef.current?.refresh()}
+                >
+                  <Icon name="refresh" size={14} />
+                </button>
+              </div>
             )}
           </div>
 
@@ -552,7 +605,15 @@ const IslandAppLauncher = forwardRef<IslandAppLauncherHandle, IslandAppLauncherP
             </>
           ) : (
             <Suspense fallback={<div className="empty-guide-card df-empty lg-glass-card text-xs text-ink-2">正在加载桌面文件…</div>}>
-              <DesktopFilesTab actionTapPose={actionTapPose} reducedMotion={reducedMotion} />
+              <DesktopFilesTab
+                ref={desktopFilesRef}
+                actionTapPose={actionTapPose}
+                reducedMotion={reducedMotion}
+                searchQuery={desktopQuery}
+                onSearchQueryChange={setDesktopQuery}
+                viewMode={desktopViewMode}
+                onCountsChange={handleDesktopCountsChange}
+              />
             </Suspense>
           )}
         </div>
