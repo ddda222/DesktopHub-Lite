@@ -184,7 +184,7 @@ export function FlClashRoutingPanel({ active = true }: FlClashRoutingPanelProps)
       {/* 面板内底部轻量反馈条（不弹出独立 Toast 遮挡灵动岛） */}
       {vm.feedback ? (
         <div
-          className={`routing-feedback is-${vm.feedback.tone} pointer-events-none absolute left-2 right-2 bottom-2 z-30 flex items-center px-3 py-1.5 rounded-control text-[11px] font-medium shadow-[var(--pop-shadow)]`}
+          className={`routing-feedback is-${vm.feedback.tone} pointer-events-none absolute left-2 right-2 bottom-2 z-30 flex items-center px-3 py-1.5 rounded-control text-ctrl font-medium shadow-[var(--pop-shadow)]`}
           role="status"
         >
           <span className="min-w-0 truncate">{vm.feedback.text}</span>

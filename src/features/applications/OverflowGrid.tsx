@@ -71,17 +71,17 @@ function OverflowTile({
           draggable={false}
         />
       ) : (
-        <span className="ov-icon inline-flex items-center justify-center w-6 h-6 rounded-chip bg-[var(--glass-chip-bg)] border border-[var(--glass-chip-border)] text-[11px] font-semibold text-ink">
+        <span className="ov-icon inline-flex items-center justify-center w-6 h-6 rounded-chip bg-[var(--glass-chip-bg)] border border-[var(--glass-chip-border)] text-meta font-semibold text-ink">
           {app.initials}
         </span>
       )}
       {showAppNames && (
-        <span className="ov-name max-w-full text-[11px] leading-[1.35] text-ink-2 text-center [overflow-wrap:anywhere] line-clamp-2">
+        <span className="ov-name max-w-full text-meta leading-[1.35] text-ink-2 text-center [overflow-wrap:anywhere] line-clamp-2">
           {app.name}
         </span>
       )}
       {app.broken && showAppNames && (
-        <span className="ov-broken text-[11px] leading-[1.2] text-danger">失效</span>
+        <span className="ov-broken text-meta leading-[1.2] text-danger">失效</span>
       )}
     </button>
   )

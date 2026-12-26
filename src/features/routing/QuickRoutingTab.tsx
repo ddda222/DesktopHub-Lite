@@ -158,14 +158,14 @@ export function QuickRoutingTab({
                 >
                   <div className="flex min-w-0 flex-1 flex-col">
                     <span
-                      className={`truncate text-[12px] font-medium leading-tight text-ink${
+                      className={`truncate text-body font-medium leading-tight text-ink${
                         hasDistinctLabel ? '' : ' font-mono'
                       }`}
                     >
                       {siteName}
                     </span>
                     {hasDistinctLabel ? (
-                      <span className="truncate font-mono text-[10px] leading-tight text-ink-3">
+                      <span className="truncate font-mono text-meta leading-tight text-ink-3">
                         {rawDomain}
                       </span>
                     ) : null}
@@ -173,7 +173,7 @@ export function QuickRoutingTab({
 
                   <div className="relative flex flex-none items-center justify-end gap-1 min-w-[108px]">
                     <span
-                      className={`dhl-row-rest-meta inline-flex max-w-[138px] items-center gap-1.5 text-[11px] font-medium whitespace-nowrap transition-opacity ${labelToneClass}`}
+                      className={`dhl-row-rest-meta inline-flex max-w-[138px] items-center gap-1.5 text-meta font-medium whitespace-nowrap transition-opacity ${labelToneClass}`}
                     >
                       <span
                         className="h-1.5 w-1.5 flex-none rounded-full"
@@ -186,7 +186,7 @@ export function QuickRoutingTab({
                     <span className="dhl-row-hover-actions absolute right-0 top-1/2 -translate-y-1/2">
                       <button
                         type="button"
-                        className="dhl-btn-verb text-[11px] px-1.5"
+                        className="dhl-btn-verb px-1.5"
                         disabled={isBusy}
                         aria-label={`切换 ${siteName} 出口`}
                         onClick={openSitePicker}
@@ -195,7 +195,7 @@ export function QuickRoutingTab({
                       </button>
                       <button
                         type="button"
-                        className={`dhl-btn-verb text-[11px] px-1.5${isDirect ? ' is-active' : ''}`}
+                        className={`dhl-btn-verb px-1.5${isDirect ? ' is-active' : ''}`}
                         disabled={isBusy}
                         onClick={toggleDirect}
                       >
@@ -247,18 +247,18 @@ export function QuickRoutingTab({
                     ) : (
                       <span className="w-5 flex-none" aria-hidden="true" />
                     )}
-                    <span className="min-w-0 truncate text-[12px] font-medium text-ink">
+                    <span className="min-w-0 truncate text-body font-medium text-ink">
                       {item.processName}
                     </span>
                     {item.isRecentForeground ? (
-                      <span className="flex-none rounded-badge bg-[var(--glass-chip-bg)] px-1 py-px text-[9.5px] font-semibold text-ink">
+                      <span className="flex-none rounded-badge bg-[var(--glass-chip-bg)] px-1 py-px text-meta font-medium text-ink">
                         当前
                       </span>
                     ) : null}
                     {item.domains.length ? (
                       <button
                         type="button"
-                        className="dhl-btn-verb h-5 min-h-5 px-1 font-mono text-[10px] text-ink-3 tabular-nums"
+                        className="dhl-btn-verb h-5 min-h-5 px-1 font-mono !text-meta text-ink-2 tabular-nums"
                         onClick={() =>
                           setExpandedAppName((prev) =>
                             prev === item.processName ? null : item.processName
@@ -312,7 +312,7 @@ export function QuickRoutingTab({
                     )}
                     <button
                       type="button"
-                      className={`dhl-btn-verb px-1.5 text-[11px]${
+                      className={`dhl-btn-verb px-1.5${
                         isDirect ? ' is-active text-success' : ''
                       }`}
                       disabled={isBusy}
@@ -340,10 +340,10 @@ export function QuickRoutingTab({
                           key={sub.domain}
                           className="flex h-7 items-center justify-between gap-2 min-w-0"
                         >
-                          <span className="min-w-0 flex-1 truncate font-mono text-[11px] text-ink-2">
+                          <span className="min-w-0 flex-1 truncate font-mono text-ctrl text-ink-2">
                             {sub.domain}
                           </span>
-                          <span className="flex-none font-mono text-[10px] tabular-nums text-ink-3">
+                          <span className="flex-none font-mono text-meta tabular-nums text-ink-3">
                             {sub.connectionCount}
                           </span>
                           {profiles.length > 0 ? (

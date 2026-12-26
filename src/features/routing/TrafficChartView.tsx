@@ -93,7 +93,7 @@ export function TrafficChartView({
               className={`traffic-dl-pulse h-1.5 w-1.5 flex-none rounded-full bg-success${motionReduced ? ' is-reduced' : ''}`}
               aria-hidden="true"
             />
-            <span className="text-[11px] font-semibold text-ink">高速下载</span>
+            <span className="text-meta font-medium text-ink">高速下载</span>
           </div>
           <div className="flex min-w-0 flex-1 items-center gap-2 overflow-hidden">
             {visibleDownloads.map((app) => {
@@ -103,17 +103,17 @@ export function TrafficChartView({
               return (
                 <div
                   key={`${app.processName}|${app.exitTarget}`}
-                  className="inline-flex h-5 min-w-0 max-w-[168px] flex-none items-center gap-1 rounded-inner bg-[var(--glass-chip-bg)] px-1.5 text-[10.5px]"
+                  className="inline-flex h-5 min-w-0 max-w-[168px] flex-none items-center gap-1 rounded-inner bg-[var(--glass-chip-bg)] px-1.5 text-meta"
                   title={tip}
                 >
                   <span className="max-w-[64px] truncate font-medium text-ink">
                     {app.displayName}
                   </span>
-                  <span className="flex-none font-mono font-semibold text-success tabular-nums">
+                  <span className="flex-none font-mono font-medium text-success tabular-nums">
                     ↓{formatDownloadSpeed(app.downloadBytesPerSec, true)}
                   </span>
                   <span
-                    className={`max-w-[48px] flex-none truncate rounded-badge px-1 text-[9px] font-medium leading-[14px] ${
+                    className={`max-w-[48px] flex-none truncate rounded-badge px-1 text-meta font-medium leading-[14px] ${
                       isDirect
                         ? 'bg-success-weak text-success'
                         : 'bg-[var(--glass-selected-bg)] text-ink-2'
@@ -139,7 +139,7 @@ export function TrafficChartView({
                 type="button"
                 role="tab"
                 aria-selected={selected}
-                className={`traffic-dim-btn dhl-tab-text h-7 text-[12px]${
+                className={`traffic-dim-btn dhl-tab-text h-7 !text-ctrl${
                   selected ? ' is-active is-on' : ''
                 }`}
                 onClick={() => onChangeDim(dim)}
@@ -150,7 +150,7 @@ export function TrafficChartView({
           })}
         </div>
 
-        <div className="flex flex-none items-center gap-1.5 font-mono text-[10.5px] text-ink-3 tabular-nums">
+        <div className="flex flex-none items-center gap-1.5 font-mono text-meta text-ink-2 tabular-nums">
           <span
             className="h-1.5 w-1.5 flex-none rounded-full"
             style={{ background: traffic.recording ? 'var(--success)' : 'var(--text-3)' }}
@@ -237,11 +237,11 @@ export function TrafficChartView({
             <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center px-3.5 text-center">
               {hoveredLegend || hoveredSlice ? (
                 <>
-                  <span className="max-w-[82px] truncate text-[10px] font-medium leading-tight text-ink-2">
+                  <span className="max-w-[82px] truncate text-meta font-medium leading-tight text-ink-2">
                     {hoveredLegend ? hoveredLegend.label : hoveredSlice!.label}
                   </span>
                   <span
-                    className={`mt-0.5 font-mono text-[13px] font-semibold leading-tight tabular-nums ${
+                    className={`mt-0.5 font-mono text-body font-semibold leading-tight tabular-nums ${
                       (hoveredLegend?.isDirect && trafficDim === 'outlets') || hoveredSlice?.isDirect
                         ? 'text-success'
                         : 'text-ink'
@@ -249,21 +249,19 @@ export function TrafficChartView({
                   >
                     {(hoveredLegend ? hoveredLegend.sharePercent : hoveredSlice!.sharePercent).toFixed(1)}%
                   </span>
-                  <span className="mt-0.5 font-mono text-[9.5px] leading-tight text-ink-3 tabular-nums">
+                  <span className="mt-0.5 font-mono text-meta leading-tight text-ink-3 tabular-nums">
                     {centerPrimaryText}
                   </span>
                 </>
               ) : (
                 <>
-                  <span className="font-mono text-[12px] font-semibold leading-tight text-ink tabular-nums">
+                  <span className="font-mono text-body font-semibold leading-tight text-ink tabular-nums">
                     {model.metricMode === 'bytes' ? centerPrimaryText : `${model.totalConnections}`}
                   </span>
-                  <span className="mt-0.5 inline-flex items-center whitespace-nowrap font-mono text-[8px] leading-tight tracking-[-0.02em] text-ink-3 tabular-nums">
-                    <span>↑{formatCompactTrafficBytes(model.totalUploadBytes)}</span>
-                    <span className="mx-[1.5px] opacity-65" aria-hidden="true">·</span>
-                    <span>↓{formatCompactTrafficBytes(model.totalDownloadBytes)}</span>
+                  <span className="mt-0.5 max-w-[88px] truncate font-mono text-meta leading-tight text-ink-3 tabular-nums" title={`↑${formatCompactTrafficBytes(model.totalUploadBytes)} · ↓${formatCompactTrafficBytes(model.totalDownloadBytes)}`}>
+                    ↓{formatCompactTrafficBytes(model.totalDownloadBytes)}
                   </span>
-                  <span className="mt-0.5 font-mono text-[9px] leading-tight text-ink-2 tabular-nums">
+                  <span className="mt-0.5 font-mono text-meta leading-tight text-ink-2 tabular-nums">
                     {model.totalConnections} 连接
                   </span>
                 </>
@@ -295,7 +293,7 @@ export function TrafficChartView({
                       aria-hidden="true"
                     />
                     <span
-                      className={`min-w-0 truncate text-[11.5px] font-medium ${
+                      className={`min-w-0 truncate text-ctrl font-medium ${
                         trafficDim === 'outlets' && item.isDirect
                           ? 'text-success font-semibold'
                           : trafficDim === 'outlets' && item.isReject
@@ -307,7 +305,7 @@ export function TrafficChartView({
                     </span>
                     {item.subLabel && (
                       <span
-                        className={`max-w-[54px] flex-none truncate text-[9.5px] font-medium ${
+                        className={`max-w-[54px] flex-none truncate text-meta font-medium ${
                           item.isDirect
                             ? 'text-success'
                             : item.isReject
@@ -320,7 +318,7 @@ export function TrafficChartView({
                     )}
                   </div>
 
-                  <div className="flex flex-none items-center gap-1.5 font-mono text-[10.5px] tabular-nums">
+                  <div className="flex flex-none items-center gap-1.5 font-mono text-meta tabular-nums">
                     <span className="w-[36px] text-right text-ink-3">
                       {item.sharePercent.toFixed(1)}%
                     </span>

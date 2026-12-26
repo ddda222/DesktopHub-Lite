@@ -78,7 +78,7 @@
 .routing-panel .themed-select-trigger.target-more-select {
   height: 24px;
   min-height: 24px;
-  font-size: var(--text-xs, 11px);
+  font-size: var(--fs-ctrl, 12px);
   font-weight: 500;
 }
 .routing-panel .target-more-select .themed-select-value.is-placeholder {

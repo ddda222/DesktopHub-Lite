@@ -43,7 +43,7 @@ export function GlassSearch({
     >
       <span
         className={`relative z-[1] inline-flex flex-none items-center transition-colors duration-[var(--dur-fast)] ease-[var(--ease-out)] ${
-          focused ? 'text-ink-2' : 'text-ink-3'
+          focused ? 'text-ink' : 'text-ink-2'
         }`}
         aria-hidden="true"
       >
@@ -51,7 +51,7 @@ export function GlassSearch({
       </span>
       <input
         ref={inputRef}
-        className="relative z-[1] min-w-0 flex-1 border-0 bg-transparent text-xs text-ink outline-none placeholder:text-ink-3"
+        className="relative z-[1] min-w-0 flex-1 border-0 bg-transparent text-body text-ink outline-none placeholder:text-ink-3"
         value={value}
         type="text"
         spellCheck={false}

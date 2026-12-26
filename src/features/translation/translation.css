@@ -54,7 +54,7 @@
 .translation-panel .ask-markdown h3,
 .translation-panel .ask-markdown h4 {
   margin: 0.6em 0 0.3em;
-  font-size: 13px;
+  font-size: var(--fs-body, 13px);
   font-weight: 600;
 }
 
@@ -63,7 +63,7 @@
   border-radius: var(--r-badge, 4px);
   background: var(--well-bg);
   font-family: var(--font-mono);
-  font-size: 12px;
+  font-size: var(--fs-ctrl, 12px);
 }
 
 .translation-panel .ask-markdown pre {

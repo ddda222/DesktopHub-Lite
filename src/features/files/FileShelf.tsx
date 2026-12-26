@@ -402,10 +402,10 @@ export function FileShelf({ dragOver }: FileShelfProps) {
               '松开，放入中转'
             ) : (
               <>
-                <strong className="shelf-count-num text-[14px] leading-none font-semibold tabular-nums text-ink">
+                <strong className="shelf-count-num text-tab leading-none font-semibold tabular-nums text-ink">
                   {entries.length}
                 </strong>
-                <span className="shelf-count-label text-[12px] leading-none font-medium text-ink-2">项暂存</span>
+                <span className="shelf-count-label text-ctrl leading-none font-medium text-ink-2">项暂存</span>
               </>
             )}
           </span>
@@ -430,7 +430,7 @@ export function FileShelf({ dragOver }: FileShelfProps) {
           >
             <button
               type="button"
-              className={`shelf-view-btn dhl-btn-verb px-1.5 text-[11.5px]${viewMode === 'stack' ? ' is-active' : ''}`}
+              className={`shelf-view-btn dhl-btn-verb px-1.5${viewMode === 'stack' ? ' is-active' : ''}`}
               aria-pressed={viewMode === 'stack'}
               onClick={() => setViewMode('stack')}
             >
@@ -438,7 +438,7 @@ export function FileShelf({ dragOver }: FileShelfProps) {
             </button>
             <button
               type="button"
-              className={`shelf-view-btn dhl-btn-verb px-1.5 text-[11.5px]${viewMode === 'list' ? ' is-active' : ''}`}
+              className={`shelf-view-btn dhl-btn-verb px-1.5${viewMode === 'list' ? ' is-active' : ''}`}
               aria-pressed={viewMode === 'list'}
               onClick={() => setViewMode('list')}
             >
@@ -450,7 +450,7 @@ export function FileShelf({ dragOver }: FileShelfProps) {
             <button
               ref={addButtonRef}
               type="button"
-              className="dhl-btn-verb dhl-btn-verb-md px-1.5 text-[11.5px] text-ink"
+              className="dhl-btn-verb dhl-btn-verb-md px-1.5 text-ink"
               disabled={busy}
               onClick={() => void pick()}
             >
@@ -460,7 +460,7 @@ export function FileShelf({ dragOver }: FileShelfProps) {
             {missingIds.length > 0 && (
               <button
                 type="button"
-                className="dhl-btn-verb dhl-btn-verb-md is-danger px-1.5 text-[11.5px] text-[var(--danger-text,var(--danger))]"
+                className="dhl-btn-verb dhl-btn-verb-md is-danger px-1.5 text-[var(--danger-text,var(--danger))]"
                 disabled={busy}
                 onClick={() => void remove(missingIds)}
               >
@@ -470,7 +470,7 @@ export function FileShelf({ dragOver }: FileShelfProps) {
             {selected.length > 0 && (
               <button
                 type="button"
-                className="dhl-btn-verb dhl-btn-verb-md px-1.5 text-[11.5px]"
+                className="dhl-btn-verb dhl-btn-verb-md px-1.5"
                 disabled={busy}
                 onClick={() => void remove(selected)}
               >
@@ -579,8 +579,8 @@ export function FileShelf({ dragOver }: FileShelfProps) {
                 >
                   <Icon name="folder" size={13} />
                 </span>
-                <strong className="truncate text-xs font-semibold text-ink">拖入文件暂存</strong>
-                <span className="truncate text-[10.5px] text-ink-3">支持多文件拖拽</span>
+                <strong className="truncate text-ctrl font-medium text-ink">拖入文件暂存</strong>
+                <span className="truncate text-meta text-ink-3">支持多文件拖拽</span>
               </div>
               <UiButton
                 variant="secondary"
@@ -653,7 +653,7 @@ export function FileShelf({ dragOver }: FileShelfProps) {
                             className="stack-glyph-box flex-none w-8 h-8 rounded-inner flex items-center justify-center"
                             style={tint}
                           >
-                            <span className="font-mono text-[9.5px] font-semibold tracking-[0.03em] uppercase">
+                            <span className="font-mono text-meta font-medium tracking-[0.02em] uppercase">
                               {desc.badge}
                             </span>
                           </div>
@@ -689,12 +689,12 @@ export function FileShelf({ dragOver }: FileShelfProps) {
                         onClick={() => preview(item)}
                         className="block w-full text-left bg-transparent border-0 p-0 cursor-pointer"
                       >
-                        <strong className="stack-card-name block w-full text-xs font-medium leading-snug text-ink truncate">
+                        <strong className="stack-card-name block w-full text-body font-medium leading-snug text-ink truncate">
                           {item.name}
                         </strong>
                       </button>
                       <div className="flex items-center justify-between gap-1 mt-1">
-                        <small className="stack-card-sub min-w-0 flex-1 font-mono text-[10px] leading-none text-ink-3 truncate tabular-nums">
+                        <small className="stack-card-sub min-w-0 flex-1 font-mono text-meta leading-none text-ink-3 truncate tabular-nums">
                           {desc.metaLine}
                         </small>
                         <div
@@ -809,14 +809,14 @@ export function FileShelf({ dragOver }: FileShelfProps) {
                   }}
                   onClick={() => preview(item)}
                 >
-                  <span className="file-ext-pill lg-glass-chip flex-none inline-flex items-center justify-center w-[34px] h-[34px] px-1 rounded-inner text-ink-2 font-mono text-[9px] font-semibold tracking-[0.04em] uppercase">
+                  <span className="file-ext-pill lg-glass-chip flex-none inline-flex items-center justify-center w-[34px] h-[34px] px-0.5 overflow-hidden rounded-inner text-ink-2 font-mono text-meta font-medium tracking-normal uppercase">
                     {formatBadgeFor(item)}
                   </span>
                   <span className="file-meta flex-1 min-w-0 flex flex-col">
-                    <strong className="text-[12.5px] font-medium leading-[1.35] text-ink truncate">
+                    <strong className="text-body font-medium leading-[1.35] text-ink truncate">
                       {item.name}
                     </strong>
-                    <small className="mt-0.5 text-ink-3 font-mono text-[10.5px] leading-[1.4] truncate">
+                    <small className="mt-0.5 text-ink-3 font-mono text-meta leading-[1.4] truncate">
                       {item.available ? item.path : '原文件已失效'}
                     </small>
                   </span>

@@ -1233,7 +1233,7 @@ const StickyNotesView = forwardRef<StickyNotesViewHandle, StickyNotesViewProps>(
                 return (
                   <li key={item.id} className="history-item-card is-readonly flex flex-col gap-1 py-2 px-1">
                     <div className="history-item-head flex items-baseline gap-1.5 min-w-0">
-                      <span className="history-item-num tnum flex-none text-2xs text-ink-2 tabular-nums">
+                      <span className="history-item-num tnum flex-none text-meta text-ink-2 tabular-nums">
                         {idx + 1}.
                       </span>
                       <strong
@@ -1244,9 +1244,9 @@ const StickyNotesView = forwardRef<StickyNotesViewHandle, StickyNotesViewProps>(
                         {item.text || '（空条目）'}
                       </strong>
                       {(item.done || ts) && (
-                        <span className="history-item-meta tnum flex-none inline-flex items-center gap-1 text-2xs text-ink-2 tabular-nums">
+                        <span className="history-item-meta tnum flex-none inline-flex items-center gap-1 text-meta text-ink-2 tabular-nums">
                           {item.done && (
-                            <span className="history-status-pill px-1.5 py-0.5 rounded-badge bg-success-weak text-success text-2xs font-medium">
+                            <span className="history-status-pill px-1.5 py-0.5 rounded-badge bg-success-weak text-success text-meta font-medium">
                               已完成
                             </span>
                           )}
@@ -1292,7 +1292,7 @@ const StickyNotesView = forwardRef<StickyNotesViewHandle, StickyNotesViewProps>(
                     <button
                       ref={catMenuBtnRef}
                       type="button"
-                      className={`dhl-live-trigger max-w-[160px] text-[13px] font-semibold text-ink${catMenuOpen ? ' is-open' : ''}`}
+                      className={`dhl-live-trigger max-w-[160px] !text-tab font-semibold text-ink${catMenuOpen ? ' is-open' : ''}`}
                       aria-haspopup="menu"
                       aria-expanded={catMenuOpen}
                       aria-label="切换或管理便签类别"
@@ -1300,7 +1300,7 @@ const StickyNotesView = forwardRef<StickyNotesViewHandle, StickyNotesViewProps>(
                     >
                       <span className="min-w-0 truncate">{activeCategory?.name || '便签'}</span>
                       {activeCategory && countNonEmptyItems(activeCategory) > 0 && (
-                        <span className="font-mono text-[10.5px] font-normal text-ink-3 tabular-nums">
+                        <span className="font-mono text-meta font-normal text-ink-2 tabular-nums">
                           {countNonEmptyItems(activeCategory)}
                         </span>
                       )}
@@ -1313,7 +1313,7 @@ const StickyNotesView = forwardRef<StickyNotesViewHandle, StickyNotesViewProps>(
                           type="button"
                           role="tab"
                           aria-selected={viewTab === 'current'}
-                          className={`dhl-tab-text text-[12px]${viewTab === 'current' ? ' is-active is-on' : ''}`}
+                          className={`dhl-tab-text${viewTab === 'current' ? ' is-active is-on' : ''}`}
                           onClick={() => switchViewTab('current')}
                         >
                           当前
@@ -1322,7 +1322,7 @@ const StickyNotesView = forwardRef<StickyNotesViewHandle, StickyNotesViewProps>(
                           type="button"
                           role="tab"
                           aria-selected={viewTab === 'history'}
-                          className={`dhl-tab-text text-[12px]${viewTab === 'history' ? ' is-active is-on' : ''}`}
+                          className={`dhl-tab-text${viewTab === 'history' ? ' is-active is-on' : ''}`}
                           onClick={() => switchViewTab('history')}
                         >
                           <span>历史</span>
@@ -1340,7 +1340,7 @@ const StickyNotesView = forwardRef<StickyNotesViewHandle, StickyNotesViewProps>(
                         <>
                           <button
                             type="button"
-                            className={`dhl-btn-verb px-1.5 text-[11.5px]${copiedNotice ? ' is-active text-success' : ''}`}
+                            className={`dhl-btn-verb px-1.5${copiedNotice ? ' is-active text-success' : ''}`}
                             disabled={!hasNonEmptyItems}
                             title="整理为 1. 2. 3. 格式复制到剪贴板"
                             aria-label="复制汇报要点"
@@ -1350,7 +1350,7 @@ const StickyNotesView = forwardRef<StickyNotesViewHandle, StickyNotesViewProps>(
                           </button>
                           <button
                             type="button"
-                            className="dhl-btn-verb px-1.5 text-[11.5px]"
+                            className="dhl-btn-verb px-1.5"
                             disabled={!hasNonEmptyItems}
                             title="将本期要点存入历史记录并开启下一周期"
                             aria-label="归档本期"
@@ -1422,7 +1422,7 @@ const StickyNotesView = forwardRef<StickyNotesViewHandle, StickyNotesViewProps>(
 
                 {/* Row 2：极轻周期与超期归档提醒条 */}
                 {activeCategory && cycleStatus && (
-                  <div className="dhl-live-strip text-[11px]">
+                  <div className="dhl-live-strip text-ctrl">
                     <div className="flex min-w-0 flex-1 items-center gap-1.5">
                       {cycleStatus.isOverdue ? (
                         <>
@@ -1432,7 +1432,7 @@ const StickyNotesView = forwardRef<StickyNotesViewHandle, StickyNotesViewProps>(
                           </span>
                         </>
                       ) : (
-                        <span className="min-w-0 truncate text-ink-3 tabular-nums" title={compactCycleLine}>
+                        <span className="min-w-0 truncate text-ink-2 tabular-nums" title={compactCycleLine}>
                           {compactCycleLine || shortRangeLabel}
                         </span>
                       )}
@@ -1442,13 +1442,13 @@ const StickyNotesView = forwardRef<StickyNotesViewHandle, StickyNotesViewProps>(
                       {cycleStatus.isOverdue ? (
                         <button
                           type="button"
-                          className="dhl-btn-verb h-5 min-h-5 px-1.5 text-[11px] font-semibold text-warning"
+                          className="dhl-btn-verb h-5 min-h-5 px-1.5 font-medium text-warning"
                           onClick={openArchivePrompt}
                         >
                           一键归档
                         </button>
                       ) : (
-                        <span className="font-mono text-[10.5px] text-ink-3 tabular-nums">
+                        <span className="font-mono text-meta text-ink-2 tabular-nums">
                           {activeCategory.items.filter((i) => i.done && i.text.trim()).length}/
                           {countNonEmptyItems(activeCategory)} 完成
                         </span>
@@ -1558,7 +1558,7 @@ const StickyNotesView = forwardRef<StickyNotesViewHandle, StickyNotesViewProps>(
                         >
                           <span className="cat-name">{cat.name}</span>
                           {nonEmpty > 0 && (
-                            <span className={`cat-badge tnum font-mono text-2xs tabular-nums ${active ? 'opacity-75' : 'text-ink-3'}`}>
+                            <span className={`cat-badge tnum font-mono text-meta tabular-nums ${active ? 'opacity-85' : 'text-ink-3'}`}>
                               {nonEmpty}
                             </span>
                           )}
@@ -1884,7 +1884,7 @@ const StickyNotesView = forwardRef<StickyNotesViewHandle, StickyNotesViewProps>(
                         {activeCategory.cycle.milestones.map((ms) => (
                           <span
                             key={ms.id}
-                            className="ms-chip tnum inline-flex items-center gap-1 px-2 py-0.5 rounded-pill bg-[var(--glass-chip-bg)] border border-[var(--glass-chip-border)] text-2xs text-ink-2 tabular-nums"
+                            className="ms-chip tnum inline-flex items-center gap-1 px-2 py-0.5 rounded-pill bg-[var(--glass-chip-bg)] border border-[var(--glass-chip-border)] text-meta text-ink-2 tabular-nums"
                           >
                             {weekdayShort(ms.weekday)} {ms.time} {ms.label}
                             <button
@@ -2051,7 +2051,7 @@ const StickyNotesView = forwardRef<StickyNotesViewHandle, StickyNotesViewProps>(
                                   <Icon name="grip" size={11} />
                                 </button>
                                 <span
-                                  className="w-4 flex-none text-right font-mono text-[10.5px] text-ink-3 tabular-nums select-none"
+                                  className="w-4 flex-none text-right font-mono text-meta text-ink-3 tabular-nums select-none"
                                   aria-hidden="true"
                                 >
                                   {idx + 1}.
@@ -2082,7 +2082,7 @@ const StickyNotesView = forwardRef<StickyNotesViewHandle, StickyNotesViewProps>(
                                   ref={(el) => bindItemRef(item.id, el)}
                                   value={item.text}
                                   rows={1}
-                                  className={`item-input flex-1 min-w-0 py-0.5 px-1.5 rounded-inner border border-transparent bg-transparent resize-none text-[12.5px] leading-[1.42] placeholder:text-ink-3 overflow-hidden focus:bg-[var(--well-bg)] focus:border-[var(--line-strong)] ${
+                                  className={`item-input flex-1 min-w-0 py-0.5 px-1.5 rounded-inner border border-transparent bg-transparent resize-none text-body leading-[1.42] placeholder:text-ink-3 overflow-hidden focus:bg-[var(--well-bg)] focus:border-[var(--line-strong)] ${
                                     item.done ? 'line-through text-ink-3' : 'text-ink'
                                   }`}
                                   placeholder="输入待办条目…"
@@ -2092,7 +2092,7 @@ const StickyNotesView = forwardRef<StickyNotesViewHandle, StickyNotesViewProps>(
                                 />
                                 {item.done ? (
                                   <span
-                                    className="inline-flex flex-none items-center gap-1 rounded-full border px-1.5 py-[1px] text-[9.5px] font-medium"
+                                    className="inline-flex flex-none items-center gap-1 rounded-full border px-1.5 py-[1px] text-meta font-medium"
                                     style={{
                                       background: 'var(--success-weak)',
                                       color: 'var(--success)',
@@ -2104,7 +2104,7 @@ const StickyNotesView = forwardRef<StickyNotesViewHandle, StickyNotesViewProps>(
                                   </span>
                                 ) : Boolean(item.note?.trim()) ? (
                                   <span
-                                    className="inline-flex flex-none items-center gap-1 rounded-full border px-1.5 py-[1px] text-[9.5px] font-medium"
+                                    className="inline-flex flex-none items-center gap-1 rounded-full border px-1.5 py-[1px] text-meta font-medium"
                                     style={{
                                       background: 'var(--glass-chip-bg)',
                                       color: 'var(--text-2)',
@@ -2293,7 +2293,7 @@ const StickyNotesView = forwardRef<StickyNotesViewHandle, StickyNotesViewProps>(
                                     className="history-item-card flex flex-col gap-0.5 py-1"
                                   >
                                     <div className="history-item-head flex items-baseline gap-1.5 min-w-0">
-                                      <span className="history-item-num tnum flex-none text-2xs text-ink-2 tabular-nums">
+                                      <span className="history-item-num tnum flex-none text-meta text-ink-2 tabular-nums">
                                         {i + 1}.
                                       </span>
                                       <strong
@@ -2304,9 +2304,9 @@ const StickyNotesView = forwardRef<StickyNotesViewHandle, StickyNotesViewProps>(
                                         {item.text || '（空条目）'}
                                       </strong>
                                       {(item.done || ts) && (
-                                        <span className="history-item-meta tnum flex-none max-w-[55%] flex-wrap justify-end inline-flex items-center gap-1 text-2xs text-ink-2 tabular-nums">
+                                        <span className="history-item-meta tnum flex-none max-w-[55%] flex-wrap justify-end inline-flex items-center gap-1 text-meta text-ink-2 tabular-nums">
                                           {item.done && (
-                                            <span className="history-status-pill px-1 py-0.5 rounded-badge bg-success-weak text-success text-2xs font-medium">
+                                            <span className="history-status-pill px-1 py-0.5 rounded-badge bg-success-weak text-success text-meta font-medium">
                                               已完成
                                             </span>
                                           )}

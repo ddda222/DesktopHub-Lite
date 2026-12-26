@@ -625,7 +625,7 @@ export function PackConsole() {
           : 'bg-accent-weak text-accent-ink'
 
   const fieldInput =
-    'lg-glass-input w-full h-7 px-2 rounded-control text-ink text-xs placeholder:text-ink-2'
+    'lg-glass-input w-full h-7 px-2 rounded-control text-ink text-body placeholder:text-ink-3'
 
   return (
     <div className="pack-console flex flex-1 h-full min-h-0 flex-col gap-2 min-w-0 overflow-hidden text-ink">
@@ -658,7 +658,7 @@ export function PackConsole() {
         {subTab === 'scripts' ? (
           <button
             type="button"
-            className="add-script dhl-btn-verb dhl-btn-verb-md px-1.5 text-[11.5px]"
+            className="add-script dhl-btn-verb dhl-btn-verb-md px-1.5"
             title="新增脚本"
             aria-label="新增脚本"
             onClick={newScript}
@@ -672,7 +672,7 @@ export function PackConsole() {
               <button
                 type="button"
                 aria-pressed={portDevOnly}
-                className={`pill-btn dhl-btn-verb px-1.5 text-[11px]${portDevOnly ? ' is-active' : ''}`}
+                className={`pill-btn dhl-btn-verb px-1.5${portDevOnly ? ' is-active' : ''}`}
                 onClick={() => setPortDevOnly(true)}
               >
                 <span>仅开发</span>
@@ -681,7 +681,7 @@ export function PackConsole() {
               <button
                 type="button"
                 aria-pressed={!portDevOnly}
-                className={`pill-btn dhl-btn-verb px-1.5 text-[11px]${!portDevOnly ? ' is-active' : ''}`}
+                className={`pill-btn dhl-btn-verb px-1.5${!portDevOnly ? ' is-active' : ''}`}
                 onClick={() => setPortDevOnly(false)}
               >
                 <span>全部</span>
@@ -747,21 +747,21 @@ export function PackConsole() {
                     aria-hidden="true"
                   />
                   <span
-                    className={`phase-pill is-${task.stage} flex-none px-1.5 py-0.5 rounded-pill text-2xs font-semibold ${stagePillClass}`}
+                    className={`phase-pill is-${task.stage} flex-none px-1.5 py-0.5 rounded-pill text-meta font-medium ${stagePillClass}`}
                   >
                     {heroStatusText}
                   </span>
-                  <strong className="text-sm font-semibold text-ink truncate">
+                  <strong className="text-body font-semibold text-ink truncate">
                     {task.name || '任务'}
                   </strong>
                   {task.env === 'remote' ? (
-                    <span className="risk-tag flex-none px-1.5 py-0.5 rounded-badge bg-warning-weak text-warning text-2xs font-semibold">
+                    <span className="risk-tag flex-none px-1.5 py-0.5 rounded-badge bg-warning-weak text-warning text-meta font-medium">
                       正式
                     </span>
                   ) : null}
                 </div>
                 <div className="run-right flex-none inline-flex items-center gap-1.5">
-                  <span className="run-time tnum text-xs font-mono text-ink-2 tabular-nums">
+                  <span className="run-time tnum text-ctrl font-mono text-ink-2 tabular-nums">
                     {running
                       ? remainText || `已用 ${elapsedText}`
                       : `总耗时 ${doneDurationText}`}
@@ -834,7 +834,7 @@ export function PackConsole() {
                     return (
                       <li
                         key={step.key}
-                        className={`step-item flex-1 min-w-0 inline-flex items-center gap-1 text-2xs ${
+                        className={`step-item flex-1 min-w-0 inline-flex items-center gap-1 text-meta ${
                           isError
                             ? 'is-error text-danger font-semibold'
                             : isCurrent
@@ -898,9 +898,9 @@ export function PackConsole() {
               </div>
 
               <div
-                className={`run-summary-card lg-glass-card is-${summaryTag.toLowerCase()} flex items-center gap-2 px-3 py-1.5 rounded-control text-xs`}
+                className={`run-summary-card lg-glass-card is-${summaryTag.toLowerCase()} flex items-center gap-2 px-3 py-1.5 rounded-control text-ctrl`}
               >
-                <span className="summary-badge flex-none px-1.5 py-0.5 rounded-badge bg-[var(--glass-chip-bg)] border border-[var(--glass-chip-border)] text-2xs font-mono font-semibold text-ink-2">
+                <span className="summary-badge flex-none px-1.5 py-0.5 rounded-badge bg-[var(--glass-chip-bg)] border border-[var(--glass-chip-border)] text-meta font-mono font-medium text-ink-2">
                   {summaryTag}
                 </span>
                 <span className="summary-text flex-1 min-w-0 text-ink-2 truncate" title={keySummary}>
@@ -977,21 +977,21 @@ export function PackConsole() {
                   />
                 ) : (
                   <span
-                    className="status-title text-xs font-medium text-ink truncate"
+                    className="status-title text-ctrl font-medium text-ink truncate"
                     title={adbReady ? adb?.serial : undefined}
                   >
                     {adbReady ? connectedDeviceLabel : '未连接设备'}
                   </span>
                 )}
                 {statusNote ? (
-                  <small className="status-note text-[11px] font-mono text-ink-3 truncate tabular-nums">{statusNote}</small>
+                  <small className="status-note text-meta font-mono text-ink-2 truncate tabular-nums">{statusNote}</small>
                 ) : null}
               </div>
 
               {adbReady ? (
                 <div className="adb-port flex-none inline-flex items-center gap-1">
                   <label
-                    className="port-box inline-flex items-center h-6 px-1.5 rounded-inner bg-[var(--well-bg)] border border-[var(--line)] font-mono text-xs text-ink-2"
+                    className="port-box inline-flex items-center h-6 px-1.5 rounded-inner bg-[var(--well-bg)] border border-[var(--line)] font-mono text-ctrl text-ink-2"
                     title="本地反向转发端口（1～65535）"
                   >
                     <span className="port-prefix text-ink-3">:</span>
@@ -1003,7 +1003,7 @@ export function PackConsole() {
                       min={1}
                       max={65535}
                       aria-label="ADB 转发端口"
-                      className="w-12 bg-transparent border-0 text-xs font-mono text-ink tabular-nums outline-none"
+                      className="w-12 bg-transparent border-0 text-ctrl font-mono text-ink tabular-nums outline-none"
                       onBlur={() => void onPortCommit()}
                       onKeyDown={(e) => {
                         if (e.key === 'Enter') {
@@ -1015,7 +1015,7 @@ export function PackConsole() {
                   </label>
                   <button
                     type="button"
-                    className="dhl-btn-verb px-1.5 text-[11.5px]"
+                    className="dhl-btn-verb px-1.5"
                     disabled={adbBusy}
                     onClick={() => void reversePortNow()}
                   >
@@ -1253,21 +1253,21 @@ export function PackConsole() {
                     <div className="script-line flex items-center justify-between gap-2 px-1.5 py-2">
                       <div className="script-info flex-1 min-w-0 flex flex-col gap-0.5" title={scriptMetaTitle(script)}>
                         <div className="script-name-row flex items-center gap-1.5 min-w-0">
-                          <strong className="text-[12.5px] font-medium text-ink truncate">
+                          <strong className="text-body font-medium text-ink truncate">
                             {script.name}
                           </strong>
                           {script.env === 'remote' ? (
-                            <span className="risk-tag flex-none px-1.5 py-0.5 rounded-badge bg-warning-weak text-warning text-2xs font-semibold">
+                            <span className="risk-tag flex-none px-1.5 py-0.5 rounded-badge bg-warning-weak text-warning text-meta font-medium">
                               正式
                             </span>
                           ) : null}
                           {script.kind === 'pack' ? (
-                            <span className="kind-tag flex-none px-1.5 py-0.5 rounded-badge bg-[var(--glass-chip-bg)] text-ink-2 text-2xs font-medium">
+                            <span className="kind-tag flex-none px-1.5 py-0.5 rounded-badge bg-[var(--glass-chip-bg)] text-ink-2 text-meta font-medium">
                               云打包
                             </span>
                           ) : null}
                         </div>
-                        <p className="script-sub m-0 flex items-center gap-1 text-[11px] text-ink-3 truncate">
+                        <p className="script-sub m-0 flex items-center gap-1 text-meta text-ink-3 truncate">
                           <span className="tnum flex-none font-mono tabular-nums">
                             {estimateText(script)}
                           </span>
@@ -1372,10 +1372,10 @@ export function PackConsole() {
                             {remoteIgnoreFiles.length ? (
                               <>
                                 <span>
-                                  忽略 <b className="tabular-nums">{remoteIgnoreFiles.length}</b> 个文件
+                                  忽略 <b className="font-semibold tabular-nums">{remoteIgnoreFiles.length}</b> 个文件
                                 </span>
                                 <span
-                                  className="confirm-files font-mono text-xs text-ink-2 truncate"
+                                  className="confirm-files font-mono text-meta text-ink-2 truncate"
                                   title={remoteIgnoreFiles.join('\n')}
                                 >
                                   {remoteIgnorePreview}
@@ -1383,7 +1383,7 @@ export function PackConsole() {
                               </>
                             ) : (
                               <span>
-                                未配置远程忽略文件 · <b>正式远程</b>
+                                未配置远程忽略文件 · <b className="font-semibold">正式远程</b>
                               </span>
                             )}
                           </div>
@@ -1437,11 +1437,11 @@ export function PackConsole() {
           </div>
 
           <footer
-            className="pack-footer shrink-0 flex items-center justify-between gap-2 pr-2 pt-1.5 pb-1 border-t border-line text-xs text-ink-2"
+            className="pack-footer shrink-0 flex items-center justify-between gap-2 pr-2 pt-1.5 pb-1 border-t border-line text-ctrl text-ink-2"
             aria-label="打包配置摘要"
           >
             <button
-              className="toggle inline-flex items-center gap-1.5 bg-transparent border-0 p-0 text-xs text-ink-2 hover:text-ink disabled:opacity-50"
+              className="toggle inline-flex items-center gap-1.5 bg-transparent border-0 p-0 text-ctrl text-ink-2 hover:text-ink disabled:opacity-50"
               type="button"
               aria-pressed={autoInstall}
               disabled={savingSettings}
@@ -1453,14 +1453,14 @@ export function PackConsole() {
             </button>
 
             <button
-              className={`config-link inline-flex items-center gap-1 min-w-0 bg-transparent border-0 p-0 text-xs transition-colors hover:text-ink ${
+              className={`config-link inline-flex items-center gap-1 min-w-0 bg-transparent border-0 p-0 text-ctrl transition-colors hover:text-ink ${
                 !packConfigured ? 'is-missing text-warning font-medium' : 'text-ink-2'
               }`}
               type="button"
               title={configTooltip}
               onClick={openPackSettings}
             >
-              <span className="config-summary truncate text-xs">
+              <span className="config-summary truncate text-ctrl">
                 {packConfigured ? (
                   <>
                     <span className="font-sans">{projectShortName}</span>

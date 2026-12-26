@@ -192,8 +192,8 @@ export default function QuestionForm({
           <div className="step-pills flex flex-wrap items-center gap-1">
             {questions.map((q, idx) => {
               const done = isDraftDone(drafts[idx])
-              const classes = ['step-pill inline-flex items-center gap-1 rounded-chip lg-glass-chip px-2 py-0.5 text-2xs font-medium text-ink-2 hover:text-ink']
-              if (activeIndex === idx) classes.push('is-active lg-glass-selected text-ink font-semibold')
+              const classes = ['step-pill inline-flex items-center gap-1 rounded-chip lg-glass-chip px-2 py-0.5 text-ctrl font-medium text-ink-2 hover:text-ink']
+              if (activeIndex === idx) classes.push('is-active lg-glass-selected text-ink font-medium')
               if (done) classes.push('is-done text-success')
               return (
                 <button
@@ -209,7 +209,7 @@ export default function QuestionForm({
               )
             })}
           </div>
-          <span className="step-counter flex-none font-mono text-2xs text-ink-3 tabular-nums">
+          <span className="step-counter flex-none font-mono text-meta text-ink-2 tabular-nums">
             第 {activeIndex + 1}/{questions.length} 题
           </span>
         </nav>
@@ -219,9 +219,9 @@ export default function QuestionForm({
         <div className="question-stage scroll-y flex max-h-[260px] flex-col gap-2 overflow-y-auto pr-0.5">
           <div className="question-head flex items-center justify-between gap-2">
             <div className="question-tags flex flex-wrap items-center gap-1">
-              {activeQuestion.header && <span className="q-tag rounded-chip lg-glass-chip px-1.5 py-[1px] text-2xs font-medium text-ink-2">{activeQuestion.header}</span>}
+              {activeQuestion.header && <span className="q-tag rounded-chip lg-glass-chip px-1.5 py-[1px] text-meta font-medium text-ink-2">{activeQuestion.header}</span>}
               {activeQuestion.options.length > 0 && (
-                <span className="q-tag rounded-chip lg-glass-chip px-1.5 py-[1px] text-2xs font-medium text-ink-2">
+                <span className="q-tag rounded-chip lg-glass-chip px-1.5 py-[1px] text-meta font-medium text-ink-2">
                   {activeQuestion.multiSelect
                     ? '多选'
                     : questions.length === 1
@@ -233,7 +233,7 @@ export default function QuestionForm({
             {questions.length > 1 && !activeQuestion.fixed && (
               <button
                 type="button"
-                className={`skip-inline-btn rounded-chip lg-glass-chip px-2 py-0.5 text-2xs font-medium ${activeDraft.skipped ? 'is-active text-warning' : 'text-ink-2'}`}
+                className={`skip-inline-btn rounded-chip lg-glass-chip px-2 py-0.5 text-ctrl font-medium ${activeDraft.skipped ? 'is-active text-warning' : 'text-ink-2'}`}
                 disabled={disabled}
                 onClick={() => toggleSkip(activeIndex)}
               >
@@ -242,8 +242,8 @@ export default function QuestionForm({
             )}
           </div>
 
-          <h3 className="question-title m-0 text-sm font-semibold leading-snug text-ink">{activeQuestion.question}</h3>
-          {activeQuestion.detail && <p className="question-detail m-0 text-xs leading-relaxed text-ink-2">{activeQuestion.detail}</p>}
+          <h3 className="question-title m-0 text-body font-semibold leading-snug text-ink">{activeQuestion.question}</h3>
+          {activeQuestion.detail && <p className="question-detail m-0 text-ctrl leading-relaxed text-ink-2">{activeQuestion.detail}</p>}
 
           {activeQuestion.options.length > 0 && (
             <div
@@ -274,11 +274,11 @@ export default function QuestionForm({
                     </span>
                     <span className="option-content flex min-w-0 flex-1 flex-col gap-0.5">
                       <span className="option-title-row flex items-center gap-1.5">
-                        <strong className="option-label text-xs font-semibold text-ink">{option.label}</strong>
-                        {recommended && <span className="rec-badge rounded-chip lg-glass-chip px-1.5 py-[1px] text-2xs font-medium text-ink-2">推荐</span>}
+                        <strong className="option-label text-body font-medium text-ink">{option.label}</strong>
+                        {recommended && <span className="rec-badge rounded-chip lg-glass-chip px-1.5 py-[1px] text-meta font-medium text-ink-2">推荐</span>}
                       </span>
                       {option.description && (
-                        <small className="option-desc text-2xs leading-snug text-ink-2">{option.description}</small>
+                        <small className="option-desc text-ctrl leading-snug text-ink-2">{option.description}</small>
                       )}
                     </span>
                   </PressButton>
@@ -333,7 +333,7 @@ export default function QuestionForm({
           跳过 / 回原应用处理
         </PressButton>
         {questions.length > 1 && (
-          <span className="progress-text text-2xs text-ink-3">
+          <span className="progress-text text-meta text-ink-2">
             已答 {completed}/{questions.length}
           </span>
         )}

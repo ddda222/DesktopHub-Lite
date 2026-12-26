@@ -140,7 +140,7 @@ export function OrcaQuickCard({
             <MorphIconSwap kind="bot" waiting={orcaWaiting} size={20} bare reduced={motionReduced} />
             <span>{headline}</span>
             {!orcaWaiting && (
-              <span className="orca-quick-timer lg-glass-chip rounded-chip px-1.5 py-[1px] font-mono text-2xs font-medium text-ink-2 tabular-nums">
+              <span className="orca-quick-timer lg-glass-chip rounded-chip px-1.5 py-[1px] font-mono text-meta font-medium text-ink-2 tabular-nums">
                 <OdometerText value={stopwatchText} reduced={motionReduced} />
               </span>
             )}
@@ -163,11 +163,11 @@ export function OrcaQuickCard({
             <div key={row.id} className="orca-quick-row lg-glass-card flex items-center justify-between gap-2 rounded-tile px-2.5 py-1.5">
               <div className="orca-quick-row-body min-w-0 flex-1">
                 <div className="orca-quick-row-name truncate text-xs font-semibold text-ink">{row.title}</div>
-                <div className="orca-quick-row-meta truncate text-2xs text-ink-2">{row.meta}</div>
+                <div className="orca-quick-row-meta truncate text-meta text-ink-2">{row.meta}</div>
               </div>
               <button
                 type="button"
-                className={`orca-quick-btn flex-none rounded-chip px-2.5 py-1 text-2xs font-medium transition-colors ${row.amber ? 'is-amber bg-warning-weak text-warning hover:bg-warning/20' : 'bg-accent text-accent-text hover:bg-accent-hover'}`}
+                className={`orca-quick-btn flex-none rounded-chip px-2.5 py-1 text-ctrl font-medium transition-colors ${row.amber ? 'is-amber bg-warning-weak text-warning hover:bg-warning/20' : 'bg-accent text-accent-text hover:bg-accent-hover'}`}
                 onClick={e => {
                   e.stopPropagation()
                   handleRowAction(row.action)

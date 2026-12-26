@@ -220,19 +220,19 @@ export function RoutingHeaderAndModals(props: RoutingHeaderAndModalsProps) {
                   type="button"
                   role="tab"
                   aria-selected={quickSection === 'sites'}
-                  className={`dhl-btn-verb px-1.5 text-[11.5px]${quickSection === 'sites' ? ' is-active' : ''}`}
+                  className={`dhl-btn-verb px-1.5${quickSection === 'sites' ? ' is-active' : ''}`}
                   onClick={() => props.onSelectQuickSection('sites')}
                 >
-                  网站 <span className="font-mono text-[10px] text-ink-3 tabular-nums">{browserSitesCount}</span>
+                  网站 <span className="dhl-tab-count">{browserSitesCount}</span>
                 </button>
                 <button
                   type="button"
                   role="tab"
                   aria-selected={quickSection === 'apps'}
-                  className={`dhl-btn-verb px-1.5 text-[11.5px]${quickSection === 'apps' ? ' is-active' : ''}`}
+                  className={`dhl-btn-verb px-1.5${quickSection === 'apps' ? ' is-active' : ''}`}
                   onClick={() => props.onSelectQuickSection('apps')}
                 >
-                  应用 <span className="font-mono text-[10px] text-ink-3 tabular-nums">{otherAppsCount}</span>
+                  应用 <span className="dhl-tab-count">{otherAppsCount}</span>
                 </button>
               </div>
             ) : topTab === 'rules' ? (
@@ -241,19 +241,19 @@ export function RoutingHeaderAndModals(props: RoutingHeaderAndModalsProps) {
                   type="button"
                   role="tab"
                   aria-selected={rulesKind === 'domains'}
-                  className={`dhl-btn-verb px-1.5 text-[11.5px]${rulesKind === 'domains' ? ' is-active' : ''}`}
+                  className={`dhl-btn-verb px-1.5${rulesKind === 'domains' ? ' is-active' : ''}`}
                   onClick={() => props.onSelectRulesKind('domains')}
                 >
-                  域名 <span className="font-mono text-[10px] text-ink-3 tabular-nums">{snapshot.config.domainRules.length}</span>
+                  域名 <span className="dhl-tab-count">{snapshot.config.domainRules.length}</span>
                 </button>
                 <button
                   type="button"
                   role="tab"
                   aria-selected={rulesKind === 'apps'}
-                  className={`dhl-btn-verb px-1.5 text-[11.5px]${rulesKind === 'apps' ? ' is-active' : ''}`}
+                  className={`dhl-btn-verb px-1.5${rulesKind === 'apps' ? ' is-active' : ''}`}
                   onClick={() => props.onSelectRulesKind('apps')}
                 >
-                  应用 <span className="font-mono text-[10px] text-ink-3 tabular-nums">{snapshot.config.appRules.length}</span>
+                  应用 <span className="dhl-tab-count">{snapshot.config.appRules.length}</span>
                 </button>
               </div>
             ) : topTab === 'traffic' ? (
@@ -419,7 +419,7 @@ export function RoutingHeaderAndModals(props: RoutingHeaderAndModalsProps) {
                 </span>
               </div>
               {liveDownloadBps > 0 ? (
-                <span className="flex-none font-mono text-[11px] font-semibold text-success tabular-nums">
+                <span className="flex-none font-mono text-meta font-medium text-success tabular-nums">
                   ↓{formatDownloadSpeed(liveDownloadBps)}
                 </span>
               ) : null}
@@ -446,7 +446,7 @@ export function RoutingHeaderAndModals(props: RoutingHeaderAndModalsProps) {
               <Icon name="chevron-down" size={11} className="opacity-65" />
             </button>
 
-            <span className="text-ink-3/60 text-[11px]" aria-hidden="true">·</span>
+            <span className="text-ink-3/60 text-meta" aria-hidden="true">·</span>
 
             {profiles.length > 0 ? (
               <button
@@ -456,12 +456,12 @@ export function RoutingHeaderAndModals(props: RoutingHeaderAndModalsProps) {
                 aria-label="选择全局默认出口"
                 onClick={openDefaultPicker}
               >
-                <span className="text-ink-3 font-normal">默认</span>
+                <span className="text-ink-2 font-normal">默认</span>
                 <span className="min-w-0 truncate text-ink">{defaultShortLabel}</span>
                 <Icon name="chevron-down" size={11} className="flex-none opacity-65" />
               </button>
             ) : (
-              <span className="truncate text-[11px] text-ink-3">
+              <span className="truncate text-ctrl text-ink-2">
                 {snapshot.connected ? (effectivePrimaryGroup || '已连接') : '未连接'}
               </span>
             )}
@@ -471,7 +471,7 @@ export function RoutingHeaderAndModals(props: RoutingHeaderAndModalsProps) {
             {statusPill ? (
               <button
                 type="button"
-                className={`routing-status-pill is-${statusPill.severity} inline-flex h-[22px] flex-none items-center gap-1 rounded-full px-2 text-[10.5px] font-semibold whitespace-nowrap transition-opacity hover:opacity-90 cursor-pointer`}
+                className={`routing-status-pill is-${statusPill.severity} inline-flex h-[22px] flex-none items-center gap-1 rounded-full px-2 text-meta font-medium whitespace-nowrap transition-opacity hover:opacity-90 cursor-pointer`}
                 aria-expanded={statusPopoverOpen}
                 aria-label={`查看分流状态提醒：${statusPill.label}`}
                 onClick={() => {
@@ -490,7 +490,7 @@ export function RoutingHeaderAndModals(props: RoutingHeaderAndModalsProps) {
             ) : (
               <button
                 type="button"
-                className={`dhl-live-trigger text-[11px]${statusPopoverOpen ? ' is-open' : ''}`}
+                className={`dhl-live-trigger${statusPopoverOpen ? ' is-open' : ''}`}
                 aria-expanded={statusPopoverOpen}
                 aria-label="查看运行状态与总控配置"
                 onClick={() => {
@@ -508,19 +508,19 @@ export function RoutingHeaderAndModals(props: RoutingHeaderAndModalsProps) {
         {/* 规则视图：无框发丝线筛选行 */}
         {topTab === 'rules' ? (
           <div className="routing-toolbar flex h-[28px] items-center gap-2 border-b border-line px-0.5">
-            <Icon name="search" size={12} className="flex-none text-ink-3" />
+            <Icon name="search" size={12} className="flex-none text-ink-2" />
             <input
               value={ruleQuery}
               onChange={(e) => props.onChangeRuleQuery(e.target.value)}
               type="search"
-              className="w-full min-w-0 bg-transparent border-0 text-[12px] text-ink placeholder:text-ink-3 focus:outline-none"
+              className="w-full min-w-0 bg-transparent border-0 text-body text-ink placeholder:text-ink-3 focus:outline-none"
               placeholder={rulesKind === 'domains' ? '筛选域名或出口…' : '筛选进程或出口…'}
               aria-label="筛选规则"
             />
             {ruleQuery ? (
               <button
                 type="button"
-                className="dhl-btn-verb px-1.5 text-[11px]"
+                className="dhl-btn-verb px-1.5"
                 onClick={() => props.onChangeRuleQuery('')}
               >
                 清除
@@ -689,12 +689,12 @@ export function RoutingHeaderAndModals(props: RoutingHeaderAndModalsProps) {
                             }`}
                             aria-hidden="true"
                           />
-                          <span className="min-w-0 truncate text-[11.5px] font-semibold text-ink">
+                          <span className="min-w-0 truncate text-ctrl font-semibold text-ink">
                             {issue.title}
                           </span>
                         </div>
                         {issue.detail ? (
-                          <span className="pl-3 text-[10.5px] text-ink-3 break-words">
+                          <span className="pl-3 text-meta text-ink-3 break-words">
                             {issue.detail}
                           </span>
                         ) : null}
@@ -874,7 +874,7 @@ export function RoutingHeaderAndModals(props: RoutingHeaderAndModalsProps) {
                     {issue.kind === 'request_error' &&
                     expandedErrorsInPopover &&
                     (health?.recentErrors?.length ?? 0) > 0 ? (
-                      <div className="flex max-h-[96px] flex-col gap-0.5 overflow-y-auto scroll-y rounded-inner bg-[var(--glass-chip-bg)] p-1.5 font-mono text-[10px]">
+                      <div className="flex max-h-[96px] flex-col gap-0.5 overflow-y-auto scroll-y rounded-inner bg-[var(--glass-chip-bg)] p-1.5 font-mono text-meta">
                         {health!.recentErrors.map((errItem) => (
                           <div key={errItem.id} className="flex items-center gap-1.5 min-w-0">
                             <span className="flex-none text-ink-3 tabular-nums">
@@ -903,9 +903,9 @@ export function RoutingHeaderAndModals(props: RoutingHeaderAndModalsProps) {
 
           {/* 固定总控配置与脚本管理 */}
           <div className="flex flex-col gap-1.5 pt-1 border-t border-line">
-            <div className="text-[11px] font-semibold text-ink">固定总控配置</div>
+            <div className="text-ctrl font-semibold text-ink">固定总控配置</div>
             {snapshot.hubConfigPath ? (
-              <div className="truncate rounded-inner bg-[var(--glass-chip-bg)] px-2 py-1 font-mono text-[10px] text-ink-2">
+              <div className="truncate rounded-inner bg-[var(--glass-chip-bg)] px-2 py-1 font-mono text-meta text-ink-2">
                 {snapshot.hubConfigPath}
               </div>
             ) : null}

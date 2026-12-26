@@ -644,7 +644,7 @@ export default function ExpensesPanel({ active = true }: ExpensesPanelProps) {
           {(uncategorizedCount > 0 || classifying) && (
             <button
               type="button"
-              className="dhl-btn-verb dhl-btn-verb-md px-1.5 text-[11.5px]"
+              className="dhl-btn-verb dhl-btn-verb-md px-1.5"
               disabled={classifying}
               onClick={() => void handleClassify()}
             >
@@ -654,7 +654,7 @@ export default function ExpensesPanel({ active = true }: ExpensesPanelProps) {
           )}
           <button
             type="button"
-            className="dhl-btn-verb dhl-btn-verb-md px-1.5 text-[11.5px]"
+            className="dhl-btn-verb dhl-btn-verb-md px-1.5"
             disabled={syncing}
             aria-label={syncing ? '正在同步招行邮件' : '同步招行邮件'}
             onClick={() => void handleSync(false)}
@@ -710,7 +710,7 @@ export default function ExpensesPanel({ active = true }: ExpensesPanelProps) {
         feedback && (
           <div className="flex flex-none justify-end" aria-live="polite">
             <span
-              className={`expenses-feedback inline-flex h-[20px] max-w-full items-center truncate rounded-badge px-2 text-[10px] font-medium ${
+              className={`expenses-feedback inline-flex h-[20px] max-w-full items-center truncate rounded-badge px-2 text-meta font-medium ${
                 feedback.tone === 'err' ? 'is-err' : 'is-ok'
               }`}
             >
@@ -738,7 +738,7 @@ export default function ExpensesPanel({ active = true }: ExpensesPanelProps) {
                 </UiButton>
                 <button
                   type="button"
-                  className="dhl-live-trigger h-5 min-h-5 max-w-[120px] px-1 font-mono text-[11.5px] tabular-nums"
+                  className="dhl-live-trigger h-5 min-h-5 max-w-[120px] px-1 font-mono tabular-nums"
                   onClick={onJumpLatest}
                 >
                   <span className="truncate">{summary.periodLabel}</span>
@@ -785,7 +785,7 @@ export default function ExpensesPanel({ active = true }: ExpensesPanelProps) {
                 )}
                 {feedback && (
                   <span
-                    className={`expenses-feedback inline-flex h-[18px] max-w-[168px] items-center truncate rounded-badge px-1.5 text-[10px] font-medium ${
+                    className={`expenses-feedback inline-flex h-[18px] max-w-[168px] items-center truncate rounded-badge px-1.5 text-meta font-medium ${
                       feedback.tone === 'err' ? 'is-err' : 'is-ok'
                     }`}
                   >
@@ -798,7 +798,7 @@ export default function ExpensesPanel({ active = true }: ExpensesPanelProps) {
             {periodMode === 'month' && !hasMonthlyBudget && !budgetEditing && (
               <button
                 type="button"
-                className="dhl-btn-verb flex-none px-1.5 text-[11px]"
+                className="dhl-btn-verb flex-none px-1.5"
                 onClick={() => setBudgetEditing(true)}
               >
                 设月预算
@@ -814,7 +814,7 @@ export default function ExpensesPanel({ active = true }: ExpensesPanelProps) {
               </span>
               {loaded && deltaLabel && (
                 <span
-                  className={`font-mono text-[10.5px] font-medium leading-none tabular-nums ${
+                  className={`font-mono text-meta font-medium leading-none tabular-nums ${
                     summary.deltaPercent !== null && summary.deltaPercent > 0
                       ? 'text-[var(--danger-text,var(--danger))]'
                       : summary.deltaPercent !== null && summary.deltaPercent < 0
@@ -916,20 +916,20 @@ export default function ExpensesPanel({ active = true }: ExpensesPanelProps) {
                   <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center px-2 text-center">
                     {activeSlice ? (
                       <>
-                        <span className="max-w-[66px] truncate text-[9.5px] leading-tight text-ink-2">
+                        <span className="max-w-[66px] truncate text-meta leading-tight text-ink-2">
                           {activeSlice.category}
                         </span>
-                        <span className="mt-0.5 font-mono text-[12px] font-semibold leading-tight text-ink tabular-nums">
+                        <span className="mt-0.5 font-mono text-body font-semibold leading-tight text-ink tabular-nums">
                           {activeSlice.sharePercent.toFixed(0)}%
                         </span>
-                        <span className="mt-0.5 font-mono text-[8.5px] leading-tight text-ink-3 tabular-nums">
+                        <span className="mt-0.5 font-mono text-meta leading-tight text-ink-3 tabular-nums">
                           {formatCnyCompact(activeSlice.netCents)}
                         </span>
                       </>
                     ) : (
                       <>
-                        <span className="text-[9px] leading-tight text-ink-3">分类</span>
-                        <span className="mt-0.5 font-mono text-[11.5px] font-semibold leading-tight text-ink tabular-nums">
+                        <span className="text-meta leading-tight text-ink-2">分类</span>
+                        <span className="mt-0.5 font-mono text-body font-semibold leading-tight text-ink tabular-nums">
                           {summary.donut.slices.length > 0
                             ? formatCnyCompact(summary.donut.totalPositiveCents)
                             : '—'}
@@ -941,7 +941,7 @@ export default function ExpensesPanel({ active = true }: ExpensesPanelProps) {
 
                 <div className="flex min-w-0 flex-1 flex-col justify-center gap-0.5 overflow-hidden">
                   {summary.donut.slices.length === 0 ? (
-                    <span className="text-[10px] text-ink-3">暂无正额消费</span>
+                    <span className="text-meta text-ink-3">暂无正额消费</span>
                   ) : (
                     summary.donut.slices.slice(0, 5).map((slice) => {
                       const selected = filterCategory === slice.category
@@ -952,7 +952,7 @@ export default function ExpensesPanel({ active = true }: ExpensesPanelProps) {
                         <button
                           key={slice.category}
                           type="button"
-                          className={`flex h-[19px] w-full items-center justify-between gap-1 rounded-inner px-1 text-left transition-colors ${
+                          className={`flex h-[20px] w-full items-center justify-between gap-1 rounded-inner px-1 text-left transition-colors ${
                             selected
                               ? 'bg-[var(--glass-selected-bg)] text-ink'
                               : 'text-ink-2 hover:bg-[var(--hover)] hover:text-ink'
@@ -967,11 +967,11 @@ export default function ExpensesPanel({ active = true }: ExpensesPanelProps) {
                               style={{ background: slice.color }}
                               aria-hidden="true"
                             />
-                            <span className="truncate text-[10px] font-medium">
+                            <span className="truncate text-meta font-medium">
                               {slice.category}
                             </span>
                           </span>
-                          <span className="flex-none font-mono text-[9.5px] text-ink-3 tabular-nums">
+                          <span className="flex-none font-mono text-meta text-ink-3 tabular-nums">
                             {slice.sharePercent.toFixed(0)}%
                           </span>
                         </button>
@@ -987,14 +987,14 @@ export default function ExpensesPanel({ active = true }: ExpensesPanelProps) {
                 onMouseLeave={() => setHoveredBarDate(null)}
               >
                 <div className="flex h-[16px] flex-none items-center justify-between gap-1 px-0.5">
-                  <span className="text-[10px] font-medium text-ink-2">
+                  <span className="text-meta font-medium text-ink-2">
                     {periodMode === 'day'
                       ? '近 7 日'
                       : periodMode === 'week'
                         ? '本周每日'
                         : '本月每日'}
                   </span>
-                  <span className="truncate font-mono text-[9.5px] text-ink-3 tabular-nums">
+                  <span className="truncate font-mono text-meta text-ink-3 tabular-nums">
                     {hoveredBar
                       ? `${hoveredBar.shortLabel} · ${formatCny(hoveredBar.netCents)} · ${hoveredBar.count}笔`
                       : summary.maxBarCents > 0
@@ -1068,7 +1068,7 @@ export default function ExpensesPanel({ active = true }: ExpensesPanelProps) {
                       <span
                         key={`t-${bar.date}`}
                         style={posStyle}
-                        className={`absolute top-[1px] whitespace-nowrap font-mono text-[8.5px] leading-none text-ink-3 tabular-nums${
+                        className={`absolute top-[1px] whitespace-nowrap font-mono text-meta leading-none text-ink-3 tabular-nums${
                           !isEdgeStart && !isEdgeEnd ? ' -translate-x-1/2' : ''
                         }`}
                       >
@@ -1107,13 +1107,13 @@ export default function ExpensesPanel({ active = true }: ExpensesPanelProps) {
               <div className="flex flex-col gap-2">
                 {visibleDayGroups.map((group) => (
                   <div key={group.date} className="expenses-day-group flex flex-col">
-                    <div className="flex h-[22px] items-center justify-between gap-2 border-b border-line px-1 text-[10.5px]">
+                    <div className="flex h-[22px] items-center justify-between gap-2 border-b border-line px-1 text-ctrl">
                       <div className="flex items-center gap-1.5">
-                        <span className="font-semibold text-ink-2">{group.dateLabel}</span>
-                        <span className="text-[9.5px] text-ink-3 tabular-nums">{group.count}笔</span>
+                        <span className="font-medium text-ink-2">{group.dateLabel}</span>
+                        <span className="text-meta text-ink-3 tabular-nums">{group.count}笔</span>
                       </div>
                       <span
-                        className={`font-mono text-[10.5px] font-semibold tabular-nums ${
+                        className={`font-mono text-ctrl font-medium tabular-nums ${
                           group.netCents < 0 ? 'text-success' : 'text-ink-2'
                         }`}
                       >
@@ -1135,9 +1135,9 @@ export default function ExpensesPanel({ active = true }: ExpensesPanelProps) {
 
                         return (
                           <div key={item.id} className="dhl-row-flat flex flex-col">
-                            <div className="flex min-h-[34px] items-center justify-between gap-2 px-1 py-1 text-[11.5px]">
+                            <div className="flex min-h-[36px] items-center justify-between gap-2 px-1 py-1 text-body">
                               <div className="flex min-w-0 flex-1 items-center gap-1.5">
-                                <span className="w-[34px] flex-none font-mono text-[10px] text-ink-3 tabular-nums">
+                                <span className="w-[38px] flex-none font-mono text-meta text-ink-3 tabular-nums">
                                   {item.time.slice(0, 5)}
                                 </span>
                                 <div className="flex min-w-0 flex-1 flex-col">
@@ -1146,25 +1146,25 @@ export default function ExpensesPanel({ active = true }: ExpensesPanelProps) {
                                       {item.merchant}
                                     </span>
                                     {isManual && (
-                                      <span className="flex-none text-[9.5px] text-ink-3">
+                                      <span className="flex-none text-meta text-ink-3">
                                         {item.channel || '手动'}
                                       </span>
                                     )}
                                     {item.isRefund && (
-                                      <span className="flex-none text-[9.5px] font-medium text-success">
+                                      <span className="flex-none text-meta font-medium text-success">
                                         退
                                       </span>
                                     )}
                                   </div>
                                   {item.note && (
-                                    <span className="min-w-0 truncate text-[10px] leading-tight text-ink-3">
+                                    <span className="min-w-0 truncate text-meta leading-tight text-ink-3">
                                       {item.note}
                                     </span>
                                   )}
                                 </div>
                                 <button
                                   type="button"
-                                  className={`expenses-cat-trigger inline-flex h-5 flex-none items-center gap-1 rounded-full border-0 bg-transparent px-1.5 text-[10px] transition-colors hover:bg-[var(--hover)] cursor-pointer ${
+                                  className={`expenses-cat-trigger inline-flex h-5 flex-none items-center gap-1 rounded-full border-0 bg-transparent px-1.5 text-meta transition-colors hover:bg-[var(--hover)] cursor-pointer ${
                                     isUncat ? 'text-warning font-medium' : 'text-ink-2 hover:text-ink'
                                   }`}
                                   aria-expanded={isEditingCat}
@@ -1186,14 +1186,14 @@ export default function ExpensesPanel({ active = true }: ExpensesPanelProps) {
 
                               <div className="flex flex-none items-center gap-1 whitespace-nowrap">
                                 {isFx && (
-                                  <span className="font-mono text-[9.5px] text-ink-3 tabular-nums">
+                                  <span className="font-mono text-meta text-ink-3 tabular-nums">
                                     {formatOriginalCurrency(item.amountCents, item.currency)}
                                   </span>
                                 )}
                                 {isFx ? (
                                   <button
                                     type="button"
-                                    className={`expenses-fx-trigger min-w-[60px] text-right font-mono text-[11.5px] font-semibold tabular-nums ${
+                                    className={`expenses-fx-trigger min-w-[64px] text-right font-mono text-body font-medium tabular-nums ${
                                       cnyDisplay.cents < 0 ? 'text-success' : 'text-ink'
                                     }`}
                                     aria-label={
@@ -1212,7 +1212,7 @@ export default function ExpensesPanel({ active = true }: ExpensesPanelProps) {
                                   </button>
                                 ) : (
                                   <span
-                                    className={`min-w-[60px] text-right font-mono text-[11.5px] font-semibold tabular-nums ${
+                                    className={`min-w-[64px] text-right font-mono text-body font-medium tabular-nums ${
                                       cnyDisplay.cents < 0 ? 'text-success' : 'text-ink'
                                     }`}
                                   >
@@ -1279,7 +1279,7 @@ export default function ExpensesPanel({ active = true }: ExpensesPanelProps) {
                               >
                                 <label
                                   htmlFor={`fx-cal-${item.id}`}
-                                  className="text-[10px] text-ink-2 whitespace-nowrap"
+                                  className="text-meta text-ink-2 whitespace-nowrap"
                                 >
                                   入账人民币
                                 </label>
@@ -1339,7 +1339,7 @@ export default function ExpensesPanel({ active = true }: ExpensesPanelProps) {
                                 {fxError && (
                                   <span
                                     role="alert"
-                                    className="w-full text-[10px] text-[var(--danger-text,var(--danger))]"
+                                    className="w-full text-meta text-[var(--danger-text,var(--danger))]"
                                   >
                                     {fxError}
                                   </span>
@@ -1434,7 +1434,7 @@ export default function ExpensesPanel({ active = true }: ExpensesPanelProps) {
                   type="button"
                   role="menuitemradio"
                   aria-checked={activeCat}
-                  className={`flex h-6 items-center justify-center gap-1 rounded-inner border-0 px-1 text-[10.5px] transition-colors cursor-pointer ${
+                  className={`flex h-6 items-center justify-center gap-1 rounded-inner border-0 px-1 text-ctrl transition-colors cursor-pointer ${
                     activeCat
                       ? 'bg-[var(--glass-selected-bg)] font-semibold text-ink'
                       : 'bg-transparent text-ink-2 hover:bg-[var(--hover)] hover:text-ink'

@@ -99,7 +99,7 @@ export default function ExpenseBudgetBar({
         className="flex flex-wrap items-center gap-1.5 pt-1"
         onSubmit={(e) => void handleSubmit(e)}
       >
-        <label htmlFor="expenses-budget-input" className="text-[11px] text-ink-2 whitespace-nowrap">
+        <label htmlFor="expenses-budget-input" className="text-ctrl text-ink-2 whitespace-nowrap">
           月预算
         </label>
         <input
@@ -151,7 +151,7 @@ export default function ExpenseBudgetBar({
           <Icon name="close" size={11} stroke={2} />
         </UiButton>
         {error && (
-          <span role="alert" className="w-full text-[10px] text-[var(--danger-text,var(--danger))]">
+          <span role="alert" className="w-full text-meta text-[var(--danger-text,var(--danger))]">
             {error}
           </span>
         )}
@@ -163,7 +163,7 @@ export default function ExpenseBudgetBar({
     if (hideEmptyTrigger) return null
     return (
       <div className="flex items-center justify-end pt-1">
-        <button type="button" className="dhl-btn-verb text-[11px]" onClick={openEditor}>
+        <button type="button" className="dhl-btn-verb" onClick={openEditor}>
           设月预算
         </button>
       </div>
@@ -184,7 +184,7 @@ export default function ExpenseBudgetBar({
       aria-label="点击修改月度预算"
       onClick={openEditor}
     >
-      <span className="flex w-full items-center justify-between gap-2 text-[10.5px] font-mono tabular-nums">
+      <span className="flex w-full items-center justify-between gap-2 text-meta font-mono tabular-nums">
         <span className="text-ink-3">
           预算 {formatCnyCompact(progress.spentCents)} / {formatCnyCompact(progress.budgetCents)}
         </span>

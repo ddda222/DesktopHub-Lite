@@ -5,7 +5,7 @@
   --volume-fill: var(--accent);
   --volume-progress: var(--accent);
   --content-gutter: 16px;
-  font-family: var(--font-sans, 'Noto Sans SC', 'MiSans', 'Segoe UI Variable Text', 'Microsoft YaHei UI', system-ui, sans-serif);
+  font-family: var(--font-sans, 'Inter', 'Segoe UI Variable Text', 'HarmonyOS Sans SC', 'MiSans', 'PingFang SC', 'Microsoft YaHei UI', system-ui, sans-serif);
   letter-spacing: var(--tracking, 0);
 }
 :root:is([data-theme='dark'], [data-theme='custom']) .island-hit-area .island.expanded.shape-floating { border-radius: var(--desk-expanded-radius, var(--r-shell)); }

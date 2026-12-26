@@ -60,16 +60,16 @@ export function ScriptImportDrawer({
               {scriptPreview.domainRules.length} 域名 · {scriptPreview.appRules.length} 应用
             </span>
             {scriptPreview.backupExists ? (
-              <span className="rounded-badge bg-[var(--glass-chip-bg)] px-1.5 py-0.5 font-mono text-[10px]">
+              <span className="rounded-badge bg-[var(--glass-chip-bg)] px-1.5 py-0.5 font-mono text-meta">
                 .dhl.bak
               </span>
             ) : null}
           </div>
           {scriptPreview.corrections.length ? (
-            <div className="flex max-h-24 flex-col gap-1 overflow-y-auto scroll-y rounded-inner bg-[var(--glass-chip-bg)] p-2 text-[10.5px]">
+            <div className="flex max-h-24 flex-col gap-1 overflow-y-auto scroll-y rounded-inner bg-[var(--glass-chip-bg)] p-2 text-meta">
               {scriptPreview.corrections.map((item) => (
                 <div key={item.original} className="flex items-start gap-1.5">
-                  <span className="flex-none rounded-badge bg-warning-weak px-1 py-px text-[10px] font-semibold text-warning">
+                  <span className="flex-none rounded-badge bg-warning-weak px-1 py-px text-meta font-semibold text-warning">
                     纠偏
                   </span>
                   <span className="min-w-0 break-all font-mono text-ink-2">

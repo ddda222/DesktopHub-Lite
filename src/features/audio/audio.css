@@ -1,4 +1,4 @@
-/* audio 模块精简补充样式（布局/配色/间距已迁入 AudioMixer.tsx Tailwind 类） */
+/* audio 模块样式：macOS 控制中心质感嵌入式横向音量轨道、无框抽屉与双磁贴 */
 /* 显示项抽屉浮层：覆盖会话区，不挤压下方布局 */
 .audio-mixer .visibility-drawer,
 .audio-mixer .conn-drawer {
@@ -22,22 +22,24 @@
 }
 
 .audio-mixer .conn-list-row {
-  background: var(--glass-surface-bg);
-  border: 1px solid var(--line);
-  transition: background-color var(--dur-fast) var(--ease), border-color var(--dur-fast) var(--ease);
+  background: transparent;
+  border-width: 0 0 1px 0;
+  border-style: solid;
+  border-color: var(--line);
+  border-radius: var(--r-control, 8px);
+  box-shadow: none;
+  transition: background-color var(--dur-fast) var(--ease-out);
 }
 
 .audio-mixer .conn-list-row:hover {
   background: var(--hover);
-  border-color: var(--line-strong);
 }
 
 .audio-mixer .conn-list-row.is-connected {
-  background: color-mix(in srgb, var(--text) 8%, var(--glass-surface-bg));
-  border-color: var(--line-strong);
+  background: color-mix(in srgb, var(--accent) 10%, transparent);
 }
 
-/* 第二段紧凑图标按钮与主音量静音按钮（基础样式由 UiButton 接管） */
+/* 刷新图标扫描动画 */
 @keyframes conn-refresh-spin {
   to {
     transform: rotate(360deg);
@@ -76,20 +78,23 @@
   );
 }
 
-/* 无线连接快捷双磁贴：严格跟随主题中性银白/石墨材质，杜绝黑蓝调 */
+/* 无线连接快捷双磁贴：严格跟随主题 Token，柔和衬底无脏边 */
 .audio-mixer .conn-tile {
   background: var(--glass-surface-bg);
-  border: 1px solid var(--glass-surface-border);
+  border: 1px solid var(--line);
   box-shadow: var(--glass-surface-shadow);
   color: var(--text);
-  transition: background-color var(--dur-fast) var(--ease), border-color var(--dur-fast) var(--ease),
-    box-shadow var(--dur-fast) var(--ease), opacity var(--dur-fast) var(--ease);
+  transition:
+    background-color var(--dur-fast) var(--ease-out),
+    border-color var(--dur-fast) var(--ease-out),
+    box-shadow var(--dur-fast) var(--ease-out),
+    opacity var(--dur-fast) var(--ease-out);
 }
 
 .audio-mixer .conn-tile.is-on {
-  background: color-mix(in srgb, var(--text) 10%, var(--glass-surface-bg));
-  border-color: var(--line-strong);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.14);
+  background: color-mix(in srgb, var(--accent) 12%, var(--glass-surface-bg));
+  border-color: color-mix(in srgb, var(--accent) 26%, var(--line));
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.12);
 }
 
 .audio-mixer .conn-tile.is-toggling .conn-tile-badge {
@@ -101,7 +106,7 @@
   background: transparent;
   cursor: pointer;
   color: inherit;
-  transition: background-color var(--dur-fast) var(--ease);
+  transition: background-color var(--dur-fast) var(--ease-out);
 }
 
 .audio-mixer .conn-tile-main:hover:not(:disabled) {
@@ -114,18 +119,19 @@
 }
 
 .audio-mixer .conn-tile-badge {
-  background: var(--fill-1);
-  color: var(--text-3);
-  border: 1px solid var(--line);
-  transition: background-color var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease),
-    border-color var(--dur-fast) var(--ease), opacity var(--dur-fast) var(--ease);
+  background: var(--fill-2);
+  color: var(--text-2);
+  border: 0;
+  transition:
+    background-color var(--dur-fast) var(--ease-out),
+    color var(--dur-fast) var(--ease-out),
+    opacity var(--dur-fast) var(--ease-out);
 }
 
 .audio-mixer .conn-tile.is-on .conn-tile-badge {
-  background: var(--text);
-  color: var(--surface, #19191d);
-  border-color: transparent;
-  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.24);
+  background: var(--accent);
+  color: var(--accent-text);
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.2);
 }
 
 .audio-mixer .conn-tile-title {
@@ -144,16 +150,15 @@
   color: var(--text-2);
 }
 
-.audio-mixer .conn-tile-sep {
-  background: var(--line);
-}
-
 .audio-mixer .conn-tile-settings {
   border: 0;
   background: transparent;
-  color: var(--text-3);
+  color: var(--text-2);
   cursor: pointer;
-  transition: background-color var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease), transform var(--dur-fast) var(--ease-out);
+  transition:
+    background-color var(--dur-fast) var(--ease-out),
+    color var(--dur-fast) var(--ease-out),
+    transform var(--dur-fast) var(--ease-out);
 }
 
 .audio-mixer .conn-tile-settings:hover {
@@ -165,13 +170,134 @@
   transform: scale(0.97);
 }
 
+/* 一体式嵌入式横向音量轨道（主音量 36px / 应用混音行 44px） */
+.audio-mixer .audio-embed-track {
+  position: relative;
+  display: flex;
+  align-items: center;
+  width: 100%;
+  min-width: 0;
+  overflow: hidden;
+  user-select: none;
+  background: var(--slider-track, var(--well-bg));
+  border: 1px solid var(--line);
+  box-shadow: var(--well-shadow);
+  transition:
+    border-color var(--dur-fast) var(--ease-out),
+    box-shadow var(--dur-fast) var(--ease-out),
+    background-color var(--dur-fast) var(--ease-out),
+    opacity var(--dur-fast) var(--ease-out);
+}
+
+.audio-mixer .audio-embed-track.is-master {
+  height: 36px;
+  min-height: 36px;
+  border-radius: var(--r-card, 12px);
+}
+
+.audio-mixer .audio-embed-track.is-app {
+  height: 44px;
+  min-height: 44px;
+  border-radius: var(--r-control, 8px);
+}
+
+.audio-mixer .audio-embed-track:hover:not(.is-disabled) {
+  border-color: var(--line-strong);
+}
+
+.audio-mixer .audio-embed-track:focus-within {
+  border-color: var(--input-bd-focus, var(--accent));
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--input-bd-focus, var(--accent)) 32%, transparent);
+}
+
+.audio-mixer .audio-embed-track.is-disabled {
+  opacity: 0.56;
+}
+
+.audio-mixer .audio-embed-fill {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  pointer-events: none;
+  transform-origin: left center;
+  background: color-mix(in srgb, var(--slider-fill, var(--volume-fill, var(--accent))) 24%, transparent);
+  transition: background-color var(--dur-fast) var(--ease-out);
+}
+
+.audio-mixer .audio-embed-track:is(:hover, .is-dragging):not(.is-disabled):not(.is-muted) .audio-embed-fill {
+  background: color-mix(in srgb, var(--slider-fill, var(--volume-fill, var(--accent))) 30%, transparent);
+}
+
+.audio-mixer .audio-embed-track.is-muted .audio-embed-fill {
+  background: color-mix(in srgb, var(--text-3) 14%, transparent);
+}
+
+.audio-mixer .audio-embed-edge {
+  position: absolute;
+  top: 50%;
+  z-index: 1;
+  width: 2.5px;
+  height: 16px;
+  border-radius: 999px;
+  pointer-events: none;
+  transform: translate(-50%, -50%);
+  background: var(--slider-fill, var(--volume-fill, var(--accent)));
+  opacity: 0.88;
+  transition: opacity var(--dur-fast) var(--ease-out), background-color var(--dur-fast) var(--ease-out);
+}
+
+.audio-mixer .audio-embed-track.is-app .audio-embed-edge {
+  width: 2px;
+  height: 18px;
+}
+
+.audio-mixer .audio-embed-track.is-muted .audio-embed-edge {
+  background: var(--text-3);
+  opacity: 0.45;
+}
+
+.audio-mixer .audio-embed-input {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  z-index: 2;
+  margin: 0;
+  opacity: 0;
+  cursor: ew-resize;
+  touch-action: none;
+}
+
+.audio-mixer .audio-embed-input:disabled {
+  cursor: wait;
+}
+
+.audio-mixer .audio-embed-mute {
+  transition:
+    background-color var(--dur-fast) var(--ease-out),
+    color var(--dur-fast) var(--ease-out),
+    transform var(--dur-fast) var(--ease-out);
+}
+
+.audio-mixer .audio-embed-mute:hover:not(:disabled) {
+  background: var(--hover);
+}
+
+.audio-mixer .audio-embed-mute:active:not(:disabled) {
+  transform: scale(0.95);
+}
+
+.audio-mixer .audio-app-icon {
+  background: var(--glass-chip-bg);
+  border: 1px solid var(--line);
+}
+
 .audio-mixer .master-mute-btn.is-muted {
-  color: var(--text-3);
+  color: var(--danger);
 }
 
 .audio-mixer .mixer-hidden-dot {
-  background: var(--text);
-  color: var(--surface, #19191d);
+  background: var(--accent);
+  color: var(--accent-text);
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -179,7 +305,11 @@
   .audio-mixer .conn-tile-main,
   .audio-mixer .conn-tile-badge,
   .audio-mixer .conn-tile-settings,
-  .audio-mixer .conn-list-row {
+  .audio-mixer .conn-list-row,
+  .audio-mixer .audio-embed-track,
+  .audio-mixer .audio-embed-fill,
+  .audio-mixer .audio-embed-edge,
+  .audio-mixer .audio-embed-mute {
     transition: none;
   }
   .audio-mixer .mixer-icon-btn.is-scanning svg {
@@ -191,7 +321,11 @@
 :root[data-reduced-motion='1'] .audio-mixer .conn-tile-main,
 :root[data-reduced-motion='1'] .audio-mixer .conn-tile-badge,
 :root[data-reduced-motion='1'] .audio-mixer .conn-tile-settings,
-:root[data-reduced-motion='1'] .audio-mixer .conn-list-row {
+:root[data-reduced-motion='1'] .audio-mixer .conn-list-row,
+:root[data-reduced-motion='1'] .audio-mixer .audio-embed-track,
+:root[data-reduced-motion='1'] .audio-mixer .audio-embed-fill,
+:root[data-reduced-motion='1'] .audio-mixer .audio-embed-edge,
+:root[data-reduced-motion='1'] .audio-mixer .audio-embed-mute {
   transition: none;
 }
 :root[data-reduced-motion='1'] .audio-mixer .mixer-icon-btn.is-scanning svg {

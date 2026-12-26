@@ -264,14 +264,14 @@ export function RulesManagementTab({
                           }}
                           aria-hidden="true"
                         />
-                        <span className="flex-none font-mono text-[9.5px] text-ink-3">
+                        <span className="flex-none font-mono text-meta text-ink-2">
                           {isExact ? '精确' : '后缀'}
                         </span>
-                        <strong className="min-w-0 flex-1 truncate text-[12px] font-medium text-ink">
+                        <strong className="min-w-0 flex-1 truncate text-body font-medium text-ink">
                           {rule.label || rule.pattern}
                         </strong>
                         {rule.extraDomains.length ? (
-                          <span className="flex-none font-mono text-[10px] tabular-nums text-ink-3">
+                          <span className="flex-none font-mono text-meta tabular-nums text-ink-3">
                             +{rule.extraDomains.length}
                           </span>
                         ) : null}
@@ -280,14 +280,14 @@ export function RulesManagementTab({
                       <div className="flex flex-none items-center gap-1">
                         {overlap?.kind === 'conflict' ? (
                           <span
-                            className="flex-none rounded-badge bg-danger-weak px-1 py-px text-[9.5px] font-semibold text-danger"
+                            className="flex-none rounded-badge bg-danger-weak px-1 py-px text-meta font-medium text-danger"
                             title={`与其它规则存在同域冲突：${overlap.relatedDomains.join(', ')}`}
                           >
                             冲突
                           </span>
                         ) : overlap?.kind === 'prioritized' ? (
                           <span
-                            className={`flex-none rounded-badge px-1 py-px text-[9.5px] font-semibold ${
+                            className={`flex-none rounded-badge px-1 py-px text-meta font-medium ${
                               snapshot.tieredDomMounted === false
                                 ? 'bg-warning-weak text-warning'
                                 : 'bg-success-weak text-success'
@@ -304,11 +304,11 @@ export function RulesManagementTab({
                         {st.kind === 'profile_missing' ||
                         st.kind === 'profile_error' ||
                         isLegacyMissing ? (
-                          <span className="flex-none rounded-badge bg-danger-weak px-1 py-px text-[9.5px] font-semibold text-danger">
+                          <span className="flex-none rounded-badge bg-danger-weak px-1 py-px text-meta font-medium text-danger">
                             {st.label || '失效'}
                           </span>
                         ) : st.kind === 'node_missing' ? (
-                          <span className="flex-none rounded-badge bg-warning-weak px-1 py-px text-[9.5px] font-semibold text-warning">
+                          <span className="flex-none rounded-badge bg-warning-weak px-1 py-px text-meta font-medium text-warning">
                             {st.label}
                           </span>
                         ) : null}
@@ -390,7 +390,7 @@ export function RulesManagementTab({
                         {rule.extraDomains.map((extra) => (
                           <span
                             key={extra}
-                            className="rounded-badge bg-[var(--glass-chip-bg)] px-1.5 py-0.5 font-mono text-[10px] text-ink-2"
+                            className="rounded-badge bg-[var(--glass-chip-bg)] px-1.5 py-0.5 font-mono text-meta text-ink-2"
                           >
                             {extra}
                           </span>
@@ -533,21 +533,21 @@ export function RulesManagementTab({
                         }}
                         aria-hidden="true"
                       />
-                      <span className="flex-none font-mono text-[9.5px] text-ink-3">
+                      <span className="flex-none font-mono text-meta text-ink-2">
                         进程
                       </span>
-                      <strong className="min-w-0 flex-1 truncate text-[12px] font-medium text-ink">
+                      <strong className="min-w-0 flex-1 truncate text-body font-medium text-ink">
                         {rule.processName}
                       </strong>
                       {rule.label ? (
-                        <span className="flex-none max-w-[84px] truncate text-[10px] text-ink-3">
+                        <span className="flex-none max-w-[84px] truncate text-meta text-ink-3">
                           {rule.label}
                         </span>
                       ) : null}
                     </div>
                     <div className="flex flex-none items-center gap-1">
                       {st.kind === 'profile_missing' || st.kind === 'profile_error' ? (
-                        <span className="flex-none rounded-badge bg-danger-weak px-1 py-px text-[9.5px] font-semibold text-danger">
+                        <span className="flex-none rounded-badge bg-danger-weak px-1 py-px text-meta font-medium text-danger">
                           {st.label}
                         </span>
                       ) : null}

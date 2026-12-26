@@ -412,7 +412,7 @@ export const FONT_SANS_OPTIONS: ReadonlyArray<{
     id: 'system',
     label: '系统默认',
     stack:
-      "'Noto Sans SC', 'MiSans', 'Segoe UI Variable Text', 'Microsoft YaHei UI', system-ui, sans-serif",
+      "'Inter', 'Segoe UI Variable Text', 'HarmonyOS Sans SC', 'MiSans', 'PingFang SC', 'Microsoft YaHei UI', system-ui, sans-serif",
   },
   {
     id: 'segoe',
@@ -443,7 +443,7 @@ export const FONT_SANS_OPTIONS: ReadonlyArray<{
     id: 'custom',
     label: '自定义字体',
     stack:
-      "'Noto Sans SC', 'MiSans', 'Segoe UI Variable Text', 'Microsoft YaHei UI', system-ui, sans-serif",
+      "'Inter', 'Segoe UI Variable Text', 'HarmonyOS Sans SC', 'MiSans', 'PingFang SC', 'Microsoft YaHei UI', system-ui, sans-serif",
   },
 ] as const
 
