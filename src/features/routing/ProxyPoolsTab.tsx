@@ -62,26 +62,26 @@ export function ProxyPoolsTab({
                 <div className="flex min-w-0 flex-1 flex-col gap-0.5">
                   <div className="flex items-center gap-1.5 min-w-0">
                     <span className={`h-1.5 w-1.5 flex-none rounded-full ${dotCls}`} aria-hidden="true" />
-                    <strong className="min-w-0 truncate text-[12px] font-semibold text-ink">
+                    <strong className="min-w-0 truncate text-body font-medium text-ink">
                       {prof.label || prof.prefix}
                     </strong>
                     {prof.isActive ? (
-                      <span className="flex-none rounded-badge bg-[var(--glass-chip-bg)] px-1 py-px text-[9.5px] text-ink-2">
+                      <span className="flex-none rounded-badge bg-[var(--glass-chip-bg)] px-1 py-px text-meta text-ink-2">
                         当前
                       </span>
                     ) : null}
                     <span
-                      className={`flex-none text-[10px] font-medium ${
+                      className={`flex-none text-meta font-medium ${
                         prof.hasUniversalHook ? 'text-success' : 'text-warning'
                       }`}
                     >
                       {prof.hasUniversalHook ? '已接管' : '未接管'}
                     </span>
                     {isMuted ? (
-                      <span className="flex-none text-[10px] text-ink-3">免打扰</span>
+                      <span className="flex-none text-meta text-ink-3">免打扰</span>
                     ) : null}
                   </div>
-                  <div className="flex items-center gap-2 pl-3 font-mono text-[10.5px] tabular-nums text-ink-3">
+                  <div className="flex items-center gap-2 pl-3 font-mono text-meta tabular-nums text-ink-3">
                     <span>{nodesText}</span>
                     {remainingText && remainingText !== nodesText ? <span>{remainingText}</span> : null}
                     {expText ? <span>{expText}</span> : null}
@@ -89,13 +89,13 @@ export function ProxyPoolsTab({
                 </div>
 
                 <div className="relative flex flex-none items-center justify-end min-w-[116px]">
-                  <span className="dhl-row-rest-meta font-mono text-[11px] tabular-nums text-ink-2 transition-opacity">
+                  <span className="dhl-row-rest-meta font-mono text-meta tabular-nums text-ink-2 transition-opacity">
                     {isDef ? '默认出口' : `${prof.aliveNodes} 可用`}
                   </span>
                   <span className="dhl-row-hover-actions absolute right-0 top-1/2 -translate-y-1/2">
                     <button
                       type="button"
-                      className={`dhl-btn-verb px-1.5 text-[11px]${isMuted ? ' is-active' : ''}`}
+                      className={`dhl-btn-verb px-1.5${isMuted ? ' is-active' : ''}`}
                       disabled={muteBusy}
                       aria-pressed={isMuted}
                       onClick={() =>
@@ -110,7 +110,7 @@ export function ProxyPoolsTab({
                     </button>
                     <button
                       type="button"
-                      className={`dhl-btn-verb px-1.5 text-[11px]${isDef ? ' is-active' : ''}`}
+                      className={`dhl-btn-verb px-1.5${isDef ? ' is-active' : ''}`}
                       disabled={busyKeys.has('mode-switch') || isDef}
                       onClick={() =>
                         void onSetDefaultOutlet({
@@ -136,9 +136,9 @@ export function ProxyPoolsTab({
 
       {slotAssignments.length > 0 ? (
         <div className="flex flex-col gap-1 pt-1">
-          <div className="flex items-center justify-between px-1.5 pb-1 border-b border-line text-[11px] font-medium text-ink-2">
+          <div className="flex items-center justify-between px-1.5 pb-1 border-b border-line text-ctrl font-medium text-ink-2">
             <span>活跃出口槽位</span>
-            <span className="font-mono tabular-nums text-ink-3">
+            <span className="font-mono text-meta tabular-nums text-ink-3">
               {slotAssignments.length}/{slotCapacity}
             </span>
           </div>
@@ -146,14 +146,14 @@ export function ProxyPoolsTab({
             {slotAssignments.map((slot) => (
               <div
                 key={slot.slotName}
-                className="dhl-row-flat flex h-7 items-center justify-between gap-2 px-1.5 text-[10.5px] min-w-0"
+                className="dhl-row-flat flex h-7 items-center justify-between gap-2 px-1.5 text-meta min-w-0"
               >
                 <span className="flex-none font-mono text-ink-3">{slot.slotName}</span>
                 <span className="min-w-0 flex-1 truncate text-ink">
                   {formatOutletShortLabel(slot.outlet, profiles)}
                 </span>
                 <span
-                  className={`flex-none font-mono text-[10px] tabular-nums ${
+                  className={`flex-none font-mono text-meta tabular-nums ${
                     slot.fallbackUsed ? 'text-warning' : 'text-ink-3'
                   }`}
                 >

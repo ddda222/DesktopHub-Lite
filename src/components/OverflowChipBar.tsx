@@ -87,11 +87,10 @@ export function OverflowChipBar({
         pill.style.opacity = '0'
         return
       }
-      const targetX = activeBtn.offsetLeft
-      const targetW = activeBtn.offsetWidth
+      const inset = Math.min(8, Math.floor(activeBtn.offsetWidth * 0.2))
+      const targetX = activeBtn.offsetLeft + inset
+      const targetW = Math.max(14, activeBtn.offsetWidth - inset * 2)
       pill.style.opacity = '1'
-      pill.style.height = `${activeBtn.offsetHeight}px`
-      pill.style.top = `${activeBtn.offsetTop}px`
 
       if (immediate || reduced || !pillInitRef.current) {
         pillInitRef.current = true
@@ -247,11 +246,11 @@ export function OverflowChipBar({
         role="group"
         aria-label={ariaLabel}
       >
-        {/* 共享物理弹簧高亮滑块：平滑滑过并轻度拉伸，零布局抖动 */}
+        {/* 共享物理弹簧底缘细线指示条：平滑滑过并轻度拉伸，零厚重色块与零布局抖动 */}
         <span
           ref={pillRef}
           aria-hidden="true"
-          className="overflow-chip-spring-pill pointer-events-none absolute left-0 z-0 rounded-inner"
+          className="overflow-chip-spring-pill pointer-events-none absolute bottom-0 left-0 z-[2] h-[2px] rounded-full"
           style={{
             opacity: 0,
             willChange: 'transform, width'
@@ -270,7 +269,7 @@ export function OverflowChipBar({
               data-measure-chip=""
               type="button"
               tabIndex={-1}
-              className="inline-flex h-6 flex-none items-center rounded-inner px-[7px] text-[11px] font-medium whitespace-nowrap"
+              className="inline-flex h-[26px] flex-none items-center rounded-inner px-2 text-ctrl font-medium whitespace-nowrap"
             >
               {item.dot && <span className="ml-1 inline-block h-1.5 w-1.5 rounded-full" />}
               <span>{item.label}</span>
@@ -280,7 +279,7 @@ export function OverflowChipBar({
             data-measure-more=""
             type="button"
             tabIndex={-1}
-            className="inline-flex h-6 flex-none items-center gap-0.5 rounded-inner px-[7px] text-[11px] font-medium whitespace-nowrap"
+            className="inline-flex h-[26px] flex-none items-center gap-0.5 rounded-inner px-2 text-ctrl font-medium whitespace-nowrap"
           >
             <span>{activeOverflowItem ? activeOverflowItem.label : '更多'}</span>
             <Icon name="chevron-down" size={11} />

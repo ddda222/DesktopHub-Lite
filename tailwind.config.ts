@@ -9,6 +9,11 @@ export default {
         mono: ['var(--font-mono)']
       },
       fontSize: {
+        hero: ['var(--fs-hero, 26px)', { lineHeight: '1.1', letterSpacing: '-0.025em' }],
+        tab: ['var(--fs-tab, 13.5px)', { lineHeight: '1.2' }],
+        body: ['var(--fs-body, 13px)', { lineHeight: '1.45' }],
+        ctrl: ['var(--fs-ctrl, 12px)', { lineHeight: '1.35' }],
+        meta: ['var(--fs-meta, 11px)', { lineHeight: '1.35' }],
         '2xs': ['10px', { lineHeight: '1.3' }],
         xs: ['var(--text-xs, 11px)', { lineHeight: '1.35' }],
         sm: ['var(--text-sm, 12px)', { lineHeight: '1.4' }],

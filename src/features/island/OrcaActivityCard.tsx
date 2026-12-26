@@ -116,7 +116,7 @@ export default function OrcaActivityCard({
           <Icon name="bot" size={15} />
           <strong>Orca 任务动态</strong>
           {unreadCount > 0 && (
-            <span className="unread-badge rounded-chip bg-accent px-1.5 py-[1px] font-mono text-2xs font-semibold text-accent-text tabular-nums" aria-label={`未读 ${unreadCount} 条`}>
+            <span className="unread-badge rounded-chip bg-accent px-1.5 py-[1px] font-mono text-meta font-semibold text-accent-text tabular-nums" aria-label={`未读 ${unreadCount} 条`}>
               {unreadCount}
             </span>
           )}
@@ -125,7 +125,7 @@ export default function OrcaActivityCard({
           <PressButton
             pressPose={pressPose}
             type="button"
-            className="ghost-btn rounded-chip border border-line bg-surface-2 px-2 py-1 text-2xs font-medium text-ink-2 transition-colors hover:bg-surface-3 hover:text-ink"
+            className="ghost-btn rounded-chip border border-line bg-surface-2 px-2 py-1 text-ctrl font-medium text-ink-2 transition-colors hover:bg-surface-3 hover:text-ink"
             disabled={unreadCount === 0}
             onClick={onMarkAllRead}
           >
@@ -134,7 +134,7 @@ export default function OrcaActivityCard({
           <PressButton
             pressPose={pressPose}
             type="button"
-            className="ghost-btn danger-ghost rounded-chip border border-line bg-surface-2 px-2 py-1 text-2xs font-medium text-danger transition-colors hover:border-danger/35 hover:bg-danger-weak"
+            className="ghost-btn danger-ghost rounded-chip border border-line bg-surface-2 px-2 py-1 text-ctrl font-medium text-danger transition-colors hover:border-danger/35 hover:bg-danger-weak"
             disabled={items.length === 0}
             onClick={onClearAll}
           >
@@ -188,14 +188,14 @@ export default function OrcaActivityCard({
                   </strong>
                   {activeItem.workspaceName &&
                     activeItem.workspaceName !== activeItem.projectName && (
-                      <span className="detail-workspace truncate rounded-chip bg-surface-3 px-1.5 py-[1px] text-2xs text-ink-2">{activeItem.workspaceName}</span>
+                      <span className="detail-workspace truncate rounded-chip bg-surface-3 px-1.5 py-[1px] text-meta text-ink-2">{activeItem.workspaceName}</span>
                     )}
                 </div>
                 <div className="detail-meta flex flex-none items-center gap-1.5">
-                  <span className={`status-chip rounded-chip px-1.5 py-[1px] text-2xs font-medium ${phaseClass(activeItem.phase)}`}>
+                  <span className={`status-chip rounded-chip px-1.5 py-[1px] text-meta font-medium ${phaseClass(activeItem.phase)}`}>
                     {activeItem.statusLabel}
                   </span>
-                  <time className="detail-time font-mono text-2xs text-ink-3 tabular-nums">{formatTime(activeItem.timestampMs)}</time>
+                  <time className="detail-time font-mono text-meta text-ink-3 tabular-nums">{formatTime(activeItem.timestampMs)}</time>
                 </div>
               </div>
 
@@ -224,7 +224,7 @@ export default function OrcaActivityCard({
 
           {listItems.length > 0 && (
             <div className="activity-history-section flex flex-col gap-1.5">
-              <div className="history-section-head flex items-center justify-between text-2xs font-medium text-ink-3">
+              <div className="history-section-head flex items-center justify-between text-meta font-medium text-ink-3">
                 <span className="history-section-label">
                   {urgentCount > 0 ? `队列与历史 · ${urgentCount} 条待处理` : '历史记录'}
                 </span>
@@ -256,13 +256,13 @@ export default function OrcaActivityCard({
                           <strong className="row-project truncate text-xs font-semibold text-ink">{item.projectName}</strong>
                         </span>
                         <span className="row-meta-right flex flex-none items-center gap-1.5">
-                          <span className={`status-chip rounded-chip px-1.5 py-[1px] text-2xs font-medium ${phaseClass(item.phase)}`}>
+                          <span className={`status-chip rounded-chip px-1.5 py-[1px] text-meta font-medium ${phaseClass(item.phase)}`}>
                             {item.statusLabel}
                           </span>
-                          <time className="row-time font-mono text-2xs text-ink-3 tabular-nums">{formatTime(item.timestampMs)}</time>
+                          <time className="row-time font-mono text-meta text-ink-3 tabular-nums">{formatTime(item.timestampMs)}</time>
                         </span>
                       </div>
-                      <p className="row-summary m-0 truncate text-2xs text-ink-2">{item.oneLineSummary}</p>
+                      <p className="row-summary m-0 truncate text-meta text-ink-2">{item.oneLineSummary}</p>
                     </button>
                   )
                 })}

@@ -13,16 +13,21 @@
   color-scheme: dark;
 
   /* 字体与字号 */
-  --font-sans: 'Segoe UI Variable Text', 'Segoe UI', system-ui, -apple-system, 'PingFang SC',
-    'Microsoft YaHei UI', sans-serif;
+  --font-sans: 'Inter', 'Segoe UI Variable Text', 'HarmonyOS Sans SC', 'MiSans', 'PingFang SC',
+    'Microsoft YaHei UI', system-ui, sans-serif;
   --font-mono: 'Cascadia Mono', 'Consolas', ui-monospace, monospace;
 
   /* 字体与响应式字号缩放梯度（默认 1，仅展开态/设置窗/副窗跟随缩放，收起态严格锁死为 1） */
   --font-scale: 1;
+  --fs-hero: calc(26px * var(--font-scale, 1));
+  --fs-tab: calc(13.5px * var(--font-scale, 1));
+  --fs-body: calc(13px * var(--font-scale, 1));
+  --fs-ctrl: calc(12px * var(--font-scale, 1));
+  --fs-meta: calc(11px * var(--font-scale, 1));
   --fs-2xs: calc(10px * var(--font-scale, 1));
-  --fs-xs: calc(11px * var(--font-scale, 1));
-  --fs-sm: calc(12px * var(--font-scale, 1));
-  --fs-md: calc(13px * var(--font-scale, 1));
+  --fs-xs: var(--fs-meta);
+  --fs-sm: var(--fs-ctrl);
+  --fs-md: var(--fs-body);
   --fs-lg: calc(15px * var(--font-scale, 1));
   --fs-xl: calc(18px * var(--font-scale, 1));
 
@@ -129,9 +134,9 @@
   --fill-2: rgba(255, 255, 255, 0.07);
   --fill-3: rgba(255, 255, 255, 0.11);
 
-  --text: #ededf0;
-  --text-2: #a1a1aa;
-  --text-3: #71717a;
+  --text: #f2f2f5;
+  --text-2: #c8c8d2;
+  --text-3: #9b9ba8;
 
   --line: rgba(255, 255, 255, 0.08);
   --line-strong: rgba(255, 255, 255, 0.14);
@@ -214,9 +219,9 @@
   --glass-selected-border: rgba(255, 255, 255, 0.14);
   --glass-selected-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.16);
   --glass-hover-bg: #2b2b32;
-  --glass-text-1: #ededf0;
-  --glass-text-2: #a1a1aa;
-  --glass-text-3: #71717a;
+  --glass-text-1: var(--text);
+  --glass-text-2: var(--text-2);
+  --glass-text-3: var(--text-3);
   --glass-focus-ring: 0 0 0 1.5px rgba(228, 228, 231, 0.36);
   --glass-radius-panel: var(--r-shell);
   --glass-radius-card: var(--r-card);

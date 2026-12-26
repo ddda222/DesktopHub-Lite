@@ -70,7 +70,7 @@ export default function ExpenseSubscriptionsView({
         </div>
         <button
           type="button"
-          className="dhl-btn-verb text-[11.5px]"
+          className="dhl-btn-verb"
           disabled={scanning}
           onClick={() => void onScan()}
         >
@@ -111,19 +111,19 @@ export default function ExpenseSubscriptionsView({
               >
                 <div className="flex min-w-0 flex-1 flex-col gap-0.5">
                   <div className="flex min-w-0 items-center gap-1.5">
-                    <span className="min-w-0 truncate text-[12px] font-medium text-ink">
+                    <span className="min-w-0 truncate text-body font-medium text-ink">
                       {sub.serviceName}
                     </span>
-                    <span className="flex-none text-[10px] text-ink-3">
+                    <span className="flex-none text-meta text-ink-3">
                       {formatSubscriptionCadence(sub.cadence)}
                     </span>
                     {isConfirmed && (
-                      <span className="flex-none text-[10px] font-medium text-success">
+                      <span className="flex-none text-meta font-medium text-success">
                         在用
                       </span>
                     )}
                   </div>
-                  <div className="flex min-w-0 items-center gap-2 text-[10px] text-ink-3 tabular-nums">
+                  <div className="flex min-w-0 items-center gap-2 text-meta text-ink-3 tabular-nums">
                     <span className="flex-none">下次 {sub.nextExpectedDate}</span>
                     {sub.currency !== 'CNY' && (
                       <span className="flex-none font-mono">
@@ -135,14 +135,14 @@ export default function ExpenseSubscriptionsView({
                 </div>
 
                 <div className="relative flex flex-none items-center justify-end min-w-[104px] whitespace-nowrap">
-                  <span className="dhl-row-rest-meta text-right font-mono text-[11.5px] font-semibold text-ink tabular-nums transition-opacity">
+                  <span className="dhl-row-rest-meta text-right font-mono text-body font-medium text-ink tabular-nums transition-opacity">
                     {formatCny(sub.monthlyCnyCents)}
-                    <span className="text-[9.5px] font-normal text-ink-3">/月</span>
+                    <span className="text-meta font-normal text-ink-3">/月</span>
                   </span>
                   <span className="dhl-row-hover-actions absolute right-0 top-1/2 -translate-y-1/2">
                     <button
                       type="button"
-                      className={`dhl-btn-verb px-1.5 text-[11px]${isConfirmed ? ' is-active' : ''}`}
+                      className={`dhl-btn-verb px-1.5${isConfirmed ? ' is-active' : ''}`}
                       disabled={isBusy}
                       aria-label={isConfirmed ? '取消在用标记' : '确认在用'}
                       onClick={() =>
@@ -153,7 +153,7 @@ export default function ExpenseSubscriptionsView({
                     </button>
                     <button
                       type="button"
-                      className="dhl-btn-verb px-1.5 text-[11px]"
+                      className="dhl-btn-verb px-1.5"
                       disabled={isBusy}
                       aria-label="忽略此项"
                       onClick={() => void onSetStatus(sub.id, 'dismissed')}
@@ -173,7 +173,7 @@ export default function ExpenseSubscriptionsView({
         <div className="pt-1">
           <button
             type="button"
-            className="flex h-6 w-full items-center justify-between border-0 bg-transparent px-1 text-left text-[11px] text-ink-3 cursor-pointer hover:text-ink focus-visible:outline-none focus-visible:shadow-[var(--glass-focus-ring)]"
+            className="flex h-6 w-full items-center justify-between border-0 bg-transparent px-1 text-left text-meta text-ink-2 cursor-pointer hover:text-ink focus-visible:outline-none focus-visible:shadow-[var(--glass-focus-ring)]"
             aria-expanded={showDismissed}
             onClick={() => setShowDismissed((prev) => !prev)}
           >
@@ -189,14 +189,14 @@ export default function ExpenseSubscriptionsView({
               {dismissedItems.map((sub) => (
                 <div
                   key={sub.id}
-                  className="dhl-row-flat flex h-8 items-center justify-between gap-2 px-1 text-[11px] text-ink-3"
+                  className="dhl-row-flat flex h-8 items-center justify-between gap-2 px-1 text-meta text-ink-2"
                 >
                   <span className="min-w-0 truncate">{sub.serviceName}</span>
                   <div className="flex flex-none items-center gap-1.5">
                     <span className="font-mono tabular-nums">{formatCny(sub.monthlyCnyCents)}/月</span>
                     <button
                       type="button"
-                      className="dhl-btn-verb px-1.5 text-[11px]"
+                      className="dhl-btn-verb px-1.5"
                       disabled={busyId === sub.id}
                       onClick={() => void onSetStatus(sub.id, 'candidate')}
                     >

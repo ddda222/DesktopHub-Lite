@@ -61,7 +61,7 @@
   background: var(--input-bg, var(--well-bg));
   color: var(--text);
   caret-color: var(--caret-color, var(--accent));
-  font-size: 11px;
+  font-size: var(--fs-ctrl, 12px);
   line-height: 1;
   outline: none;
   transition:

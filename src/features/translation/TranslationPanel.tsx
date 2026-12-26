@@ -552,7 +552,7 @@ export function TranslationPanel({ standalone = false }: TranslationPanelProps) 
             <button
               ref={langBtnRef}
               type="button"
-              className={`dhl-live-trigger text-[12px]${langMenuOpen ? ' is-open' : ''}`}
+              className={`dhl-live-trigger${langMenuOpen ? ' is-open' : ''}`}
               aria-haspopup="menu"
               aria-expanded={langMenuOpen}
               aria-label="选择目标语言"
@@ -567,14 +567,14 @@ export function TranslationPanel({ standalone = false }: TranslationPanelProps) 
         <div className="head-actions inline-flex items-center gap-0.5 flex-none">
           <button
             type="button"
-            className={`history-toggle-btn dhl-btn-verb px-1.5 text-[11.5px]${historyOpen ? ' is-active' : ''}`}
+            className={`history-toggle-btn dhl-btn-verb px-1.5${historyOpen ? ' is-active' : ''}`}
             aria-pressed={historyOpen}
             aria-label="翻译与快问历史记录"
             onClick={toggleHistoryView}
           >
             <span>历史</span>
             {historyCount > 0 && (
-              <span className="history-count-badge font-mono text-[10px] text-ink-3 tabular-nums">
+              <span className="history-count-badge font-mono text-meta text-ink-2 tabular-nums">
                 {historyCount > 99 ? '99+' : historyCount}
               </span>
             )}
@@ -651,13 +651,13 @@ export function TranslationPanel({ standalone = false }: TranslationPanelProps) 
                 <div className="history-detail-bar flex items-center gap-2 min-w-0 border-b border-line pb-1.5">
                   <button
                     type="button"
-                    className="history-back-btn dhl-btn-verb flex-none px-1.5 text-[11.5px]"
+                    className="history-back-btn dhl-btn-verb flex-none px-1.5"
                     onClick={() => setDetailHistoryId(null)}
                   >
                     <Icon name="back" size={13} />
                     <span>返回</span>
                   </button>
-                  <div className="history-detail-meta flex-1 min-w-0 inline-flex items-center gap-1.5 overflow-hidden text-[11px] text-ink-3">
+                  <div className="history-detail-meta flex-1 min-w-0 inline-flex items-center gap-1.5 overflow-hidden text-meta text-ink-3">
                     <span className="flex-none font-medium text-ink-2">翻译</span>
                     <span className="min-w-0 truncate">{directionLabel(detailHistoryItem.direction)}</span>
                     {detailHistoryItem.model && (
@@ -685,11 +685,11 @@ export function TranslationPanel({ standalone = false }: TranslationPanelProps) 
 
                 <div className="result history-detail-card flex flex-col gap-1.5 border-b border-line pb-2.5 pt-1">
                   <div className="result-head flex items-center gap-1.5">
-                    <span className="label flex-none text-[11px] font-semibold text-ink-3">原文</span>
+                    <span className="label flex-none text-meta font-medium text-ink-2">原文</span>
                     <span className="flex-1" />
                     <button
                       type="button"
-                      className="dhl-btn-verb px-1.5 text-[11px]"
+                      className="dhl-btn-verb px-1.5"
                       onClick={() =>
                         void copyTranslationText(detailHistoryItem.sourceText, '原文已复制')
                       }
@@ -699,7 +699,7 @@ export function TranslationPanel({ standalone = false }: TranslationPanelProps) 
                     </button>
                   </div>
                   <p
-                    className="result-text history-detail-text max-h-[116px] m-0 overflow-y-auto overflow-x-hidden scroll-y text-ink text-base leading-[1.6] whitespace-pre-wrap [overflow-wrap:anywhere] select-text"
+                    className="result-text history-detail-text max-h-[116px] m-0 overflow-y-auto overflow-x-hidden scroll-y text-ink text-body leading-[1.6] whitespace-pre-wrap [overflow-wrap:anywhere] select-text"
                     tabIndex={0}
                   >
                     {detailHistoryItem.sourceText}
@@ -708,11 +708,11 @@ export function TranslationPanel({ standalone = false }: TranslationPanelProps) 
 
                 <div className="result history-detail-card flex flex-col gap-1.5 border-b border-line pb-2.5 pt-1">
                   <div className="result-head flex items-center gap-1.5">
-                    <span className="label flex-none text-[11px] font-semibold text-ink-3">译文</span>
+                    <span className="label flex-none text-meta font-medium text-ink-2">译文</span>
                     <span className="flex-1" />
                     <button
                       type="button"
-                      className="dhl-btn-verb px-1.5 text-[11px]"
+                      className="dhl-btn-verb px-1.5"
                       onClick={() =>
                         void copyTranslationText(detailHistoryItem.resultText, '译文已复制')
                       }
@@ -722,7 +722,7 @@ export function TranslationPanel({ standalone = false }: TranslationPanelProps) 
                     </button>
                   </div>
                   <p
-                    className="result-text history-detail-text max-h-[124px] m-0 overflow-y-auto overflow-x-hidden scroll-y text-ink text-base leading-[1.6] whitespace-pre-wrap [overflow-wrap:anywhere] select-text"
+                    className="result-text history-detail-text max-h-[124px] m-0 overflow-y-auto overflow-x-hidden scroll-y text-ink text-body leading-[1.6] whitespace-pre-wrap [overflow-wrap:anywhere] select-text"
                     tabIndex={0}
                   >
                     {detailHistoryItem.resultText}
@@ -763,7 +763,7 @@ export function TranslationPanel({ standalone = false }: TranslationPanelProps) 
                           type="button"
                           role="tab"
                           aria-selected={isOn}
-                          className={`dhl-tab-text h-6 min-h-6 text-[12px]${isOn ? ' is-active is-on' : ''}`}
+                          className={`dhl-tab-text h-6 min-h-6 !text-ctrl${isOn ? ' is-active is-on' : ''}`}
                           onClick={() => setHistoryFilter(filterKey)}
                         >
                           {label}
@@ -775,7 +775,7 @@ export function TranslationPanel({ standalone = false }: TranslationPanelProps) 
                   {historyItems.length > 0 && (
                     <button
                       type="button"
-                      className={`dhl-btn-verb px-1.5 text-[11px]${confirmClearHistory ? ' is-active is-danger text-danger' : ' is-danger'}`}
+                      className={`dhl-btn-verb px-1.5${confirmClearHistory ? ' is-active is-danger text-danger' : ' is-danger'}`}
                       onClick={() => void onClearAllHistory()}
                     >
                       {confirmClearHistory ? '确认清空？' : '清空历史'}
@@ -783,10 +783,10 @@ export function TranslationPanel({ standalone = false }: TranslationPanelProps) 
                   )}
                 </div>
 
-                <div className="history-search flex items-center gap-1.5 h-7 border-b border-line px-0.5 text-ink-3 focus-within:text-ink">
+                <div className="history-search flex items-center gap-1.5 h-7 border-b border-line px-0.5 text-ink-2 focus-within:text-ink">
                   <Icon name="search" size={13} />
                   <input
-                    className="flex-1 min-w-0 border-0 bg-transparent text-ink text-xs outline-none placeholder:text-ink-3"
+                    className="flex-1 min-w-0 border-0 bg-transparent text-ink text-body outline-none placeholder:text-ink-3"
                     value={historyQuery}
                     type="search"
                     placeholder="搜索历史…"
@@ -817,7 +817,7 @@ export function TranslationPanel({ standalone = false }: TranslationPanelProps) 
                     {historyItems.length > 0 && (
                       <button
                         type="button"
-                        className="dhl-btn-verb text-[11.5px]"
+                        className="dhl-btn-verb"
                         onClick={() => {
                           setHistoryFilter('all')
                           setHistoryQuery('')
@@ -854,17 +854,17 @@ export function TranslationPanel({ standalone = false }: TranslationPanelProps) 
                         >
                           <div className="history-item-head flex items-center gap-1.5 min-w-0">
                             <span
-                              className={`flex-none text-[10px] font-semibold ${
-                                item.mode === 'ask' ? 'text-success' : 'text-ink-3'
+                              className={`flex-none text-meta font-medium ${
+                                item.mode === 'ask' ? 'text-success' : 'text-ink-2'
                               }`}
                             >
                               {item.mode === 'ask' ? `快问·${askTurnCount(item)}轮` : '翻译'}
                             </span>
-                            <strong className="history-item-title flex-1 min-w-0 truncate text-[12.5px] font-medium text-ink">
+                            <strong className="history-item-title flex-1 min-w-0 truncate text-body font-medium text-ink">
                               {item.title}
                             </strong>
                             <span
-                              className="history-item-time flex-none text-[10.5px] text-ink-3 tabular-nums"
+                              className="history-item-time flex-none text-meta text-ink-3 tabular-nums"
                               title={formatExactTime(item.updatedAt)}
                             >
                               {formatRelativeTime(item.updatedAt)}
@@ -887,7 +887,7 @@ export function TranslationPanel({ standalone = false }: TranslationPanelProps) 
                               </UiButton>
                             </span>
                           </div>
-                          <p className="history-item-preview m-0 text-ink-3 text-[11px] leading-[1.45] line-clamp-1 [overflow-wrap:anywhere]">
+                          <p className="history-item-preview m-0 text-ink-3 text-ctrl leading-[1.45] line-clamp-1 [overflow-wrap:anywhere]">
                             {summarizePreview(item.resultText)}
                           </p>
                         </article>
@@ -922,13 +922,13 @@ export function TranslationPanel({ standalone = false }: TranslationPanelProps) 
                   }}
                   title="点击展开编辑原文"
                 >
-                  <span className="flex-none font-mono text-[10px] font-semibold text-ink-3">
+                  <span className="flex-none font-mono text-meta font-medium text-ink-2">
                     原文
                   </span>
-                  <span className="min-w-0 flex-1 truncate text-[12px] text-ink-2">
+                  <span className="min-w-0 flex-1 truncate text-ctrl text-ink-2">
                     {source.replace(/\s+/g, ' ').trim() || '（空原文）'}
                   </span>
-                  <span className="flex-none text-[11px] text-ink-3">展开编辑</span>
+                  <span className="flex-none text-ctrl text-ink-2">展开编辑</span>
                 </button>
 
                 <GsapPresence
@@ -973,7 +973,7 @@ export function TranslationPanel({ standalone = false }: TranslationPanelProps) 
                         </div>
                       ) : (
                         <p
-                          className="result-text model-response m-0 pr-1 overflow-x-hidden text-ink text-[14px] leading-[1.7] whitespace-pre-wrap [overflow-wrap:anywhere] select-text"
+                          className="result-text model-response m-0 pr-1 overflow-x-hidden text-ink text-body leading-[1.7] whitespace-pre-wrap [overflow-wrap:anywhere] select-text"
                           tabIndex={0}
                           aria-label="译文内容"
                         >
@@ -992,7 +992,7 @@ export function TranslationPanel({ standalone = false }: TranslationPanelProps) 
                           />
                         )}
                         <span
-                          className="meta min-w-0 flex-1 truncate font-mono text-[10.5px] leading-[1.45] text-ink-3 tabular-nums"
+                          className="meta min-w-0 flex-1 truncate font-mono text-meta leading-[1.45] text-ink-3 tabular-nums"
                           title={resultMeta}
                         >
                           {status === 'done'
@@ -1007,7 +1007,7 @@ export function TranslationPanel({ standalone = false }: TranslationPanelProps) 
                           {resultText.trim() && (
                             <button
                               type="button"
-                              className="dhl-btn-verb px-1.5 text-[11.5px]"
+                              className="dhl-btn-verb px-1.5"
                               onClick={() => {
                                 useResultAsSource()
                                 setSourceExpanded(true)
@@ -1037,13 +1037,13 @@ export function TranslationPanel({ standalone = false }: TranslationPanelProps) 
                 {/* 原文无框编辑画布 */}
                 <div className="source relative flex flex-1 flex-col gap-1 min-w-0 min-h-0 overflow-hidden border-b border-line pb-2">
                   <div className="flex h-5 flex-none items-center justify-between gap-2">
-                    <span className="tr-label text-[11px] font-medium text-ink-3">
+                    <span className="tr-label text-meta font-medium text-ink-2">
                       {filledFromClip && hasSource ? '来自剪贴板' : directionLabel(direction)}
                     </span>
                     {hasSource && (
                       <button
                         type="button"
-                        className="dhl-btn-verb h-5 min-h-5 px-1.5 text-[11px]"
+                        className="dhl-btn-verb h-5 min-h-5 px-1.5"
                         onClick={() => {
                           onClear()
                           setSourceExpanded(true)
@@ -1058,7 +1058,7 @@ export function TranslationPanel({ standalone = false }: TranslationPanelProps) 
                     <textarea
                       ref={sourceTextareaRef}
                       maxLength={MAX_CHARS}
-                      className="textarea flex-1 block w-full min-h-0 h-full pt-1 px-0.5 pb-2 border-0 bg-transparent shadow-none text-ink font-sans text-[13.5px] leading-[1.68] resize-none placeholder:text-ink-3 outline-none"
+                      className="textarea flex-1 block w-full min-h-0 h-full pt-1 px-0.5 pb-2 border-0 bg-transparent shadow-none text-ink font-sans text-body leading-[1.68] resize-none placeholder:text-ink-3 outline-none"
                       value={source}
                       rows={4}
                       placeholder="输入或粘贴需要翻译的文本…"
@@ -1071,7 +1071,7 @@ export function TranslationPanel({ standalone = false }: TranslationPanelProps) 
                       <div className="pointer-events-none absolute inset-x-0 bottom-2 flex items-center justify-start">
                         <button
                           type="button"
-                          className="dhl-btn-verb pointer-events-auto h-6 bg-[var(--glass-chip-bg)] px-2 text-[11.5px]"
+                          className="dhl-btn-verb pointer-events-auto h-6 bg-[var(--glass-chip-bg)] px-2"
                           onClick={fillFromLatestClip}
                         >
                           <Icon name="clipboard" size={12} />
@@ -1084,7 +1084,7 @@ export function TranslationPanel({ standalone = false }: TranslationPanelProps) 
 
                 {/* 底部简洁提交栏 */}
                 <div className="actions flex-none flex items-center justify-between gap-2 min-w-0">
-                  <div className="flex items-center gap-2 font-mono text-[10.5px] tabular-nums">
+                  <div className="flex items-center gap-2 font-mono text-meta tabular-nums">
                     <span className={nearLimit ? 'text-danger' : 'text-ink-3'}>
                       {count} / {MAX_CHARS}
                     </span>
@@ -1096,7 +1096,7 @@ export function TranslationPanel({ standalone = false }: TranslationPanelProps) 
                     {status !== 'idle' && (
                       <button
                         type="button"
-                        className="dhl-btn-verb px-2 text-[11.5px]"
+                        className="dhl-btn-verb px-2"
                         onClick={() => setSourceExpanded(false)}
                       >
                         查看译文
@@ -1123,12 +1123,12 @@ export function TranslationPanel({ standalone = false }: TranslationPanelProps) 
           >
             {(askHistory.length > 0 || askInput) && (
               <div className="top-bar flex h-5 flex-none items-center justify-between gap-2 min-w-0">
-                <span className="label text-[11px] font-medium text-ink-3 tabular-nums">
+                <span className="label text-meta font-medium text-ink-2 tabular-nums">
                   {askHistory.length ? `已连续对话 ${askHistory.length} 轮` : '快问'}
                 </span>
                 <button
                   type="button"
-                  className="dhl-btn-verb h-5 min-h-5 px-1.5 text-[11px]"
+                  className="dhl-btn-verb h-5 min-h-5 px-1.5"
                   onClick={clearAskConversation}
                 >
                   清空对话
@@ -1148,21 +1148,21 @@ export function TranslationPanel({ standalone = false }: TranslationPanelProps) 
                     className="result ask-turn flex flex-col gap-1.5 border-b border-line pb-2.5"
                   >
                     <div className="ask-question flex items-start gap-2 rounded-control bg-[var(--well-bg)] px-2.5 py-1.5">
-                      <span className="ask-q-tag flex-none mt-0.5 font-mono text-[10px] font-semibold text-ink-3">
+                      <span className="ask-q-tag flex-none mt-0.5 font-mono text-meta font-medium text-ink-2">
                         问
                       </span>
-                      <p className="ask-q-text flex-1 min-w-0 m-0 text-ink text-[12.5px] leading-[1.55] whitespace-pre-wrap [overflow-wrap:anywhere]">
+                      <p className="ask-q-text flex-1 min-w-0 m-0 text-ink text-body leading-[1.55] whitespace-pre-wrap [overflow-wrap:anywhere]">
                         {turn.question}
                       </p>
                     </div>
                     <div className="result-head flex items-center gap-1.5">
-                      <span className="label flex-none font-mono text-[10px] font-semibold text-ink-3">
+                      <span className="label flex-none font-mono text-meta font-medium text-ink-2">
                         答
                       </span>
                       <span className="flex-1" />
                       <button
                         type="button"
-                        className="dhl-btn-verb h-5 min-h-5 px-1.5 text-[11px]"
+                        className="dhl-btn-verb h-5 min-h-5 px-1.5"
                         onClick={() => onCopyAsk(turn.answer)}
                       >
                         <Icon name="copy" size={11} />
@@ -1170,7 +1170,7 @@ export function TranslationPanel({ standalone = false }: TranslationPanelProps) 
                       </button>
                     </div>
                     <div
-                      className="ask-markdown model-response text-ink text-[12.8px] leading-[1.66] [overflow-wrap:anywhere] select-text"
+                      className="ask-markdown model-response text-ink text-body leading-[1.66] [overflow-wrap:anywhere] select-text"
                       onClick={(e) => {
                         const anchor = (e.target as HTMLElement | null)?.closest('a[href]') as HTMLAnchorElement | null
                         if (!anchor) return
@@ -1184,7 +1184,7 @@ export function TranslationPanel({ standalone = false }: TranslationPanelProps) 
                       dangerouslySetInnerHTML={{ __html: renderSimpleMarkdownHtml(turn.answer) }}
                     />
                     <footer className="result-foot flex items-center">
-                      <span className="meta flex-1 min-w-0 truncate font-mono text-[10px] leading-[1.45] text-ink-3 tabular-nums">
+                      <span className="meta flex-1 min-w-0 truncate font-mono text-meta leading-[1.45] text-ink-3 tabular-nums">
                         {turn.provider} · {turn.model} · 耗时 {(turn.elapsedMs / 1000).toFixed(1)}s
                       </span>
                     </footer>
@@ -1192,12 +1192,12 @@ export function TranslationPanel({ standalone = false }: TranslationPanelProps) 
                 ))}
 
                 {askStatus === 'loading' ? (
-                  <p className="placeholder flex items-center min-h-[22px] m-0 py-1 text-ink-3 text-sm">
+                  <p className="placeholder flex items-center min-h-[22px] m-0 py-1 text-ink-3 text-body">
                     思考中…
                   </p>
                 ) : askStatus === 'error' ? (
                   <div className="error flex flex-col items-start justify-center gap-2 py-1">
-                    <p className="error-text m-0 text-danger text-sm leading-[1.6]">{askError}</p>
+                    <p className="error-text m-0 text-danger text-body leading-[1.6]">{askError}</p>
                     <UiButton variant="secondary" size="sm" onClick={onRetryAsk}>
                       重试
                     </UiButton>
@@ -1205,12 +1205,12 @@ export function TranslationPanel({ standalone = false }: TranslationPanelProps) 
                 ) : null}
               </div>
             ) : (
-              <div className="flex flex-1 min-h-0 flex-col items-center justify-center gap-2 text-ink-3">
-                <span className="text-[12.5px]">输入问题，支持多轮追问与 Markdown 输出</span>
+              <div className="flex flex-1 min-h-0 flex-col items-center justify-center gap-2 text-ink-2">
+                <span className="text-body">输入问题，支持多轮追问与 Markdown 输出</span>
                 {latestClipText && !askInput && (
                   <button
                     type="button"
-                    className="dhl-btn-verb h-6 bg-[var(--glass-chip-bg)] px-2 text-[11.5px]"
+                    className="dhl-btn-verb h-6 bg-[var(--glass-chip-bg)] px-2"
                     onClick={fillFromLatestClip}
                   >
                     <Icon name="clipboard" size={12} />
@@ -1226,7 +1226,7 @@ export function TranslationPanel({ standalone = false }: TranslationPanelProps) 
                 <textarea
                   ref={askTextareaRef}
                   maxLength={MAX_CHARS}
-                  className="textarea block w-full h-[64px] min-h-[58px] pt-2 px-2.5 pb-5 border-0 bg-transparent text-ink font-sans text-[12.8px] leading-[1.58] resize-none placeholder:text-ink-3 outline-none"
+                  className="textarea block w-full h-[64px] min-h-[58px] pt-2 px-2.5 pb-5 border-0 bg-transparent text-ink font-sans text-body leading-[1.58] resize-none placeholder:text-ink-3 outline-none"
                   value={askInput}
                   rows={2}
                   placeholder={askHistory.length ? '继续追问…' : '问点什么…'}
@@ -1235,12 +1235,12 @@ export function TranslationPanel({ standalone = false }: TranslationPanelProps) 
                   onChange={onAskInputChange}
                 />
                 {askAtLimit && (
-                  <span className="limit-note absolute left-2.5 bottom-1.5 text-[10px] text-danger pointer-events-none">
+                  <span className="limit-note absolute left-2.5 bottom-1.5 text-meta text-danger pointer-events-none">
                     已到 {MAX_CHARS} 字上限
                   </span>
                 )}
                 <span
-                  className={`counter absolute right-2.5 bottom-1.5 font-mono text-[10px] tabular-nums pointer-events-none ${
+                  className={`counter absolute right-2.5 bottom-1.5 font-mono text-meta tabular-nums pointer-events-none ${
                     askNearLimit ? 'text-danger' : 'text-ink-3'
                   }`}
                 >

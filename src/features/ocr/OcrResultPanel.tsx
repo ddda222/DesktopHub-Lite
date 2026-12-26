@@ -118,7 +118,7 @@ export function OcrResultPanel() {
           <h3 id="ocr-panel-title" className="m-0 text-[13px] font-semibold">
             截图识字
           </h3>
-          <span className="ocr-meta-stats text-[11px] text-ink-2 tabular-nums">
+          <span className="ocr-meta-stats text-meta text-ink-2 tabular-nums">
             {sourceLabel}
             {ocr.status === 'done' && (
               <>

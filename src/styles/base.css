@@ -14,12 +14,18 @@ body,
 body {
   font-family: var(--font-sans);
   font-size: var(--text-base);
+  font-weight: var(--fw-base, 400);
   line-height: 1.5;
   color: var(--text);
   background: var(--page-bg);
   -webkit-font-smoothing: antialiased;
   text-rendering: optimizeLegibility;
   overflow: hidden;
+}
+
+strong,
+b {
+  font-weight: var(--fw-strong, 600);
 }
 
 /*
@@ -506,7 +512,7 @@ select:not(.lg-glass-input):not(.lg-glass-trough):focus-visible {
   z-index: 1;
   padding-left: 26px;
   padding-right: 12px;
-  font-size: calc(11.5px * var(--font-scale, 1));
+  font-size: var(--fs-ctrl, 12px);
   font-weight: 500;
   color: var(--text-2);
   white-space: nowrap;
@@ -607,7 +613,7 @@ select:not(.lg-glass-input):not(.lg-glass-trough):focus-visible {
   min-height: 24px;
   padding: 0 10px;
   border-radius: var(--r-inner, 6px);
-  font-size: calc(11.5px * var(--font-scale, 1));
+  font-size: var(--fs-ctrl, 12px);
   font-weight: 500;
   color: var(--text-2);
   white-space: nowrap;
@@ -647,7 +653,7 @@ select:not(.lg-glass-input):not(.lg-glass-trough):focus-visible {
   margin-left: 2px;
   padding: 0 5px;
   border-radius: 999px;
-  font-size: var(--fs-xs, 11px);
+  font-size: var(--fs-meta, 11px);
   font-weight: 600;
   line-height: 1;
   letter-spacing: 0.02em;
@@ -787,14 +793,14 @@ a.lg-chip-active:hover {
 }
 .empty-guide-title {
   margin: 0;
-  font-size: var(--fs-md, 13px);
+  font-size: var(--fs-body, 13px);
   font-weight: 600;
   color: var(--text);
 }
 .empty-guide-desc {
   margin: 0;
   max-width: 300px;
-  font-size: var(--fs-sm, 12px);
+  font-size: var(--fs-ctrl, 12px);
   line-height: 1.5;
   color: var(--text-2);
 }

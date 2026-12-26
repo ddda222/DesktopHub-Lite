@@ -75,7 +75,7 @@ export function OutletTriggerButton({
     <button
       type="button"
       className={`outlet-trigger inline-flex flex-none items-center gap-1.5 rounded-full border font-medium whitespace-nowrap transition-opacity hover:opacity-90 disabled:opacity-45 disabled:pointer-events-none cursor-pointer ${
-        compact ? 'h-6 px-2 text-[10.5px]' : 'h-6 px-2.5 text-[11px]'
+        compact ? 'h-6 px-2 text-ctrl' : 'h-6 px-2.5 text-ctrl'
       } ${maxWidthClass} ${toneClass}`}
       disabled={disabled}
       aria-label={ariaLabel}
@@ -145,7 +145,7 @@ export function OutletCascadeSheet({
   if (!open) return null
 
   const quickBtnBase =
-    'inline-flex h-6 items-center justify-center gap-1 rounded-control border px-2.5 text-[11px] font-medium whitespace-nowrap transition-colors cursor-pointer'
+    'inline-flex h-6 items-center justify-center gap-1 rounded-control border px-2.5 text-ctrl font-medium whitespace-nowrap transition-colors cursor-pointer'
 
   return (
     <div
@@ -253,11 +253,11 @@ export function OutletCascadeSheet({
                 >
                   <div className="flex items-center gap-1.5 min-w-0">
                     <span className={`h-1.5 w-1.5 flex-none rounded-full ${dotCls}`} aria-hidden="true" />
-                    <span className="min-w-0 flex-1 truncate text-[11.5px] font-medium">
+                    <span className="min-w-0 flex-1 truncate text-ctrl font-medium">
                       {prof.label || prof.prefix}
                     </span>
                     {prof.isActive ? (
-                      <span className="flex-none rounded-badge bg-[var(--glass-chip-bg)] px-1 py-px text-[9px] text-ink-2">
+                      <span className="flex-none rounded-badge bg-[var(--glass-chip-bg)] px-1 py-px text-meta text-ink-2">
                         当前
                       </span>
                     ) : null}
@@ -265,7 +265,7 @@ export function OutletCascadeSheet({
                       <Icon name="check" size={11} className="flex-none text-accent" />
                     ) : null}
                   </div>
-                  <div className="flex items-center justify-between gap-1 text-[10px] text-ink-3 font-mono tabular-nums pl-3">
+                  <div className="flex items-center justify-between gap-1 text-meta text-ink-3 font-mono tabular-nums pl-3">
                     <span>{prof.totalNodes} 节点</span>
                     <span className="truncate">{formatProfileRemaining(prof)}</span>
                   </div>
@@ -297,8 +297,8 @@ export function OutletCascadeSheet({
                     onClose()
                   }}
                 >
-                  <span className="min-w-0 truncate text-[11.5px]">自动选优</span>
-                  <span className="flex-none max-w-[140px] truncate text-[10px] text-ink-3">
+                  <span className="min-w-0 truncate text-ctrl font-medium">自动选优</span>
+                  <span className="flex-none max-w-[140px] truncate text-meta text-ink-3">
                     {selectedProfile.selectedNode || `${selectedProfile.aliveNodes} 可用`}
                   </span>
                 </button>
@@ -310,7 +310,7 @@ export function OutletCascadeSheet({
                       type="search"
                       value={nodeQuery}
                       onChange={(e) => setNodeQuery(e.target.value)}
-                      className="w-full min-w-0 border-0 bg-transparent text-[11px] text-ink placeholder:text-ink-3 focus:outline-none"
+                      className="w-full min-w-0 border-0 bg-transparent text-ctrl text-ink placeholder:text-ink-3 focus:outline-none"
                       placeholder="搜索节点或协议…"
                       aria-label="搜索节点或协议"
                     />
@@ -353,13 +353,13 @@ export function OutletCascadeSheet({
                               className={`h-1.5 w-1.5 flex-none rounded-full ${aliveCls}`}
                               aria-hidden="true"
                             />
-                            <span className="min-w-0 flex-1 truncate text-[11.5px]">
+                            <span className="min-w-0 flex-1 truncate text-ctrl">
                               {node.name}
                             </span>
                           </div>
-                          <div className="flex flex-none items-center gap-1.5 font-mono text-[9.5px] tabular-nums text-ink-3">
+                          <div className="flex flex-none items-center gap-1.5 font-mono text-meta tabular-nums text-ink-3">
                             {protoTag ? (
-                              <span className="rounded-badge bg-[var(--glass-chip-bg)] px-1 py-px text-[9px] text-ink-2">
+                              <span className="rounded-badge bg-[var(--glass-chip-bg)] px-1 py-px text-meta text-ink-2">
                                 {protoTag}
                               </span>
                             ) : null}
@@ -382,7 +382,7 @@ export function OutletCascadeSheet({
                       )
                     })
                   ) : (
-                    <p className="m-0 py-4 text-center text-[11px] text-ink-3">无匹配节点</p>
+                    <p className="m-0 py-4 text-center text-ctrl text-ink-3">无匹配节点</p>
                   )}
                 </div>
               </>

@@ -411,18 +411,17 @@ const DesktopFilesTab = forwardRef<DesktopFilesTabHandle, DesktopFilesTabProps>(
                     >
                       <div className="flex min-w-0 items-center gap-2">
                         <span
-                          className={`df-item-badge kind-${item.previewKind}${htmlFile ? ' kind-html' : ''} inline-flex h-8 w-8 flex-none flex-col items-center justify-center gap-0.5 rounded-inner border`}
+                          className={`df-item-badge kind-${item.previewKind}${htmlFile ? ' kind-html' : ''} inline-flex h-8 w-8 flex-none items-center justify-center rounded-inner border`}
                           style={tint}
                         >
-                          <Icon name={iconForItem(item)} size={13} />
-                          <span className="df-item-ext font-mono text-[8px] font-semibold uppercase leading-none">{badgeForItem(item)}</span>
+                          <Icon name={iconForItem(item)} size={15} />
                         </span>
-                        <span className="df-item-name min-w-0 flex-1 truncate text-xs font-medium text-ink" title={item.name}>
+                        <span className="df-item-name min-w-0 flex-1 truncate text-body font-medium text-ink" title={item.name}>
                           {item.name}
                         </span>
                       </div>
                       <div className="flex items-center justify-between gap-1.5">
-                        <span className="df-item-meta flex min-w-0 items-center gap-1 overflow-hidden whitespace-nowrap font-mono text-2xs text-ink-3 tabular-nums">
+                        <span className="df-item-meta flex min-w-0 items-center gap-1 overflow-hidden whitespace-nowrap font-mono text-meta text-ink-3 tabular-nums">
                           <span>{formatRelativeTime(item.modifiedMs) || '未知时间'}</span>
                           <span aria-hidden="true">·</span>
                           <span>{formatFileSize(item.size, item.isDir)}</span>
@@ -525,18 +524,17 @@ const DesktopFilesTab = forwardRef<DesktopFilesTabHandle, DesktopFilesTabProps>(
                         }}
                       >
                         <span
-                          className={`df-item-badge kind-${item.previewKind}${htmlFile ? ' kind-html' : ''} inline-flex h-7 w-7 flex-none flex-col items-center justify-center rounded-inner border`}
+                          className={`df-item-badge kind-${item.previewKind}${htmlFile ? ' kind-html' : ''} inline-flex h-7 w-7 flex-none items-center justify-center rounded-inner border`}
                           style={tint}
                         >
-                          <Icon name={iconForItem(item)} size={12} />
-                          <span className="df-item-ext font-mono text-[7.5px] font-semibold uppercase leading-none">{badgeForItem(item)}</span>
+                          <Icon name={iconForItem(item)} size={14} />
                         </span>
 
                         <div className="df-item-main flex min-w-0 flex-1 flex-col gap-0.5">
-                          <span className="df-item-name truncate text-[12px] font-medium leading-tight text-ink" title={item.name}>
+                          <span className="df-item-name truncate text-body font-medium leading-tight text-ink" title={item.name}>
                             {item.name}
                           </span>
-                          <span className="df-item-meta flex items-center gap-1 overflow-hidden whitespace-nowrap font-mono text-[10px] leading-none text-ink-3 tabular-nums">
+                          <span className="df-item-meta flex items-center gap-1 overflow-hidden whitespace-nowrap font-mono text-meta leading-none text-ink-3 tabular-nums">
                             <span>{formatRelativeTime(item.modifiedMs) || '未知时间'}</span>
                             <span aria-hidden="true">·</span>
                             <span>{formatFileSize(item.size, item.isDir)}</span>
@@ -554,27 +552,24 @@ const DesktopFilesTab = forwardRef<DesktopFilesTabHandle, DesktopFilesTabProps>(
                   >
                     <div className="flex flex-col items-center gap-2 pt-1 text-center">
                       <span
-                        className="inline-flex h-12 w-12 flex-col items-center justify-center gap-0.5 rounded-control border"
+                        className="inline-flex h-12 w-12 items-center justify-center rounded-control border"
                         style={badgeTintStyle(selectedItem)}
                       >
-                        <Icon name={iconForItem(selectedItem)} size={20} />
-                        <span className="font-mono text-[8.5px] font-bold uppercase leading-none">
-                          {badgeForItem(selectedItem)}
-                        </span>
+                        <Icon name={iconForItem(selectedItem)} size={24} />
                       </span>
                       <div className="w-full min-w-0">
                         <p
-                          className="m-0 line-clamp-2 break-all text-[12.5px] font-semibold leading-snug text-ink"
+                          className="m-0 line-clamp-2 break-all text-body font-semibold leading-snug text-ink"
                           title={selectedItem.name}
                         >
                           {selectedItem.name}
                         </p>
-                        <p className="m-0 mt-1 font-mono text-[10.5px] text-ink-3 tabular-nums">
-                          {formatRelativeTime(selectedItem.modifiedMs) || '未知时间'} · {formatFileSize(selectedItem.size, selectedItem.isDir)}
+                        <p className="m-0 mt-1 font-mono text-meta text-ink-3 tabular-nums">
+                          {badgeForItem(selectedItem)} · {formatRelativeTime(selectedItem.modifiedMs) || '未知时间'} · {formatFileSize(selectedItem.size, selectedItem.isDir)}
                         </p>
                       </div>
                       <div
-                        className="w-full truncate rounded-control border border-[var(--line)] bg-[var(--well-bg)] px-2 py-1 font-mono text-[10px] text-ink-3"
+                        className="w-full truncate rounded-control border border-[var(--line)] bg-[var(--well-bg)] px-2 py-1 font-mono text-meta text-ink-2"
                         title={selectedItem.path}
                       >
                         ~/Desktop/{selectedItem.name}

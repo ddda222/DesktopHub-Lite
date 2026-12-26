@@ -187,19 +187,19 @@ function AppTileButton({
       onClick={(e) => onClick(app.id, e)}
     >
       {categoryLabel && (
-        <span className="app-cat-badge lg-glass-chip absolute right-1 top-1 rounded-badge px-1 text-[9px] font-medium text-ink-3" aria-hidden="true">
+        <span className="app-cat-badge lg-glass-chip absolute right-1 top-1 rounded-badge px-1 text-meta font-medium text-ink-2" aria-hidden="true">
           {categoryLabel}
         </span>
       )}
       {app.broken && <span className="broken-dot absolute right-1 top-1 h-1.5 w-1.5 rounded-full bg-danger" aria-hidden="true" />}
       {!iconUrl || iconBad ? (
-        <span className="fallback inline-flex h-6 w-6 items-center justify-center rounded-inner bg-[var(--glass-chip-bg)] text-[11px] font-semibold text-ink">
+        <span className="fallback inline-flex h-6 w-6 items-center justify-center rounded-inner bg-[var(--glass-chip-bg)] text-ctrl font-medium text-ink">
           {app.initials}
         </span>
       ) : (
         <img src={iconUrl} alt="" draggable={false} onLoad={handleIconLoad} onError={() => setIconBad(true)} />
       )}
-      {showAppNames && <span className="app-name is-inline w-full truncate text-center text-2xs leading-tight text-ink-2">{app.name}</span>}
+      {showAppNames && <span className="app-name is-inline w-full truncate text-center text-meta leading-tight text-ink-2">{app.name}</span>}
     </button>
   )
 }
@@ -502,7 +502,7 @@ const IslandAppLauncher = forwardRef<IslandAppLauncherHandle, IslandAppLauncherP
                 <div className="inline-flex flex-none items-center gap-0.5" role="group" aria-label="桌面文件视图切换">
                   <button
                     type="button"
-                    className={`df-view-btn dhl-btn-verb px-1.5 text-[11.5px]${desktopViewMode === 'list' ? ' is-active' : ''}`}
+                    className={`df-view-btn dhl-btn-verb px-1.5${desktopViewMode === 'list' ? ' is-active' : ''}`}
                     aria-pressed={desktopViewMode === 'list'}
                     onClick={() => setDesktopViewMode('list')}
                   >
@@ -510,7 +510,7 @@ const IslandAppLauncher = forwardRef<IslandAppLauncherHandle, IslandAppLauncherP
                   </button>
                   <button
                     type="button"
-                    className={`df-view-btn dhl-btn-verb px-1.5 text-[11.5px]${desktopViewMode === 'grid' ? ' is-active' : ''}`}
+                    className={`df-view-btn dhl-btn-verb px-1.5${desktopViewMode === 'grid' ? ' is-active' : ''}`}
                     aria-pressed={desktopViewMode === 'grid'}
                     onClick={() => setDesktopViewMode('grid')}
                   >
@@ -604,7 +604,7 @@ const IslandAppLauncher = forwardRef<IslandAppLauncherHandle, IslandAppLauncherP
               )}
             </>
           ) : (
-            <Suspense fallback={<div className="empty-guide-card df-empty lg-glass-card text-xs text-ink-2">正在加载桌面文件…</div>}>
+            <Suspense fallback={<div className="empty-guide-card df-empty lg-glass-card text-ctrl text-ink-2">正在加载桌面文件…</div>}>
               <DesktopFilesTab
                 ref={desktopFilesRef}
                 actionTapPose={actionTapPose}
@@ -624,14 +624,14 @@ const IslandAppLauncher = forwardRef<IslandAppLauncherHandle, IslandAppLauncherP
           appDrag.active &&
           createPortal(
             <div
-              className="app-drag-ghost lg-glass-panel pointer-events-none fixed z-[90] flex items-center gap-1.5 rounded-control px-2.5 py-1.5 text-xs font-medium text-ink shadow-pop"
+              className="app-drag-ghost lg-glass-panel pointer-events-none fixed z-[90] flex items-center gap-1.5 rounded-control px-2.5 py-1.5 text-ctrl font-medium text-ink shadow-pop"
               style={{ left: `${appDrag.ghostX}px`, top: `${appDrag.ghostY}px` }}
               aria-hidden="true"
             >
               {resolveIcon(appDrag.appTarget) ? (
                 <img src={resolveIcon(appDrag.appTarget)} alt="" draggable={false} />
               ) : (
-                <span className="fallback inline-flex h-7 w-7 flex-none items-center justify-center rounded-tile bg-[var(--glass-chip-bg)] text-xs font-semibold text-ink">
+                <span className="fallback inline-flex h-7 w-7 flex-none items-center justify-center rounded-tile bg-[var(--glass-chip-bg)] text-ctrl font-medium text-ink">
                   {appDrag.appInitials}
                 </span>
               )}
@@ -646,7 +646,7 @@ const IslandAppLauncher = forwardRef<IslandAppLauncherHandle, IslandAppLauncherP
           typeof document !== 'undefined' &&
           createPortal(
             <div
-              className="app-name-tip lg-glass-chip pointer-events-none fixed z-[95] rounded-control px-2 py-0.5 text-2xs font-medium text-ink shadow-card"
+              className="app-name-tip lg-glass-chip pointer-events-none fixed z-[95] rounded-control px-2 py-0.5 text-ctrl font-medium text-ink shadow-card"
               style={{ left: `${appNameTip.x}px`, top: `${appNameTip.y}px` }}
               aria-hidden="true"
             >

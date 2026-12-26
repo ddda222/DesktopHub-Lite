@@ -77,7 +77,7 @@ export function MailNotices({ notices, onError }: MailNoticesProps) {
     <section className="mail-panel min-w-0 text-ink" aria-label="最近邮件" aria-busy={busy}>
       <LiquidSurface flat variant="card" className="mail-heading flex items-center justify-between gap-2 rounded-card px-3 py-2 mb-1.5">
         <h2 className="m-0 text-[13px] font-semibold">最近邮件</h2>
-        <span className="lg-glass-chip rounded-pill px-2 py-0.5 text-[11px] text-ink-2 tabular-nums">{notices.length} 封</span>
+        <span className="lg-glass-chip rounded-pill px-2 py-0.5 text-meta text-ink-2 tabular-nums">{notices.length} 封</span>
       </LiquidSurface>
       <div ref={listRef} className="mail-list scroll-y max-h-[340px] overflow-y-auto pr-1 pb-1">
         {notices.length === 0 ? (
@@ -126,7 +126,7 @@ export function MailNotices({ notices, onError }: MailNoticesProps) {
                     <Icon name="external" size={11} className="flex-none text-ink-3 opacity-65" />
                   </div>
                   <div className="mail-row-right inline-flex items-center gap-1 flex-none">
-                    <span className="mail-provider-tag lg-glass-chip font-mono font-medium text-[10px] text-ink-2 px-1.5 py-px rounded-pill whitespace-nowrap max-w-[140px] truncate">
+                    <span className="mail-provider-tag lg-glass-chip font-mono font-medium text-meta text-ink-2 px-1.5 py-px rounded-pill whitespace-nowrap max-w-[140px] truncate">
                       {badge.accountLabel}
                     </span>
                     <UiButton

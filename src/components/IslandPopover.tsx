@@ -379,13 +379,13 @@ export function IslandPopoverItem({
       role={role}
       aria-checked={role === 'menuitemradio' ? active : undefined}
       disabled={disabled}
-      className={`dhl-popover-item flex h-7 min-h-7 w-full flex-none items-center justify-between gap-2 rounded-control border-0 px-2 text-left text-xs transition-colors cursor-pointer disabled:opacity-45 disabled:pointer-events-none ${
+      className={`dhl-popover-item flex h-7 min-h-7 w-full flex-none items-center justify-between gap-2 rounded-control border-0 px-2 text-left text-ctrl transition-colors cursor-pointer disabled:opacity-45 disabled:pointer-events-none ${
         danger
           ? active
-            ? 'is-danger is-active bg-danger-weak text-[var(--danger-text,var(--danger))] font-semibold'
+            ? 'is-danger is-active bg-danger-weak text-[var(--danger-text,var(--danger))] font-medium'
             : 'is-danger bg-transparent text-[var(--danger-text,var(--danger))] hover:bg-danger-weak'
           : active
-            ? 'is-active bg-[var(--glass-selected-bg)] text-ink font-semibold'
+            ? 'is-active bg-[var(--glass-selected-bg)] text-ink font-medium'
             : 'bg-transparent text-ink-2 hover:bg-[var(--hover)] hover:text-ink'
       }`}
       onClick={onClick}
@@ -399,7 +399,7 @@ export function IslandPopoverItem({
         <span className="min-w-0 truncate">{children}</span>
       </span>
       {hint ? (
-        <span className="flex-none font-mono text-[10px] text-ink-3 tabular-nums">{hint}</span>
+        <span className="flex-none font-mono text-meta text-ink-3 tabular-nums">{hint}</span>
       ) : active && role === 'menuitemradio' ? (
         <Icon name="check" size={12} className="flex-none text-accent" />
       ) : null}

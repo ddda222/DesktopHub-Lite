@@ -48,8 +48,8 @@ function QuotaMiniBar({ label, fiveHourUsed, weeklyUsed }: QuotaMiniBarProps) {
   const barVal = fiveRem ?? weekRem ?? 0
   return (
     <div className="flex flex-col gap-0.5">
-      <div className="flex items-center justify-between gap-1 text-[10px] leading-tight text-ink-2 tabular-nums">
-        <span className="text-ink-3">{label}</span>
+      <div className="flex items-center justify-between gap-1 text-meta leading-tight text-ink-2 tabular-nums">
+        <span className="text-ink-2">{label}</span>
         <span>
           {fiveRem !== null ? `5h ${fiveRem}%` : '--'}
           {weekRem !== null ? ` · 周 ${weekRem}%` : ''}
@@ -118,19 +118,19 @@ function OrcaAccountChipButton({
             active={acc.active}
           />
         )}
-        <span className="orca-chip-name min-w-0 flex-1 truncate text-xs font-semibold text-ink">
+        <span className="orca-chip-name min-w-0 flex-1 truncate text-body font-medium text-ink">
           {acc.shortLabel}
         </span>
         {acc.active ? (
-          <span className="orca-chip-tag flex-none rounded-chip bg-accent px-1.5 py-[1px] text-2xs font-medium text-accent-text">
+          <span className="orca-chip-tag flex-none rounded-chip bg-accent px-1.5 py-[1px] text-meta font-medium text-accent-text">
             当前
           </span>
         ) : isSwitching ? (
-          <span className="orca-chip-tag flex-none rounded-chip lg-glass-chip px-1.5 py-[1px] text-2xs font-medium text-ink-2">
+          <span className="orca-chip-tag flex-none rounded-chip lg-glass-chip px-1.5 py-[1px] text-meta font-medium text-ink-2">
             切换中
           </span>
         ) : (
-          <span className="orca-chip-tag switchable flex-none rounded-chip lg-glass-chip px-1.5 py-[1px] text-2xs font-medium text-ink-2">
+          <span className="orca-chip-tag switchable flex-none rounded-chip lg-glass-chip px-1.5 py-[1px] text-meta font-medium text-ink-2">
             切换
           </span>
         )}
@@ -141,7 +141,7 @@ function OrcaAccountChipButton({
           <QuotaMiniBar label="3p" fiveHourUsed={third5h} weeklyUsed={thirdWeek} />
         </div>
       ) : (
-        <span className="orca-chip-meta w-full truncate font-mono text-2xs text-ink-2 tabular-nums">
+        <span className="orca-chip-meta w-full truncate font-mono text-meta text-ink-2 tabular-nums">
           {formatQuotaLine(acc)}
         </span>
       )}
@@ -183,9 +183,9 @@ export default function OrcaAccountCard({
       >
         <div className="flex items-center justify-between gap-2">
           <div className="flex min-w-0 items-center gap-1.5">
-            <span className="text-xs font-semibold text-ink">Orca 双账号</span>
+            <span className="text-ctrl font-semibold text-ink">Orca 双账号</span>
             {accounts.length > 0 && collapsed && (
-              <span className="truncate font-mono text-[10px] text-ink-3 tabular-nums">
+              <span className="truncate font-mono text-meta text-ink-2 tabular-nums">
                 {accounts.find((a) => a.active)?.shortLabel ?? accounts[0].shortLabel}
               </span>
             )}
@@ -228,18 +228,18 @@ export default function OrcaAccountCard({
               ))}
             </div>
           ) : (
-            <div className="px-1 py-1 text-2xs text-ink-3" role="status">
+            <div className="px-1 py-1 text-ctrl text-ink-2" role="status">
               {refreshing ? '读取中…' : error ? error : '暂无 Orca 账号'}
             </div>
           )
         )}
 
         {!collapsed && error && accounts.length > 0 && (
-          <div className="flex items-center justify-between gap-2 rounded-chip border border-danger/30 bg-danger-weak px-2 py-0.5 text-2xs text-danger" role="status">
+          <div className="flex items-center justify-between gap-2 rounded-chip border border-danger/30 bg-danger-weak px-2 py-0.5 text-ctrl text-danger" role="status">
             <span className="min-w-0 flex-1 truncate">{error}</span>
             <button
               type="button"
-              className="flex-none rounded bg-surface px-1.5 py-0.5 text-2xs font-medium text-danger hover:bg-surface-2"
+              className="flex-none rounded bg-surface px-1.5 py-0.5 text-ctrl font-medium text-danger hover:bg-surface-2"
               disabled={refreshing || Boolean(switchingAccountId)}
               aria-label="重试刷新 Orca 账号"
               onClick={() => onRefresh?.()}
@@ -319,7 +319,7 @@ export default function OrcaAccountCard({
             </span>
             <button
               type="button"
-              className="orca-card-error-retry flex-none rounded bg-surface px-1.5 py-0.5 text-2xs font-medium text-danger hover:bg-surface-2"
+              className="orca-card-error-retry flex-none rounded bg-surface px-1.5 py-0.5 text-ctrl font-medium text-danger hover:bg-surface-2"
               disabled={refreshing || Boolean(switchingAccountId)}
               aria-label="重试刷新 Orca 账号"
               onClick={(e) => {

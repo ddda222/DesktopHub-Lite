@@ -197,7 +197,7 @@
 /* 应用搜索、分类胶囊与网格列宽 */
 .island .app-search-box input {
   flex: 1 1 auto; min-width: 0; border: 0; background: transparent; color: var(--text);
-  font-size: 12px; outline: none; box-shadow: none;
+  font-size: var(--fs-body, 13px); outline: none; box-shadow: none;
 }
 .island .app-search-box:focus-within {
   border-color: var(--input-bd-focus, var(--accent));
@@ -218,33 +218,44 @@
   mask-image: linear-gradient(to right, transparent 0, #000 20px, #000 calc(100% - 22px), transparent 100%);
 }
 .island .categories button {
-  display: inline-flex; align-items: center; flex: none; height: 24px; padding: 0 7px;
+  display: inline-flex; align-items: center; flex: none; height: 26px; padding: 0 8px;
   border-radius: var(--r-inner, 6px); border: 0;
   background: transparent; box-shadow: none;
-  color: var(--text-3); font-size: var(--fs-xs, 11px); font-weight: 500; cursor: pointer; white-space: nowrap;
-  transition: background-color 90ms ease-out, color 90ms ease-out, transform 120ms var(--ease-out);
+  color: var(--text-2); font-size: var(--fs-ctrl, 12px); font-weight: var(--fw-base, 400); line-height: 1;
+  cursor: pointer; white-space: nowrap;
+  transition: background-color 110ms ease-out, color 110ms ease-out, transform 120ms var(--ease-out);
 }
-.island .categories button:hover { background: var(--hover); box-shadow: none; color: var(--text); }
+.island .categories button:hover {
+  background: color-mix(in srgb, var(--text) 7%, transparent);
+  box-shadow: none;
+  color: var(--text);
+}
 .island .categories button:active:not(:disabled) { transform: scale(0.97); }
 .island .categories button.selected {
-  background: var(--accent-weak); border: 0;
-  box-shadow: none; color: var(--seg-thumb-fg, var(--text)); font-weight: 600;
+  background: color-mix(in srgb, var(--text) 6%, transparent); border: 0;
+  box-shadow: none; color: var(--text); font-weight: 500;
 }
 .island .categories button.selected:hover {
-  background: var(--accent-weak); box-shadow: none; color: var(--seg-thumb-fg, var(--text));
+  background: color-mix(in srgb, var(--text) 9%, transparent); box-shadow: none; color: var(--text);
 }
 .island .categories.overflow-chip-bar .overflow-chip-spring-pill {
-  background: var(--accent-weak);
+  background: var(--accent);
   border: 0;
-  border-radius: var(--r-inner, 6px);
+  border-radius: 999px;
   box-shadow: none;
 }
-.island .categories.overflow-chip-bar button.selected,
-.island .categories.overflow-chip-bar button.selected:hover {
-  background: transparent;
+.island .categories.overflow-chip-bar button.selected {
+  background: color-mix(in srgb, var(--text) 6%, transparent);
   border: 0;
   box-shadow: none;
-  color: var(--seg-thumb-fg, var(--text));
+  color: var(--text);
+  font-weight: 500;
+}
+.island .categories.overflow-chip-bar button.selected:hover {
+  background: color-mix(in srgb, var(--text) 9%, transparent);
+  border: 0;
+  box-shadow: none;
+  color: var(--text);
 }
 .island .app-grid { grid-template-columns: repeat(7, minmax(0, 1fr)); max-height: none; }
 .island-hit-area.narrow .island .app-grid { grid-template-columns: repeat(6, minmax(0, 1fr)); }
@@ -252,7 +263,7 @@
 .island-hit-area.narrow .island .app-grid.with-names { grid-template-columns: repeat(5, minmax(0, 1fr)); }
 .island .app-tile { height: 40px; }
 .island .app-grid.with-names .app-tile { height: 52px; padding-inline: 4px; }
-.island .app-grid.with-names .app-tile span { font-size: 10px; }
+.island .app-grid.with-names .app-tile span { font-size: var(--fs-meta, 11px); line-height: 1.2; }
 .island .app-tile img { width: 24px; height: 24px; object-fit: contain; border-radius: 5px; }
 .island .app-tile.is-broken { opacity: 0.62; }
 

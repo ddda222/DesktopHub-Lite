@@ -229,17 +229,17 @@ export default function ApprovalPrompt({
     >
       <header className={`prompt-header flex items-center justify-between gap-2 border-b border-line${embedded ? ' pb-1.5' : ' pb-2'}`}>
         <div className="header-main flex min-w-0 flex-1 flex-wrap items-center gap-1.5">
-          <strong className="project-name max-w-[180px] truncate text-sm font-semibold text-ink">{projectTitle}</strong>
-          <span className="role-badge rounded-chip bg-surface-3 px-1.5 py-[1px] text-2xs font-medium text-ink-2">{roleText}</span>
+          <strong className="project-name max-w-[180px] truncate text-body font-semibold text-ink">{projectTitle}</strong>
+          <span className="role-badge rounded-chip bg-surface-3 px-1.5 py-[1px] text-meta font-medium text-ink-2">{roleText}</span>
           {showChannelBadge && (
             <span
-              className={`channel-badge rounded-chip px-1.5 py-[1px] text-2xs font-medium ${replyMode === 'jump-confirm' ? 'is-jump bg-warning-weak text-warning' : 'is-direct bg-success-weak text-success'}`}
+              className={`channel-badge rounded-chip px-1.5 py-[1px] text-meta font-medium ${replyMode === 'jump-confirm' ? 'is-jump bg-warning-weak text-warning' : 'is-direct bg-success-weak text-success'}`}
             >
               {replyMode === 'jump-confirm' ? '跳转确认' : '直点即回'}
             </span>
           )}
           {activeCard.tool && activeCard.tool !== roleText && (
-            <span className="tool-label rounded-chip border border-line bg-surface-2 px-1.5 py-[1px] font-mono text-2xs text-ink-2">{activeCard.tool}</span>
+            <span className="tool-label rounded-chip border border-line bg-surface-2 px-1.5 py-[1px] font-mono text-meta text-ink-2">{activeCard.tool}</span>
           )}
         </div>
 
@@ -255,7 +255,7 @@ export default function ApprovalPrompt({
               >
                 <Icon name="back" size={12} />
               </button>
-              <span className="queue-counter px-1 font-mono text-2xs text-ink-2 tabular-nums">
+              <span className="queue-counter px-1 font-mono text-meta text-ink-2 tabular-nums">
                 {activeIndex + 1} / {resolvedItems.length}
               </span>
               <button
@@ -269,7 +269,7 @@ export default function ApprovalPrompt({
               </button>
             </div>
           ) : (
-            displayCount > 1 && <small className="pending-count rounded-chip bg-warning-weak px-1.5 py-0.5 text-2xs font-medium text-warning">共 {displayCount} 项</small>
+            displayCount > 1 && <small className="pending-count rounded-chip bg-warning-weak px-1.5 py-0.5 text-meta font-medium text-warning">共 {displayCount} 项</small>
           )}
           {!embedded && onClose && (
             <button
@@ -293,11 +293,11 @@ export default function ApprovalPrompt({
       )}
 
       {showSummary && (
-        <div className="request-summary scroll-y max-h-[120px] overflow-y-auto rounded-card border border-line bg-surface-2 px-3 py-2 text-sm leading-relaxed text-ink">
+        <div className="request-summary scroll-y max-h-[120px] overflow-y-auto rounded-card border border-line bg-surface-2 px-3 py-2 text-body leading-relaxed text-ink">
           {(activeCard.kind !== 'questions' || activeCard.questions?.length !== 1) && (
             <h2>{activeCard.title}</h2>
           )}
-          {activeCard.context && <p className="context mt-1 text-xs text-ink-2">{activeCard.context}</p>}
+          {activeCard.context && <p className="context mt-1 text-ctrl text-ink-2">{activeCard.context}</p>}
         </div>
       )}
 
@@ -312,11 +312,11 @@ export default function ApprovalPrompt({
           onDelegate={() => submit('delegate')}
         />
       ) : activeCard.kind === 'notice' ? (
-        <div className="approval-body notice scroll-y max-h-[160px] overflow-y-auto rounded-card border border-line bg-surface-2 px-3 py-2.5 text-sm leading-relaxed text-ink" role="region" tabIndex={0} aria-label="提问内容">
+        <div className="approval-body notice scroll-y max-h-[160px] overflow-y-auto rounded-card border border-line bg-surface-2 px-3 py-2.5 text-body leading-relaxed text-ink" role="region" tabIndex={0} aria-label="提问内容">
           {activeCard.details}
         </div>
       ) : (
-        <pre className="approval-body scroll-y m-0 max-h-[160px] overflow-y-auto whitespace-pre-wrap break-words rounded-card border border-line bg-well px-3 py-2 font-mono text-xs leading-relaxed text-ink" tabIndex={0} aria-label="本次操作内容">
+        <pre className="approval-body scroll-y m-0 max-h-[160px] overflow-y-auto whitespace-pre-wrap break-words rounded-card border border-line bg-well px-3 py-2 font-mono text-ctrl leading-relaxed text-ink" tabIndex={0} aria-label="本次操作内容">
           {details}
         </pre>
       )}

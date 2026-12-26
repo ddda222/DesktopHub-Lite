@@ -1422,7 +1422,7 @@ export function ClipboardPopover({ onReadingExplanation }: ClipboardPopoverProps
             <Icon className="shrink-0 text-ink-3" name="search" size={13} />
             <input
               ref={searchRef}
-              className="min-w-0 flex-1 bg-transparent border-0 text-xs text-ink placeholder:text-ink-3 outline-none"
+              className="min-w-0 flex-1 bg-transparent border-0 text-body text-ink placeholder:text-ink-3 outline-none"
               type="text"
               spellCheck={false}
               autoComplete="off"
@@ -1489,7 +1489,7 @@ export function ClipboardPopover({ onReadingExplanation }: ClipboardPopoverProps
                   <div className="flex shrink-0 items-center gap-0.5">
                     <button
                       type="button"
-                      className={`dhl-btn-verb px-1.5 text-[11.5px]${favoritesOnly ? ' is-active' : ''}`}
+                      className={`dhl-btn-verb px-1.5${favoritesOnly ? ' is-active' : ''}`}
                       aria-pressed={favoritesOnly}
                       onClick={() =>
                         useHubStore.setState((prev) => ({
@@ -1501,7 +1501,7 @@ export function ClipboardPopover({ onReadingExplanation }: ClipboardPopoverProps
                     </button>
                     <button
                       type="button"
-                      className={`dhl-btn-verb px-1.5 text-[11.5px]${selecting ? ' is-active' : ''}`}
+                      className={`dhl-btn-verb px-1.5${selecting ? ' is-active' : ''}`}
                       aria-pressed={selecting}
                       aria-label={selecting ? '退出批量管理' : '批量管理'}
                       onClick={() => (selecting ? stopSelecting() : setSelecting(true))}
@@ -2019,7 +2019,7 @@ export function ClipboardPopover({ onReadingExplanation }: ClipboardPopoverProps
                             }}
                           >
                             <span
-                              className="clip-badge inline-flex w-[40px] flex-none items-center justify-center rounded-badge border px-1 py-[2px] font-mono text-[9px] font-bold uppercase leading-none"
+                              className="clip-badge inline-flex w-[44px] flex-none items-center justify-center rounded-badge border px-1 py-[2px] font-mono text-meta font-medium uppercase leading-none"
                               style={{ background: badge.background, color: badge.color, borderColor: badge.borderColor }}
                             >
                               {badge.tag}
@@ -2027,11 +2027,11 @@ export function ClipboardPopover({ onReadingExplanation }: ClipboardPopoverProps
                             <div className="flex min-w-0 flex-1 flex-col gap-0.5">
                               <div className="flex min-w-0 items-center gap-1.5">
                                 {clip.favorite && (
-                                  <span className="flex-none text-[10px] leading-none text-warning" aria-label="已收藏">
+                                  <span className="flex-none text-meta leading-none text-warning" aria-label="已收藏">
                                     ★
                                   </span>
                                 )}
-                                <span className="truncate text-[12px] font-medium leading-tight text-ink">
+                                <span className="truncate text-body font-medium leading-tight text-ink">
                                   {summary}
                                 </span>
                                 {copiedClipId === clip.id && (
@@ -2043,7 +2043,7 @@ export function ClipboardPopover({ onReadingExplanation }: ClipboardPopoverProps
                                   </span>
                                 )}
                               </div>
-                              <div className="flex min-w-0 items-center gap-1.5 font-mono text-[10px] leading-tight text-ink-3 tabular-nums">
+                              <div className="flex min-w-0 items-center gap-1.5 font-mono text-meta leading-tight text-ink-3 tabular-nums">
                                 <span className="truncate">{clip.group}</span>
                                 <span aria-hidden="true">·</span>
                                 <span className="flex-none">{metaText}</span>
@@ -2052,7 +2052,7 @@ export function ClipboardPopover({ onReadingExplanation }: ClipboardPopoverProps
                           </button>
                           {!selecting && (
                             <>
-                              <span className="dhl-row-rest-meta flex-none font-mono text-[10px] text-ink-3 tabular-nums transition-opacity duration-[var(--dur-fast)]">
+                              <span className="dhl-row-rest-meta flex-none font-mono text-meta text-ink-3 tabular-nums transition-opacity duration-[var(--dur-fast)]">
                                 {relativeTime(clip.copiedAt)}
                               </span>
                               <div className="clip-row-actions dhl-row-hover-actions absolute right-1 top-1/2 -translate-y-1/2 flex-none items-center gap-0.5">
@@ -2446,7 +2446,7 @@ export function ClipboardPopover({ onReadingExplanation }: ClipboardPopoverProps
                     className="p-2.5 rounded-card lg-glass-card flex flex-col gap-1"
                     role="status"
                   >
-                    <div className="text-[11px] font-medium text-ink-3">动态拼装实时预览</div>
+                    <div className="text-meta font-medium text-ink-3">动态拼装实时预览</div>
                     <div className="text-xs leading-relaxed text-ink whitespace-pre-wrap break-words font-mono">
                       {draftPreviewText}
                     </div>
@@ -2525,7 +2525,7 @@ export function ClipboardPopover({ onReadingExplanation }: ClipboardPopoverProps
                 <div className="shrink-0 flex items-center" role="group" aria-label="置顶筛选">
                   <button
                     type="button"
-                    className={`dhl-btn-verb px-1.5 text-[11.5px]${snippetPinnedOnly ? ' is-active' : ''}`}
+                    className={`dhl-btn-verb px-1.5${snippetPinnedOnly ? ' is-active' : ''}`}
                     aria-label="只看置顶"
                     aria-pressed={snippetPinnedOnly}
                     onClick={() =>
@@ -2640,20 +2640,20 @@ export function ClipboardPopover({ onReadingExplanation }: ClipboardPopoverProps
                         </div>
 
                         <div className="min-w-0 flex-1 flex flex-col gap-0.5">
-                          <div className="flex items-center gap-1.5 min-w-0 text-[12px] font-medium leading-[1.18] text-ink">
+                          <div className="flex items-center gap-1.5 min-w-0 text-body font-medium leading-[1.2] text-ink">
                             <span className="truncate">{snippet.title}</span>
                             {isCred ? (
-                              <span className="shrink-0 px-1.5 py-[1px] rounded-badge bg-accent-weak text-accent-ink text-[10px] font-medium">
+                              <span className="shrink-0 px-1.5 py-[1px] rounded-badge bg-accent-weak text-accent-ink text-meta font-medium">
                                 账密
                               </span>
                             ) : hasSnippetVariables(snippet.content) ? (
-                              <span className="shrink-0 px-1.5 py-[1px] rounded-badge lg-glass-chip text-ink-2 text-[10px] font-medium">
+                              <span className="shrink-0 px-1.5 py-[1px] rounded-badge lg-glass-chip text-ink-2 text-meta font-medium">
                                 动态
                               </span>
                             ) : null}
                           </div>
                           {isCred ? (
-                            <div className="flex items-center gap-1.5 min-w-0 text-[10.5px] leading-[1.15] text-ink-3">
+                            <div className="flex items-center gap-1.5 min-w-0 text-meta leading-[1.2] text-ink-3">
                               <span
                                 className="truncate"
                                 title={`账号：${snippet.account || ''}`}
@@ -2663,7 +2663,7 @@ export function ClipboardPopover({ onReadingExplanation }: ClipboardPopoverProps
                               </span>
                             </div>
                           ) : (
-                            <div className="flex items-center gap-1.5 min-w-0 text-[10.5px] leading-[1.15] text-ink-3">
+                            <div className="flex items-center gap-1.5 min-w-0 text-meta leading-[1.2] text-ink-3">
                               <span className="truncate tabular-nums">
                                 {summaryRedundant
                                   ? contentLen > 0

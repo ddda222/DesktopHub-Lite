@@ -62,7 +62,7 @@
   min-height: 24px;
   padding: 0 var(--sp-2, 8px);
   gap: var(--sp-1, 4px);
-  font-size: var(--fs-xs, 11px);
+  font-size: var(--fs-ctrl, 12px);
 }
 
 .dhl-btn-md {
@@ -70,7 +70,7 @@
   min-height: 28px;
   padding: 0 10px;
   gap: 6px;
-  font-size: var(--fs-sm, 12px);
+  font-size: var(--fs-ctrl, 12px);
 }
 
 .dhl-btn-lg {
@@ -78,7 +78,7 @@
   min-height: 32px;
   padding: 0 14px;
   gap: 6px;
-  font-size: calc(12.5px * var(--font-scale, 1));
+  font-size: var(--fs-body, 13px);
 }
 
 .dhl-btn-icon.dhl-btn-sm {
@@ -265,7 +265,7 @@
   height: 20px;
   min-height: 20px;
   padding: 0 var(--sp-2, 8px);
-  font-size: var(--fs-xs, 11px);
+  font-size: var(--fs-meta, 11px);
 }
 
 .dhl-seg-md .seg-item,
@@ -273,7 +273,7 @@
   height: 24px;
   min-height: 24px;
   padding: 0 10px;
-  font-size: calc(11.5px * var(--font-scale, 1));
+  font-size: var(--fs-ctrl, 12px);
 }
 
 .dhl-seg > .glass-lens-host,
@@ -307,7 +307,7 @@
 .dhl-subwin-title {
   min-width: 0;
   margin: 0;
-  font-size: calc(12.5px * var(--font-scale, 1));
+  font-size: var(--fs-body, 13px);
   font-weight: var(--fw-strong, 600);
   color: var(--text);
   overflow: hidden;
@@ -362,9 +362,9 @@
   border: 0;
   border-bottom: 2px solid transparent;
   background: transparent;
-  color: var(--text-3);
+  color: var(--text-2);
   font-family: inherit;
-  font-size: var(--fs-md, 13px);
+  font-size: var(--fs-tab, 13.5px);
   font-weight: 500;
   line-height: 1;
   white-space: nowrap;
@@ -376,11 +376,11 @@
 }
 
 .dhl-tab-text:hover {
-  color: var(--text-2);
+  color: var(--text);
 }
 
 .dhl-tab-text:is(.is-active, .is-on, [aria-selected='true']) {
-  color: var(--seg-thumb-fg, var(--text));
+  color: var(--text);
   font-weight: var(--fw-strong, 600);
   border-bottom-color: var(--accent);
 }
@@ -393,15 +393,17 @@
 
 .dhl-tab-count {
   font-family: var(--font-mono);
-  font-size: var(--fs-2xs, 10px);
+  font-size: var(--fs-meta, 11px);
   font-weight: 500;
   font-variant-numeric: tabular-nums;
-  color: var(--text-3);
+  color: var(--text-2);
+  opacity: 0.82;
   line-height: 1;
 }
 
 .dhl-tab-text:is(.is-active, .is-on, [aria-selected='true']) .dhl-tab-count {
-  color: var(--text-2);
+  color: var(--text);
+  opacity: 1;
 }
 
 .dhl-btn-verb {
@@ -418,7 +420,7 @@
   background: transparent;
   color: var(--text-2);
   font-family: inherit;
-  font-size: var(--fs-sm, 12px);
+  font-size: var(--fs-ctrl, 12px);
   font-weight: 500;
   line-height: 1;
   white-space: nowrap;
@@ -428,6 +430,7 @@
   transition:
     background-color var(--dur-fast, 120ms) var(--ease-out),
     color var(--dur-fast, 120ms) var(--ease-out),
+    box-shadow var(--dur-fast, 120ms) var(--ease-out),
     transform var(--dur-fast, 120ms) var(--ease-out);
 }
 
@@ -447,9 +450,10 @@
 }
 
 .dhl-btn-verb:is(.is-active, [aria-pressed='true']) {
-  background: var(--btn-ghost-hover-bg, var(--hover));
+  background: color-mix(in srgb, var(--accent) 15%, transparent);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 28%, transparent);
   color: var(--text);
-  font-weight: 600;
+  font-weight: 500;
 }
 
 .dhl-btn-verb.is-danger:hover:not(:disabled):not([aria-disabled='true']) {
@@ -479,7 +483,7 @@
 }
 
 .dhl-hero-num {
-  font-size: calc(26px * var(--font-scale, 1));
+  font-size: var(--fs-hero, 26px);
   font-weight: var(--fw-strong, 600);
   letter-spacing: -0.025em;
   line-height: 1.1;
@@ -489,7 +493,7 @@
 }
 
 .dhl-hero-num-lg {
-  font-size: calc(28px * var(--font-scale, 1));
+  font-size: var(--fs-hero, 26px);
 }
 
 .dhl-hero-trigger {
@@ -526,9 +530,9 @@
 }
 
 .dhl-hero-sub {
-  font-size: var(--fs-xs, 11px);
-  font-weight: 500;
-  color: var(--text-3);
+  font-size: var(--fs-ctrl, 12px);
+  font-weight: 400;
+  color: var(--text-2);
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
@@ -558,7 +562,7 @@
   background: transparent;
   color: var(--text-2);
   font-family: inherit;
-  font-size: var(--fs-sm, 12px);
+  font-size: var(--fs-ctrl, 12px);
   font-weight: 500;
   line-height: 1;
   white-space: nowrap;

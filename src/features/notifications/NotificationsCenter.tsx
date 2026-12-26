@@ -363,7 +363,7 @@ export default function NotificationsCenter({
               <span
                 className={
                   pendingPrompts.length > 0
-                    ? 'inline-flex min-w-[16px] items-center justify-center rounded-pill bg-[var(--danger-solid)] px-1 font-mono text-[10px] font-medium text-[var(--danger-solid-text)] tabular-nums'
+                    ? 'inline-flex min-w-[16px] items-center justify-center rounded-pill bg-[var(--danger-solid)] px-1 font-mono text-meta font-medium text-[var(--danger-solid-text)] tabular-nums'
                     : 'dhl-tab-count'
                 }
               >
@@ -383,7 +383,7 @@ export default function NotificationsCenter({
               <span
                 className={
                   wechatAttention
-                    ? 'inline-flex min-w-[16px] items-center justify-center rounded-pill bg-warning-weak px-1 font-mono text-[10px] font-medium text-ink tabular-nums'
+                    ? 'inline-flex min-w-[16px] items-center justify-center rounded-pill bg-warning-weak px-1 font-mono text-meta font-medium text-ink tabular-nums'
                     : 'dhl-tab-count'
                 }
               >
@@ -407,7 +407,7 @@ export default function NotificationsCenter({
               </button>
               <button
                 type="button"
-                className="dhl-btn-verb dhl-btn-verb-md px-1.5 text-[11.5px]"
+                className="dhl-btn-verb dhl-btn-verb-md px-1.5"
                 disabled={!enableSystemNotifications || notifications.items.length === 0}
                 onPointerDown={(e) => e.stopPropagation()}
                 onClick={() => void clearAllNotifyItems()}
@@ -419,7 +419,7 @@ export default function NotificationsCenter({
             <>
               <button
                 type="button"
-                className="dhl-btn-verb dhl-btn-verb-md px-1.5 text-[11.5px]"
+                className="dhl-btn-verb dhl-btn-verb-md px-1.5"
                 disabled={unreadFeedCount === 0}
                 onClick={() => void markAllFeedRead()}
               >
@@ -427,7 +427,7 @@ export default function NotificationsCenter({
               </button>
               <button
                 type="button"
-                className="dhl-btn-verb dhl-btn-verb-md px-1.5 text-[11.5px]"
+                className="dhl-btn-verb dhl-btn-verb-md px-1.5"
                 disabled={feedItems.length === 0}
                 onClick={() => void clearAllFeed()}
               >
@@ -455,7 +455,7 @@ export default function NotificationsCenter({
               </button>
               <button
                 type="button"
-                className="dhl-btn-verb dhl-btn-verb-md px-1.5 text-[11.5px]"
+                className="dhl-btn-verb dhl-btn-verb-md px-1.5"
                 disabled={mailBusy || (!wechatAttention && mailNotices.length === 0)}
                 onClick={() => void handleClearMessages()}
               >
@@ -471,7 +471,7 @@ export default function NotificationsCenter({
         <div className="flex min-h-0 flex-1 flex-col gap-1.5 overflow-hidden">
           {!enableSystemNotifications ? (
             <div className="flex flex-1 flex-col items-center justify-center gap-2 text-ink-3" role="status">
-              <span className="text-sm font-medium text-ink-2">系统通知已关闭</span>
+              <span className="text-body font-medium text-ink-2">系统通知已关闭</span>
               <UiButton
                 variant="primary"
                 size="md"
@@ -485,7 +485,7 @@ export default function NotificationsCenter({
               {showAuthBar && (
                 <button
                   type="button"
-                  className="dhl-live-strip w-full cursor-pointer border-x-0 border-t-0 bg-transparent px-1 text-left text-2xs text-ink-2 transition-colors hover:text-ink"
+                  className="dhl-live-strip w-full cursor-pointer border-x-0 border-t-0 bg-transparent px-1 text-left text-ctrl text-ink-2 transition-colors hover:text-ink"
                   onClick={() => openNotifySettings()}
                 >
                   <span className="truncate">
@@ -499,7 +499,7 @@ export default function NotificationsCenter({
 
               {notifications.items.length === 0 ? (
                 <div className="flex flex-1 items-center justify-center" role="status">
-                  <span className="text-sm font-medium text-ink-2">没有新通知</span>
+                  <span className="text-body font-medium text-ink-2">没有新通知</span>
                 </div>
               ) : (
                 <div
@@ -518,20 +518,20 @@ export default function NotificationsCenter({
                         onClick={() => void openNotifyItem(item.id)}
                       >
                         <div className="flex min-w-0 items-center justify-between gap-2">
-                          <span className="truncate text-[11px] font-medium text-ink-3">
+                          <span className="truncate text-meta font-medium text-ink-2">
                             {view.appName}
                           </span>
                           {timeLabel && (
-                            <span className="flex-none font-mono text-[10px] text-ink-3 tabular-nums">
+                            <span className="flex-none font-mono text-meta text-ink-3 tabular-nums">
                               {timeLabel}
                             </span>
                           )}
                         </div>
-                        <div className="truncate text-xs font-semibold text-ink">
+                        <div className="truncate text-body font-medium text-ink">
                           {formatNotificationTitle(view.title)}
                         </div>
                         {view.body && (
-                          <div className="notif-line-clamp-2 text-[11px] leading-snug text-ink-2">
+                          <div className="notif-line-clamp-2 text-ctrl leading-snug text-ink-2">
                             {view.body}
                           </div>
                         )}
@@ -605,10 +605,10 @@ export default function NotificationsCenter({
                   >
                     <div className="flex min-w-0 items-center justify-between gap-2">
                       <div className="flex min-w-0 items-center gap-1.5">
-                        <span className="flex-none rounded-badge border border-line bg-surface-3 px-1.5 py-[1px] text-[10px] font-medium text-ink-2">
+                        <span className="flex-none rounded-badge border border-line bg-surface-3 px-1.5 py-[1px] text-meta font-medium text-ink-2">
                           {badge}
                         </span>
-                        <span className="truncate text-xs font-semibold text-ink">
+                        <span className="truncate text-body font-medium text-ink">
                           {item.projectName || item.workspaceName || badge}
                         </span>
                         {item.unread && (
@@ -617,14 +617,14 @@ export default function NotificationsCenter({
                       </div>
                       <div className="relative flex flex-none items-center justify-end gap-1 min-w-[68px]">
                         {timeLabel && (
-                          <span className="dhl-row-rest-meta font-mono text-[10px] text-ink-3 tabular-nums transition-opacity duration-[var(--dur-fast)]">
+                          <span className="dhl-row-rest-meta font-mono text-meta text-ink-3 tabular-nums transition-opacity duration-[var(--dur-fast)]">
                             {timeLabel}
                           </span>
                         )}
                         <div className="dhl-row-hover-actions absolute right-0 top-1/2 -translate-y-1/2 flex items-center gap-0.5">
                           <button
                             type="button"
-                            className="dhl-btn-verb px-1.5 text-[11px]"
+                            className="dhl-btn-verb px-1.5"
                             aria-label={`唤出 ${badge}`}
                             onClick={(e) => {
                               e.stopPropagation()
@@ -648,7 +648,7 @@ export default function NotificationsCenter({
                         </div>
                       </div>
                     </div>
-                    <div className="notif-line-clamp-2 text-[11px] leading-snug text-ink-2">
+                    <div className="notif-line-clamp-2 text-ctrl leading-snug text-ink-2">
                       {item.summary || item.title}
                     </div>
                   </div>
@@ -676,7 +676,7 @@ export default function NotificationsCenter({
                 >
                   <Icon name="wechat" size={14} stroke={1.75} />
                 </span>
-                <span className="truncate text-xs font-semibold text-ink">
+                <span className="truncate text-body font-medium text-ink">
                   微信有新提醒
                 </span>
                 <span className="h-1.5 w-1.5 flex-none rounded-full bg-warning" aria-hidden="true" />
@@ -706,7 +706,7 @@ export default function NotificationsCenter({
           {mailNotices.length === 0 ? (
             <div className="flex min-h-[140px] flex-1 flex-col items-center justify-center gap-1.5 text-ink-3" role="status">
               <Icon name="mail" size={18} className="opacity-65" />
-              <span className="text-sm font-medium text-ink-2">暂无邮件提醒</span>
+              <span className="text-body font-medium text-ink-2">暂无邮件提醒</span>
             </div>
           ) : (
             <div className="flex flex-col gap-1" role="list" aria-label="邮件与验证码提醒列表">
@@ -736,7 +736,7 @@ export default function NotificationsCenter({
                     <div className="flex min-w-0 items-center justify-between gap-1.5">
                       <div className="flex min-w-0 flex-1 items-center gap-1.5">
                         <Icon name="mail" size={13} className="flex-none text-ink-2" />
-                        <span className="truncate text-xs font-semibold text-ink">
+                        <span className="truncate text-body font-medium text-ink">
                           {item.subject || '无主题邮件'}
                         </span>
                         <Icon
@@ -746,9 +746,9 @@ export default function NotificationsCenter({
                         />
                       </div>
                     </div>
-                    <div className="flex min-w-0 flex-wrap items-center gap-1.5 text-[10.5px] leading-snug text-ink-2">
+                    <div className="flex min-w-0 flex-wrap items-center gap-1.5 text-meta leading-snug text-ink-2">
                       <span
-                        className={`mail-account-badge inline-flex max-w-full items-center gap-1 rounded-pill border px-1.5 py-[1px] font-mono text-[10px] font-medium ${
+                        className={`mail-account-badge inline-flex max-w-full items-center gap-1 rounded-pill border px-1.5 py-[1px] font-mono text-meta font-medium ${
                           badge.isGmail ? 'is-gmail' : 'is-qq'
                         }`}
                       >
@@ -760,7 +760,7 @@ export default function NotificationsCenter({
                         />
                         <span className="truncate">{badge.accountLabel}</span>
                       </span>
-                      <span className="min-w-0 truncate text-ink-3">
+                      <span className="min-w-0 truncate text-ink-2">
                         {item.sender || '未知发件人'}
                       </span>
                     </div>
@@ -776,7 +776,7 @@ export default function NotificationsCenter({
                           void handleMailAction(item.id, 'copy-code')
                         }}
                       >
-                        <strong className="font-mono text-[13px] font-semibold tracking-[0.08em] tabular-nums text-ink">
+                        <strong className="font-mono text-body font-semibold tracking-[0.08em] tabular-nums text-ink">
                           {item.code}
                         </strong>
                         <Icon name={codeCopied ? 'check' : 'copy'} size={12} />

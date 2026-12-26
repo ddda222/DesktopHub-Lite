@@ -536,10 +536,16 @@
   background: transparent !important;
   border: 0 !important;
   box-shadow: none !important;
+  color: var(--text-2) !important;
+}
+:root[data-theme='custom'][data-theme-custom='1'] .island .categories.overflow-chip-bar button:hover {
+  color: var(--text) !important;
+  background: color-mix(in srgb, var(--text) 7%, transparent) !important;
 }
 :root[data-theme='custom'][data-theme-custom='1'] .island .categories.overflow-chip-bar .overflow-chip-spring-pill {
-  background: var(--seg-thumb, var(--custom-selected-bg)) !important;
+  background: var(--accent) !important;
   border: 0 !important;
+  border-radius: 999px !important;
   box-shadow: none !important;
 }
 :root[data-theme='custom'][data-theme-custom='1'] button.lg-chip-active:not(:disabled):hover,
@@ -547,12 +553,18 @@
   background: var(--custom-selected-bg) !important;
   color: var(--text) !important;
 }
-:root[data-theme='custom'][data-theme-custom='1'] .island .categories.overflow-chip-bar button.selected,
-:root[data-theme='custom'][data-theme-custom='1'] .island .categories.overflow-chip-bar button.selected:hover {
-  background: transparent !important;
+:root[data-theme='custom'][data-theme-custom='1'] .island .categories.overflow-chip-bar button.selected {
+  background: color-mix(in srgb, var(--accent) 12%, transparent) !important;
   border: 0 !important;
   box-shadow: none !important;
-  color: var(--seg-thumb-fg, var(--text)) !important;
+  color: var(--text) !important;
+  font-weight: 500;
+}
+:root[data-theme='custom'][data-theme-custom='1'] .island .categories.overflow-chip-bar button.selected:hover {
+  background: color-mix(in srgb, var(--accent) 16%, transparent) !important;
+  border: 0 !important;
+  box-shadow: none !important;
+  color: var(--text) !important;
 }
 
 /* 页内弹层菜单与抽屉（仅此处启用 innerBlur，真实有效） */
@@ -897,6 +909,11 @@
 .island-hit-area:not(.expanded),
 .island-hit-area:not(.expanded) .island {
   --font-scale: 1 !important;
+  --fs-hero: 26px !important;
+  --fs-tab: 13.5px !important;
+  --fs-body: 13px !important;
+  --fs-ctrl: 12px !important;
+  --fs-meta: 11px !important;
   --fs-2xs: 10px !important;
   --fs-xs: 11px !important;
   --fs-sm: 12px !important;

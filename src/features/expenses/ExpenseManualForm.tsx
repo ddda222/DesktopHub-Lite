@@ -221,7 +221,7 @@ export default function ExpenseManualForm({
       </div>
 
       {error && (
-        <span role="alert" className="text-[10px] text-[var(--danger-text,var(--danger))]">
+        <span role="alert" className="text-meta text-[var(--danger-text,var(--danger))]">
           {error}
         </span>
       )}

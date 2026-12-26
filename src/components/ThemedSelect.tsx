@@ -443,10 +443,10 @@ export function ThemedSelect({
 
   const sizeClass =
     size === 'sm'
-      ? 'w-full min-h-[28px] h-7 px-2 gap-2 text-xs'
+      ? 'w-full min-h-[28px] h-7 px-2 gap-2 text-ctrl'
       : size === 'xs'
-        ? 'w-auto min-h-[24px] h-6 px-2 gap-1 text-xs'
-        : 'w-full min-h-[36px] py-1 pr-2 pl-3 gap-2 text-base'
+        ? 'w-auto min-h-[24px] h-6 px-2 gap-1 text-ctrl'
+        : 'w-full min-h-[36px] py-1 pr-2 pl-3 gap-2 text-body'
 
   const variantClass =
     variant === 'ghost'
@@ -543,11 +543,11 @@ export function ThemedSelect({
                   tabIndex={-1}
                   className={[
                     'themed-option relative z-[1] w-full flex items-center justify-between gap-2 rounded-control border border-transparent text-left cursor-pointer leading-[1.35] transition-[background,color,border-color,transform] duration-[var(--dur-fast)] ease-[var(--ease-out)] active:enabled:scale-[0.985] disabled:opacity-45 disabled:cursor-not-allowed',
-                    size === 'default' ? 'p-2 text-base' : 'px-2 py-1 text-sm',
+                    size === 'default' ? 'p-2 text-body' : 'px-2 py-1 text-ctrl',
                     isSelected
                       ? isHighlighted && !option.disabled
-                        ? 'is-selected lg-glass-selected is-highlighted text-ink font-semibold ring-1 ring-inset ring-[var(--accent-ring)]'
-                        : 'is-selected lg-glass-selected text-ink font-semibold'
+                        ? 'is-selected lg-glass-selected is-highlighted text-ink font-medium ring-1 ring-inset ring-[var(--accent-ring)]'
+                        : 'is-selected lg-glass-selected text-ink font-medium'
                       : isHighlighted && !option.disabled
                         ? 'is-highlighted bg-[var(--hover)] text-ink'
                         : `bg-transparent text-ink-2${option.disabled ? '' : ' hover:bg-[var(--hover)] hover:text-ink'}`,

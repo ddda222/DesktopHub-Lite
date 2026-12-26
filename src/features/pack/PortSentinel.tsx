@@ -320,30 +320,30 @@ ${item.commandLine}` : `${item.processName} (${address})`}
                   aria-hidden="true"
                 />
                 <span
-                  className="port-badge tnum flex-none inline-flex items-center justify-center min-w-[48px] h-5 px-1.5 rounded-badge font-mono text-[11px] font-semibold tabular-nums text-ink bg-[var(--glass-chip-bg)] border border-[var(--line)]"
+                  className="port-badge tnum flex-none inline-flex items-center justify-center min-w-[52px] h-5 px-1.5 rounded-badge font-mono text-ctrl font-medium tabular-nums text-ink bg-[var(--glass-chip-bg)] border border-[var(--line)]"
                 >
                   :{item.port}
                 </span>
-                <strong className="proc-name min-w-0 flex-1 text-xs font-medium text-ink truncate" title={item.processName}>
+                <strong className="proc-name min-w-0 flex-1 text-body font-medium text-ink truncate" title={item.processName}>
                   {item.processName}
                 </strong>
                 {item.protected ? (
                   <span
-                    className="prot-tag flex-none px-1.5 py-px rounded-badge bg-[var(--glass-chip-bg)] text-ink-3 text-[10px] font-medium"
+                    className="prot-tag flex-none px-1.5 py-px rounded-badge bg-[var(--glass-chip-bg)] text-ink-2 text-meta font-medium"
                     title="受保护"
                   >
                     系统
                   </span>
                 ) : item.requiresElevation ? (
                   <span
-                    className="prot-tag is-admin flex-none px-1.5 py-px rounded-badge bg-warning-weak text-warning text-[10px] font-medium"
+                    className="prot-tag is-admin flex-none px-1.5 py-px rounded-badge bg-warning-weak text-warning text-meta font-medium"
                     title="需管理员授权"
                   >
                     授权
                   </span>
                 ) : null}
                 {!isConfirming && (
-                  <span className="proc-meta dhl-row-rest-meta tnum flex-none text-[10.5px] font-mono text-ink-3 tabular-nums transition-opacity duration-[var(--dur-fast)]">
+                  <span className="proc-meta dhl-row-rest-meta tnum flex-none text-meta font-mono text-ink-3 tabular-nums transition-opacity duration-[var(--dur-fast)]">
                     PID {item.pid} · {formatMemoryMb(item.memoryMb)}
                   </span>
                 )}
