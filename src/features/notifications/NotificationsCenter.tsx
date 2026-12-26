@@ -7,7 +7,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import Icon from '@/components/Icon'
 import UiButton from '@/components/UiButton'
-import { GlassLens } from '@/components/liquid-glass'
 import ApprovalPrompt, { type ApprovalAnswerMeta } from '@/features/island/ApprovalPrompt'
 import OrcaAccountCard from '@/features/island/components/OrcaAccountCard'
 import type { ApprovalAnswer, ApprovalCard } from '@/features/island/useApprovals'
@@ -99,7 +98,6 @@ export default function NotificationsCenter({
   onAnswerApproval
 }: NotificationsCenterProps) {
   const reducedMotion = useReducedMotion()
-  const tabSegRef = useRef<HTMLDivElement | null>(null)
   const enableSystemNotifications = useHubStore((s) => s.ui.enableSystemNotifications !== false)
   const wechatEnabled = useHubStore((s) => Boolean(s.ui.wechatEnabled))
   const wechatAttention = useHubStore((s) => Boolean(s.ui.wechatAttention))
@@ -332,31 +330,23 @@ export default function NotificationsCenter({
       className="notifications-center flex flex-1 h-full min-h-0 flex-col gap-2 overflow-hidden text-ink"
       aria-label="通知中心"
     >
-      {/* 顶部栏：左侧三分段切换 + 右侧快捷动作（统一 28px 高） */}
-      <header className="dhl-page-toolbar flex-none justify-between gap-2">
-        <div
-          ref={tabSegRef}
-          className="notif-seg seg dhl-seg dhl-seg-md has-thumb relative"
+      {/* 顶部栏：左侧无框纯字页签 + 右侧静默动词动作（统一 28px 高） */}
+      <header className="dhl-page-toolbar flex-none justify-between gap-2 min-w-0">
+        <nav
+          className="notif-tabs dhl-tabs-text gap-2.5"
           role="tablist"
           aria-label="通知来源切换"
         >
-          <GlassLens
-            containerRef={tabSegRef}
-            activeKey={tab}
-            activeSelector=".notif-seg-btn.is-on"
-            radius="var(--r-inner, 6px)"
-            disabled={reducedMotion}
-          />
           <button
             type="button"
             role="tab"
             aria-selected={tab === 'system'}
-            className={`notif-seg-btn seg-item gap-1${tab === 'system' ? ' is-on is-active' : ''}`}
+            className={`notif-seg-btn dhl-tab-text${tab === 'system' ? ' is-active is-on' : ''}`}
             onClick={() => setTab('system')}
           >
             <span>系统通知</span>
             {sysBadgeCount > 0 && (
-              <span className="inline-flex min-w-[16px] items-center justify-center rounded-pill bg-[var(--glass-chip-bg)] px-1 font-mono text-[10px] font-medium text-ink tabular-nums">
+              <span className="dhl-tab-count">
                 {sysBadgeCount > 99 ? '99+' : sysBadgeCount}
               </span>
             )}
@@ -365,13 +355,17 @@ export default function NotificationsCenter({
             type="button"
             role="tab"
             aria-selected={tab === 'agent'}
-            className={`notif-seg-btn seg-item gap-1${tab === 'agent' ? ' is-on is-active' : ''}`}
+            className={`notif-seg-btn dhl-tab-text${tab === 'agent' ? ' is-active is-on' : ''}`}
             onClick={() => setTab('agent')}
           >
             <span>智能体</span>
             {agentBadgeCount > 0 && (
               <span
-                className={`inline-flex min-w-[16px] items-center justify-center rounded-pill px-1 font-mono text-[10px] font-medium tabular-nums${pendingPrompts.length > 0 ? ' bg-[var(--danger-solid)] text-[var(--danger-solid-text)]' : ' bg-[var(--glass-chip-bg)] text-ink'}`}
+                className={
+                  pendingPrompts.length > 0
+                    ? 'inline-flex min-w-[16px] items-center justify-center rounded-pill bg-[var(--danger-solid)] px-1 font-mono text-[10px] font-medium text-[var(--danger-solid-text)] tabular-nums'
+                    : 'dhl-tab-count'
+                }
               >
                 {agentBadgeCount > 99 ? '99+' : agentBadgeCount}
               </span>
@@ -381,63 +375,64 @@ export default function NotificationsCenter({
             type="button"
             role="tab"
             aria-selected={tab === 'messages'}
-            className={`notif-seg-btn seg-item gap-1${tab === 'messages' ? ' is-on is-active' : ''}`}
+            className={`notif-seg-btn dhl-tab-text${tab === 'messages' ? ' is-active is-on' : ''}`}
             onClick={() => setTab('messages')}
           >
             <span>微信与邮件</span>
             {messagesBadgeCount > 0 && (
               <span
-                className={`inline-flex min-w-[16px] items-center justify-center rounded-pill px-1 font-mono text-[10px] font-medium tabular-nums${wechatAttention ? ' bg-warning-weak text-ink' : ' bg-[var(--glass-chip-bg)] text-ink'}`}
+                className={
+                  wechatAttention
+                    ? 'inline-flex min-w-[16px] items-center justify-center rounded-pill bg-warning-weak px-1 font-mono text-[10px] font-medium text-ink tabular-nums'
+                    : 'dhl-tab-count'
+                }
               >
                 {messagesBadgeCount > 99 ? '99+' : messagesBadgeCount}
               </span>
             )}
           </button>
-        </div>
+        </nav>
 
-        <div className="flex flex-none items-center gap-1">
+        <div className="flex flex-none items-center gap-0.5">
           {tab === 'system' ? (
             <>
-              <UiButton
-                variant="secondary"
-                size="md"
-                iconOnly
-                active={notifications.dnd}
-                className="notif-dnd-btn"
+              <button
+                type="button"
+                className={`notif-dnd-btn dhl-btn-verb dhl-btn-verb-md w-7 px-0${notifications.dnd ? ' is-active' : ''}`}
                 aria-label={notifications.dnd ? '系统勿扰已开启，打开勿扰设置' : '打开系统勿扰设置'}
                 aria-pressed={notifications.dnd}
                 onClick={() => openSysDndSettings()}
               >
                 <Icon name="bell-dnd" size={14} stroke={1.75} />
-              </UiButton>
-              <UiButton
-                variant="secondary"
-                size="md"
+              </button>
+              <button
+                type="button"
+                className="dhl-btn-verb dhl-btn-verb-md px-1.5 text-[11.5px]"
                 disabled={!enableSystemNotifications || notifications.items.length === 0}
                 onPointerDown={(e) => e.stopPropagation()}
                 onClick={() => void clearAllNotifyItems()}
               >
                 清空
-              </UiButton>
+              </button>
             </>
           ) : tab === 'agent' ? (
             <>
-              <UiButton
-                variant="secondary"
-                size="md"
+              <button
+                type="button"
+                className="dhl-btn-verb dhl-btn-verb-md px-1.5 text-[11.5px]"
                 disabled={unreadFeedCount === 0}
                 onClick={() => void markAllFeedRead()}
               >
                 全部已读
-              </UiButton>
-              <UiButton
-                variant="secondary"
-                size="md"
+              </button>
+              <button
+                type="button"
+                className="dhl-btn-verb dhl-btn-verb-md px-1.5 text-[11.5px]"
                 disabled={feedItems.length === 0}
                 onClick={() => void clearAllFeed()}
               >
                 清空
-              </UiButton>
+              </button>
             </>
           ) : (
             <div className="flex items-center gap-1">
@@ -458,14 +453,14 @@ export default function NotificationsCenter({
                   />
                 ) : null}
               </button>
-              <UiButton
-                variant="secondary"
-                size="md"
+              <button
+                type="button"
+                className="dhl-btn-verb dhl-btn-verb-md px-1.5 text-[11.5px]"
                 disabled={mailBusy || (!wechatAttention && mailNotices.length === 0)}
                 onClick={() => void handleClearMessages()}
               >
                 清空
-              </UiButton>
+              </button>
             </div>
           )}
         </div>
@@ -490,7 +485,7 @@ export default function NotificationsCenter({
               {showAuthBar && (
                 <button
                   type="button"
-                  className="flex flex-none items-center justify-between gap-2 rounded-control border border-line bg-surface-2/85 px-3 py-1.5 text-left text-2xs text-ink-2 transition-colors hover:bg-[var(--hover)] hover:text-ink"
+                  className="dhl-live-strip w-full cursor-pointer border-x-0 border-t-0 bg-transparent px-1 text-left text-2xs text-ink-2 transition-colors hover:text-ink"
                   onClick={() => openNotifySettings()}
                 >
                   <span className="truncate">
@@ -508,7 +503,7 @@ export default function NotificationsCenter({
                 </div>
               ) : (
                 <div
-                  className="scroll-y flex min-h-0 flex-1 flex-col gap-1.5 overflow-y-auto pr-0.5"
+                  className="scroll-y flex min-h-0 flex-1 flex-col gap-0 overflow-y-auto pr-0.5"
                   role="list"
                   aria-label="Windows 系统通知列表"
                 >
@@ -519,7 +514,7 @@ export default function NotificationsCenter({
                       <div
                         key={`${item.id}-${item.createdAt}`}
                         role="listitem"
-                        className="notif-card group relative flex cursor-pointer flex-col gap-0.5 rounded-card px-3 py-2 pr-8"
+                        className="notif-row dhl-row-flat group relative flex cursor-pointer flex-col gap-0.5 px-2 py-2 pr-8"
                         onClick={() => void openNotifyItem(item.id)}
                       >
                         <div className="flex min-w-0 items-center justify-between gap-2">
@@ -540,20 +535,21 @@ export default function NotificationsCenter({
                             {view.body}
                           </div>
                         )}
-                        <UiButton
-                          variant="ghost"
-                          size="sm"
-                          iconOnly
-                          className="notif-card-close absolute right-1.5 top-1.5 z-10"
-                          aria-label={`清除通知：${view.title}`}
-                          onPointerDown={(e) => e.stopPropagation()}
-                          onClick={(e) => {
-                            e.stopPropagation()
-                            void dismissNotifyItem(item.id)
-                          }}
-                        >
-                          <Icon name="close" size={12} />
-                        </UiButton>
+                        <div className="dhl-row-hover-actions absolute right-1 top-1.5 z-10">
+                          <UiButton
+                            variant="ghost"
+                            size="sm"
+                            iconOnly
+                            aria-label={`清除通知：${view.title}`}
+                            onPointerDown={(e) => e.stopPropagation()}
+                            onClick={(e) => {
+                              e.stopPropagation()
+                              void dismissNotifyItem(item.id)
+                            }}
+                          >
+                            <Icon name="close" size={12} />
+                          </UiButton>
+                        </div>
                       </div>
                     )
                   })}
@@ -596,7 +592,7 @@ export default function NotificationsCenter({
           )}
 
           {feedItems.length > 0 ? (
-            <div className="flex flex-col gap-1.5" role="list" aria-label="智能体任务完成与提醒列表">
+            <div className="flex flex-col gap-0" role="list" aria-label="智能体任务完成与提醒列表">
               {feedItems.map((item) => {
                 const badge = formatAgentSourceBadge(item.source)
                 const timeLabel = formatRelativeTime(item.timestampMs, tickNow)
@@ -604,7 +600,7 @@ export default function NotificationsCenter({
                   <div
                     key={item.id}
                     role="listitem"
-                    className={`notif-card group relative flex cursor-pointer flex-col gap-1 rounded-card px-3 py-2${item.unread ? ' is-unread' : ''}`}
+                    className={`notif-row dhl-row-flat dhl-row-swap-on-hover group relative flex cursor-pointer flex-col gap-1 px-2 py-2${item.unread ? ' is-unread' : ''}`}
                     onClick={() => void handleFocusFeed(item)}
                   >
                     <div className="flex min-w-0 items-center justify-between gap-2">
@@ -619,36 +615,37 @@ export default function NotificationsCenter({
                           <span className="h-1.5 w-1.5 flex-none rounded-full bg-danger" aria-hidden="true" />
                         )}
                       </div>
-                      <div className="flex flex-none items-center gap-1">
+                      <div className="relative flex flex-none items-center justify-end gap-1 min-w-[68px]">
                         {timeLabel && (
-                          <span className="font-mono text-[10px] text-ink-3 tabular-nums">
+                          <span className="dhl-row-rest-meta font-mono text-[10px] text-ink-3 tabular-nums transition-opacity duration-[var(--dur-fast)]">
                             {timeLabel}
                           </span>
                         )}
-                        <UiButton
-                          variant="secondary"
-                          size="sm"
-                          aria-label={`唤出 ${badge}`}
-                          onClick={(e) => {
-                            e.stopPropagation()
-                            void handleFocusFeed(item)
-                          }}
-                        >
-                          唤出
-                        </UiButton>
-                        <UiButton
-                          variant="ghost"
-                          size="sm"
-                          iconOnly
-                          className="notif-card-close"
-                          aria-label={`移除记录：${item.projectName}`}
-                          onClick={(e) => {
-                            e.stopPropagation()
-                            void dismissFeedItem(item.id)
-                          }}
-                        >
-                          <Icon name="close" size={12} />
-                        </UiButton>
+                        <div className="dhl-row-hover-actions absolute right-0 top-1/2 -translate-y-1/2 flex items-center gap-0.5">
+                          <button
+                            type="button"
+                            className="dhl-btn-verb px-1.5 text-[11px]"
+                            aria-label={`唤出 ${badge}`}
+                            onClick={(e) => {
+                              e.stopPropagation()
+                              void handleFocusFeed(item)
+                            }}
+                          >
+                            唤出
+                          </button>
+                          <UiButton
+                            variant="ghost"
+                            size="sm"
+                            iconOnly
+                            aria-label={`移除记录：${item.projectName}`}
+                            onClick={(e) => {
+                              e.stopPropagation()
+                              void dismissFeedItem(item.id)
+                            }}
+                          >
+                            <Icon name="close" size={12} />
+                          </UiButton>
+                        </div>
                       </div>
                     </div>
                     <div className="notif-line-clamp-2 text-[11px] leading-snug text-ink-2">
@@ -712,17 +709,22 @@ export default function NotificationsCenter({
               <span className="text-sm font-medium text-ink-2">暂无邮件提醒</span>
             </div>
           ) : (
-            <div className="flex flex-col gap-1.5" role="list" aria-label="邮件与验证码提醒列表">
+            <div className="flex flex-col gap-1" role="list" aria-label="邮件与验证码提醒列表">
               {mailNotices.map((item) => {
                 const codeCopied = copiedMailId === item.id
                 const badge = formatMailAccountBadge(item)
+                const hasCode = Boolean(item.code)
                 return (
                   <article
                     key={item.id}
                     role="listitem"
                     tabIndex={0}
                     aria-label={`${item.subject || '无主题邮件'}，来源 ${badge.accountLabel}，点击用默认浏览器查看`}
-                    className="notif-card group relative flex min-w-0 cursor-pointer flex-col gap-1 rounded-card px-3 py-2 pr-8 [overflow-wrap:anywhere]"
+                    className={
+                      hasCode
+                        ? 'notif-card group relative flex min-w-0 cursor-pointer flex-col gap-1 rounded-card px-3 py-2 pr-8 [overflow-wrap:anywhere]'
+                        : 'notif-row dhl-row-flat group relative flex min-w-0 cursor-pointer flex-col gap-1 px-2 py-2 pr-8 [overflow-wrap:anywhere]'
+                    }
                     onClick={() => void handleOpenMailInBrowser(item)}
                     onKeyDown={(e) => {
                       if (e.key === 'Enter' || e.key === ' ') {
@@ -781,20 +783,22 @@ export default function NotificationsCenter({
                         <span>{codeCopied ? '已复制' : '复制验证码'}</span>
                       </UiButton>
                     )}
-                    <UiButton
-                      variant="ghost"
-                      size="sm"
-                      iconOnly
-                      disabled={mailBusy}
-                      className="notif-card-close absolute right-1.5 top-1.5 z-10"
-                      aria-label={`移除提醒：${item.subject || '无主题邮件'}`}
-                      onClick={(e) => {
-                        e.stopPropagation()
-                        void handleMailAction(item.id, 'dismiss')
-                      }}
-                    >
-                      <Icon name="close" size={12} />
-                    </UiButton>
+                    <div className={hasCode ? 'absolute right-1.5 top-1.5 z-10' : 'dhl-row-hover-actions absolute right-1 top-1.5 z-10'}>
+                      <UiButton
+                        variant="ghost"
+                        size="sm"
+                        iconOnly
+                        disabled={mailBusy}
+                        className={hasCode ? 'notif-card-close' : undefined}
+                        aria-label={`移除提醒：${item.subject || '无主题邮件'}`}
+                        onClick={(e) => {
+                          e.stopPropagation()
+                          void handleMailAction(item.id, 'dismiss')
+                        }}
+                      >
+                        <Icon name="close" size={12} />
+                      </UiButton>
+                    </div>
                   </article>
                 )
               })}

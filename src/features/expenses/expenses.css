@@ -4,13 +4,9 @@
   scrollbar-gutter: stable;
 }
 
-.expenses-day-card {
+.expenses-day-group {
   content-visibility: auto;
   contain-intrinsic-size: auto 92px;
-}
-
-.expenses-panel .dhl-seg-md .expenses-mode-btn {
-  padding: 0 var(--sp-2, 8px);
 }
 
 .expenses-donut-arc {
@@ -28,8 +24,9 @@
     background-color 150ms var(--ease-out);
 }
 
+/* 3px 活体预算进度条 */
 .expenses-budget-track {
-  height: 4px;
+  height: 3px;
   border-radius: var(--r-pill, 9999px);
   background: var(--chart-track, var(--glass-chip-bg));
   overflow: hidden;
@@ -108,12 +105,6 @@
   border-radius: var(--r-inner, 6px);
   background: var(--glass-chip-bg);
   border: 1px solid var(--line);
-}
-
-.expenses-panel .expenses-cat-popover {
-  background: var(--pop-bg);
-  border: 1px solid var(--pop-border);
-  box-shadow: var(--pop-shadow);
 }
 
 .expenses-panel .expenses-feedback {

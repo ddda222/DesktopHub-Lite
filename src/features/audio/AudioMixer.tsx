@@ -292,9 +292,9 @@ export function AudioMixer({ active = true }: AudioMixerProps) {
   const hasVisibleSessions = visibleSessions.length > 0
   const sessionPageSize = useContainerPageSize(
     soundListRef,
-    50,
+    48,
     0,
-    3,
+    4,
     2,
     8,
     hasVisibleSessions && active,
@@ -1521,15 +1521,16 @@ export function AudioMixer({ active = true }: AudioMixerProps) {
         </div>
       </div>
 
-      {/* 第二段：系统声音主控区（输出设备选择 + 管理/刷新按钮 + 横向系统主音量） */}
+      {/* 第二段：无框系统声音主控区（输出设备下拉 + 静默管理/刷新 + 一体化横向主音量条） */}
       <div
-        className="master-audio-card lg-glass-card shrink-0 rounded-card px-3 py-2 flex flex-col gap-2"
+        className="master-audio-strip shrink-0 flex flex-col gap-1 pb-1.5 border-b border-line"
         role="group"
         aria-label="系统声音主控"
       >
-        <div className="dhl-page-toolbar gap-2 h-7 min-w-0">
+        <div className="dhl-page-toolbar gap-1.5 h-7 min-w-0">
           {visibleDevices.length > 0 ? (
             <ThemedSelect
+              variant="ghost"
               size="sm"
               className={`min-w-0 flex-1 w-full${switchingDeviceId ? ' opacity-65' : ''}`}
               ariaLabel="选择默认音频输出设备"
@@ -1550,12 +1551,9 @@ export function AudioMixer({ active = true }: AudioMixerProps) {
             </span>
           )}
 
-          <UiButton
-            variant="ghost"
-            size="md"
-            iconOnly
-            active={visibilityDrawerOpen}
-            className="mixer-icon-btn relative flex-none"
+          <button
+            type="button"
+            className={`mixer-icon-btn dhl-btn-verb dhl-btn-verb-md relative px-1.5 text-[11.5px]${visibilityDrawerOpen ? ' is-active' : ''}`}
             aria-label="管理调音台显示项"
             aria-expanded={visibilityDrawerOpen}
             onClick={() => {
@@ -1563,28 +1561,27 @@ export function AudioMixer({ active = true }: AudioMixerProps) {
               setVisibilityDrawerOpen((v) => !v)
             }}
           >
-            <Icon name="sliders" size={14} />
+            <Icon name="sliders" size={13} />
+            <span>管理</span>
             {visibilitySummary.totalHiddenCount > 0 && (
               <span className="mixer-hidden-dot absolute -top-0.5 -right-0.5 inline-flex items-center justify-center min-w-[13px] h-[13px] px-[3px] rounded-full text-[9px] font-semibold leading-none tabular-nums">
                 {visibilitySummary.totalHiddenCount}
               </span>
             )}
-          </UiButton>
+          </button>
 
-          <UiButton
-            variant="ghost"
-            size="md"
-            iconOnly
-            className="mixer-icon-btn flex-none"
+          <button
+            type="button"
+            className="mixer-icon-btn dhl-btn-verb dhl-btn-verb-md w-7 px-0"
             disabled={busy}
             aria-label="刷新音频与无线连接状态"
             onClick={() => void refreshAll()}
           >
             <Icon name="refresh" size={14} />
-          </UiButton>
+          </button>
         </div>
 
-        <div className="grid grid-cols-[24px_minmax(0,1fr)_34px] items-center gap-2 h-6">
+        <div className="grid grid-cols-[24px_minmax(0,1fr)_34px] items-center gap-2 h-6 px-0.5">
           <UiButton
             variant="ghost"
             size="sm"
@@ -1689,7 +1686,7 @@ export function AudioMixer({ active = true }: AudioMixerProps) {
           >
             <div
               ref={soundListRef}
-              className={`sound-list flex-1 min-h-0 overflow-hidden flex flex-col gap-1 py-1 px-0.5 mb-0 border-y border-line rounded-none bg-transparent${
+              className={`sound-list flex-1 min-h-0 overflow-hidden flex flex-col gap-0 py-0.5 bg-transparent${
                 hasScrollTop ? ' has-scroll-top' : ''
               }${hasScrollBottom ? ' has-scroll-bottom' : ''}`}
             >
@@ -1699,8 +1696,8 @@ export function AudioMixer({ active = true }: AudioMixerProps) {
                 return (
                   <div
                     key={session.id}
-                    className={`sound-channel lg-glass-card shrink-0 flex flex-col gap-0.5 rounded-control px-3 py-1.5 transition-colors duration-[var(--dur-fast)]${
-                      session.muted ? ' muted' : ''
+                    className={`sound-channel dhl-row-flat shrink-0 flex flex-col gap-0.5 px-1.5 py-1.5${
+                      session.muted ? ' muted opacity-75' : ''
                     }`}
                   >
                     <div className="channel-info flex items-center gap-2 min-w-0">
@@ -1737,17 +1734,16 @@ export function AudioMixer({ active = true }: AudioMixerProps) {
                       >
                         · {tidyDeviceName(session.deviceName)}
                       </small>
-                      <UiButton
-                        variant="ghost"
-                        size="sm"
-                        className="mute flex-none"
+                      <button
+                        type="button"
+                        className={`mute dhl-btn-verb px-1.5 text-[11px] flex-none${session.muted ? ' is-active' : ''}`}
                         disabled={busy}
                         aria-pressed={session.muted}
                         aria-label={`${session.muted ? '取消' : ''}静音${session.name}`}
                         onClick={() => void updateSession(session, undefined, !session.muted)}
                       >
                         {session.muted ? '恢复' : '静音'}
-                      </UiButton>
+                      </button>
                     </div>
                     <div className="volume-control grid grid-cols-[minmax(0,1fr)_34px] items-center gap-2.5">
                       <GlassRangeSlider

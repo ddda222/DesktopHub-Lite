@@ -10,9 +10,9 @@ import {
 } from 'react'
 import GsapPresence from '@/components/GsapPresence'
 import Icon from '@/components/Icon'
-import { PagedStrip, usePagedItems } from '@/components/PagedStrip'
+import { PagedStrip, useContainerPageSize, usePagedItems } from '@/components/PagedStrip'
 import UiButton from '@/components/UiButton'
-import { GlassLens, LiquidSurface } from '@/components/liquid-glass'
+import { LiquidSurface } from '@/components/liquid-glass'
 import { INSTANT_TRANSITION } from '@/lib/motionPresets'
 import { invokeHost } from '@/lib/desktop/desktop'
 import { useActiveMotionPreset, useHubStore } from '@/store'
@@ -72,7 +72,7 @@ export function FileShelf({ dragOver }: FileShelfProps) {
 
   const rootRef = useRef<HTMLElement | null>(null)
   const addButtonRef = useRef<HTMLButtonElement | null>(null)
-  const viewSegRef = useRef<HTMLDivElement | null>(null)
+  const listRef = useRef<HTMLUListElement | null>(null)
   const draggedRef = useRef(false)
   const pointerRef = useRef<{ id: string; x: number; y: number } | undefined>(undefined)
   const prefetchedIdsRef = useRef<Set<string>>(new Set())
@@ -109,7 +109,16 @@ export function FileShelf({ dragOver }: FileShelfProps) {
     })
   }, [entries])
 
-  const shelfPager = usePagedItems(entries, 4, viewMode)
+  const listPageSize = useContainerPageSize(
+    listRef,
+    52,
+    0,
+    6,
+    3,
+    10,
+    `${viewMode}:${entries.length > 0}`
+  )
+  const shelfPager = usePagedItems(entries, viewMode === 'list' ? listPageSize : 4, viewMode)
   const entriesRef = useRef<ShelfItem[]>(entries)
   entriesRef.current = entries
 
@@ -413,23 +422,15 @@ export function FileShelf({ dragOver }: FileShelfProps) {
             </span>
           )}
         </div>
-        <div className="shelf-tools-right inline-flex items-center gap-2 flex-none">
+        <div className="shelf-tools-right inline-flex items-center gap-1.5 flex-none">
           <div
-            ref={viewSegRef}
-            className="shelf-view-toggle seg dhl-seg dhl-seg-md has-thumb relative"
+            className="shelf-view-toggle inline-flex items-center gap-0.5"
             role="group"
             aria-label="中转视图切换"
           >
-            <GlassLens
-              containerRef={viewSegRef}
-              activeKey={viewMode}
-              activeSelector=".shelf-view-btn.is-on"
-              radius="var(--r-inner, 6px)"
-              disabled={reducedMotion}
-            />
             <button
               type="button"
-              className={`shelf-view-btn seg-item${viewMode === 'stack' ? ' is-on is-active' : ''}`}
+              className={`shelf-view-btn dhl-btn-verb px-1.5 text-[11.5px]${viewMode === 'stack' ? ' is-active' : ''}`}
               aria-pressed={viewMode === 'stack'}
               onClick={() => setViewMode('stack')}
             >
@@ -437,42 +438,44 @@ export function FileShelf({ dragOver }: FileShelfProps) {
             </button>
             <button
               type="button"
-              className={`shelf-view-btn seg-item${viewMode === 'list' ? ' is-on is-active' : ''}`}
+              className={`shelf-view-btn dhl-btn-verb px-1.5 text-[11.5px]${viewMode === 'list' ? ' is-active' : ''}`}
               aria-pressed={viewMode === 'list'}
               onClick={() => setViewMode('list')}
             >
               列表
             </button>
           </div>
-          <div className="shelf-tool-btns inline-flex items-center gap-1" role="group" aria-label="文件暂存操作">
-            <UiButton
+          <span className="h-3.5 w-px bg-line flex-none" aria-hidden="true" />
+          <div className="shelf-tool-btns inline-flex items-center gap-0.5" role="group" aria-label="文件暂存操作">
+            <button
               ref={addButtonRef}
-              variant="secondary"
-              size="md"
+              type="button"
+              className="dhl-btn-verb dhl-btn-verb-md px-1.5 text-[11.5px] text-ink"
               disabled={busy}
               onClick={() => void pick()}
             >
-              {busy && activity === '选择文件中' ? '选择文件中…' : '添加文件'}
-            </UiButton>
+              <Icon name="plus" size={13} />
+              <span>{busy && activity === '选择文件中' ? '选择文件中…' : '添加文件'}</span>
+            </button>
             {missingIds.length > 0 && (
-              <UiButton
-                variant="danger"
-                size="md"
+              <button
+                type="button"
+                className="dhl-btn-verb dhl-btn-verb-md is-danger px-1.5 text-[11.5px] text-[var(--danger-text,var(--danger))]"
                 disabled={busy}
                 onClick={() => void remove(missingIds)}
               >
                 清理失效 ({missingIds.length})
-              </UiButton>
+              </button>
             )}
             {selected.length > 0 && (
-              <UiButton
-                variant="secondary"
-                size="md"
+              <button
+                type="button"
+                className="dhl-btn-verb dhl-btn-verb-md px-1.5 text-[11.5px]"
                 disabled={busy}
                 onClick={() => void remove(selected)}
               >
                 移出所选
-              </UiButton>
+              </button>
             )}
           </div>
         </div>
@@ -755,16 +758,16 @@ export function FileShelf({ dragOver }: FileShelfProps) {
           className="flex flex-1 min-h-0 flex-col gap-1.5 overflow-hidden"
           onWheel={shelfPager.onWheel}
         >
-          <ul className="shelf-list list-none flex flex-1 min-h-0 flex-col m-0 px-0 pt-0 rounded-card overflow-hidden">
+          <ul ref={listRef} className="shelf-list list-none flex flex-1 min-h-0 flex-col m-0 p-0 overflow-hidden">
             {shelfPager.pageItems.map((item) => {
             const isSelected = selected.includes(item.id)
             return (
               <li
                 key={item.id}
-                className={`shelf-row group flex items-center gap-2 py-2 px-3 transition-colors ${
+                className={`shelf-row dhl-row-flat group flex flex-none items-center gap-2 py-2 px-1.5 ${
                   isSelected
-                    ? 'is-selected lg-glass-selected rounded-control'
-                    : 'bg-transparent border-b border-line last:border-b-0 hover:bg-[var(--hover)]'
+                    ? 'is-selected is-menu-open bg-[var(--glass-selected-bg)]'
+                    : ''
                 }${!item.available ? ' missing opacity-65' : ''}`}
               >
                 <button
@@ -819,13 +822,11 @@ export function FileShelf({ dragOver }: FileShelfProps) {
                   </span>
                 </button>
                 <div
-                  className={`row-actions flex-none inline-flex items-center gap-0.5 transition-opacity ${
-                    isSelected ? 'opacity-100' : 'opacity-55 group-hover:opacity-100 group-focus-within:opacity-100'
-                  }`}
+                  className="row-actions dhl-row-hover-actions flex-none inline-flex items-center gap-0.5"
                 >
                   <UiButton
                     variant="ghost"
-                    size="md"
+                    size="sm"
                     iconOnly
                     className="row-action"
                     disabled={busy}
@@ -833,11 +834,11 @@ export function FileShelf({ dragOver }: FileShelfProps) {
                     aria-label={`快速预览 ${item.name}`}
                     onClick={() => preview(item)}
                   >
-                    <Icon name="eye" size={14} />
+                    <Icon name="eye" size={13} />
                   </UiButton>
                   <UiButton
                     variant="ghost"
-                    size="md"
+                    size="sm"
                     iconOnly
                     className="row-action"
                     disabled={!item.available || busy}
@@ -845,11 +846,11 @@ export function FileShelf({ dragOver }: FileShelfProps) {
                     aria-label={`在新窗口预览 ${item.name}`}
                     onClick={() => preview(item, true)}
                   >
-                    <Icon name="window-new" size={14} />
+                    <Icon name="window-new" size={13} />
                   </UiButton>
                   <UiButton
                     variant="ghost"
-                    size="md"
+                    size="sm"
                     iconOnly
                     className="row-action"
                     disabled={!item.available || busy}
@@ -857,11 +858,11 @@ export function FileShelf({ dragOver }: FileShelfProps) {
                     aria-label={`定位 ${item.name}`}
                     onClick={() => void reveal(item)}
                   >
-                    <Icon name="external" size={14} />
+                    <Icon name="external" size={13} />
                   </UiButton>
                   <UiButton
                     variant="ghost"
-                    size="md"
+                    size="sm"
                     iconOnly
                     className="row-action hover:!bg-danger-weak hover:!text-danger"
                     disabled={busy}
@@ -869,7 +870,7 @@ export function FileShelf({ dragOver }: FileShelfProps) {
                     aria-label={`移出 ${item.name}`}
                     onClick={() => void remove([item.id])}
                   >
-                    <Icon name="close" size={14} />
+                    <Icon name="close" size={13} />
                   </UiButton>
                 </div>
               </li>

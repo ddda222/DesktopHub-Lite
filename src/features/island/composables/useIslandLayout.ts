@@ -45,8 +45,8 @@ import type { LivingReceipt, ResolvedLivingState } from '../livingMotion'
 
 export const CLEAR_RESTING_LAYER_PROPS =
   'transform,translate,xPercent,yPercent,x,y,scale,scaleX,scaleY,filter,willChange'
-/** 全分类统一展开固定总高度（528×396，约 90% 紧凑比例，脱离 chromeHeight/contentHeight 动态测量） */
-export const UNIFORM_EXPANDED_HEIGHT = 396
+/** 全分类统一展开固定总高度（528×456，标准正文净高 384px / lumina 370px，脱离 chromeHeight/contentHeight 动态测量） */
+export const UNIFORM_EXPANDED_HEIGHT = 456
 export const DESKTOP_MIN_STAGE_HEIGHT = 620
 export const MAX_EXPANDED_PANEL_HEIGHT = 604
 export const PACK_STRIP_MIN_HEIGHT = 32
@@ -701,6 +701,8 @@ export function useIslandLayout(options: UseIslandLayoutOptions) {
   }, [
     bounds,
     expandedWidth,
+    rawExpandedHeight,
+    maxExpandedHeight,
     scale,
     variant,
     isNotch,

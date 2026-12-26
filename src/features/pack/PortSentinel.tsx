@@ -4,12 +4,10 @@
  * - 等宽数字展示端口、进程名、PID、内存占用，悬停可查完整命令行；
  * - 每行提供浏览器打开、复制地址、安全结束进程（行内轻确认，绝不弹阻塞弹窗或独立 Toast）。
  */
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { forwardRef, useCallback, useEffect, useImperativeHandle, useMemo, useRef, useState } from 'react'
 import Icon from '@/components/Icon'
-import { PagedStrip, usePagedItems } from '@/components/PagedStrip'
+import { PagedStrip, useContainerPageSize, usePagedItems } from '@/components/PagedStrip'
 import { UiButton } from '@/components/UiButton'
-import { GlassLens, GlassSearch } from '@/components/liquid-glass'
-import { useReducedMotion } from '@/store'
 import { invokeHost } from '@/lib/desktop/desktop'
 import {
   buildLocalPortUrl,
@@ -21,53 +19,82 @@ import {
 import './pack.css'
 
 export interface PortSentinelProps {
+  devOnly: boolean
+  query: string
+  onDevOnlyChange: (value: boolean) => void
+  onQueryChange: (value: string) => void
+  onCountsChange?: (info: { devCount: number; totalCount: number; loading: boolean }) => void
   /** 向控制台回传一句摘要，用作灵动岛左上角实时状态（「端口哨兵 · N 个开发服务」）。 */
   onSummary?: (text: string) => void
 }
 
-export function PortSentinel({ onSummary }: PortSentinelProps) {
-  const reducedMotion = useReducedMotion()
-  const filterSegRef = useRef<HTMLDivElement | null>(null)
-  const [entries, setEntries] = useState<ListeningPortEntry[]>([])
-  const [loading, setLoading] = useState(false)
-  const [devOnly, setDevOnly] = useState(true)
-  const [query, setQuery] = useState('')
-  const [confirmKillPid, setConfirmKillPid] = useState<number | null>(null)
-  const [killingPid, setKillingPid] = useState<number | null>(null)
-  const [copiedPort, setCopiedPort] = useState<number | null>(null)
-  const [inlineStatus, setInlineStatus] = useState<{
-    tone: 'info' | 'success' | 'error'
-    text: string
-  } | null>(null)
+export interface PortSentinelHandle {
+  refresh: () => Promise<void>
+}
 
-  const copiedTimerRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
-  const statusTimerRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
-  const disposedRef = useRef(false)
-  const loadingRef = useRef(false)
-  const pendingRefreshRef = useRef(false)
-  const killingPidRef = useRef<number | null>(null)
-  const onSummaryRef = useRef(onSummary)
-  onSummaryRef.current = onSummary
+export const PortSentinel = forwardRef<PortSentinelHandle, PortSentinelProps>(
+  function PortSentinel(
+    { devOnly, query, onDevOnlyChange, onCountsChange, onSummary },
+    ref
+  ) {
+    const portListRef = useRef<HTMLUListElement | null>(null)
+    const [entries, setEntries] = useState<ListeningPortEntry[]>([])
+    const [loading, setLoading] = useState(false)
+    const [confirmKillPid, setConfirmKillPid] = useState<number | null>(null)
+    const [killingPid, setKillingPid] = useState<number | null>(null)
+    const [copiedPort, setCopiedPort] = useState<number | null>(null)
+    const [inlineStatus, setInlineStatus] = useState<{
+      tone: 'info' | 'success' | 'error'
+      text: string
+    } | null>(null)
 
-  const devCount = useMemo(
-    () => entries.filter((item) => item.isDevLikely).length,
-    [entries]
-  )
-  const filteredPorts = useMemo(
-    () => filterListeningPorts(entries, devOnly, query),
-    [entries, devOnly, query]
-  )
-  const portPager = usePagedItems(filteredPorts, 6, `${devOnly}::${query}`)
+    const copiedTimerRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
+    const statusTimerRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
+    const disposedRef = useRef(false)
+    const loadingRef = useRef(false)
+    const pendingRefreshRef = useRef(false)
+    const killingPidRef = useRef<number | null>(null)
+    const onSummaryRef = useRef(onSummary)
+    onSummaryRef.current = onSummary
+    const onCountsChangeRef = useRef(onCountsChange)
+    onCountsChangeRef.current = onCountsChange
 
-  useEffect(() => {
-    if (loading && !entries.length) {
-      onSummaryRef.current?.('扫描中…')
-      return
-    }
-    onSummaryRef.current?.(
-      devOnly ? `${devCount} 个开发服务` : `${entries.length} 个监听端口`
+    const devCount = useMemo(
+      () => entries.filter((item) => item.isDevLikely).length,
+      [entries]
     )
-  }, [loading, entries.length, devOnly, devCount])
+    const filteredPorts = useMemo(
+      () => filterListeningPorts(entries, devOnly, query),
+      [entries, devOnly, query]
+    )
+    const portPageSize = useContainerPageSize(
+      portListRef,
+      36,
+      0,
+      8,
+      4,
+      12,
+      `${devOnly}:${query}:${filteredPorts.length > 0}`
+    )
+    const portPager = usePagedItems(filteredPorts, portPageSize, `${devOnly}::${query}`)
+
+    useEffect(() => {
+      onCountsChangeRef.current?.({
+        devCount,
+        totalCount: entries.length,
+        loading
+      })
+    }, [devCount, entries.length, loading])
+
+    useEffect(() => {
+      if (loading && !entries.length) {
+        onSummaryRef.current?.('扫描中…')
+        return
+      }
+      onSummaryRef.current?.(
+        devOnly ? `${devCount} 个开发服务` : `${entries.length} 个监听端口`
+      )
+    }, [loading, entries.length, devOnly, devCount])
 
   const setStatus = useCallback(
     (text: string, tone: 'info' | 'success' | 'error' = 'info', ttlMs = 3600) => {
@@ -203,6 +230,8 @@ export function PortSentinel({ onSummary }: PortSentinelProps) {
     [refreshPorts, setStatus]
   )
 
+  useImperativeHandle(ref, () => ({ refresh: refreshPorts }), [refreshPorts])
+
   useEffect(() => {
     disposedRef.current = false
     void refreshPorts()
@@ -216,71 +245,6 @@ export function PortSentinel({ onSummary }: PortSentinelProps) {
 
   return (
     <section className="port-sentinel flex flex-1 min-h-0 flex-col gap-2 min-w-0 text-ink" aria-label="本地端口哨兵">
-      <div className="sentinel-bar dhl-page-toolbar flex-wrap min-w-0">
-        <div
-          ref={filterSegRef}
-          className="filter-pills seg dhl-seg dhl-seg-md has-thumb relative flex-none inline-flex items-center"
-          role="group"
-          aria-label="端口范围"
-        >
-          <GlassLens
-            containerRef={filterSegRef}
-            activeKey={devOnly ? 'dev' : 'all'}
-            activeSelector=".pill-btn.is-on"
-            radius="var(--r-inner, 6px)"
-            disabled={reducedMotion}
-          />
-          <button
-            type="button"
-            aria-pressed={devOnly}
-            className={`pill-btn seg-item relative z-[1] inline-flex items-center gap-1 whitespace-nowrap${
-              devOnly ? ' is-on is-active' : ''
-            }`}
-            onClick={() => setDevOnly(true)}
-          >
-            仅开发服务
-            <span className="pill-count tnum px-1 rounded-badge bg-[var(--glass-chip-bg)] text-2xs font-mono text-ink-2 tabular-nums">
-              {devCount}
-            </span>
-          </button>
-          <button
-            type="button"
-            aria-pressed={!devOnly}
-            className={`pill-btn seg-item relative z-[1] inline-flex items-center gap-1 whitespace-nowrap${
-              !devOnly ? ' is-on is-active' : ''
-            }`}
-            onClick={() => setDevOnly(false)}
-          >
-            全部端口
-            <span className="pill-count tnum px-1 rounded-badge bg-[var(--glass-chip-bg)] text-2xs font-mono text-ink-2 tabular-nums">
-              {entries.length}
-            </span>
-          </button>
-        </div>
-
-        <GlassSearch
-          className="search-box min-w-[110px] flex-1"
-          value={query}
-          placeholder="端口 / 进程名…"
-          ariaLabel="筛选端口或进程"
-          clearAriaLabel="清空端口搜索"
-          onChange={setQuery}
-        />
-
-        <UiButton
-          variant="secondary"
-          size="md"
-          iconOnly
-          className="refresh-btn flex-none"
-          disabled={loading}
-          title="刷新本地监听端口"
-          aria-label="刷新端口列表"
-          onClick={() => void refreshPorts()}
-        >
-          <Icon name="refresh" size={14} className={loading ? 'spin' : undefined} />
-        </UiButton>
-      </div>
-
       {inlineStatus ? (
         <div
           className={`inline-status is-${inlineStatus.tone} flex items-center justify-between gap-2 px-3 py-1.5 rounded-control text-xs font-medium ${
@@ -318,30 +282,29 @@ export function PortSentinel({ onSummary }: PortSentinelProps) {
                 : '未检测到监听端口'}
           </p>
           {devOnly && !query.trim() && entries.length ? (
-            <UiButton variant="secondary" size="sm" onClick={() => setDevOnly(false)}>
+            <UiButton variant="secondary" size="sm" onClick={() => onDevOnlyChange(false)}>
               查看全部端口
             </UiButton>
           ) : null}
         </div>
       ) : (
         <div
-          className="flex flex-1 min-h-0 flex-col gap-1.5 overflow-hidden"
+          className="flex flex-1 min-h-0 flex-col gap-1 overflow-hidden"
           onWheel={portPager.onWheel}
         >
-          <ul className="port-list flex-1 min-h-0 flex flex-col gap-1 list-none m-0 p-0 overflow-hidden">
+          <ul ref={portListRef} className="port-list flex-1 min-h-0 flex flex-col gap-0 list-none m-0 p-0 overflow-hidden">
             {portPager.pageItems.map((item) => {
             const address = formatListenAddress(item.addr, item.port)
-            const badgeTint = {
-              color: 'var(--text)',
-              bg: 'var(--glass-chip-bg)',
-              border: 'var(--line)'
-            }
+            const isConfirming = confirmKillPid === item.pid
+            const isCopied = copiedPort === item.port
             return (
             <li
               key={`${item.addr}-${item.port}-${item.pid}`}
-              className={`port-row lg-glass-card group flex items-center justify-between gap-2 px-3 h-[36px] rounded-control transition-colors hover:bg-[var(--glass-chip-hover-bg)]${
+              className={`port-row dhl-row-flat${isConfirming ? '' : ' dhl-row-swap-on-hover'} group relative flex flex-none items-center justify-between gap-2 px-1.5 h-[36px]${
                 item.isDevLikely ? ' is-dev' : ''
-              }${item.protected ? ' is-protected opacity-80' : ''}`}
+              }${item.protected ? ' is-protected opacity-80' : ''}${
+                isConfirming || isCopied ? ' is-menu-open' : ''
+              }`}
             >
               <div
                 className="port-main flex-1 min-w-0 flex items-center gap-2"
@@ -357,21 +320,13 @@ ${item.commandLine}` : `${item.processName} (${address})`}
                   aria-hidden="true"
                 />
                 <span
-                  className="port-badge tnum flex-none inline-flex items-center justify-center min-w-[52px] h-5 px-1.5 rounded-badge font-mono text-[11px] font-semibold tabular-nums"
-                  style={{
-                    color: badgeTint.color,
-                    background: badgeTint.bg,
-                    border: `1px solid ${badgeTint.border}`
-                  }}
+                  className="port-badge tnum flex-none inline-flex items-center justify-center min-w-[48px] h-5 px-1.5 rounded-badge font-mono text-[11px] font-semibold tabular-nums text-ink bg-[var(--glass-chip-bg)] border border-[var(--line)]"
                 >
                   :{item.port}
                 </span>
                 <strong className="proc-name min-w-0 flex-1 text-xs font-medium text-ink truncate" title={item.processName}>
                   {item.processName}
                 </strong>
-                <span className="proc-meta tnum flex-none text-[10.5px] font-mono text-ink-3 tabular-nums">
-                  PID {item.pid} · {formatMemoryMb(item.memoryMb)}
-                </span>
                 {item.protected ? (
                   <span
                     className="prot-tag flex-none px-1.5 py-px rounded-badge bg-[var(--glass-chip-bg)] text-ink-3 text-[10px] font-medium"
@@ -387,74 +342,77 @@ ${item.commandLine}` : `${item.processName} (${address})`}
                     授权
                   </span>
                 ) : null}
-              </div>
-
-              <div className="port-ops flex-none inline-flex items-center gap-1">
-                {confirmKillPid === item.pid ? (
-                  <>
-                    <UiButton
-                      variant="danger"
-                      size="sm"
-                      disabled={killingPid === item.pid}
-                      onClick={() => void confirmKill(item)}
-                    >
-                      确认结束
-                    </UiButton>
-                    <UiButton
-                      variant="secondary"
-                      size="sm"
-                      onClick={() => setConfirmKillPid(null)}
-                    >
-                      取消
-                    </UiButton>
-                  </>
-                ) : (
-                  <>
-                    <UiButton
-                      variant="ghost"
-                      size="sm"
-                      iconOnly
-                      title={`在浏览器打开 http://127.0.0.1:${item.port}`}
-                      aria-label={`浏览器打开端口 ${item.port}`}
-                      onClick={() => void openInBrowser(item.port)}
-                    >
-                      <Icon name="external" size={12} />
-                    </UiButton>
-                    <UiButton
-                      variant="ghost"
-                      size="sm"
-                      iconOnly
-                      active={copiedPort === item.port}
-                      className={copiedPort === item.port ? '!text-success' : ''}
-                      title={`复制 http://127.0.0.1:${item.port}`}
-                      aria-label={`复制端口 ${item.port} 地址`}
-                      onClick={() => void copyPortUrl(item.port)}
-                    >
-                      <Icon name={copiedPort === item.port ? 'check' : 'copy'} size={12} />
-                    </UiButton>
-                    <UiButton
-                      variant="ghost"
-                      size="sm"
-                      iconOnly
-                      className="hover:!bg-danger-weak hover:!text-danger"
-                      disabled={item.protected || killingPid === item.pid}
-                      title={
-                        item.protected
-                          ? '受保护进程不可结束'
-                          : item.requiresElevation
-                            ? `结束进程 ${item.processName} (PID ${item.pid})，需要管理员授权`
-                            : `结束进程 ${item.processName} (PID ${item.pid})`
-                      }
-                      aria-label={
-                        item.protected ? '受保护系统进程' : `结束进程 ${item.processName}`
-                      }
-                      onClick={() => requestKill(item)}
-                    >
-                      <Icon name="stop" size={12} />
-                    </UiButton>
-                  </>
+                {!isConfirming && (
+                  <span className="proc-meta dhl-row-rest-meta tnum flex-none text-[10.5px] font-mono text-ink-3 tabular-nums transition-opacity duration-[var(--dur-fast)]">
+                    PID {item.pid} · {formatMemoryMb(item.memoryMb)}
+                  </span>
                 )}
               </div>
+
+              {isConfirming ? (
+                <div className="port-ops flex-none inline-flex items-center gap-1">
+                  <UiButton
+                    variant="danger"
+                    size="sm"
+                    disabled={killingPid === item.pid}
+                    onClick={() => void confirmKill(item)}
+                  >
+                    确认结束
+                  </UiButton>
+                  <UiButton
+                    variant="secondary"
+                    size="sm"
+                    onClick={() => setConfirmKillPid(null)}
+                  >
+                    取消
+                  </UiButton>
+                </div>
+              ) : (
+                <div className="port-ops dhl-row-hover-actions absolute right-1 top-1/2 -translate-y-1/2 flex-none inline-flex items-center gap-0.5">
+                  <UiButton
+                    variant="ghost"
+                    size="sm"
+                    iconOnly
+                    title={`在浏览器打开 http://127.0.0.1:${item.port}`}
+                    aria-label={`浏览器打开端口 ${item.port}`}
+                    onClick={() => void openInBrowser(item.port)}
+                  >
+                    <Icon name="external" size={12} />
+                  </UiButton>
+                  <UiButton
+                    variant="ghost"
+                    size="sm"
+                    iconOnly
+                    active={isCopied}
+                    className={isCopied ? '!text-success' : ''}
+                    title={`复制 http://127.0.0.1:${item.port}`}
+                    aria-label={`复制端口 ${item.port} 地址`}
+                    onClick={() => void copyPortUrl(item.port)}
+                  >
+                    <Icon name={isCopied ? 'check' : 'copy'} size={12} />
+                  </UiButton>
+                  <UiButton
+                    variant="ghost"
+                    size="sm"
+                    iconOnly
+                    className="hover:!bg-danger-weak hover:!text-danger"
+                    disabled={item.protected || killingPid === item.pid}
+                    title={
+                      item.protected
+                        ? '受保护进程不可结束'
+                        : item.requiresElevation
+                          ? `结束进程 ${item.processName} (PID ${item.pid})，需要管理员授权`
+                          : `结束进程 ${item.processName} (PID ${item.pid})`
+                    }
+                    aria-label={
+                      item.protected ? '受保护系统进程' : `结束进程 ${item.processName}`
+                    }
+                    onClick={() => requestKill(item)}
+                  >
+                    <Icon name="stop" size={12} />
+                  </UiButton>
+                </div>
+              )}
             </li>
             )
           })}
@@ -470,6 +428,6 @@ ${item.commandLine}` : `${item.processName} (${address})`}
       )}
     </section>
   )
-}
+})
 
 export default PortSentinel

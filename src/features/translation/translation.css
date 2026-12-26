@@ -12,21 +12,20 @@
   overflow: hidden;
 }
 
-/* 历史 / 快问滚动区上下渐隐，避免内容在面板边缘硬切 */
-.translation-panel .history-content,
-.translation-panel .ask-content {
+/* 历史滚动区上下渐隐，避免内容在面板边缘硬切 */
+.translation-panel .history-content {
   -webkit-mask-image: linear-gradient(
     to bottom,
     transparent 0,
-    #000 10px,
-    #000 calc(100% - 10px),
+    #000 8px,
+    #000 calc(100% - 8px),
     transparent 100%
   );
   mask-image: linear-gradient(
     to bottom,
     transparent 0,
-    #000 10px,
-    #000 calc(100% - 10px),
+    #000 8px,
+    #000 calc(100% - 8px),
     transparent 100%
   );
 }

@@ -30,20 +30,19 @@
   overflow: hidden;
 }
 
+/* 内嵌全宽单栏：撑满内容区高度，内部列表独立平滑滚动 */
 .sticky-workspace.is-embedded .wb {
   flex: 1 1 auto;
   height: 100%;
   min-height: 0;
-  grid-template-rows: minmax(0, 1fr);
-  align-items: stretch;
+  display: flex;
+  flex-direction: column;
   overflow: hidden;
 }
 
-.sticky-workspace.is-embedded .wb-rail,
 .sticky-workspace.is-embedded .wb-main {
-  height: 100%;
+  flex: 1 1 0;
   min-height: 0;
-  align-self: stretch;
   overflow: hidden;
 }
 

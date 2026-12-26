@@ -37,6 +37,7 @@
   .imgprev-root,
   .themed-select-menu,
   .overflow-chip-menu,
+  .dhl-island-popover,
   .row-ctx-menu,
   .app-name-tip
 ) {
@@ -50,7 +51,7 @@
 :root[data-theme='custom'][data-theme-custom='1'] :is(code, pre, .font-mono, .mono-val, .keycap) {
   font-family: var(--font-mono) !important;
 }
-:root[data-theme='custom'][data-theme-custom='1'][data-tabular-nums='1'] :is(.island-hit-area, .settings-ui, .expenses-panel, .routing-panel, .mono-val, .tabular-nums) {
+:root[data-theme='custom'][data-theme-custom='1'][data-tabular-nums='1'] :is(.island-hit-area, .settings-ui, .expenses-panel, .routing-panel, .mono-val, .tabular-nums, .dhl-hero-num) {
   font-variant-numeric: tabular-nums;
 }
 :root[data-theme='custom'][data-theme-custom='1'] a:not([data-theme-reset-safe='1']) {
@@ -68,6 +69,7 @@
   .imgprev-root,
   .themed-select-menu,
   .overflow-chip-menu,
+  .dhl-island-popover,
   .row-ctx-menu,
   .app-name-tip
 ):not([data-theme-reset-safe='1']),
@@ -81,6 +83,7 @@
   .imgprev-root,
   .themed-select-menu,
   .overflow-chip-menu,
+  .dhl-island-popover,
   .row-ctx-menu,
   .app-name-tip
 ) :not([data-theme-reset-safe='1']):not(input):not(textarea):not(select) {
@@ -109,6 +112,7 @@
 :root[data-theme='custom'][data-theme-custom='1'][data-text-shadow-active='1'] :is(
   .mono-val,
   .tabular-nums,
+  .dhl-hero-num,
   .font-mono,
   .telemetry-readout-wrap,
   .capsule-bar time
@@ -520,14 +524,23 @@
   color: var(--text) !important;
 }
 
-/* 分类激活胶囊与弹簧滑块 */
+/* 分类激活态与无框文字筛选条弹簧滑块 */
 :root[data-theme='custom'][data-theme-custom='1'] .lg-chip-active,
-:root[data-theme='custom'][data-theme-custom='1'] .island .categories button.selected,
-:root[data-theme='custom'][data-theme-custom='1'] .island .categories.overflow-chip-bar .overflow-chip-spring-pill {
+:root[data-theme='custom'][data-theme-custom='1'] .island .categories button.selected {
   background: var(--custom-selected-bg) !important;
   border-color: var(--custom-selected-border) !important;
   box-shadow: var(--glass-selected-shadow) !important;
   color: var(--text) !important;
+}
+:root[data-theme='custom'][data-theme-custom='1'] .island .categories.overflow-chip-bar button {
+  background: transparent !important;
+  border: 0 !important;
+  box-shadow: none !important;
+}
+:root[data-theme='custom'][data-theme-custom='1'] .island .categories.overflow-chip-bar .overflow-chip-spring-pill {
+  background: var(--seg-thumb, var(--custom-selected-bg)) !important;
+  border: 0 !important;
+  box-shadow: none !important;
 }
 :root[data-theme='custom'][data-theme-custom='1'] button.lg-chip-active:not(:disabled):hover,
 :root[data-theme='custom'][data-theme-custom='1'] .island .categories button.selected:hover {
@@ -537,14 +550,15 @@
 :root[data-theme='custom'][data-theme-custom='1'] .island .categories.overflow-chip-bar button.selected,
 :root[data-theme='custom'][data-theme-custom='1'] .island .categories.overflow-chip-bar button.selected:hover {
   background: transparent !important;
-  border-color: transparent !important;
+  border: 0 !important;
   box-shadow: none !important;
-  color: var(--text) !important;
+  color: var(--seg-thumb-fg, var(--text)) !important;
 }
 
 /* 页内弹层菜单与抽屉（仅此处启用 innerBlur，真实有效） */
 :root[data-theme='custom'][data-theme-custom='1'] .island .more-menu,
 :root[data-theme='custom'][data-theme-custom='1'] .overflow-chip-menu,
+:root[data-theme='custom'][data-theme-custom='1'] .dhl-island-popover,
 :root[data-theme='custom'][data-theme-custom='1'] .themed-select-menu,
 :root[data-theme='custom'][data-theme-custom='1'] .audio-mixer .visibility-drawer,
 :root[data-theme='custom'][data-theme-custom='1'] .audio-mixer .conn-drawer,
@@ -762,6 +776,24 @@
   background: transparent !important;
   box-shadow: none !important;
 }
+:root[data-theme='custom'][data-theme-custom='1'] .dhl-tabs-text .dhl-tab-text:is(.is-active, .is-on, [aria-selected='true']) {
+  color: var(--seg-thumb-fg, var(--text)) !important;
+  border-bottom-color: var(--accent) !important;
+  transition-duration: var(--seg-dur, 200ms) !important;
+}
+:root[data-theme='custom'][data-theme-custom='1'] :is(.dhl-btn-verb, .dhl-live-trigger, .dhl-hero-trigger):not(:disabled):hover {
+  background: var(--btn-ghost-hover-bg, var(--hover)) !important;
+  color: var(--btn-ghost-hover-fg, var(--text)) !important;
+}
+:root[data-theme='custom'][data-theme-custom='1'] :is(.dhl-btn-verb, .dhl-live-trigger, .dhl-hero-trigger):not(:disabled):active {
+  background: var(--btn-ghost-active-bg, var(--active)) !important;
+}
+:root[data-theme='custom'][data-theme-custom='1'] .dhl-row-flat {
+  border-style: solid !important;
+}
+:root[data-theme='custom'][data-theme-custom='1'] .dhl-row-flat.is-active {
+  background: var(--hover) !important;
+}
 :root[data-theme='custom'][data-theme-custom='1'] .telemetry-readout-wrap .tel-bar-fill {
   background: linear-gradient(90deg, var(--custom-accent), var(--success)) !important;
 }
@@ -780,6 +812,7 @@
   .imgprev-root,
   .themed-select-menu,
   .overflow-chip-menu,
+  .dhl-island-popover,
   .row-ctx-menu,
   .app-name-tip
 ) svg[viewBox='0 0 24 24'] {
@@ -801,6 +834,7 @@
   .imgprev-root,
   .themed-select-menu,
   .overflow-chip-menu,
+  .dhl-island-popover,
   .row-ctx-menu,
   .app-name-tip
 ) svg[viewBox='0 0 24 24'] {
@@ -850,7 +884,7 @@
   :root[data-theme='custom'][data-theme-custom='1']:not([data-reduced-motion='1']) :is(.lg-glass-panel, .lg-glass-card, .lg-glass-input, .lg-glass-trough, .lg-glass-chip, .lg-glass-selected) {
     transition-duration: var(--dur) !important;
   }
-  :root[data-theme='custom'][data-theme-custom='1']:not([data-reduced-motion='1']) :is(.dhl-btn, button.lg-glass-chip, .round-action, .more-item, .capsule-code-btn, .island .categories button, .themed-select-trigger, .settings-ui .btn, .settings-ui .btn-motion-stateful, .sticky-win-btn):not(:disabled):not([data-theme-reset-safe='1']):active {
+  :root[data-theme='custom'][data-theme-custom='1']:not([data-reduced-motion='1']) :is(.dhl-btn, .dhl-btn-verb, .dhl-live-trigger, .dhl-hero-trigger, button.lg-glass-chip, .round-action, .more-item, .capsule-code-btn, .island .categories button, .themed-select-trigger, .settings-ui .btn, .settings-ui .btn-motion-stateful, .sticky-win-btn):not(:disabled):not([data-theme-reset-safe='1']):active {
     transform: var(--btn-press-transform, scale(var(--btn-press-scale, 0.97))) !important;
   }
 }

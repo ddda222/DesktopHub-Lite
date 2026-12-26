@@ -223,13 +223,14 @@ test('日常微粒已彻底下线，开机汇聚独立保留；微信/邮件迁�
     'useIslandLayout.ts 不得因 livingMotion 静态预留 125px 空白槽位撑宽灵动岛'
   )
 
-  // 需求 5：剪贴板常用短语列表项常驻 1px 占位边框，消除悬停 +2px 抖动
+  // 需求 5：剪贴板常用短语列表项统一接入 .dhl-row-flat 固定底边框宽度，消除悬停 +2px 抖动
+  const uiPrimitivesCss = fs.readFileSync(path.join(root, 'src', 'styles', 'ui-primitives.css'), 'utf8')
   const snippetRowMatch = clipboard.match(/const isActive = index === snippetActiveIndex[\s\S]{0,1200}/)
   assert.ok(snippetRowMatch, '应定位到常用短语列表项 className')
   assert.ok(
-    snippetRowMatch[0].includes('rounded-control border transition-colors') &&
-      snippetRowMatch[0].includes('border-transparent hover:bg-[var(--hover)]'),
-    '常用短语列表项必须常驻 border 并在非激活态使用 border-transparent 占位以实现 0px 抖动'
+    snippetRowMatch[0].includes('dhl-row-flat') &&
+      /\.dhl-row-flat\s*\{[^}]*border-width:\s*0\s+0\s+1px\s+0/.test(uiPrimitivesCss),
+    '常用短语列表项必须使用 .dhl-row-flat 并在 ui-primitives.css 固定 border-width: 0 0 1px 0 以实现 0px 抖动'
   )
 })
 
@@ -488,7 +489,10 @@ test('分流流量统计环形图、高速下载阈值展示与收起态 0px 锁
   assert.ok(bar.includes('living-download-chip') && bar.includes('openRoutingTrafficPanel'), '胶囊栏应渲染高速下载芯片并支持点击跳转流量统计')
   assert.ok(/living-download-chip[\s\S]*?onQuickActionHoverEnter/.test(bar), '高速下载芯片必须接入悬停防误弹保护')
   const chartView = fs.readFileSync(path.join(root, 'src', 'features', 'routing', 'TrafficChartView.tsx'), 'utf8')
-  assert.ok(chartView.includes('GlassLens'), 'TrafficChartView 维度切换应复用 GlassLens 滑移透镜')
+  assert.ok(
+    chartView.includes('dhl-tabs-text') && chartView.includes('dhl-tab-text'),
+    'TrafficChartView 维度切换应采用无框纯字页签（.dhl-tabs-text / .dhl-tab-text）'
+  )
   assert.ok(!chartView.includes('::after'), 'TrafficChartView 不应包含 CSS ::after Tooltip 气泡')
 })
 
@@ -1121,5 +1125,15 @@ test('切页零空壳直出缓存、2D 无 force3D 切页动画与消费页快�
   assert.ok(
     entry.includes('preloadStickyNotes') && entry.includes('preloadExpenseSnapshot'),
     'IslandEntry 必须在展开闲时预热消费与便利贴快照缓存'
+  )
+  const layoutSrc = readIsland('composables/useIslandLayout.ts')
+  const baseCss = readIsland('styles/island-base.css')
+  assert.ok(
+    layoutSrc.includes('UNIFORM_EXPANDED_HEIGHT = 456'),
+    'useIslandLayout 统一展开高度必须为 456px'
+  )
+  assert.ok(
+    baseCss.includes('var(--expanded-body-height, 408px)'),
+    'island-base.css 展开内容 fallback 高度必须同步为 408px'
   )
 })

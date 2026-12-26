@@ -402,7 +402,7 @@ export function buildPlateGrid(
   const halfW = Math.max(1, safeW * 0.5)
   const halfH = Math.max(1, safeH * 0.5)
 
-  // 计算均匀采样步长，确保大面积容器（如 670×396）也能沿全高覆盖代表性微晶而非堆死左上角
+  // 计算均匀采样步长，确保大面积容器（如 670×456）也能沿全高覆盖代表性微晶而非堆死左上角
   const totalCandidates = plateRows * cols
   const stride = totalCandidates > maxPlates ? totalCandidates / maxPlates : 1
 
@@ -590,7 +590,7 @@ export function drawDynamicHexWavefront(
   const totalRows = Math.max(1, Math.ceil((safeH + hexH * 0.5) / rowStep))
   const totalCols = Math.max(1, Math.ceil(safeW / hexW) + 2)
 
-  // 计算每侧允许的最大列宽，保证超高面板（如 670×396）从顶到底全高连续呈现而非中途截断
+  // 计算每侧允许的最大列宽，保证超高面板（如 670×456）从顶到底全高连续呈现而非中途截断
   const sides = dir === 'center-out' ? 2 : 1
   const estBandCols = Math.max(1, Math.ceil(bandW / hexW))
   const rowStepStride = totalRows * estBandCols * sides > maxPlates && estBandCols >= 3 ? 1 : 1

@@ -8,15 +8,23 @@
   transform: rotate(90deg);
 }
 
-/* 顶栏主视图分段紧凑内边距，确保 520px 宽窄缩放下与右侧上下文按钮零碰撞 */
-.routing-panel .routing-tabs.dhl-seg-md .routing-tab {
-  padding: 0 var(--sp-2, 8px);
+/* 顶栏无框纯字页签：紧凑适配 472px 净宽 */
+.routing-panel .routing-tabs.dhl-tabs-text {
+  gap: var(--sp-3, 12px);
+}
+
+/* 16 槽紧凑健康微点 */
+.routing-panel .routing-slot-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 2px;
+  flex: none;
 }
 
 /* 唯一滚动区预留滚动条槽位，去掉顶部/底部渐隐遮罩以释放全部可视高度 */
 .routing-panel .routing-scroll-area {
   scrollbar-gutter: stable;
-  padding-top: 0;
+  padding-top: 2px;
   padding-bottom: 4px;
 }
 
@@ -79,7 +87,7 @@
 
 /* 流量统计图表视图不滚动，释放完整图表空间 */
 .routing-panel .routing-scroll-area.is-traffic-view {
-  padding-top: 2px;
+  padding-top: 4px;
   padding-bottom: 0;
   scrollbar-gutter: auto;
 }

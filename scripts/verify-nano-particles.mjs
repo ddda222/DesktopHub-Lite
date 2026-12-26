@@ -184,7 +184,7 @@ test('nanoPrimitives: buildPlateGrid 与 LUT 采样在全形态全高度下合�
   } = await loadTs('src/lib/particles/nanoPrimitives.ts')
 
   const buf = createPlateGridBuffers(160)
-  for (const h of [27, 36, 396]) {
+  for (const h of [27, 36, 456]) {
     const count = buildPlateGrid({ x: 0, y: 0, w: 310, h }, { maxPlates: 160, direction: 'center-out' }, buf)
     assert.ok(count > 0 && count <= MAX_DEFAULT_PLATES)
   }

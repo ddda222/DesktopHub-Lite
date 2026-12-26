@@ -272,6 +272,46 @@ export function useFlClashRouting(active = true) {
     return formatRemainingTraffic(primaryHealth)
   }, [defaultOutletProfile, primaryHealth])
 
+  const heroOutletLabel = useMemo(() => {
+    if (defaultOutletSpec.kind === 'direct') return '直连'
+    if (defaultOutletSpec.kind === 'reject') return '拒绝'
+    if (defaultOutletSpec.kind === 'profile_node') return defaultOutletSpec.nodeName
+    if (defaultOutletSpec.kind === 'profile_auto') {
+      return defaultOutletProfile?.label || defaultOutletSpec.profileLabel || '自动'
+    }
+    return snapshot.defaultResolvedNode || effectivePrimaryGroup || (snapshot.connected ? '默认' : '未连接')
+  }, [defaultOutletSpec, defaultOutletProfile, snapshot.defaultResolvedNode, effectivePrimaryGroup, snapshot.connected])
+
+  const heroOutletDelayMs = useMemo<number | null>(() => {
+    if (defaultOutletSpec.kind === 'direct' || defaultOutletSpec.kind === 'reject') return null
+    const prof = defaultOutletProfile
+    if (!prof) return null
+    const targetNodeName =
+      defaultOutletSpec.kind === 'profile_node'
+        ? defaultOutletSpec.nodeName
+        : prof.selectedNode || snapshot.defaultResolvedNode || ''
+    if (targetNodeName) {
+      const exact = prof.nodes.find((n) => n.name === targetNodeName || n.kernelName === targetNodeName)
+      if (exact && typeof exact.delayMs === 'number' && exact.delayMs > 0) return exact.delayMs
+    }
+    const aliveDelays = prof.nodes
+      .filter((n) => n.alive !== false && typeof n.delayMs === 'number' && n.delayMs > 0)
+      .map((n) => n.delayMs as number)
+    return aliveDelays.length ? Math.min(...aliveDelays) : null
+  }, [defaultOutletSpec, defaultOutletProfile, snapshot.defaultResolvedNode])
+
+  const totalRulesCount = snapshot.config.domainRules.length + snapshot.config.appRules.length
+
+  const healthySlotCount = useMemo(
+    () => slotAssignments.filter((s) => !s.fallbackUsed).length,
+    [slotAssignments]
+  )
+
+  const healthyProfileCount = useMemo(
+    () => profiles.filter((p) => p.severity === 'ok').length,
+    [profiles]
+  )
+
   const topTabs = useMemo<{ value: RoutingTopTab; label: string; count: string }[]>(
     () => [
       { value: 'quick', label: '快捷', count: '' },
@@ -997,6 +1037,11 @@ export function useFlClashRouting(active = true) {
     quickTargets,
     defaultOutletSpec,
     defaultQuotaText,
+    heroOutletLabel,
+    heroOutletDelayMs,
+    totalRulesCount,
+    healthySlotCount,
+    healthyProfileCount,
     topTabs,
     domainOverlaps,
     filteredDomainRules,

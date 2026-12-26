@@ -245,17 +245,41 @@ test('StickyNotes 条目菜单定位：顶部下弹、底部上翻、极矮容�
   assert.equal(ctxPos.transformOrigin, 'bottom right')
   assert.equal(ctxPos.left, 460)
   assert.equal(ctxPos.top, 214)
+
+  // 456px 统一展开高度下底部条目自动上翻防裁切
+  const bounds456 = { left: 100, top: 40, right: 628, bottom: 456 }
+  const bottomPos456 = computeStickyMenuPosition({
+    anchorRect: { left: 580, top: 400, right: 600, bottom: 420 },
+    clientX: 590,
+    clientY: 410,
+    menuWidth: 136,
+    menuHeight: 152,
+    bounds: bounds456,
+    gap: 4,
+    margin: 8
+  })
+  assert.equal(bottomPos456.placement, 'top')
+  assert.equal(bottomPos456.transformOrigin, 'bottom right')
+  assert.ok(bottomPos456.top + 152 <= bounds456.bottom - 8)
+  assert.ok(bottomPos456.top >= bounds456.top + 8)
 })
 
 test('StickyNotes 样式与交互保护契约：Flex 滚动链与防误收起属性就位', () => {
   const stickyTsx = fs.readFileSync(path.join(root, 'src/features/sticky/StickyNotesView.tsx'), 'utf8')
+  const popoverTsx = fs.readFileSync(path.join(root, 'src/components/IslandPopover.tsx'), 'utf8')
   const stickyCss = fs.readFileSync(path.join(root, 'src/features/sticky/sticky.css'), 'utf8')
   const interactionTs = fs.readFileSync(
     path.join(root, 'src/features/island/composables/useIslandInteraction.ts'),
     'utf8'
   )
-  assert.ok(stickyTsx.includes('data-island-floating-menu="true"'), '行菜单 Portal 需标记防误收起属性')
-  assert.ok(stickyTsx.includes('useEscapeLayer(Boolean(rowMenu), closeRowMenu)'), '行菜单需接入 Esc 分层关闭')
+  assert.ok(
+    stickyTsx.includes('IslandPopover') && popoverTsx.includes('data-island-floating-menu="true"'),
+    '行菜单需统一迁移至带防误收起标记的 IslandPopover Portal'
+  )
+  assert.ok(
+    popoverTsx.includes('useEscapeLayer(open, handleEscape)'),
+    'IslandPopover 需接入 Esc 分层关闭'
+  )
   assert.ok(stickyTsx.includes('items-card scroll-y flex flex-1 min-h-0 flex-col overflow-y-auto'), '待办列表区应独立滚动')
   assert.ok(stickyTsx.includes('addrow lg-glass-input flex-none'), '新建条目表单应固定贴底不随滚动移出')
   assert.ok(!stickyTsx.includes('usePagedItems'), '便签页应改用内部平滑滚动而非硬分页截断')

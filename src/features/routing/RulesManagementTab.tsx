@@ -1,5 +1,5 @@
 /**
- * FlClash 分流面板「规则」视图（域名/应用规则增删改表单与含优先/冲突徽标的列表）。
+ * FlClash 分流面板「规则」视图（无框发丝线列表行 + 悬停原位显露编辑/删除 + 预设/防截胡/启停全保留）。
  */
 import { useState } from 'react'
 import type { Dispatch, FormEvent, SetStateAction } from 'react'
@@ -97,12 +97,12 @@ export function RulesManagementTab({
   const [expandedDomainId, setExpandedDomainId] = useState<string | null>(null)
 
   return (
-    <div className="routing-view flex flex-col gap-1.5 pb-2">
+    <div className="routing-view flex flex-col gap-1 pb-2">
       {rulesKind === 'domains' ? (
         <>
           {domainFormOpen ? (
             <form
-              className="lg-glass-card flex flex-col gap-1.5 rounded-card p-3"
+              className="flex flex-col gap-1.5 border-b border-line pb-2.5 pt-1"
               onSubmit={(e) => void onSubmitDomainForm(e)}
             >
               <div className="flex flex-wrap items-center gap-1">
@@ -225,7 +225,7 @@ export function RulesManagementTab({
           ) : null}
 
           {filteredDomainRules.length ? (
-            <div className="flex flex-col gap-1">
+            <div className="flex flex-col">
               {filteredDomainRules.map((rule) => {
                 const isExact = rule.matchType === 'DOMAIN'
                 const ruleOutlet = resolveRuleOutlet(rule)
@@ -241,11 +241,11 @@ export function RulesManagementTab({
                 return (
                   <div
                     key={rule.id}
-                    className={`routing-rule-item lg-glass-card rounded-control transition-colors${
-                      !rule.enabled ? ' opacity-55' : ''
+                    className={`routing-rule-item dhl-row-flat${
+                      !rule.enabled ? ' opacity-50' : ''
                     }`}
                   >
-                    <div className="flex h-[32px] items-center justify-between gap-1.5 px-3 min-w-0">
+                    <div className="flex h-[36px] items-center justify-between gap-1.5 px-1.5 min-w-0">
                       <button
                         type="button"
                         className="routing-rule-info flex min-w-0 flex-1 items-center gap-1.5 border-0 bg-transparent p-0 text-left cursor-pointer"
@@ -264,14 +264,14 @@ export function RulesManagementTab({
                           }}
                           aria-hidden="true"
                         />
-                        <span className="flex-none rounded-badge bg-[var(--glass-chip-bg)] px-1 py-px font-mono text-[9.5px] text-ink-3">
+                        <span className="flex-none font-mono text-[9.5px] text-ink-3">
                           {isExact ? '精确' : '后缀'}
                         </span>
-                        <strong className="min-w-0 flex-1 truncate text-[11.5px] font-medium text-ink">
+                        <strong className="min-w-0 flex-1 truncate text-[12px] font-medium text-ink">
                           {rule.label || rule.pattern}
                         </strong>
                         {rule.extraDomains.length ? (
-                          <span className="flex-none font-mono text-[9.5px] tabular-nums text-ink-3">
+                          <span className="flex-none font-mono text-[10px] tabular-nums text-ink-3">
                             +{rule.extraDomains.length}
                           </span>
                         ) : null}
@@ -318,7 +318,7 @@ export function RulesManagementTab({
                             fallbackTarget={rule.target}
                             profiles={profiles}
                             compact
-                            maxWidthClass="max-w-[122px]"
+                            maxWidthClass="max-w-[116px]"
                             disabled={rowBusy}
                             ariaLabel={`修改 ${rule.pattern} 出口`}
                             onClick={() =>
@@ -359,28 +359,30 @@ export function RulesManagementTab({
                             void onSaveDomainRule({ ...rule, enabled: !rule.enabled })
                           }
                         />
-                        <UiButton
-                          variant="ghost"
-                          size="sm"
-                          iconOnly
-                          className="routing-icon-btn"
-                          disabled={rowBusy}
-                          aria-label={`编辑 ${rule.pattern}`}
-                          onClick={() => onEditDomainRule(rule)}
-                        >
-                          <Icon name="edit" size={12} />
-                        </UiButton>
-                        <UiButton
-                          variant="ghost"
-                          size="sm"
-                          iconOnly
-                          className="routing-icon-btn hover:!bg-danger-weak hover:!text-danger"
-                          disabled={rowBusy}
-                          aria-label={`删除 ${rule.pattern}`}
-                          onClick={() => void onRemoveDomainRule(rule)}
-                        >
-                          <Icon name="trash" size={12} />
-                        </UiButton>
+                        <span className="dhl-row-hover-actions">
+                          <UiButton
+                            variant="ghost"
+                            size="sm"
+                            iconOnly
+                            className="routing-icon-btn"
+                            disabled={rowBusy}
+                            aria-label={`编辑 ${rule.pattern}`}
+                            onClick={() => onEditDomainRule(rule)}
+                          >
+                            <Icon name="edit" size={12} />
+                          </UiButton>
+                          <UiButton
+                            variant="ghost"
+                            size="sm"
+                            iconOnly
+                            className="routing-icon-btn hover:!bg-danger-weak hover:!text-danger"
+                            disabled={rowBusy}
+                            aria-label={`删除 ${rule.pattern}`}
+                            onClick={() => void onRemoveDomainRule(rule)}
+                          >
+                            <Icon name="trash" size={12} />
+                          </UiButton>
+                        </span>
                       </div>
                     </div>
                     {expandedDomainId === rule.id && rule.extraDomains.length ? (
@@ -400,7 +402,7 @@ export function RulesManagementTab({
               })}
             </div>
           ) : (
-            <p className="m-0 py-6 text-center text-xs text-ink-3">
+            <p className="m-0 py-8 text-center text-xs text-ink-3">
               {ruleQuery.trim() ? '无匹配域名规则' : '暂无域名规则'}
             </p>
           )}
@@ -409,7 +411,7 @@ export function RulesManagementTab({
         <>
           {appFormOpen ? (
             <form
-              className="lg-glass-card flex flex-col gap-1.5 rounded-card p-3"
+              className="flex flex-col gap-1.5 border-b border-line pb-2.5 pt-1"
               onSubmit={(e) => void onSubmitAppForm(e)}
             >
               {selectableActiveProcesses.length ? (
@@ -510,7 +512,7 @@ export function RulesManagementTab({
           ) : null}
 
           {filteredAppRules.length ? (
-            <div className="flex flex-col gap-1">
+            <div className="flex flex-col">
               {filteredAppRules.map((rule) => {
                 const ruleOutlet = resolveRuleOutlet(rule)
                 const st = resolveOutletStatus(ruleOutlet, profiles)
@@ -519,8 +521,8 @@ export function RulesManagementTab({
                 return (
                   <div
                     key={rule.id}
-                    className={`routing-rule-item lg-glass-card flex h-[32px] items-center justify-between gap-1.5 rounded-control px-3 transition-colors${
-                      !rule.enabled ? ' opacity-55' : ''
+                    className={`routing-rule-item dhl-row-flat flex h-[36px] items-center justify-between gap-1.5 px-1.5${
+                      !rule.enabled ? ' opacity-50' : ''
                     }`}
                   >
                     <div className="routing-rule-info flex min-w-0 flex-1 items-center gap-1.5">
@@ -531,10 +533,10 @@ export function RulesManagementTab({
                         }}
                         aria-hidden="true"
                       />
-                      <span className="flex-none rounded-badge bg-[var(--glass-chip-bg)] px-1 py-px font-mono text-[9.5px] text-ink-3">
+                      <span className="flex-none font-mono text-[9.5px] text-ink-3">
                         进程
                       </span>
-                      <strong className="min-w-0 flex-1 truncate text-[11.5px] font-medium text-ink">
+                      <strong className="min-w-0 flex-1 truncate text-[12px] font-medium text-ink">
                         {rule.processName}
                       </strong>
                       {rule.label ? (
@@ -555,7 +557,7 @@ export function RulesManagementTab({
                           fallbackTarget={rule.target}
                           profiles={profiles}
                           compact
-                          maxWidthClass="max-w-[122px]"
+                          maxWidthClass="max-w-[116px]"
                           disabled={rowBusy}
                           ariaLabel={`修改 ${rule.processName} 出口`}
                           onClick={() =>
@@ -596,24 +598,26 @@ export function RulesManagementTab({
                           void onSaveAppRule({ ...rule, enabled: !rule.enabled })
                         }
                       />
-                      <UiButton
-                        variant="ghost"
-                        size="sm"
-                        iconOnly
-                        className="routing-icon-btn hover:!bg-danger-weak hover:!text-danger"
-                        disabled={rowBusy}
-                        aria-label={`删除 ${rule.processName}`}
-                        onClick={() => void onRemoveAppRule(rule)}
-                      >
-                        <Icon name="trash" size={12} />
-                      </UiButton>
+                      <span className="dhl-row-hover-actions">
+                        <UiButton
+                          variant="ghost"
+                          size="sm"
+                          iconOnly
+                          className="routing-icon-btn hover:!bg-danger-weak hover:!text-danger"
+                          disabled={rowBusy}
+                          aria-label={`删除 ${rule.processName}`}
+                          onClick={() => void onRemoveAppRule(rule)}
+                        >
+                          <Icon name="trash" size={12} />
+                        </UiButton>
+                      </span>
                     </div>
                   </div>
                 )
               })}
             </div>
           ) : (
-            <p className="m-0 py-6 text-center text-xs text-ink-3">
+            <p className="m-0 py-8 text-center text-xs text-ink-3">
               {ruleQuery.trim() ? '无匹配应用规则' : '暂无应用规则'}
             </p>
           )}

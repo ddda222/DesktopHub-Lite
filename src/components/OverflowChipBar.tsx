@@ -1,9 +1,9 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
-import { createPortal } from 'react-dom'
 import { createAppleSpring, stepAppleSpring } from '@/lib/appleSpring'
 import { attachGsapPress } from '@/lib/gsapMotion'
 import { useReducedMotion } from '@/store'
 import Icon from './Icon'
+import { IslandPopover, IslandPopoverItem } from './IslandPopover'
 
 export interface OverflowChipItem {
   id: string
@@ -40,7 +40,6 @@ export function OverflowChipBar({
   const containerRef = useRef<HTMLDivElement | null>(null)
   const measureRowRef = useRef<HTMLDivElement | null>(null)
   const moreBtnRef = useRef<HTMLButtonElement | null>(null)
-  const menuRef = useRef<HTMLDivElement | null>(null)
   const pillRef = useRef<HTMLSpanElement | null>(null)
 
   const spXRef = useRef(createAppleSpring(0, 0.32, 0.18))
@@ -52,7 +51,6 @@ export function OverflowChipBar({
 
   const [visibleCount, setVisibleCount] = useState(items.length)
   const [menuOpen, setMenuOpen] = useState(false)
-  const [menuPos, setMenuPos] = useState<{ left: number; top: number }>({ left: 0, top: 0 })
 
   const stepPill = useCallback((now: number) => {
     pillRafRef.current = 0
@@ -197,92 +195,49 @@ export function OverflowChipBar({
   const overflowItems = items.slice(visibleCount)
   const activeOverflowItem = overflowItems.find((item) => item.id === activeId) ?? null
 
-  const updateMenuPos = useCallback(() => {
-    const btn = moreBtnRef.current
-    if (!btn) return
-    const r = btn.getBoundingClientRect()
-    const menuW = 148
-    const left = Math.max(8, Math.min(window.innerWidth - menuW - 8, r.right - menuW))
-    const top = Math.min(window.innerHeight - 160, r.bottom + 6)
-    setMenuPos({ left, top })
+  const toggleMenu = useCallback(() => {
+    setMenuOpen((prev) => !prev)
   }, [])
 
-  const toggleMenu = useCallback(() => {
-    setMenuOpen((prev) => {
-      if (!prev) updateMenuPos()
-      return !prev
-    })
-  }, [updateMenuPos])
-
-  useEffect(() => {
-    if (!menuOpen) return
-    const onPointerDown = (e: PointerEvent) => {
-      const target = e.target as Node | null
-      if (!target) return
-      if (menuRef.current?.contains(target) || moreBtnRef.current?.contains(target)) return
-      setMenuOpen(false)
-    }
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        e.preventDefault()
-        e.stopPropagation()
-        setMenuOpen(false)
-        moreBtnRef.current?.focus({ preventScroll: true })
-      }
-    }
-    document.addEventListener('pointerdown', onPointerDown, true)
-    document.addEventListener('keydown', onKeyDown, true)
-    return () => {
-      document.removeEventListener('pointerdown', onPointerDown, true)
-      document.removeEventListener('keydown', onKeyDown, true)
-    }
-  }, [menuOpen])
-
   const menuPortal =
-    menuOpen && overflowItems.length > 0 && typeof document !== 'undefined'
-      ? createPortal(
-          <div
-            ref={menuRef}
-            role="menu"
-            aria-label={`${ariaLabel}更多`}
-            style={{ left: `${menuPos.left}px`, top: `${menuPos.top}px` }}
-            className="overflow-chip-menu fixed z-[9999] flex min-w-[140px] max-w-[200px] flex-col gap-0.5 rounded-menu border border-[var(--pop-border)] bg-[var(--pop-bg)] p-1 text-ink shadow-[var(--pop-shadow)]"
-            onPointerDown={(e) => e.stopPropagation()}
-            onClick={(e) => e.stopPropagation()}
-          >
-            {overflowItems.map((item) => {
-              const selected = item.id === activeId
-              return (
-                <button
-                  key={item.id}
-                  type="button"
-                  role="menuitemradio"
-                  aria-checked={selected}
-                  className={`flex w-full items-center gap-1.5 rounded-control border-0 px-2.5 py-1.5 text-left text-xs transition-colors cursor-pointer ${
-                    selected
-                      ? 'bg-[var(--glass-selected-bg)] font-semibold text-ink'
-                      : 'bg-transparent text-ink-2 hover:bg-[var(--hover)] hover:text-ink'
-                  }`}
-                  onClick={() => {
-                    onSelect(item.id)
-                    setMenuOpen(false)
-                  }}
-                >
-                  {item.dot && (
-                    <span
-                      className="inline-block h-1.5 w-1.5 flex-none rounded-full bg-accent"
-                      aria-hidden="true"
-                    />
-                  )}
-                  <span className="min-w-0 truncate flex-1">{item.label}</span>
-                  {selected && <Icon name="check" size={12} />}
-                </button>
-              )
-            })}
-          </div>,
-          document.body
-        )
-      : null
+    overflowItems.length > 0 ? (
+      <IslandPopover
+        open={menuOpen}
+        onClose={() => setMenuOpen(false)}
+        anchorRef={moreBtnRef}
+        align="end"
+        minWidth={144}
+        maxWidth={200}
+        role="menu"
+        ariaLabel={`${ariaLabel}更多`}
+        className="overflow-chip-menu"
+      >
+        {overflowItems.map((item) => {
+          const selected = item.id === activeId
+          return (
+            <IslandPopoverItem
+              key={item.id}
+              role="menuitemradio"
+              active={selected}
+              leading={
+                item.dot ? (
+                  <span
+                    className="inline-block h-1.5 w-1.5 flex-none rounded-full bg-accent"
+                    aria-hidden="true"
+                  />
+                ) : undefined
+              }
+              onClick={() => {
+                onSelect(item.id)
+                setMenuOpen(false)
+              }}
+            >
+              {item.label}
+            </IslandPopoverItem>
+          )
+        })}
+      </IslandPopover>
+    ) : null
 
   return (
     <div className={`relative flex min-w-0 flex-1 items-center gap-1.5 ${className}`}>
@@ -296,7 +251,7 @@ export function OverflowChipBar({
         <span
           ref={pillRef}
           aria-hidden="true"
-          className="overflow-chip-spring-pill pointer-events-none absolute left-0 z-0 rounded-full"
+          className="overflow-chip-spring-pill pointer-events-none absolute left-0 z-0 rounded-inner"
           style={{
             opacity: 0,
             willChange: 'transform, width'
@@ -315,7 +270,7 @@ export function OverflowChipBar({
               data-measure-chip=""
               type="button"
               tabIndex={-1}
-              className="inline-flex h-6 flex-none items-center rounded-full border px-2 text-[11px] font-semibold whitespace-nowrap"
+              className="inline-flex h-6 flex-none items-center rounded-inner px-[7px] text-[11px] font-medium whitespace-nowrap"
             >
               {item.dot && <span className="ml-1 inline-block h-1.5 w-1.5 rounded-full" />}
               <span>{item.label}</span>
@@ -325,7 +280,7 @@ export function OverflowChipBar({
             data-measure-more=""
             type="button"
             tabIndex={-1}
-            className="inline-flex h-6 flex-none items-center gap-0.5 rounded-full border px-2 text-[11px] font-semibold whitespace-nowrap"
+            className="inline-flex h-6 flex-none items-center gap-0.5 rounded-inner px-[7px] text-[11px] font-medium whitespace-nowrap"
           >
             <span>{activeOverflowItem ? activeOverflowItem.label : '更多'}</span>
             <Icon name="chevron-down" size={11} />
