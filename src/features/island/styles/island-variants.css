@@ -9,7 +9,7 @@
   background: var(--accent); box-shadow: 0 0 8px var(--accent);
   animation: none;
 }
-.island .telemetry-led.working { background: var(--accent-hover); box-shadow: 0 0 10px var(--accent-hover); animation: telemetryPulse .95s ease-in-out infinite; }
+.island .telemetry-led.working { background: var(--accent-hover); box-shadow: 0 0 10px var(--accent-hover); animation: telemetryPulse .95s ease-in-out 3 forwards; }
 .island .telemetry-led.telemetry { background: var(--accent); box-shadow: 0 0 9px var(--accent); animation: none; }
 .island .telemetry-led.feedback { background: var(--success); box-shadow: 0 0 8px var(--success); animation: none; }
 .island .telemetry-led.paused { background: var(--text-3); box-shadow: none; animation: none; opacity: .75; }

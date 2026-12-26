@@ -24,14 +24,17 @@ import {
 } from '@/lib/desktop/desktop'
 import { animateScrambleText } from '@/lib/gsapMotion'
 import { pushToast, useHubStore } from '@/store'
+import { HIGH_SPEED_DOWNLOAD_BPS } from '../livingMotion'
 import type { NotificationPulseItem } from '../notificationPulse'
 import type { formatQuestionCapsulePrompt } from '../orcaActivity'
 import {
+  areTelemetryReadoutsVisuallyEqual,
   buildTelemetryReadout,
   countTelemetryMetrics,
   normalizeTelemetryPrefs,
   normalizeTelemetryStyle,
   stepSmartTelemetry,
+  type TelemetryReadout,
   type TelemetrySnapshot
 } from '../telemetryReadout'
 
@@ -126,6 +129,8 @@ export function useCapsuleTelemetry(options: UseCapsuleTelemetryOptions) {
   optsRef.current = options
 
   const appearance = useHubStore((s) => s.ui.islandAppearance)
+  const appearanceRef = useRef(appearance)
+  appearanceRef.current = appearance
   const toasts = useHubStore((s) => s.toasts)
   const paused = useHubStore((s) => s.ui.paused)
   const translationPending = useHubStore((s) => s.ui.translationPending)
@@ -151,6 +156,7 @@ export function useCapsuleTelemetry(options: UseCapsuleTelemetryOptions) {
 
   const telemetryHoldRef = useRef(0)
   const telemetrySampleRef = useRef<TelemetrySnapshot | null>(null)
+  const stabilizedReadoutRef = useRef<TelemetryReadout | null>(null)
   const disposedRef = useRef(false)
   const clockTimerRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
   const feedbackTimerRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
@@ -271,16 +277,55 @@ export function useCapsuleTelemetry(options: UseCapsuleTelemetryOptions) {
   }, [toasts, options.expanded, showFeedback])
 
   const applyTelemetrySample = useCallback((sample: TelemetrySnapshot | null) => {
+    const prevSample = telemetrySampleRef.current
     telemetrySampleRef.current = sample
-    setTelemetrySample(sample)
-    const next = stepSmartTelemetry(sample, telemetryPrefsRef.current, telemetryHoldRef.current)
+    const prefs = telemetryPrefsRef.current
+    const curAppearance = appearanceRef.current
+    const curOpts = optsRef.current
+    const next = stepSmartTelemetry(sample, prefs, telemetryHoldRef.current)
     telemetryHoldRef.current = next.nextHold
     setTelemetryActive(next.active)
+
+    const livingEnabled = curAppearance.livingMotion !== false
+    const highDownChanged =
+      livingEnabled &&
+      ((prevSample?.downBps ?? 0) >= HIGH_SPEED_DOWNLOAD_BPS) !==
+        ((sample?.downBps ?? 0) >= HIGH_SPEED_DOWNLOAD_BPS)
+
+    // 展开态或贴边隐藏态下胶囊微读数不可见：仅更新缓存，待回到收起态再同步，避免每秒重渲染整棵树
+    if ((curOpts.expanded || curOpts.tucked) && !highDownChanged) {
+      return
+    }
+
+    const style = normalizeTelemetryStyle(curAppearance.telemetryStyle)
+    if (style !== 'wave' && !highDownChanged) {
+      const nextReadout = next.active ? buildTelemetryReadout(sample, prefs) : null
+      if (areTelemetryReadoutsVisuallyEqual(stabilizedReadoutRef.current, nextReadout)) {
+        return
+      }
+      stabilizedReadoutRef.current = nextReadout
+    }
+    setTelemetrySample(sample)
   }, [])
+
+  useEffect(() => {
+    if (!options.expanded && !options.tucked) {
+      const latest = telemetrySampleRef.current
+      const next = stepSmartTelemetry(
+        latest,
+        telemetryPrefsRef.current,
+        telemetryHoldRef.current
+      )
+      telemetryHoldRef.current = next.nextHold
+      setTelemetryActive(next.active)
+      setTelemetrySample((prev) => (prev === latest ? prev : latest))
+    }
+  }, [options.expanded, options.tucked])
 
   useEffect(() => {
     if (telemetryPrefs.telemetryMode === 'off' || countTelemetryMetrics(telemetryPrefs) === 0) {
       telemetrySampleRef.current = null
+      stabilizedReadoutRef.current = null
       setTelemetrySample(null)
       telemetryHoldRef.current = 0
       setTelemetryActive(false)
@@ -354,14 +399,21 @@ export function useCapsuleTelemetry(options: UseCapsuleTelemetryOptions) {
     [showPeripherals, peripheralDevices]
   )
 
-  const telemetryReadout = useMemo(
-    () => (telemetryActive ? buildTelemetryReadout(telemetrySample, telemetryPrefs) : null),
-    [telemetryActive, telemetrySample, telemetryPrefs]
-  )
   const telemetryStyle = useMemo(
     () => normalizeTelemetryStyle(appearance.telemetryStyle),
     [appearance.telemetryStyle]
   )
+  const telemetryReadout = useMemo(() => {
+    const computed = telemetryActive ? buildTelemetryReadout(telemetrySample, telemetryPrefs) : null
+    if (
+      telemetryStyle !== 'wave' &&
+      areTelemetryReadoutsVisuallyEqual(stabilizedReadoutRef.current, computed)
+    ) {
+      return stabilizedReadoutRef.current
+    }
+    stabilizedReadoutRef.current = computed
+    return computed
+  }, [telemetryActive, telemetrySample, telemetryPrefs, telemetryStyle])
 
   const translationBusy = Math.max(translationPending, translationStatus === 'loading' ? 1 : 0) > 0
   const hasWorkingTask =

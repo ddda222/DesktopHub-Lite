@@ -47,14 +47,19 @@ pub const SLIDE_MIN_CLEARANCE_LOGICAL: f64 = 16.0;
 pub const SLIDE_CHASE_MARGIN_LOGICAL: f64 = 10.0;
 /// 刚触发 `SlideAway` 后的短追逐保护宽限期（毫秒），避免滑开起步帧因惯性或外扩边距误升级为穿透。
 pub const SLIDE_CHASE_GRACE_MS: u64 = 140;
-/// 光标处于工作区顶部该逻辑高度带内时启用 16ms 高频轮询，否则降频至 50ms。
+/// 光标处于工作区顶部该逻辑高度带内时启用 16ms 高频轮询。
 pub const ACTIVE_POLL_BAND_LOGICAL: f64 = 140.0;
+/// `Idle` 状态下光标距工作区顶边超过该逻辑高度时放宽至 120ms 低功耗轮询（140..=240 保持 50ms 过渡）。
+pub const FAR_IDLE_POLL_BAND_LOGICAL: f64 = 240.0;
+/// 收起态未激活光标避让且鼠标左键未按下时的温和空闲等待间隔（毫秒）。
+pub const POLL_DORMANT_DRAG_WATCH_MS: u64 = 180;
 
 /// 底部正常悬停激活后允许光标在胶囊周围保持的容差（逻辑像素）。
 const BOTTOM_HOVER_HOLD_TOLERANCE_LOGICAL: f64 = 6.0;
-/// 轮询间隔：活跃态（16ms ≈ 60Hz）与待机远距态（50ms = 20Hz）。
+/// 轮询间隔：活跃态（16ms ≈ 60Hz）、中距预备态（50ms = 20Hz）与远距空闲态（120ms ≈ 8.3Hz）。
 const POLL_FAST_MS: u64 = 16;
-const POLL_IDLE_FAR_MS: u64 = 50;
+const POLL_IDLE_MID_MS: u64 = 50;
+const POLL_IDLE_FAR_MS: u64 = 120;
 
 /// 灵动岛光标避让状态机模式。
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -432,7 +437,9 @@ pub fn build_screen_geometry(
 
 /// 根据光标纵坐标与当前避让模式计算自适应轮询间隔（毫秒）。
 ///
-/// 处于非 `Idle` 状态或光标位于工作区顶部 140 逻辑像素带内时返回 16ms，否则返回 50ms。
+/// - 非 `Idle` 状态或光标位于工作区顶部 `140` 逻辑像素感知带内时返回 `16ms`；
+/// - `Idle` 状态且光标位于 `140..=240` 逻辑像素中距过渡带时返回 `50ms`；
+/// - `Idle` 状态且光标远离顶部超过 `240` 逻辑像素时放宽至 `120ms`。
 pub fn poll_interval_ms(
     cursor_y: i32,
     work_area_top: i32,
@@ -449,9 +456,49 @@ pub fn poll_interval_ms(
     };
     let active_band_phys = (ACTIVE_POLL_BAND_LOGICAL * scale).round() as i32;
     if cursor_y <= work_area_top.saturating_add(active_band_phys) {
-        POLL_FAST_MS
+        return POLL_FAST_MS;
+    }
+    let far_band_phys = (FAR_IDLE_POLL_BAND_LOGICAL * scale).round() as i32;
+    if cursor_y <= work_area_top.saturating_add(far_band_phys) {
+        POLL_IDLE_MID_MS
     } else {
         POLL_IDLE_FAR_MS
+    }
+}
+
+/// 判定当前轮次是否可在完全不触碰跨线程 `BAR` 窗口查询与显示器工作区的前提下直接休眠：
+/// 当光标避让前置条件未开启、鼠标左键未按住、无活跃拖拽靠近态且状态机无残留偏移/穿透时返回 `true`。
+#[allow(clippy::too_many_arguments)]
+pub fn can_bypass_window_probe_when_dormant(
+    ctx_enabled: bool,
+    avoid_fullscreen: bool,
+    island_expanded: bool,
+    fullscreen_suppressed: bool,
+    panel_open: bool,
+    lbutton_held: bool,
+    proximity_active: bool,
+    has_active_dodge_state: bool,
+) -> bool {
+    let dodge_could_be_effective = ctx_enabled
+        && !avoid_fullscreen
+        && !island_expanded
+        && !fullscreen_suppressed
+        && !panel_open;
+    !dodge_could_be_effective && !lbutton_held && !proximity_active && !has_active_dodge_state
+}
+
+/// 计算 `!effective_enabled` 时的休眠超时毫秒数；`None` 表示无需超时轮询（直接 `Condvar::wait` 直至唤醒）。
+pub fn inactive_dodge_wait_ms(
+    proximity_eligible: bool,
+    lbutton_held: bool,
+    proximity_active: bool,
+) -> Option<u64> {
+    if lbutton_held || proximity_active {
+        Some(POLL_FAST_MS)
+    } else if proximity_eligible {
+        Some(POLL_DORMANT_DRAG_WATCH_MS)
+    } else {
+        None
     }
 }
 
@@ -987,6 +1034,171 @@ fn lbutton_down() -> bool {
     false
 }
 
+/// 原生 `BAR` 窗口句柄与显示器缩放缓存，避免后台线程通过 Tauri getter 跨线程唤醒 UI 主线程。
+#[derive(Default)]
+struct NativeBarProbeCache {
+    hwnd_raw: isize,
+    monitor_raw: isize,
+    scale_factor: f64,
+}
+
+struct BarWindowGeometryProbe {
+    origin: PhysPoint,
+    size: (u32, u32),
+    work_area: PhysRect,
+    scale_factor: f64,
+}
+
+#[cfg(windows)]
+fn resolve_bar_hwnd(
+    app: &AppHandle,
+    cache: &mut NativeBarProbeCache,
+) -> Option<::windows::Win32::Foundation::HWND> {
+    use ::windows::Win32::{Foundation::HWND, UI::WindowsAndMessaging::IsWindow};
+    if cache.hwnd_raw != 0 {
+        let cached = HWND(cache.hwnd_raw as *mut core::ffi::c_void);
+        if unsafe { IsWindow(Some(cached)).as_bool() } {
+            return Some(cached);
+        }
+        cache.hwnd_raw = 0;
+        cache.monitor_raw = 0;
+    }
+    let bar = app.get_webview_window(crate::windows::BAR)?;
+    let native = bar.hwnd().ok()?;
+    if native.0.is_null() {
+        return None;
+    }
+    cache.hwnd_raw = native.0 as isize;
+    Some(HWND(native.0))
+}
+
+#[cfg(windows)]
+fn is_bar_visible_native(app: &AppHandle, cache: &mut NativeBarProbeCache) -> bool {
+    use ::windows::Win32::UI::WindowsAndMessaging::IsWindowVisible;
+    let Some(hwnd) = resolve_bar_hwnd(app, cache) else {
+        return false;
+    };
+    unsafe { IsWindowVisible(hwnd).as_bool() }
+}
+
+#[cfg(not(windows))]
+fn is_bar_visible_native(app: &AppHandle, _cache: &mut NativeBarProbeCache) -> bool {
+    app.get_webview_window(crate::windows::BAR)
+        .and_then(|w| w.is_visible().ok())
+        .unwrap_or(false)
+}
+
+#[cfg(windows)]
+fn probe_bar_geometry_native(
+    app: &AppHandle,
+    cache: &mut NativeBarProbeCache,
+) -> Option<BarWindowGeometryProbe> {
+    use ::windows::Win32::{
+        Foundation::RECT,
+        Graphics::Gdi::{
+            GetMonitorInfoW, MonitorFromWindow, MONITORINFO, MONITOR_DEFAULTTONEAREST,
+        },
+        UI::WindowsAndMessaging::{GetWindowRect, IsWindowVisible},
+    };
+
+    let hwnd = resolve_bar_hwnd(app, cache)?;
+    if !unsafe { IsWindowVisible(hwnd).as_bool() } {
+        return None;
+    }
+    let mut rect = RECT::default();
+    if unsafe { GetWindowRect(hwnd, &mut rect) }.is_err() {
+        return None;
+    }
+    let width = u32::try_from(rect.right.saturating_sub(rect.left)).ok()?;
+    let height = u32::try_from(rect.bottom.saturating_sub(rect.top)).ok()?;
+    if width == 0 || height == 0 {
+        return None;
+    }
+
+    let monitor = unsafe { MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST) };
+    let monitor_raw = monitor.0 as isize;
+    if cache.scale_factor <= 0.0 || !cache.scale_factor.is_finite() || monitor_raw != cache.monitor_raw {
+        if let Some(scale) = app
+            .get_webview_window(crate::windows::BAR)
+            .and_then(|w| w.scale_factor().ok())
+            .filter(|s| s.is_finite() && *s > 0.0)
+        {
+            cache.scale_factor = scale;
+            cache.monitor_raw = monitor_raw;
+        } else if cache.scale_factor <= 0.0 {
+            cache.scale_factor = 1.0;
+        }
+    }
+
+    let work_area = if !monitor.0.is_null() {
+        let mut info = MONITORINFO {
+            cbSize: std::mem::size_of::<MONITORINFO>() as u32,
+            ..Default::default()
+        };
+        if unsafe { GetMonitorInfoW(monitor, &mut info).as_bool() } {
+            Some(PhysRect {
+                left: info.rcWork.left,
+                top: info.rcWork.top,
+                right: info.rcWork.right,
+                bottom: info.rcWork.bottom,
+            })
+        } else {
+            None
+        }
+    } else {
+        None
+    }
+    .or_else(|| {
+        let (ax, ay, aw, ah) = crate::windows::work_area(app)?;
+        let aw_i32 = i32::try_from(aw).ok()?;
+        let ah_i32 = i32::try_from(ah).ok()?;
+        Some(PhysRect {
+            left: ax,
+            top: ay,
+            right: ax.saturating_add(aw_i32),
+            bottom: ay.saturating_add(ah_i32),
+        })
+    })?;
+
+    Some(BarWindowGeometryProbe {
+        origin: PhysPoint {
+            x: rect.left,
+            y: rect.top,
+        },
+        size: (width, height),
+        work_area,
+        scale_factor: cache.scale_factor,
+    })
+}
+
+#[cfg(not(windows))]
+fn probe_bar_geometry_native(
+    app: &AppHandle,
+    _cache: &mut NativeBarProbeCache,
+) -> Option<BarWindowGeometryProbe> {
+    let bar_win = app.get_webview_window(crate::windows::BAR)?;
+    if !bar_win.is_visible().ok().unwrap_or(false) {
+        return None;
+    }
+    let pos = bar_win.outer_position().ok()?;
+    let size = bar_win.inner_size().ok()?;
+    let scale = bar_win.scale_factor().ok()?;
+    let (ax, ay, aw, ah) = crate::windows::work_area(app)?;
+    let aw_i32 = i32::try_from(aw).ok()?;
+    let ah_i32 = i32::try_from(ah).ok()?;
+    Some(BarWindowGeometryProbe {
+        origin: PhysPoint { x: pos.x, y: pos.y },
+        size: (size.width, size.height),
+        work_area: PhysRect {
+            left: ax,
+            top: ay,
+            right: ax.saturating_add(aw_i32),
+            bottom: ay.saturating_add(ah_i32),
+        },
+        scale_factor: scale,
+    })
+}
+
 /// 在当前主线程直接向灵动岛前端广播拖拽靠近事件（供 `bar_drop` OLE 主线程回调使用，保证严密有序）。
 pub(crate) fn emit_drag_proximity_sync(app: &AppHandle, active: bool, source: &'static str) {
     let payload = DragProximityPayload { active, source };
@@ -1196,9 +1408,10 @@ pub fn start(app: AppHandle) {
     }
 }
 
-/// 后台轮询主循环：仅在激活态读取光标与窗口几何，非激活态使用 `Condvar` 零功耗休眠。
+/// 后台轮询主循环：仅在激活态读取光标与原生 HWND 几何，非激活态零克隆、零跨线程唤醒休眠。
 fn run_watch_loop(app: AppHandle) {
     let start_instant = Instant::now();
+    let mut probe_cache = NativeBarProbeCache::default();
     loop {
         let Some(app_state) = app.try_state::<crate::AppState>() else {
             break;
@@ -1211,16 +1424,29 @@ fn run_watch_loop(app: AppHandle) {
             break;
         };
 
-        let ui = app_state.ui.snapshot();
-        let bar = app.get_webview_window(crate::windows::BAR);
-        let bar_visible = bar
-            .as_ref()
-            .and_then(|w| w.is_visible().ok())
-            .unwrap_or(false);
-
-        let (stopped, ctx_opt, sleep_epoch) = {
+        // 先检查纳秒级轻量条件与锁内状态，绝不在静息未开启态深拷贝整份 UiState 或跨线程打醒 main 线程。
+        let lbutton_held = lbutton_down();
+        let native_dragging = app_state.windows.is_bar_native_dragging();
+        let (stopped, ctx_opt, prev_proximity_active, has_active_dodge, sleep_epoch) = {
             let guard = dodge_state.inner.lock().unwrap_or_else(|e| e.into_inner());
-            (guard.stopped, guard.context.clone(), guard.wake_epoch)
+            let cur = guard.machine.payload();
+            let last_non_idle = guard
+                .last_emitted
+                .as_ref()
+                .map(|p| p.mode != DodgeMode::Idle || p.offset_px != 0 || p.passthrough)
+                .unwrap_or(false);
+            let active_dodge = cur.mode != DodgeMode::Idle
+                || cur.offset_px != 0
+                || cur.passthrough
+                || guard.applied_passthrough
+                || last_non_idle;
+            (
+                guard.stopped,
+                guard.context.clone(),
+                guard.drag_proximity.is_active(),
+                active_dodge,
+                guard.wake_epoch,
+            )
         };
         if stopped {
             let deactivate = {
@@ -1234,35 +1460,70 @@ fn run_watch_loop(app: AppHandle) {
             break;
         }
 
+        let (avoid_fullscreen, island_expanded, fullscreen_suppressed, panel_open) =
+            app_state.ui.read(|ui| {
+                (
+                    ui.island_appearance.avoid_fullscreen,
+                    ui.island_expanded,
+                    ui.fullscreen_suppressed,
+                    ui.panel.is_some(),
+                )
+            });
+        let ctx_enabled =
+            ctx_opt.as_ref().map(|c| c.enabled).unwrap_or(false) && !native_dragging;
+
+        if can_bypass_window_probe_when_dormant(
+            ctx_enabled,
+            avoid_fullscreen,
+            island_expanded,
+            fullscreen_suppressed,
+            panel_open,
+            lbutton_held,
+            prev_proximity_active,
+            has_active_dodge,
+        ) {
+            let mut guard = dodge_state.inner.lock().unwrap_or_else(|e| e.into_inner());
+            let _ = guard.drag_proximity.step(false, false, false);
+            if guard.stopped || !app_state.running.load(Ordering::Relaxed) {
+                break;
+            }
+            if guard.wake_epoch == sleep_epoch {
+                let dormant_eligible = !island_expanded
+                    && !native_dragging
+                    && !crate::file_shelf::is_dragging_out()
+                    && !app_state.windows.is_bar_shelf_dragging_out();
+                match inactive_dodge_wait_ms(dormant_eligible, false, false) {
+                    Some(wait_ms) => {
+                        let _ = dodge_state
+                            .wake
+                            .wait_timeout(guard, Duration::from_millis(wait_ms));
+                    }
+                    None => {
+                        drop(dodge_state.wake.wait(guard));
+                    }
+                }
+            }
+            continue;
+        }
+
+        let bar_visible = is_bar_visible_native(&app, &mut probe_cache);
+
         // 在任意折叠收起态（即使启用全屏避让或暂关闭光标避让）独立检测外部拖拽靠近顶部热区。
         let proximity_eligible = bar_visible
-            && !ui.island_expanded
-            && !app_state.windows.is_bar_native_dragging()
+            && !island_expanded
+            && !native_dragging
             && !crate::file_shelf::is_dragging_out()
             && !app_state.windows.is_bar_shelf_dragging_out();
-        let lbutton_held = lbutton_down();
         let in_proximity_zone = if proximity_eligible && lbutton_held {
             (|| -> Option<bool> {
-                let bar_win = bar.as_ref()?;
                 let cursor = cursor_pos()?;
-                let pos = bar_win.outer_position().ok()?;
-                let size = bar_win.inner_size().ok()?;
-                let scale = bar_win.scale_factor().ok()?;
-                let (ax, ay, aw, ah) = crate::windows::work_area(&app)?;
-                let aw_i32 = i32::try_from(aw).ok()?;
-                let ah_i32 = i32::try_from(ah).ok()?;
-                let work_area = PhysRect {
-                    left: ax,
-                    top: ay,
-                    right: ax.saturating_add(aw_i32),
-                    bottom: ay.saturating_add(ah_i32),
-                };
+                let bar_geom = probe_bar_geometry_native(&app, &mut probe_cache)?;
                 let zone = compute_drag_proximity_zone(
                     ctx_opt.as_ref(),
-                    PhysPoint { x: pos.x, y: pos.y },
-                    (size.width, size.height),
-                    work_area,
-                    scale,
+                    bar_geom.origin,
+                    bar_geom.size,
+                    bar_geom.work_area,
+                    bar_geom.scale_factor,
                 )?;
                 Some(zone.contains(cursor))
             })()
@@ -1281,14 +1542,12 @@ fn run_watch_loop(app: AppHandle) {
             emit_drag_proximity(&app, next_active, "proximity");
         }
 
-        let ctx_enabled = ctx_opt.as_ref().map(|c| c.enabled).unwrap_or(false)
-            && !app_state.windows.is_bar_native_dragging();
         let effective_enabled = is_dodge_effective(
             ctx_enabled,
-            ui.island_appearance.avoid_fullscreen,
-            ui.island_expanded,
-            ui.fullscreen_suppressed,
-            ui.panel.is_some(),
+            avoid_fullscreen,
+            island_expanded,
+            fullscreen_suppressed,
+            panel_open,
             bar_visible,
         );
 
@@ -1324,17 +1583,15 @@ fn run_watch_loop(app: AppHandle) {
                 break;
             }
             if guard.wake_epoch == before_reset_epoch && guard.wake_epoch == sleep_epoch {
-                if proximity_eligible || proximity_active {
-                    let wait_ms = if lbutton_held || proximity_active {
-                        POLL_FAST_MS
-                    } else {
-                        POLL_IDLE_FAR_MS
-                    };
-                    let _ = dodge_state
-                        .wake
-                        .wait_timeout(guard, Duration::from_millis(wait_ms));
-                } else {
-                    drop(dodge_state.wake.wait(guard));
+                match inactive_dodge_wait_ms(proximity_eligible, lbutton_held, proximity_active) {
+                    Some(wait_ms) => {
+                        let _ = dodge_state
+                            .wake
+                            .wait_timeout(guard, Duration::from_millis(wait_ms));
+                    }
+                    None => {
+                        drop(dodge_state.wake.wait(guard));
+                    }
                 }
             }
             continue;
@@ -1394,26 +1651,14 @@ fn run_watch_loop(app: AppHandle) {
         }
 
         let sample = (|| -> Option<(PhysPoint, DodgeScreenGeometry)> {
-            let bar_win = bar.as_ref()?;
             let cursor = cursor_pos()?;
-            let pos = bar_win.outer_position().ok()?;
-            let size = bar_win.inner_size().ok()?;
-            let scale = bar_win.scale_factor().ok()?;
-            let (ax, ay, aw, ah) = crate::windows::work_area(&app)?;
-            let aw_i32 = i32::try_from(aw).ok()?;
-            let ah_i32 = i32::try_from(ah).ok()?;
-            let work_area = PhysRect {
-                left: ax,
-                top: ay,
-                right: ax.saturating_add(aw_i32),
-                bottom: ay.saturating_add(ah_i32),
-            };
+            let bar_geom = probe_bar_geometry_native(&app, &mut probe_cache)?;
             let geom = build_screen_geometry(
                 &ctx,
-                PhysPoint { x: pos.x, y: pos.y },
-                (size.width, size.height),
-                work_area,
-                scale,
+                bar_geom.origin,
+                bar_geom.size,
+                bar_geom.work_area,
+                bar_geom.scale_factor,
             )?;
             Some((cursor, geom))
         })();
@@ -1896,19 +2141,60 @@ mod tests {
 
     #[test]
     fn poll_interval_adapts_for_dpi_secondary_monitor_and_mode() {
-        // 100% DPI，工作区顶部 y = 0，140px 边界内 16ms，超出 50ms
+        // 100% DPI，工作区顶部 y = 0：0..=140px 为 16ms，141..=240px 为 50ms，>240px 远距空闲放宽至 120ms
         assert_eq!(poll_interval_ms(0, 0, 1.0, DodgeMode::Idle), 16);
         assert_eq!(poll_interval_ms(140, 0, 1.0, DodgeMode::Idle), 16);
         assert_eq!(poll_interval_ms(141, 0, 1.0, DodgeMode::Idle), 50);
+        assert_eq!(poll_interval_ms(240, 0, 1.0, DodgeMode::Idle), 50);
+        assert_eq!(poll_interval_ms(241, 0, 1.0, DodgeMode::Idle), 120);
+        assert_eq!(poll_interval_ms(900, 0, 1.0, DodgeMode::Idle), 120);
 
-        // 150% DPI，副屏工作区顶部 y = -200，活跃带 = -200 + 210 = 10
+        // 150% DPI，副屏工作区顶部 y = -200：活跃带 = -200 + 210 = 10，远距阈值 = -200 + 360 = 160
         assert_eq!(poll_interval_ms(10, -200, 1.5, DodgeMode::Idle), 16);
         assert_eq!(poll_interval_ms(11, -200, 1.5, DodgeMode::Idle), 50);
+        assert_eq!(poll_interval_ms(160, -200, 1.5, DodgeMode::Idle), 50);
+        assert_eq!(poll_interval_ms(161, -200, 1.5, DodgeMode::Idle), 120);
 
         // 只要处于非 Idle 态，即使光标已在远端也必须保持 16ms 以保障 180ms 复位准时
         assert_eq!(poll_interval_ms(900, 0, 1.0, DodgeMode::SlideAway), 16);
         assert_eq!(poll_interval_ms(900, 0, 1.0, DodgeMode::Passthrough), 16);
         assert_eq!(poll_interval_ms(900, 0, 1.0, DodgeMode::BottomHoverAllowed), 16);
+    }
+
+    #[test]
+    fn dormant_bypass_and_wait_schedule_prevent_idle_main_thread_wakeups() {
+        // 收起态未启用光标避让（或启用了全屏避让/打开弹层）且未按住左键：跳过一切跨线程窗口探测，温和休眠 180ms
+        assert!(can_bypass_window_probe_when_dormant(
+            false, false, false, false, false, false, false, false
+        ));
+        assert!(can_bypass_window_probe_when_dormant(
+            true, true, false, false, false, false, false, false
+        ));
+        assert!(can_bypass_window_probe_when_dormant(
+            true, false, false, false, true, false, false, false
+        ));
+        assert_eq!(inactive_dodge_wait_ms(true, false, false), Some(180));
+
+        // 一旦按下左键或已进入拖拽靠近态：立即退出跳过分支，切换至 16ms 满速热区几何检测
+        assert!(!can_bypass_window_probe_when_dormant(
+            false, false, false, false, false, true, false, false
+        ));
+        assert!(!can_bypass_window_probe_when_dormant(
+            false, false, false, false, false, false, true, false
+        ));
+        assert_eq!(inactive_dodge_wait_ms(true, true, false), Some(16));
+        assert_eq!(inactive_dodge_wait_ms(false, false, true), Some(16));
+
+        // 若刚禁用避让时状态机尚有残留偏移/穿透未复位：不得跳过，必须先执行复位广播
+        assert!(!can_bypass_window_probe_when_dormant(
+            false, false, false, false, false, false, false, true
+        ));
+
+        // 展开态下既不避让也不检测收起态拖拽靠近：跳过探测并进入无限 Condvar::wait（None）
+        assert!(can_bypass_window_probe_when_dormant(
+            true, false, true, false, false, false, false, false
+        ));
+        assert_eq!(inactive_dodge_wait_ms(false, false, false), None);
     }
 
     #[test]

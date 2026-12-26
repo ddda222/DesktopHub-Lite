@@ -955,6 +955,7 @@ fn set_enable_system_notifications(app: AppHandle, enabled: bool) -> Result<UiSt
     let next = update_ui_preferences(&app, |ui| {
         ui.enable_system_notifications = enabled;
     })?;
+    notifications::notify_watcher(&app);
     broadcast_ui(&app);
     Ok(next)
 }

@@ -711,8 +711,23 @@ export function useIslandLivingMotion(options: UseIslandLivingMotionOptions) {
     const poll = async () => {
       if (disposedRef.current || document.hidden) return
       try {
-        const next = await invokeHost<ActiveSiteExitContext | null>('flclash_get_active_site_context')
-        if (!disposedRef.current) optsRef.current.setActiveSiteExit(next ?? null)
+        const next = (await invokeHost<ActiveSiteExitContext | null>('flclash_get_active_site_context')) ?? null
+        if (disposedRef.current) return
+        const prev = optsRef.current.activeSiteExit
+        const unchanged =
+          prev === next ||
+          (prev !== null &&
+            next !== null &&
+            prev.domain === next.domain &&
+            prev.label === next.label &&
+            prev.currentTarget === next.currentTarget &&
+            prev.configuredTarget === next.configuredTarget &&
+            prev.browser === next.browser &&
+            prev.availableTargets.length === next.availableTargets.length &&
+            prev.availableTargets.every((item, idx) => item === next.availableTargets[idx]))
+        if (!unchanged) {
+          optsRef.current.setActiveSiteExit(next)
+        }
       } catch {
         // FlClash 未运行时静默忽略
       }
