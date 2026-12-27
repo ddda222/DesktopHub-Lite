@@ -870,7 +870,7 @@ export default function ExpensesPanel({ active = true }: ExpensesPanelProps) {
 
       {/* 3. 单滚动内容区 */}
       <div
-        className="expenses-scroll-area flex flex-1 min-h-0 flex-col gap-2 overflow-y-auto scroll-y pr-0.5 pb-1"
+        className="expenses-scroll-area flex flex-1 min-h-0 flex-col gap-2 overflow-x-hidden overflow-y-auto scroll-y pr-0.5 pb-1"
         onScroll={handleScrollExpandGroups}
       >
         {viewMode === 'subscriptions' ? (

@@ -217,7 +217,7 @@
   display: inline-flex; align-items: center; flex: none; height: 26px; padding: 0 8px;
   border-radius: var(--r-inner, 6px); border: 0;
   background: transparent; box-shadow: none;
-  color: var(--text-2); font-size: var(--fs-ctrl, 12px); font-weight: var(--fw-base, 400); line-height: 1;
+  color: var(--text-2); font-size: var(--fs-ctrl, 12px); font-weight: 500; line-height: 1;
   cursor: pointer; white-space: nowrap;
   transition: background-color 110ms ease-out, color 110ms ease-out, transform 120ms var(--ease-out);
 }

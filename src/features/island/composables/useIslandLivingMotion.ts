@@ -100,9 +100,7 @@ export function useIslandLivingMotion(options: UseIslandLivingMotionOptions) {
   const [systemVolume, setSystemVolume] = useState(64)
   const [orcaElapsedSeconds, setOrcaElapsedSeconds] = useState(0)
   const [cyclingSiteExit, setCyclingSiteExit] = useState(false)
-  const [hasMainMotion, setHasMainMotion] = useState(false)
 
-  const [shiftX, setShiftX] = useState(0)
   const [volFill, setVolFill] = useState(64)
   const [volumeDragging, setVolumeDragging] = useState(false)
   const [quickCardDragging, setQuickCardDragging] = useState(false)
@@ -116,8 +114,8 @@ export function useIslandLivingMotion(options: UseIslandLivingMotionOptions) {
   volumeDraggingRef.current = volumeDragging
   const quickCardDraggingRef = useRef(quickCardDragging)
   quickCardDraggingRef.current = quickCardDragging
-  const hasMainMotionRef = useRef(hasMainMotion)
-  hasMainMotionRef.current = hasMainMotion
+  const hasMainMotionRef = useRef(false)
+  const lastVolFillRef = useRef(64)
 
   const spShiftXRef = useRef(createAppleSpring(0, 0.38, 0.28))
   const spStretchXRef = useRef(createAppleSpring(1, 0.36, 0.26))
@@ -142,28 +140,23 @@ export function useIslandLivingMotion(options: UseIslandLivingMotionOptions) {
   const orcaStopwatchText = formatStopwatch(orcaElapsedSeconds)
   const volumePercentText = formatVolumePercent(systemVolume, audioMuted)
 
-  const syncMainMotionVars = useCallback((sx: number) => {
+  const syncMainMotionTransform = useCallback((sx: number) => {
     const cur = optsRef.current
     const el = cur.panelRef.current
-    const active = !cur.motionReduced && !cur.expanded && !cur.tucked && Math.abs(sx) >= 0.08
+    const isMoving = Boolean(el?.parentElement?.classList.contains('moving'))
+    const active = !cur.motionReduced && !cur.expanded && !cur.tucked && !isMoving && Math.abs(sx) >= 0.08
     if (!active) {
-      if (hasMainMotionRef.current || el?.style.getPropertyValue('--living-shift-x')) {
-        el?.style.removeProperty('--living-shift-x')
-        el?.style.removeProperty('--living-scale-x')
-        el?.style.removeProperty('--living-scale-y')
+      if (hasMainMotionRef.current && !isMoving && el) {
+        el.style.removeProperty('transform')
+        el.style.removeProperty('will-change')
         hasMainMotionRef.current = false
-        setHasMainMotion(false)
       }
       return
     }
     if (el) {
-      el.style.setProperty('--living-shift-x', `${sx.toFixed(2)}px`)
-      el.style.setProperty('--living-scale-x', '1')
-      el.style.setProperty('--living-scale-y', '1')
-      if (!hasMainMotionRef.current) {
-        hasMainMotionRef.current = true
-        setHasMainMotion(true)
-      }
+      el.style.willChange = 'transform'
+      el.style.transform = `translate3d(${sx.toFixed(2)}px, 0, 0)`
+      hasMainMotionRef.current = true
     }
   }, [])
 
@@ -195,9 +188,12 @@ export function useIslandLivingMotion(options: UseIslandLivingMotionOptions) {
         velocityEpsilon: 0.1
       })
 
-      setShiftX(spShiftXRef.current.x)
-      syncMainMotionVars(spShiftXRef.current.x)
-      setVolFill(Math.max(0, Math.min(100, spVolFillRef.current.x)))
+      syncMainMotionTransform(spShiftXRef.current.x)
+      const nextVol = Math.max(0, Math.min(100, spVolFillRef.current.x))
+      if (m3 || Math.abs(nextVol - lastVolFillRef.current) >= 0.05) {
+        lastVolFillRef.current = nextVol
+        setVolFill(nextVol)
+      }
 
       if (m1 || m2 || m3) {
         physicsRafRef.current = window.requestAnimationFrame(stepPhysicsFrame)
@@ -206,7 +202,7 @@ export function useIslandLivingMotion(options: UseIslandLivingMotionOptions) {
         cur.onRequestQueueGeometry()
       }
     },
-    [syncMainMotionVars]
+    [syncMainMotionTransform]
   )
 
   const ensurePhysicsRaf = useCallback(() => {
@@ -695,12 +691,15 @@ export function useIslandLivingMotion(options: UseIslandLivingMotionOptions) {
   }, [options.orcaStatus, options.orcaQuickCardOpen, options.barWindowVisible, triggerOrcaDoneReceipt])
 
   useEffect(() => {
-    if (options.expanded || options.tucked) {
+    if (options.expanded || options.tucked || options.motionReduced) {
       options.setOrcaQuickCardOpen(false)
       clearLivingReceipt()
-      syncMainMotionVars(0)
+      spShiftXRef.current.x = 0
+      spShiftXRef.current.v = 0
+      spShiftXRef.current.target = 0
+      syncMainMotionTransform(0)
     }
-  }, [options.expanded, options.tucked, clearLivingReceipt, syncMainMotionVars])
+  }, [options.expanded, options.tucked, options.motionReduced, clearLivingReceipt, syncMainMotionTransform])
 
   useEffect(() => {
     clearInterval(sitePollTimerRef.current)
@@ -861,9 +860,9 @@ export function useIslandLivingMotion(options: UseIslandLivingMotionOptions) {
         physicsRafRef.current = 0
       }
       for (const off of unlisteners) off()
-      syncMainMotionVars(0)
+      syncMainMotionTransform(0)
     }
-  }, [clearReceiptTimer, ensurePhysicsRaf, resolveCopyLockedWidth, showLivingReceipt, syncMainMotionVars, triggerVolumeReceipt])
+  }, [clearReceiptTimer, ensurePhysicsRaf, resolveCopyLockedWidth, showLivingReceipt, syncMainMotionTransform, triggerVolumeReceipt])
 
   return {
     livingEnabled,
@@ -873,10 +872,8 @@ export function useIslandLivingMotion(options: UseIslandLivingMotionOptions) {
     orcaStopwatchText,
     volumePercentText,
     cyclingSiteExit,
-    shiftX,
     stretchX: 1,
     volFill,
-    hasMainMotion,
     volumeDragging,
     quickCardPullY,
     quickCardDragging,

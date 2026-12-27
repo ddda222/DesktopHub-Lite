@@ -1744,7 +1744,7 @@ export function AudioMixer({ active = true }: AudioMixerProps) {
           }
           trailing={
             <output
-              className="audio-embed-pct relative z-[3] pointer-events-none ml-auto pr-3 font-mono text-ctrl font-medium tabular-nums text-ink"
+              className="audio-embed-pct relative z-[3] pointer-events-none ml-auto mr-3 w-[38px] text-right font-mono text-ctrl font-medium tabular-nums text-ink"
               aria-hidden="true"
             >
               {masterReady ? `${displayedMasterVolume}%` : '--'}

@@ -286,7 +286,7 @@
 .dhl-seg .seg-item.is-on,
 .dhl-seg .dhl-seg-item.is-on {
   color: var(--seg-thumb-fg, var(--text));
-  font-weight: 600;
+  font-weight: 500;
 }
 
 /* ---------- 4. 独立副窗标题栏与展开页顶栏公共结构类 ---------- */
@@ -414,7 +414,7 @@
 
 .dhl-tab-text:is(.is-active, .is-on, [aria-selected='true']) {
   color: var(--text);
-  font-weight: var(--fw-strong, 600);
+  font-weight: 500;
   border-bottom-color: var(--accent);
 }
 
@@ -425,6 +425,11 @@
 }
 
 .dhl-tab-count {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 18px;
+  text-align: center;
   font-family: var(--font-mono);
   font-size: var(--fs-meta, 11px);
   font-weight: 500;

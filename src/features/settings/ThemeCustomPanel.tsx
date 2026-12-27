@@ -650,9 +650,9 @@ export function ThemeCustomPanel() {
                 return (
                   <span
                     key={preset.id}
-                    className={`inline-flex items-center gap-1 h-[26px] pl-2 pr-1 rounded-control border text-xs transition-colors ${
+                    className={`inline-flex items-center gap-1 h-[26px] pl-2 pr-1 rounded-control border text-xs font-medium transition-colors ${
                       isActive
-                        ? 'border-[var(--accent)] bg-[var(--accent-weak)] text-ink font-semibold'
+                        ? 'border-[var(--accent)] bg-[var(--accent-weak)] text-ink'
                         : 'border-line bg-[var(--well-bg)] text-ink-2 hover:bg-[var(--hover)]'
                     }`}
                   >

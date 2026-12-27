@@ -877,7 +877,7 @@ export const QuickLookViewer = forwardRef<QuickLookViewerHandle, QuickLookViewer
                 >
                   <Icon name="back" size={13} />
                 </UiButton>
-                <span className="ql-counter px-1 text-xs font-medium text-ink-2 tabular-nums">
+                <span className="ql-counter min-w-[48px] px-1 text-center text-xs font-medium text-ink-2 tabular-nums">
                   {currentIndex + 1} / {totalCount}
                 </span>
                 <UiButton
@@ -1236,7 +1236,7 @@ export const QuickLookViewer = forwardRef<QuickLookViewerHandle, QuickLookViewer
                     >
                       −
                     </UiButton>
-                    <span className="ql-zoom-val px-1.5 font-mono text-xs tabular-nums text-[var(--ql-text)]">
+                    <span className="ql-zoom-val inline-block min-w-[42px] px-1 text-center font-mono text-xs tabular-nums text-[var(--ql-text)]">
                       {pdfZoom}%
                     </span>
                     <UiButton
@@ -1283,9 +1283,9 @@ export const QuickLookViewer = forwardRef<QuickLookViewerHandle, QuickLookViewer
                         key={`${sheet.name}-${idx}`}
                         type="button"
                         role="tab"
-                        className={`ql-sheet-tab h-6 px-2.5 rounded-chip text-xs whitespace-nowrap transition-colors ${
+                        className={`ql-sheet-tab h-6 px-2.5 rounded-chip text-xs font-medium whitespace-nowrap transition-colors ${
                           idx === sheetIndex
-                            ? 'is-active bg-[var(--ql-accent)] text-[var(--ql-accent-text)] font-semibold'
+                            ? 'is-active bg-[var(--ql-accent)] text-[var(--ql-accent-text)]'
                             : 'bg-transparent text-[var(--ql-text-2)] hover:bg-[var(--ql-hover)] hover:text-[var(--ql-text)]'
                         }`}
                         aria-selected={idx === sheetIndex}

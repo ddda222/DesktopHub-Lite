@@ -268,7 +268,7 @@ export function useIslandGeometry(options: UseIslandGeometryOptions) {
     pendingDismissReset: false,
     pendingOrcaActivityClose: false,
     shellTween: null as gsap.core.Tween | gsap.core.Timeline | null,
-    shellSpringW: createAppleSpring(options.topShellWidth, 0.34, 0.11) as AppleSpring,
+    shellSpringW: createAppleSpring(options.topShellWidth, 0.34, 0.04) as AppleSpring,
     shellSpringH: createAppleSpring(options.visibleHeight, 0.4, 0.14) as AppleSpring,
     shellSpringR: createAppleSpring(options.isNotch ? 0 : options.cornerRadius, 0.36, 0.05) as AppleSpring,
     shellSpringRaf: 0,
@@ -995,7 +995,7 @@ export function useIslandGeometry(options: UseIslandGeometryOptions) {
     if (o.expanded && expandToggled) {
       // 展开：水平略快于垂直的液态双轴微弹弹簧（WWDC 2023 fluid spring）
       const directJump = o.isDirectJumpActive()
-      retuneAppleSpring(rt.shellSpringW, directJump ? 0.3 : 0.34, directJump ? 0.1 : 0.11)
+      retuneAppleSpring(rt.shellSpringW, directJump ? 0.3 : 0.34, 0.04)
       retuneAppleSpring(rt.shellSpringH, directJump ? 0.35 : 0.4, directJump ? 0.12 : 0.14)
       retuneAppleSpring(rt.shellSpringR, 0.36, 0.05)
     } else if (!o.expanded && expandToggled) {
@@ -1005,7 +1005,7 @@ export function useIslandGeometry(options: UseIslandGeometryOptions) {
       retuneAppleSpring(rt.shellSpringR, 0.28, 0)
     } else {
       // 展开态内切页高度形变或胶囊脉冲变宽：灵巧微弹
-      retuneAppleSpring(rt.shellSpringW, 0.28, 0.08)
+      retuneAppleSpring(rt.shellSpringW, 0.28, 0.03)
       retuneAppleSpring(rt.shellSpringH, 0.32, 0.1)
       retuneAppleSpring(rt.shellSpringR, 0.28, 0.04)
     }
@@ -1044,9 +1044,10 @@ export function useIslandGeometry(options: UseIslandGeometryOptions) {
         ? false
         : stepAppleSpring(rt.shellSpringR, dt, { positionEpsilon: 0.08, velocityEpsilon: 0.25 })
 
-      const w = Math.max(1, rt.shellSpringW.x)
+      const rawW = Math.max(2, rt.shellSpringW.x)
+      const w = Math.max(2, Math.round(rawW / 2) * 2)
       const h = Math.max(1, rt.shellSpringH.x)
-      panelEl.style.width = `${w.toFixed(2)}px`
+      panelEl.style.width = `${w}px`
       panelEl.style.height = `${h.toFixed(2)}px`
       if (cur.isNotch) {
         panelEl.style.borderRadius = '0px'

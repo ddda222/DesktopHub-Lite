@@ -348,7 +348,7 @@ export function RoutingHeaderAndModals(props: RoutingHeaderAndModalsProps) {
                   <span className={`h-2 w-2 flex-none rounded-full ${healthDotColor}`} aria-hidden="true" />
                   <span className="dhl-hero-num dhl-hero-num-lg truncate">{heroOutletLabel}</span>
                   {heroOutletDelayMs !== null ? (
-                    <span className={`font-mono text-[14px] font-semibold tabular-nums flex-none ${delayToneClass}`}>
+                    <span className={`min-w-[52px] text-right font-mono text-[14px] font-semibold tabular-nums flex-none ${delayToneClass}`}>
                       {heroOutletDelayMs}ms
                     </span>
                   ) : null}
@@ -440,18 +440,25 @@ export function RoutingHeaderAndModals(props: RoutingHeaderAndModalsProps) {
           ) : (
             <>
               <div className="flex items-baseline gap-2 min-w-0">
-                <span className="dhl-hero-num dhl-hero-num-lg">
+                <span className="dhl-hero-num dhl-hero-num-lg min-w-[88px] flex-none tabular-nums">
                   {formatTrafficBytes(traffic.totalBytes)}
                 </span>
-                <span className="dhl-hero-sub font-mono">
-                  ↓{formatTrafficBytes(traffic.totalDownloadBytes)} · ↑{formatTrafficBytes(traffic.totalUploadBytes)} · {traffic.totalConnections} 连接
+                <span className="dhl-hero-sub inline-flex items-center gap-1 font-mono tabular-nums min-w-0">
+                  <span className="min-w-[54px] flex-none">↓{formatTrafficBytes(traffic.totalDownloadBytes)}</span>
+                  <span aria-hidden="true">·</span>
+                  <span className="min-w-[54px] flex-none">↑{formatTrafficBytes(traffic.totalUploadBytes)}</span>
+                  <span aria-hidden="true">·</span>
+                  <span className="min-w-[44px] flex-none">{traffic.totalConnections} 连接</span>
                 </span>
               </div>
-              {liveDownloadBps > 0 ? (
-                <span className="flex-none font-mono text-meta font-medium text-success tabular-nums">
-                  ↓{formatDownloadSpeed(liveDownloadBps)}
-                </span>
-              ) : null}
+              <span
+                className={`min-w-[74px] flex-none text-right font-mono text-meta font-medium text-success tabular-nums transition-opacity duration-150 ${
+                  liveDownloadBps > 0 ? 'opacity-100' : 'opacity-0'
+                }`}
+                aria-hidden={liveDownloadBps <= 0}
+              >
+                {liveDownloadBps > 0 ? `↓${formatDownloadSpeed(liveDownloadBps)}` : '↓0 B/s'}
+              </span>
             </>
           )}
         </div>

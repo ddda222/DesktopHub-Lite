@@ -115,13 +115,13 @@ export function TrafficChartView({
               return (
                 <div
                   key={`${app.processName}|${app.exitTarget}`}
-                  className="inline-flex h-5 min-w-0 max-w-[168px] flex-none items-center gap-1 rounded-inner bg-[var(--glass-chip-bg)] px-1.5 text-meta"
+                  className="inline-flex h-5 min-w-0 max-w-[196px] flex-none items-center gap-1 rounded-inner bg-[var(--glass-chip-bg)] px-1.5 text-meta"
                   title={tip}
                 >
                   <span className="max-w-[64px] truncate font-medium text-ink">
                     {app.displayName}
                   </span>
-                  <span className="flex-none font-mono font-medium text-success tabular-nums">
+                  <span className="min-w-[58px] flex-none text-right font-mono font-medium text-success tabular-nums">
                     ↓{formatDownloadSpeed(app.downloadBytesPerSec, true)}
                   </span>
                   <span
@@ -169,11 +169,14 @@ export function TrafficChartView({
             aria-hidden="true"
           />
           <span>{traffic.recording ? '采样中' : '已暂停'}</span>
-          {currentDownloadBps > 0 && (
-            <span className="font-semibold text-success">
-              ↓{formatDownloadSpeed(currentDownloadBps)}
-            </span>
-          )}
+          <span
+            className={`min-w-[74px] text-right font-semibold text-success tabular-nums transition-opacity duration-150 ${
+              currentDownloadBps > 0 ? 'opacity-100' : 'opacity-0'
+            }`}
+            aria-hidden={currentDownloadBps <= 0}
+          >
+            {currentDownloadBps > 0 ? `↓${formatDownloadSpeed(currentDownloadBps)}` : '↓0 B/s'}
+          </span>
         </div>
       </div>
 
@@ -283,7 +286,7 @@ export function TrafficChartView({
           </div>
 
           {/* 右栏：无框发丝线交互图例排行 */}
-          <div className="flex min-w-0 flex-1 flex-col overflow-y-auto scroll-y pr-0.5">
+          <div className="flex min-w-0 flex-1 flex-col overflow-x-hidden overflow-y-auto scroll-y [scrollbar-gutter:stable] pr-0.5">
             {model.legend.map((item) => {
               const isActive =
                 hoveredKey === item.key ||
@@ -333,7 +336,7 @@ export function TrafficChartView({
                   </div>
 
                   <div className="flex flex-none items-center gap-1.5 font-mono text-meta tabular-nums">
-                    <span className="w-[36px] text-right text-ink-3">
+                    <span className="w-[42px] text-right text-ink-3">
                       {item.sharePercent.toFixed(1)}%
                     </span>
                     <span className="min-w-[52px] text-right font-semibold text-ink">

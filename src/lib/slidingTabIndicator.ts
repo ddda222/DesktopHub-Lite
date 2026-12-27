@@ -19,6 +19,43 @@ export type SlidingTabKey = string | number | null | undefined | false
 
 export const SLIDING_TAB_EASING = 'cubic-bezier(0.16, 1, 0.3, 1)'
 export const SLIDING_TAB_DURATION_CSS = 'var(--tab-slide-dur, var(--seg-dur, 220ms))'
+export const SLIDING_TAB_SLIDE_WINDOW_MS = 260
+
+export interface ResolveSlidingIndicatorAnimateParams {
+  prevKey: SlidingTabKey
+  nextKey: SlidingTabKey
+  reducedMotion: boolean
+  withinSlideWindow: boolean
+  isResizeEvent?: boolean
+  containerWidthDelta?: number
+}
+
+/**
+ * 统一裁决底线指示器是否应保持滑动过渡：
+ * - 减弱动效恒为 false；
+ * - 页签切换同帧（即使 measureKey 同步变更）走 shouldAnimateSlidingIndicator；
+ * - 滑行窗口内遇角标/布局更新保持 true 平滑改道，禁止打断变瞬移；
+ * - 稳态缩放或静态重测返回 false，0ms 贴齐。
+ */
+export function resolveSlidingIndicatorAnimate(
+  params: ResolveSlidingIndicatorAnimateParams
+): boolean {
+  const {
+    prevKey,
+    nextKey,
+    reducedMotion,
+    withinSlideWindow,
+    isResizeEvent = false,
+    containerWidthDelta = 0
+  } = params
+  if (reducedMotion) return false
+  if (prevKey !== nextKey) {
+    return shouldAnimateSlidingIndicator(prevKey, nextKey, false)
+  }
+  if (withinSlideWindow) return true
+  if (isResizeEvent && Math.abs(containerWidthDelta) < 2) return false
+  return false
+}
 
 /** 判断页签标识是否有效（null / undefined / false 视为无选中页签）。 */
 export function isSlidingTabKeyPresent(key: SlidingTabKey): boolean {

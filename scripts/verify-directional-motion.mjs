@@ -190,3 +190,146 @@ test('全软件接入契约：一级 10 分类 + 9 大页内切换 + 红线零�
   const translateSrc = read('src/features/translation/TranslationPanel.tsx')
   assert.ok(!translateSrc.includes('opacity: 0, y: 6'), 'TranslationPanel 必须移除外层垂直弹出动画')
 })
+
+test('横向抖动 P0/P1 回归守卫：零字重挤跳、SlidingTabs 防打断、OverflowChipBar 纯 transform、滚动区防溢出与壳体对齐', async () => {
+  const { SLIDING_TAB_SLIDE_WINDOW_MS, resolveSlidingIndicatorAnimate } = await loadTsModule(
+    'src/lib/slidingTabIndicator.ts'
+  )
+  assert.ok(SLIDING_TAB_SLIDE_WINDOW_MS >= 220, '滑行保护窗口应覆盖完整底线过渡时长')
+  // 切换同帧即便 measureKey 变更也不得打断滑动
+  assert.equal(
+    resolveSlidingIndicatorAnimate({
+      prevKey: 'system',
+      nextKey: 'messages',
+      reducedMotion: false,
+      withinSlideWindow: false
+    }),
+    true
+  )
+  // 滑行窗口内角标变化或 RO 回调不得瞬移
+  assert.equal(
+    resolveSlidingIndicatorAnimate({
+      prevKey: 'messages',
+      nextKey: 'messages',
+      reducedMotion: false,
+      withinSlideWindow: true,
+      isResizeEvent: true,
+      containerWidthDelta: 3
+    }),
+    true
+  )
+  // 稳态缩放或静态微抖返回 false（0ms 贴齐）
+  assert.equal(
+    resolveSlidingIndicatorAnimate({
+      prevKey: 'messages',
+      nextKey: 'messages',
+      reducedMotion: false,
+      withinSlideWindow: false,
+      isResizeEvent: true,
+      containerWidthDelta: 1
+    }),
+    false
+  )
+  // 减弱动效恒为 false
+  assert.equal(
+    resolveSlidingIndicatorAnimate({
+      prevKey: 'system',
+      nextKey: 'messages',
+      reducedMotion: true,
+      withinSlideWindow: true
+    }),
+    false
+  )
+
+  // 字重零挤跳守卫
+  const uiPrim = read('src/styles/ui-primitives.css')
+  assert.match(uiPrim, /\.dhl-seg \.dhl-seg-item\.is-on\s*\{[^}]*font-weight:\s*500;/s)
+  assert.match(
+    uiPrim,
+    /\.dhl-tab-text:is\(\.is-active,\s*\.is-on,\s*\[aria-selected='true'\]\)\s*\{[^}]*font-weight:\s*500;/s
+  )
+  assert.match(uiPrim, /\.dhl-tab-count\s*\{[^}]*min-width:\s*18px;/s)
+
+  const baseCss = read('src/styles/base.css')
+  assert.match(baseCss, /\.seg-item\.is-on\s*\{[^}]*font-weight:\s*500;/s)
+  const settingsCss = read('src/features/settings/settings.css')
+  assert.match(settingsCss, /\.settings-ui \.seg-item\.is-on\s*\{[^}]*font-weight:\s*500;/s)
+  const islandControlsCss = read('src/features/island/styles/island-controls.css')
+  assert.match(islandControlsCss, /\.island \.categories button\s*\{[^}]*font-weight:\s*500;/s)
+
+  const qlViewer = read('src/features/files/QuickLookViewer.tsx')
+  assert.ok(qlViewer.includes('ql-counter min-w-[48px]'))
+  assert.ok(qlViewer.includes('ql-zoom-val inline-block min-w-[42px]'))
+  assert.ok(qlViewer.includes('ql-sheet-tab h-6 px-2.5 rounded-chip text-xs font-medium'))
+  assert.ok(!qlViewer.includes('bg-[var(--ql-accent)] text-[var(--ql-accent-text)] font-semibold'))
+
+  const innerLitCard = read('src/features/settings/InnerLitSettingsCard.tsx')
+  assert.ok(!innerLitCard.includes('bg-[var(--accent)] text-[var(--accent-text)] font-semibold'))
+
+  const themePanel = read('src/features/settings/ThemeCustomPanel.tsx')
+  assert.ok(!themePanel.includes('bg-[var(--accent-weak)] text-ink font-semibold'))
+
+  // OverflowChipBar 纯 transform 滑块与低过冲守卫
+  const chipBar = read('src/components/OverflowChipBar.tsx')
+  assert.ok(!chipBar.includes('pill.style.width'), 'OverflowChipBar 不得在 rAF 或同步路径写入 pill.style.width')
+  assert.ok(chipBar.includes('scaleX(') && chipBar.includes('PILL_BASE_WIDTH'))
+  assert.ok(chipBar.includes('createAppleSpring(0, 0.28, 0.03)'))
+
+  // 滚动容器 overflow-x-hidden 与 scrollbar-gutter: stable 守卫
+  const notifCss = read('src/features/notifications/notifications.css')
+  assert.ok(!notifCss.includes('scrollbar-gutter'), 'notifications.css 不得在外层 overflow-hidden 声明无效 scrollbar-gutter')
+  const notifTsx = read('src/features/notifications/NotificationsCenter.tsx')
+  assert.equal(
+    (notifTsx.match(/overflow-x-hidden overflow-y-auto \[scrollbar-gutter:stable\]/g) ?? []).length,
+    3,
+    'NotificationsCenter 3 个滚动容器必须齐备 overflow-x-hidden 与 [scrollbar-gutter:stable]'
+  )
+  const expensesTsx = read('src/features/expenses/ExpensesPanel.tsx')
+  assert.ok(expensesTsx.includes('expenses-scroll-area flex flex-1 min-h-0 flex-col gap-2 overflow-x-hidden overflow-y-auto'))
+  const chartView = read('src/features/routing/TrafficChartView.tsx')
+  assert.ok(chartView.includes('overflow-x-hidden overflow-y-auto scroll-y [scrollbar-gutter:stable]'))
+  assert.ok(chartView.includes('w-[42px] text-right text-ink-3'))
+  assert.ok(chartView.includes('min-w-[74px] text-right font-semibold text-success'))
+  const packConsole = read('src/features/pack/PackConsole.tsx')
+  assert.ok(packConsole.includes('overflow-x-hidden overflow-y-auto scroll-y [scrollbar-gutter:stable]'))
+  assert.ok(packConsole.includes('run-time tnum min-w-[92px] text-right whitespace-nowrap'))
+  const settingsWin = read('src/features/settings/SettingsWindow.tsx')
+  assert.equal(
+    (settingsWin.match(/\[scrollbar-gutter:stable\]/g) ?? []).length,
+    2,
+    'SettingsWindow 侧栏与主滚动区必须齐备 [scrollbar-gutter:stable]'
+  )
+  const stickyView = read('src/features/sticky/StickyNotesView.tsx')
+  assert.equal((stickyView.match(/\[scrollbar-gutter:stable\]/g) ?? []).length, 2)
+  const transPanel = read('src/features/translation/TranslationPanel.tsx')
+  assert.equal((transPanel.match(/\[scrollbar-gutter:stable\]/g) ?? []).length, 3)
+  const cascadePicker = read('src/features/routing/OutletCascadePicker.tsx')
+  assert.equal((cascadePicker.match(/overflow-x-hidden overflow-y-auto scroll-y \[scrollbar-gutter:stable\]/g) ?? []).length, 2)
+
+  // 分流抬头、副窗百分比与 AudioMixer 百分比定宽守卫
+  const routingHeader = read('src/features/routing/RoutingHeaderAndModals.tsx')
+  assert.ok(routingHeader.includes('min-w-[52px] text-right font-mono text-[14px]'))
+  assert.ok(routingHeader.includes('dhl-hero-num dhl-hero-num-lg min-w-[88px]'))
+  assert.ok(routingHeader.includes('min-w-[74px] flex-none text-right font-mono'))
+  const pinWin = read('src/windows/PinImageWindow.tsx')
+  assert.ok(pinWin.includes('min-w-[42px] px-1 text-center'))
+  const stickyWin = read('src/windows/StickyNoteWindow.tsx')
+  assert.ok(stickyWin.includes('min-w-[42px] px-1.5 text-center tabular-nums'))
+  const audioMixer = read('src/features/audio/AudioMixer.tsx')
+  assert.ok(audioMixer.includes('ml-auto mr-3 w-[38px] text-right'))
+
+  // 壳体偶数宽度对齐、低过冲、顶栏整数格宽与 livingMotion 零 setShiftX / 零 CSS 变量守卫
+  const geom = read('src/features/island/composables/useIslandGeometry.ts')
+  assert.ok(geom.includes('Math.round(rawW / 2) * 2'))
+  assert.ok(geom.includes('createAppleSpring(options.topShellWidth, 0.34, 0.04)'))
+  assert.ok(geom.includes('retuneAppleSpring(rt.shellSpringW, directJump ? 0.3 : 0.34, 0.04)'))
+  assert.ok(geom.includes('retuneAppleSpring(rt.shellSpringW, 0.28, 0.03)'))
+
+  const toolbar = read('src/features/island/components/IslandToolbar.tsx')
+  assert.ok(toolbar.includes('more-slot relative z-[1] inline-flex h-[26px] w-[32px]'))
+
+  const living = read('src/features/island/composables/useIslandLivingMotion.ts')
+  assert.ok(!living.includes('setShiftX') && !living.includes('shiftX') && !living.includes('--living-shift-x'))
+  assert.ok(!living.includes('hasMainMotion,'))
+  assert.ok(living.includes('el.style.transform = `translate3d(${sx.toFixed(2)}px, 0, 0)`'))
+})

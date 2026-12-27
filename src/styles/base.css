@@ -630,7 +630,7 @@ select:not(.lg-glass-input):not(.lg-glass-trough):focus-visible {
 .seg-item.is-on {
   background: var(--seg-thumb, var(--glass-selected-bg));
   color: var(--seg-thumb-fg, var(--text));
-  font-weight: 600;
+  font-weight: 500;
   box-shadow: var(--seg-thumb-shadow, var(--glass-selected-shadow));
 }
 .seg.has-thumb .seg-item.is-on {

@@ -392,8 +392,10 @@ export function PinImageWindow() {
     }
   }
 
-  const pinToolBtnCls =
-    'pin-tool-btn inline-flex items-center justify-center min-w-6 h-6 px-1.5 rounded-chip border border-transparent bg-transparent text-ink-2 text-xs font-semibold tabular-nums cursor-pointer hover:enabled:bg-[var(--hover)] hover:enabled:text-ink'
+  const pinToolBaseCls =
+    'pin-tool-btn inline-flex items-center justify-center h-6 rounded-chip border border-transparent bg-transparent text-ink-2 text-xs font-semibold tabular-nums cursor-pointer hover:enabled:bg-[var(--hover)] hover:enabled:text-ink'
+  const pinToolBtnCls = `${pinToolBaseCls} min-w-6 px-1.5`
+  const pinToolValueBtnCls = `${pinToolBaseCls} min-w-[42px] px-1 text-center`
 
   return (
     <div
@@ -442,7 +444,7 @@ export function PinImageWindow() {
 
           <button
             type="button"
-            className={pinToolBtnCls}
+            className={pinToolValueBtnCls}
             title={`切换不透明度（当前 ${opacity}%）`}
             onClick={handleCycleOpacity}
           >
@@ -451,7 +453,7 @@ export function PinImageWindow() {
 
           <button
             type="button"
-            className={pinToolBtnCls}
+            className={pinToolValueBtnCls}
             title={`缩放 ${zoomPercent}%（范围 ${PIN_MIN_ZOOM}%–${PIN_MAX_ZOOM}%，点击恢复 1:1）`}
             onClick={handleResetOneToOne}
           >

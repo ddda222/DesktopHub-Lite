@@ -154,7 +154,7 @@ export default function InnerLitSettingsCard({ onTuningInteract }: InnerLitSetti
                     }}
                     className={`h-[24px] px-2.5 rounded-full text-xs font-medium cursor-pointer transition-[background-color,color] duration-[var(--dur-fast)] ease-[var(--ease-out)] ${
                       active
-                        ? 'bg-[var(--accent)] text-[var(--accent-text)] font-semibold'
+                        ? 'bg-[var(--accent)] text-[var(--accent-text)]'
                         : 'bg-transparent text-ink-2 hover:text-ink'
                     }`}
                   >

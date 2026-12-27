@@ -970,7 +970,7 @@ export function TranslationPanel({ standalone = false }: TranslationPanelProps) 
                     data-fx-row="item"
                     className="result w-full flex-1 flex flex-col gap-1.5 min-w-0 min-h-0 pt-1"
                   >
-                    <div className="result-body flex flex-col flex-1 min-h-0 overflow-y-auto overflow-x-hidden scroll-y overscroll-contain">
+                    <div className="result-body flex flex-col flex-1 min-h-0 overflow-y-auto overflow-x-hidden [scrollbar-gutter:stable] scroll-y overscroll-contain">
                       {status === 'loading' ? (
                         <div className="flex flex-1 items-center gap-2 text-ink-3 text-sm">
                           <span className="pulse inline-flex items-center gap-1" aria-hidden="true">
@@ -1168,7 +1168,7 @@ export function TranslationPanel({ standalone = false }: TranslationPanelProps) 
             {askHistory.length > 0 || askStatus === 'loading' || askStatus === 'error' ? (
               <div
                 ref={askThreadRef}
-                className="ask-thread scroll-y flex-1 flex flex-col min-h-0 gap-2.5 overflow-y-auto overflow-x-hidden pr-0.5"
+                className="ask-thread scroll-y flex-1 flex flex-col min-h-0 gap-2.5 overflow-y-auto overflow-x-hidden [scrollbar-gutter:stable] pr-0.5"
               >
                 {askHistory.map((turn) => (
                   <article

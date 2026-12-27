@@ -1,8 +1,4 @@
 /* 通知中心面板精简样式（排版与中性主题色由 Tailwind + 设计令牌驱动） */
-.notifications-center {
-  scrollbar-gutter: stable;
-}
-
 .notifications-center .notif-card {
   background: var(--glass-surface-bg);
   border: 1px solid var(--glass-surface-border);

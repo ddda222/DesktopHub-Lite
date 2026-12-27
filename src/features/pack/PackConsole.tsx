@@ -747,7 +747,7 @@ export function PackConsole() {
         <>
           <div
             className={`pack-scroll flex-1 min-h-0 flex flex-col gap-2 ${
-              editing || logExpanded ? 'overflow-y-auto scroll-y' : 'overflow-hidden'
+              editing || logExpanded ? 'overflow-x-hidden overflow-y-auto scroll-y [scrollbar-gutter:stable]' : 'overflow-hidden'
             }`}
             onWheel={scriptPager.onWheel}
           >
@@ -781,7 +781,7 @@ export function PackConsole() {
                   ) : null}
                 </div>
                 <div className="run-right flex-none inline-flex items-center gap-1.5">
-                  <span className="run-time tnum text-ctrl font-mono text-ink-2 tabular-nums">
+                  <span className="run-time tnum min-w-[92px] text-right whitespace-nowrap text-ctrl font-mono text-ink-2 tabular-nums">
                     {running
                       ? remainText || `已用 ${elapsedText}`
                       : `总耗时 ${doneDurationText}`}

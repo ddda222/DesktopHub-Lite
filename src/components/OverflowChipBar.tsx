@@ -22,6 +22,8 @@ export interface OverflowChipBarProps {
   trailing?: React.ReactNode
 }
 
+const PILL_BASE_WIDTH = 100
+
 /**
  * 零裁切智能溢出芯片栏（配共享 Apple 弹簧滑块）：
  * - 通过隐藏测量行 + ResizeObserver 计算当前宽度下能 100% 完整放下的前 N 个芯片；
@@ -42,8 +44,8 @@ export function OverflowChipBar({
   const moreBtnRef = useRef<HTMLButtonElement | null>(null)
   const pillRef = useRef<HTMLSpanElement | null>(null)
 
-  const spXRef = useRef(createAppleSpring(0, 0.32, 0.18))
-  const spWRef = useRef(createAppleSpring(0, 0.32, 0.12))
+  const spXRef = useRef(createAppleSpring(0, 0.28, 0.03))
+  const spWRef = useRef(createAppleSpring(0, 0.28, 0.03))
   const pillInitRef = useRef(false)
   const pillRafRef = useRef(0)
   const pillLastTsRef = useRef(0)
@@ -65,14 +67,15 @@ export function OverflowChipBar({
 
     const mX = stepAppleSpring(spXRef.current, dt, { positionEpsilon: 0.06, velocityEpsilon: 0.08 })
     const mW = stepAppleSpring(spWRef.current, dt, { positionEpsilon: 0.06, velocityEpsilon: 0.08 })
-    const stretch = Math.min(1.08, 1 + Math.abs(spXRef.current.v) / 4400)
-    pill.style.width = `${Math.max(0, spWRef.current.x).toFixed(2)}px`
-    pill.style.transform = `translate3d(${spXRef.current.x.toFixed(2)}px, 0, 0) scaleX(${stretch.toFixed(4)})`
+    const stretch = Math.min(1.03, 1 + Math.abs(spXRef.current.v) / 6000)
+    const scaleX = (Math.max(0, spWRef.current.x) * stretch) / PILL_BASE_WIDTH
+    pill.style.transform = `translate3d(${spXRef.current.x.toFixed(2)}px, 0, 0) scaleX(${scaleX.toFixed(4)})`
 
     if (mX || mW) {
       pillRafRef.current = window.requestAnimationFrame(stepPill)
     } else {
-      pill.style.transform = `translate3d(${spXRef.current.x.toFixed(2)}px, 0, 0)`
+      const finalScaleX = Math.max(0, spWRef.current.target) / PILL_BASE_WIDTH
+      pill.style.transform = `translate3d(${spXRef.current.target.toFixed(2)}px, 0, 0) scaleX(${finalScaleX.toFixed(4)})`
       pillLastTsRef.current = 0
     }
   }, [])
@@ -100,8 +103,8 @@ export function OverflowChipBar({
         spWRef.current.x = targetW
         spWRef.current.v = 0
         spWRef.current.target = targetW
-        pill.style.width = `${targetW.toFixed(2)}px`
-        pill.style.transform = `translate3d(${targetX.toFixed(2)}px, 0, 0)`
+        const initScaleX = targetW / PILL_BASE_WIDTH
+        pill.style.transform = `translate3d(${targetX.toFixed(2)}px, 0, 0) scaleX(${initScaleX.toFixed(4)})`
         return
       }
 
@@ -252,8 +255,10 @@ export function OverflowChipBar({
           aria-hidden="true"
           className="overflow-chip-spring-pill pointer-events-none absolute bottom-0 left-0 z-[2] h-[2px] rounded-full"
           style={{
+            width: `${PILL_BASE_WIDTH}px`,
+            transformOrigin: '0 50%',
             opacity: 0,
-            willChange: 'transform, width'
+            willChange: 'transform'
           }}
         />
 

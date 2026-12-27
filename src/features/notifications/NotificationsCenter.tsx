@@ -376,7 +376,7 @@ export default function NotificationsCenter({
               <span
                 className={
                   pendingPrompts.length > 0
-                    ? 'inline-flex min-w-[16px] items-center justify-center rounded-pill bg-[var(--danger-solid)] px-1 font-mono text-meta font-medium text-[var(--danger-solid-text)] tabular-nums'
+                    ? 'inline-flex min-w-[18px] items-center justify-center rounded-pill bg-[var(--danger-solid)] px-1 font-mono text-meta font-medium text-[var(--danger-solid-text)] tabular-nums'
                     : 'dhl-tab-count'
                 }
               >
@@ -396,7 +396,7 @@ export default function NotificationsCenter({
               <span
                 className={
                   wechatAttention
-                    ? 'inline-flex min-w-[16px] items-center justify-center rounded-pill bg-warning-weak px-1 font-mono text-meta font-medium text-ink tabular-nums'
+                    ? 'inline-flex min-w-[18px] items-center justify-center rounded-pill bg-warning-weak px-1 font-mono text-meta font-medium text-ink tabular-nums'
                     : 'dhl-tab-count'
                 }
               >
@@ -518,7 +518,7 @@ export default function NotificationsCenter({
                 </div>
               ) : (
                 <div
-                  className="scroll-y flex min-h-0 flex-1 flex-col gap-0 overflow-y-auto pr-0.5"
+                  className="scroll-y flex min-h-0 flex-1 flex-col gap-0 overflow-x-hidden overflow-y-auto [scrollbar-gutter:stable] pr-0.5"
                   role="list"
                   aria-label="Windows 系统通知列表"
                 >
@@ -575,7 +575,7 @@ export default function NotificationsCenter({
           )}
         </div>
       ) : tab === 'agent' ? (
-        <div className="scroll-y flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto pr-0.5">
+        <div className="scroll-y flex min-h-0 flex-1 flex-col gap-2 overflow-x-hidden overflow-y-auto [scrollbar-gutter:stable] pr-0.5">
           {showOrcaAccounts && (
             <div data-fx-row="item" className="flex-none">
             <OrcaAccountCard
@@ -683,7 +683,7 @@ export default function NotificationsCenter({
           ) : null}
         </div>
       ) : (
-        <div className="scroll-y flex min-h-0 flex-1 flex-col gap-1.5 overflow-y-auto pr-0.5">
+        <div className="scroll-y flex min-h-0 flex-1 flex-col gap-1.5 overflow-x-hidden overflow-y-auto [scrollbar-gutter:stable] pr-0.5">
           {/* 仅在微信有新提醒时展示极简来信卡片；平时开关状态由顶栏亮标 icon 表达 */}
           {wechatAttention ? (
             <div

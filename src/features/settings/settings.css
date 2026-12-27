@@ -264,7 +264,7 @@
 .settings-ui .seg-item.is-on {
   background: var(--seg-thumb, var(--glass-selected-bg, #ffffff));
   color: var(--seg-thumb-fg, var(--w-text));
-  font-weight: 600;
+  font-weight: 500;
   box-shadow: var(--seg-thumb-shadow, var(--glass-selected-shadow, 0 1px 2px rgba(0, 0, 0, 0.1)));
 }
 .settings-ui .seg.has-thumb .seg-item.is-on { background: transparent; color: var(--seg-thumb-fg, var(--w-text)); box-shadow: none; }

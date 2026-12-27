@@ -216,7 +216,7 @@ export function StickyNoteWindow() {
             <UiButton
               variant="ghost"
               size="md"
-              className="px-2 tabular-nums"
+              className="min-w-[42px] px-1.5 text-center tabular-nums"
               title={`切换不透明度（当前 ${opacityPercent}%）`}
               aria-label={`切换不透明度，当前 ${opacityPercent}%`}
               onClick={handleCycleOpacity}

@@ -226,7 +226,7 @@ export function OutletCascadeSheet({
 
       {profiles.length > 0 ? (
         <div className="grid flex-1 min-h-0 grid-cols-[minmax(138px,36%)_1fr] gap-2 overflow-hidden">
-          <div className="flex flex-col gap-1 min-h-0 overflow-y-auto scroll-y pr-0.5 border-r border-line/70">
+          <div className="flex flex-col gap-1 min-h-0 overflow-x-hidden overflow-y-auto scroll-y [scrollbar-gutter:stable] pr-0.5 border-r border-line/70">
             {profiles.map((prof) => {
               const isSelected = selectedProfile?.profileId === prof.profileId
               const isCurProfile =
@@ -318,7 +318,7 @@ export function OutletCascadeSheet({
                   </div>
                 ) : null}
 
-                <div className="flex flex-1 min-h-0 flex-col gap-0.5 overflow-y-auto scroll-y pr-0.5">
+                <div className="flex flex-1 min-h-0 flex-col gap-0.5 overflow-x-hidden overflow-y-auto scroll-y [scrollbar-gutter:stable] pr-0.5">
                   {filteredNodes.length > 0 ? (
                     filteredNodes.map((node) => {
                       const spec: RouteOutletSpec = {

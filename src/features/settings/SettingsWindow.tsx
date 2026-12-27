@@ -738,7 +738,7 @@ export default function SettingsWindow({ standalone = false }: SettingsWindowPro
           cornerRadius={18}
         />
         {/* 左侧边栏：与画板一致的实色内凹双栏层级 */}
-        <aside className="sidebar relative z-[1] bg-[var(--w-sidebar)] border-r border-line py-3 px-2 flex flex-col gap-3 h-full min-h-0 overflow-y-auto">
+        <aside className="sidebar relative z-[1] bg-[var(--w-sidebar)] border-r border-line py-3 px-2 flex flex-col gap-3 h-full min-h-0 overflow-x-hidden overflow-y-auto [scrollbar-gutter:stable]">
           <div
             className="window-brand flex items-center gap-2 p-1 min-w-0 cursor-grab touch-none select-none"
             data-tauri-drag-region
@@ -837,7 +837,7 @@ export default function SettingsWindow({ standalone = false }: SettingsWindowPro
             </div>
           </header>
 
-          <section ref={contentElRef} className="content scroll-y scroll-pb-6 relative z-[1] flex-1 min-w-0 min-h-0 overflow-x-hidden overflow-y-auto" aria-label={currentSectionLabel}>
+          <section ref={contentElRef} className="content scroll-y scroll-pb-6 relative z-[1] flex-1 min-w-0 min-h-0 overflow-x-hidden overflow-y-auto [scrollbar-gutter:stable]" aria-label={currentSectionLabel}>
             {/* 1. 外观 */}
             <div
               data-section="appearance"

@@ -10,10 +10,11 @@ import {
   type RefObject
 } from 'react'
 import {
+  SLIDING_TAB_SLIDE_WINDOW_MS,
   computeSlidingIndicatorStyle,
   isSlidingTabKeyPresent,
   measureTabOffsetWithinContainer,
-  shouldAnimateSlidingIndicator,
+  resolveSlidingIndicatorAnimate,
   type SlidingIndicatorRect,
   type SlidingTabKey
 } from '@/lib/slidingTabIndicator'
@@ -50,6 +51,7 @@ export function useSlidingTabIndicator(
   const indicatorRef = useRef<HTMLSpanElement | null>(null)
   const prevActiveKeyRef = useRef<SlidingTabKey>(null)
   const prevContainerWidthRef = useRef<number | null>(null)
+  const slideUntilRef = useRef(0)
   const [rect, setRect] = useState<SlidingIndicatorRect | null>(null)
   const [animate, setAnimate] = useState(false)
 
@@ -83,24 +85,32 @@ export function useSlidingTabIndicator(
   useLayoutEffect(() => {
     const prevKey = prevActiveKeyRef.current
     prevActiveKeyRef.current = activeKey
-    setAnimate(shouldAnimateSlidingIndicator(prevKey, activeKey, reducedMotion))
+    const now = typeof performance !== 'undefined' ? performance.now() : Date.now()
+    const nextAnimate = resolveSlidingIndicatorAnimate({
+      prevKey,
+      nextKey: activeKey,
+      reducedMotion,
+      withinSlideWindow: now < slideUntilRef.current
+    })
+    if (reducedMotion) {
+      slideUntilRef.current = 0
+    } else if (prevKey !== activeKey && nextAnimate) {
+      slideUntilRef.current = now + SLIDING_TAB_SLIDE_WINDOW_MS
+    }
+    setAnimate(nextAnimate)
     measure()
-  }, [activeKey, activeSelector, reducedMotion, measure])
-
-  useLayoutEffect(() => {
-    if (measureKey === undefined) return
-    setAnimate(false)
-    measure()
-  }, [measureKey, measure])
+  }, [activeKey, activeSelector, reducedMotion, measureKey, measure])
 
   useEffect(() => {
     const container = containerRef.current
     if (!container || typeof ResizeObserver === 'undefined') return
     prevContainerWidthRef.current = container.offsetWidth
     const ro = new ResizeObserver(() => {
+      const now = typeof performance !== 'undefined' ? performance.now() : Date.now()
       const prevW = prevContainerWidthRef.current
       const nextW = container.offsetWidth
-      if (prevW !== null && Math.abs(nextW - prevW) >= 0.5) {
+      const delta = prevW !== null ? Math.abs(nextW - prevW) : 0
+      if (now >= slideUntilRef.current && delta >= 2) {
         setAnimate(false)
       }
       measure()
@@ -112,7 +122,7 @@ export function useSlidingTabIndicator(
       }
     })
     return () => ro.disconnect()
-  }, [containerRef, activeKey, activeSelector, measureKey, measure])
+  }, [containerRef, activeSelector, measureKey, measure])
 
   const style = useMemo<CSSProperties>(
     () => computeSlidingIndicatorStyle(rect, { animate, reducedMotion }) as CSSProperties,

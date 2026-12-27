@@ -2028,7 +2028,7 @@ const StickyNotesView = forwardRef<StickyNotesViewHandle, StickyNotesViewProps>(
               ) : activeCategory && viewTab === 'current' ? (
                 <div className="items-stage flex-1 min-h-0 flex flex-col gap-1.5 overflow-hidden">
                   <div
-                    className="items-card scroll-y flex flex-1 min-h-0 flex-col overflow-y-auto overflow-x-hidden pr-0.5"
+                    className="items-card scroll-y flex flex-1 min-h-0 flex-col overflow-y-auto overflow-x-hidden [scrollbar-gutter:stable] pr-0.5"
                     onScroll={closeRowMenu}
                   >
                     {loading && !activeCategory.items.length ? (
@@ -2220,7 +2220,7 @@ const StickyNotesView = forwardRef<StickyNotesViewHandle, StickyNotesViewProps>(
                     <p data-fx-row="item" className="empty-msg flex-1 grid place-items-center m-0 p-0 text-center text-xs text-ink-2">无匹配归档</p>
                   ) : (
                     <div className="flex flex-1 min-h-0 flex-col gap-1 overflow-hidden">
-                    <ul className="archive-list scroll-y list-none m-0 p-0 flex-1 min-h-0 overflow-y-auto overflow-x-hidden flex flex-col border-t border-line pr-0.5 pb-1">
+                    <ul className="archive-list scroll-y list-none m-0 p-0 flex-1 min-h-0 overflow-y-auto overflow-x-hidden [scrollbar-gutter:stable] flex flex-col border-t border-line pr-0.5 pb-1">
                       {displayedArchives.map((arc) => (
                         <li
                           key={arc.id}

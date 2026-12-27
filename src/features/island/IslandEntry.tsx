@@ -2048,7 +2048,6 @@ export default function IslandEntry() {
     !revealed ? 'tucked' : '',
     dropZoneMorphActive ? 'is-drop-zone-active' : '',
     !expanded && orcaQuickCardOpen ? 'has-orca-quick-card' : '',
-    livingMotion.hasMainMotion ? 'has-living-motion' : '',
     ctx.contextMenu.open ? 'has-ctx-menu' : '',
     !(effectsActive && quality === 'full') && !motionReduced ? 'no-physics' : '',
     `variant-${VARIANT}`,
