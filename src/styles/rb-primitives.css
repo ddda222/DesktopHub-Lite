@@ -154,6 +154,40 @@
   display: inline-flex;
   align-items: baseline;
   white-space: nowrap;
+  user-select: none;
+  -webkit-user-select: none;
+  pointer-events: none;
+}
+
+.rb-counter__copy {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  color: transparent;
+  -webkit-text-fill-color: transparent;
+  user-select: text;
+  -webkit-user-select: text;
+  white-space: nowrap;
+  line-height: inherit;
+  cursor: text;
+}
+
+.rb-counter__placeholder {
+  display: inline-block;
+  white-space: nowrap;
+}
+
+@keyframes rb-counter-morph-in {
+  from {
+    opacity: 0.2;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+.rb-counter.is-morphing {
+  animation: rb-counter-morph-in 160ms var(--ease-enter);
 }
 
 .rb-counter__affix {
@@ -209,6 +243,8 @@
   display: grid;
   place-items: center;
   line-height: 1;
+  user-select: none;
+  -webkit-user-select: none;
 }
 
 .rb-counter__symbol {
@@ -1389,6 +1425,108 @@
   opacity: 1;
 }
 
+/* ---------- 18. RbAgentCurveLoader：单色闭合数学曲线 AI 状态加载器（不透明混色防圆帽黑点） ---------- */
+.rb-agent-curve {
+  --rb-acl-ink: var(--text);
+  --rb-acl-bg: var(--surface-2, var(--page-bg));
+  position: relative;
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  vertical-align: middle;
+  line-height: 0;
+}
+
+.rb-agent-curve[data-tone='accent'] {
+  --rb-acl-ink: var(--accent);
+}
+
+.rb-agent-curve__svg {
+  display: block;
+  overflow: visible;
+}
+
+.rb-agent-curve__track {
+  fill: none;
+  stroke: color-mix(in srgb, var(--rb-acl-ink) 20%, var(--rb-acl-bg));
+  stroke-width: 1.5;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  transition: opacity 220ms var(--ease-exit);
+}
+
+.rb-agent-curve[data-state='waiting'] .rb-agent-curve__track {
+  stroke: color-mix(in srgb, var(--rb-acl-ink) 14%, var(--rb-acl-bg));
+}
+
+.rb-agent-curve[data-state='done'] .rb-agent-curve__track,
+.rb-agent-curve[data-state='error'] .rb-agent-curve__track,
+.rb-agent-curve[data-state='idle'] .rb-agent-curve__track {
+  opacity: 0;
+}
+
+.rb-agent-curve__trail {
+  fill: none;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  transition: opacity 180ms var(--ease-exit);
+}
+
+.rb-agent-curve__mark {
+  fill: none;
+  stroke: var(--rb-acl-ink);
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  stroke-dasharray: 28;
+  stroke-dashoffset: 28;
+  opacity: 0;
+}
+
+.rb-agent-curve[data-state='done'] .rb-agent-curve__mark--check {
+  opacity: 1;
+  stroke-dashoffset: 0;
+  transition:
+    stroke-dashoffset 320ms var(--ease-enter) 100ms,
+    opacity 1ms linear 90ms;
+}
+
+@keyframes rb-acl-error-shake {
+  0%,
+  100% {
+    transform: translateX(0);
+  }
+  28% {
+    transform: translateX(-2px);
+  }
+  62% {
+    transform: translateX(2px);
+  }
+}
+
+.rb-agent-curve[data-state='error'] .rb-agent-curve__mark--cross {
+  opacity: 1;
+  stroke-dashoffset: 0;
+  transition:
+    stroke-dashoffset 280ms var(--ease-enter) 100ms,
+    opacity 1ms linear 90ms;
+  animation: rb-acl-error-shake 240ms var(--ease-enter) 340ms 1;
+}
+
+.rb-agent-curve__idle-dot {
+  fill: color-mix(in srgb, var(--rb-acl-ink) 38%, var(--rb-acl-bg));
+}
+
+.rb-agent-curve__sr {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
 /* 减弱动效统一降级 */
 @media (prefers-reduced-motion: reduce) {
   .rb-thought-line[data-working='true'] .rb-thought-line__text {
@@ -1405,8 +1543,15 @@
   .rb-dbr__bar,
   .rb-dbr__hairline,
   .rb-dbr__tick,
-  .rb-dbr__stamp {
+  .rb-dbr__stamp,
+  .rb-agent-curve__track,
+  .rb-agent-curve__trail,
+  .rb-agent-curve__mark {
     transition: none;
+  }
+  .rb-agent-curve[data-state='error'] .rb-agent-curve__mark--cross,
+  .rb-counter.is-morphing {
+    animation: none;
   }
   [data-rb-fade-bottom] {
     transition: none;
@@ -1428,6 +1573,13 @@
 :root[data-reduced-motion='1'] .rb-dbr__hairline,
 :root[data-reduced-motion='1'] .rb-dbr__tick,
 :root[data-reduced-motion='1'] .rb-dbr__stamp,
+:root[data-reduced-motion='1'] .rb-agent-curve__track,
+:root[data-reduced-motion='1'] .rb-agent-curve__trail,
+:root[data-reduced-motion='1'] .rb-agent-curve__mark,
 :root[data-reduced-motion='1'] [data-rb-fade-bottom] {
   transition: none;
+}
+:root[data-reduced-motion='1'] .rb-agent-curve[data-state='error'] .rb-agent-curve__mark--cross,
+:root[data-reduced-motion='1'] .rb-counter.is-morphing {
+  animation: none;
 }

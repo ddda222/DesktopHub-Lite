@@ -1,4 +1,4 @@
-import { forwardRef, type ButtonHTMLAttributes, type ReactNode } from 'react'
+import { forwardRef, useLayoutEffect, useRef, useState, type ButtonHTMLAttributes, type ReactNode } from 'react'
 
 export type UiButtonVariant = 'primary' | 'secondary' | 'ghost' | 'danger'
 export type UiButtonSize = 'sm' | 'md' | 'lg'
@@ -23,6 +23,8 @@ export interface UiButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
   active?: boolean
   /** 加载中状态（自动禁用交互并显示旋转指示环） */
   loading?: boolean
+  /** 进入加载态时锁定点击瞬间宽度不挤动相邻按钮（默认开启，仅非纯图标按钮生效） */
+  lockWidthOnLoading?: boolean
   /** 前置图标节点 */
   leadingIcon?: ReactNode
   /** 后置图标节点 */
@@ -41,16 +43,33 @@ export const UiButton = forwardRef<HTMLButtonElement, UiButtonProps>(function Ui
     pill = false,
     active = false,
     loading = false,
+    lockWidthOnLoading = true,
     leadingIcon,
     trailingIcon,
     type = 'button',
     disabled = false,
     className = '',
+    style,
     children,
     ...rest
   },
   ref
 ) {
+  const innerRef = useRef<HTMLButtonElement | null>(null)
+  const [lockedWidth, setLockedWidth] = useState<number | null>(null)
+  const prevLoadingRef = useRef(false)
+
+  useLayoutEffect(() => {
+    if (!lockWidthOnLoading || iconOnly) return
+    if (loading && !prevLoadingRef.current && innerRef.current) {
+      const w = Math.ceil(innerRef.current.getBoundingClientRect().width)
+      if (w > 0) setLockedWidth(w)
+    } else if (!loading && prevLoadingRef.current) {
+      setLockedWidth(null)
+    }
+    prevLoadingRef.current = loading
+  }, [loading, lockWidthOnLoading, iconOnly])
+
   const classes = [
     'dhl-btn',
     `dhl-btn-${variant}`,
@@ -65,9 +84,14 @@ export const UiButton = forwardRef<HTMLButtonElement, UiButtonProps>(function Ui
 
   return (
     <button
-      ref={ref}
+      ref={(node) => {
+        innerRef.current = node
+        if (typeof ref === 'function') ref(node)
+        else if (ref) ref.current = node
+      }}
       type={type}
       className={classes}
+      style={lockedWidth !== null ? { ...style, minWidth: `${lockedWidth}px` } : style}
       disabled={disabled || loading}
       aria-busy={loading || undefined}
       data-loading={loading ? 'true' : undefined}

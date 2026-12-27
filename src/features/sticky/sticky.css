@@ -46,17 +46,20 @@
   overflow: hidden;
 }
 
-/* 细滚动条：统一消费自定义主题 v3 --scrollbar-* 令牌 */
+/* 细滚动条：统一消费自定义主题 v3 --scrollbar-* 令牌，常态极细内缩 */
 .sticky-workspace .scroll-y::-webkit-scrollbar {
-  width: var(--scrollbar-w, 5px);
+  width: calc(var(--scrollbar-w, 5px) + 3px);
 }
 
 .sticky-workspace .scroll-y::-webkit-scrollbar-thumb {
   border-radius: 999px;
-  background: var(--scrollbar-thumb, color-mix(in srgb, var(--text-3) 36%, transparent));
+  border: 2px solid transparent;
+  background-clip: content-box;
+  background: color-mix(in srgb, var(--scrollbar-thumb, color-mix(in srgb, var(--text-3) 36%, transparent)) 82%, transparent);
 }
 
 .sticky-workspace .scroll-y::-webkit-scrollbar-thumb:hover {
+  border-width: 1px;
   background: var(--scrollbar-thumb-hover, color-mix(in srgb, var(--text-2) 55%, transparent));
 }
 

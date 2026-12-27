@@ -7,15 +7,20 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useDirectionalStagger, useDirectionalTabDir } from '@/components/DirectionalPane'
 import Icon from '@/components/Icon'
+import { OverlayScrollbarRail } from '@/components/OverlayScrollbar'
+import { formatScrollDateGroup, ScrollGroupBubble } from '@/components/ScrollGroupBubble'
 import SlidingTabs from '@/components/SlidingTabs'
 import UiButton from '@/components/UiButton'
 import {
+  RbAgentCurveLoader,
   RbBellToggle,
   RbCodeSlots,
   RbGradualBlur,
   RbHoldButton,
-  RbSpecularButton
+  RbSpecularButton,
+  type AgentLoaderState
 } from '@/components/rb'
+import { useElasticDelete } from '@/lib/useElasticDelete'
 import ApprovalPrompt, { type ApprovalAnswerMeta } from '@/features/island/ApprovalPrompt'
 import OrcaAccountCard from '@/features/island/components/OrcaAccountCard'
 import type { ApprovalAnswer, ApprovalCard } from '@/features/island/useApprovals'
@@ -32,7 +37,8 @@ import {
   selectOrcaAccount,
   type AgentFeedItem,
   type OrcaAccountItem,
-  type OrcaAccountsSnapshot
+  type OrcaAccountsSnapshot,
+  type OrcaStatusSnapshot
 } from '@/lib/desktop/desktop'
 import type { GsapPose, GsapTransitionSpec } from '@/lib/motionPresets'
 import {
@@ -83,6 +89,7 @@ export interface NotificationsCenterProps {
   pillTransition: GsapTransitionSpec
   actionTapPose?: GsapPose
   mailNotices?: MailNotice[]
+  orcaStatus?: OrcaStatusSnapshot
   onOpenWechat?: () => void | Promise<void>
   onMarkMailSeen?: (ids: string[]) => void
   onAnswerApproval: (id: string, decision: ApprovalAnswer, meta?: ApprovalAnswerMeta) => void
@@ -116,6 +123,7 @@ export default function NotificationsCenter({
   pillTransition,
   actionTapPose,
   mailNotices = [],
+  orcaStatus,
   onOpenWechat,
   onMarkMailSeen,
   onAnswerApproval
@@ -142,6 +150,8 @@ export default function NotificationsCenter({
   const [mailBusy, setMailBusy] = useState(false)
   const [copiedMailId, setCopiedMailId] = useState<string | null>(null)
   const [copiedSysId, setCopiedSysId] = useState<number | null>(null)
+  const [sysRailDragging, setSysRailDragging] = useState(false)
+  const [agentRailDragging, setAgentRailDragging] = useState(false)
   const copiedMailTimerRef = useRef<number | null>(null)
   const copiedSysTimerRef = useRef<number | null>(null)
   const bodyRef = useRef<HTMLDivElement | null>(null)
@@ -373,6 +383,48 @@ export default function NotificationsCenter({
     }
   }, [])
 
+  const sysElasticDelete = useElasticDelete(
+    sysScrollRef,
+    '[data-delete-id]',
+    reducedMotion,
+    `sys:${notifications.items.length}`
+  )
+  const agentElasticDelete = useElasticDelete(
+    agentScrollRef,
+    '[data-delete-id]',
+    reducedMotion,
+    `agent:${feedItems.length}`
+  )
+  const mailElasticDelete = useElasticDelete(
+    msgScrollRef,
+    '[data-delete-id]',
+    reducedMotion,
+    `mail:${mailNotices.length}`
+  )
+
+  const agentCurveState: AgentLoaderState = useMemo(() => {
+    if (orcaError) return 'error'
+    if (busyAnswering || pendingPrompts.length > 0) return 'waiting'
+    if (orcaRefreshing) return 'thinking'
+    if (orcaStatus?.enabled && orcaStatus.running) {
+      if (orcaStatus.phase === 'blocked') return 'error'
+      if (orcaStatus.phase === 'waiting') return 'waiting'
+      if (orcaStatus.phase === 'working') return 'working'
+    }
+    if (feedItems.some((it) => it.unread && it.phase === 'done')) return 'done'
+    return 'idle'
+  }, [orcaError, busyAnswering, pendingPrompts.length, orcaRefreshing, orcaStatus, feedItems])
+
+  const agentCurveLabel = useMemo(() => {
+    if (orcaError) return `Orca 连接异常：${orcaError}`
+    if (pendingPrompts.length > 0) return `等待确认（${pendingPrompts.length} 项）`
+    if (busyAnswering) return '正在提交答复…'
+    if (orcaRefreshing) return '正在同步 Orca 状态…'
+    if (orcaStatus?.enabled && orcaStatus.running && orcaStatus.label) return orcaStatus.label
+    if (agentCurveState === 'done') return '最近任务已完成'
+    return '智能体空闲'
+  }, [orcaError, pendingPrompts.length, busyAnswering, orcaRefreshing, orcaStatus, agentCurveState])
+
   const unreadFeedCount = useMemo(() => countUnreadAgentFeed(feedItems), [feedItems])
   const agentBadgeCount = pendingPrompts.length + unreadFeedCount
   const sysBadgeCount = enableSystemNotifications ? notifications.items.length : 0
@@ -560,9 +612,10 @@ export default function NotificationsCenter({
                   <span className="text-body font-medium text-ink-2">没有新通知</span>
                 </div>
               ) : (
+                <div className="relative flex min-h-0 flex-1 flex-col overflow-hidden">
                 <div
                   ref={sysScrollRef}
-                  className="scroll-y flex min-h-0 flex-1 flex-col gap-0 overflow-x-hidden overflow-y-auto [scrollbar-gutter:stable] pr-0.5"
+                  className="scroll-y dhl-overlay-scroll-hide flex min-h-0 flex-1 flex-col gap-0 overflow-x-hidden overflow-y-auto [scrollbar-gutter:stable] pr-3.5"
                   role="list"
                   aria-label="Windows 系统通知列表"
                 >
@@ -570,12 +623,17 @@ export default function NotificationsCenter({
                     const view = resolveNoticeView(item)
                     const timeLabel = formatRelativeTime(item.createdAt, tickNow)
                     const sysCode = extractSystemNoticeCode(view.title, view.body)
+                    const sysKey = `sys-${item.id}-${item.createdAt}`
                     return (
                       <div
                         key={`${item.id}-${item.createdAt}`}
                         data-fx-row="item"
+                        data-delete-id={sysKey}
+                        data-scroll-group={formatScrollDateGroup(item.createdAt, tickNow)}
                         role="listitem"
-                        className="notif-row dhl-row-flat group relative flex cursor-pointer flex-col gap-0.5 px-2 py-2 pr-8"
+                        className={`notif-row dhl-row-flat group relative flex cursor-pointer flex-col gap-0.5 px-2 py-2 pr-8${
+                          sysElasticDelete.isDeleting(sysKey) ? ' dhl-row-deleting' : ''
+                        }`}
                         onClick={() => void openNotifyItem(item.id)}
                       >
                         <div className="flex min-w-0 items-center justify-between gap-2">
@@ -614,7 +672,8 @@ export default function NotificationsCenter({
                             onPointerDown={(e) => e.stopPropagation()}
                             onClick={(e) => {
                               e.stopPropagation()
-                              void dismissNotifyItem(item.id)
+                              const sysKey = `sys-${item.id}-${item.createdAt}`
+                              void sysElasticDelete.runElasticDelete(sysKey, () => dismissNotifyItem(item.id))
                             }}
                           >
                             <Icon name="close" size={12} />
@@ -624,12 +683,51 @@ export default function NotificationsCenter({
                     )
                   })}
                 </div>
+                <OverlayScrollbarRail
+                  scrollRef={sysScrollRef}
+                  onDragStateChange={setSysRailDragging}
+                />
+                {notifications.items.length > 3 && (
+                  <ScrollGroupBubble
+                    scrollRef={sysScrollRef}
+                    dragging={sysRailDragging}
+                    hideDelayMs={550}
+                    reducedMotion={reducedMotion}
+                  />
+                )}
+                </div>
               )}
             </>
           )}
         </div>
       ) : tab === 'agent' ? (
-        <div ref={agentScrollRef} className="scroll-y flex min-h-0 flex-1 flex-col gap-2 overflow-x-hidden overflow-y-auto [scrollbar-gutter:stable] pr-0.5">
+        <div className="relative flex min-h-0 flex-1 flex-col overflow-hidden">
+        <div ref={agentScrollRef} className="scroll-y dhl-overlay-scroll-hide flex min-h-0 flex-1 flex-col gap-2 overflow-x-hidden overflow-y-auto [scrollbar-gutter:stable] pr-3.5">
+          {/* Orca 智能体单色数学曲线实时状态行（空闲/完成后零 rAF） */}
+          <div
+            data-fx-row="item"
+            className="flex flex-none items-center justify-between gap-2 rounded-control border border-line bg-[var(--well-bg)] px-2.5 py-1.5"
+            role="status"
+            aria-live="polite"
+          >
+            <div className="flex min-w-0 items-center gap-2">
+              <RbAgentCurveLoader
+                state={agentCurveState}
+                size={18}
+                tone={agentCurveState === 'working' ? 'accent' : 'ink'}
+                label={agentCurveLabel}
+              />
+              <span className="truncate text-ctrl font-medium text-ink">
+                {agentCurveLabel}
+              </span>
+            </div>
+            {orcaStatus?.enabled && orcaStatus.running && orcaStatus.workingCount > 0 ? (
+              <span className="flex-none font-mono text-meta text-ink-3 tabular-nums">
+                {orcaStatus.workingCount} 项并行
+              </span>
+            ) : null}
+          </div>
+
           {showOrcaAccounts && (
             <div data-fx-row="item" className="flex-none">
             <OrcaAccountCard
@@ -674,8 +772,10 @@ export default function NotificationsCenter({
                   <div
                     key={item.id}
                     data-fx-row="item"
+                    data-delete-id={item.id}
+                    data-scroll-group={formatScrollDateGroup(item.timestampMs, tickNow)}
                     role="listitem"
-                    className={`notif-row dhl-row-flat dhl-row-swap-on-hover group relative flex cursor-pointer flex-col gap-1 px-2 py-2${item.unread ? ' is-unread' : ''}`}
+                    className={`notif-row dhl-row-flat dhl-row-swap-on-hover group relative flex cursor-pointer flex-col gap-1 px-2 py-2${item.unread ? ' is-unread' : ''}${agentElasticDelete.isDeleting(item.id) ? ' dhl-row-deleting' : ''}`}
                     onClick={() => void handleFocusFeed(item)}
                   >
                     <div className="flex min-w-0 items-center justify-between gap-2">
@@ -715,7 +815,7 @@ export default function NotificationsCenter({
                             aria-label={`移除记录：${item.projectName}`}
                             onClick={(e) => {
                               e.stopPropagation()
-                              void dismissFeedItem(item.id)
+                              void agentElasticDelete.runElasticDelete(item.id, () => dismissFeedItem(item.id))
                             }}
                           >
                             <Icon name="close" size={12} />
@@ -736,8 +836,22 @@ export default function NotificationsCenter({
             </div>
           ) : null}
         </div>
+        <OverlayScrollbarRail
+          scrollRef={agentScrollRef}
+          onDragStateChange={setAgentRailDragging}
+        />
+        {feedItems.length > 3 && (
+          <ScrollGroupBubble
+            scrollRef={agentScrollRef}
+            dragging={agentRailDragging}
+            hideDelayMs={550}
+            reducedMotion={reducedMotion}
+          />
+        )}
+        </div>
       ) : (
-        <div ref={msgScrollRef} className="scroll-y flex min-h-0 flex-1 flex-col gap-1.5 overflow-x-hidden overflow-y-auto [scrollbar-gutter:stable] pr-0.5">
+        <div className="relative flex min-h-0 flex-1 flex-col overflow-hidden">
+        <div ref={msgScrollRef} className="scroll-y dhl-overlay-scroll-hide flex min-h-0 flex-1 flex-col gap-1.5 overflow-x-hidden overflow-y-auto [scrollbar-gutter:stable] pr-3.5">
           {/* 仅在微信有新提醒时展示极简来信卡片；平时开关状态由顶栏亮标 icon 表达 */}
           {wechatAttention ? (
             <div
@@ -794,14 +908,16 @@ export default function NotificationsCenter({
                   <article
                     key={item.id}
                     data-fx-row="item"
+                    data-delete-id={item.id}
                     role="listitem"
                     tabIndex={0}
                     aria-label={`${item.subject || '无主题邮件'}，来源 ${badge.accountLabel}，点击用默认浏览器查看`}
-                    className={
+                    className={[
                       hasCode
                         ? 'notif-card group relative flex min-w-0 cursor-pointer flex-col gap-1 rounded-card px-3 py-2 pr-8 [overflow-wrap:anywhere]'
-                        : 'notif-row dhl-row-flat group relative flex min-w-0 cursor-pointer flex-col gap-1 px-2 py-2 pr-8 [overflow-wrap:anywhere]'
-                    }
+                        : 'notif-row dhl-row-flat group relative flex min-w-0 cursor-pointer flex-col gap-1 px-2 py-2 pr-8 [overflow-wrap:anywhere]',
+                      mailElasticDelete.isDeleting(item.id) ? 'dhl-row-deleting' : ''
+                    ].filter(Boolean).join(' ')}
                     onClick={() => void handleOpenMailInBrowser(item)}
                     onKeyDown={(e) => {
                       if (e.key === 'Enter' || e.key === ' ') {
@@ -861,7 +977,9 @@ export default function NotificationsCenter({
                         aria-label={`移除提醒：${item.subject || '无主题邮件'}`}
                         onClick={(e) => {
                           e.stopPropagation()
-                          void handleMailAction(item.id, 'dismiss')
+                          void mailElasticDelete.runElasticDelete(item.id, () =>
+                            handleMailAction(item.id, 'dismiss')
+                          )
                         }}
                       >
                         <Icon name="close" size={12} />
@@ -872,6 +990,8 @@ export default function NotificationsCenter({
               })}
             </div>
           )}
+        </div>
+        <OverlayScrollbarRail scrollRef={msgScrollRef} />
         </div>
       )}
       <RbGradualBlur

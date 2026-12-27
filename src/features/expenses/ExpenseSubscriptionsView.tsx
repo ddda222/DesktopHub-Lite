@@ -5,6 +5,8 @@ import { useMemo, useState } from 'react'
 import Icon from '@/components/Icon'
 import { RbCounter, RbThoughtLine } from '@/components/rb'
 import { UiButton } from '@/components/UiButton'
+import { useDelayedLoading } from '@/lib/useDelayedLoading'
+import { useWidthLock } from '@/lib/useWidthLock'
 import {
   computeSubscriptionStats,
   formatCny,
@@ -44,6 +46,8 @@ export default function ExpenseSubscriptionsView({
   onJumpToCharge
 }: ExpenseSubscriptionsViewProps) {
   const [showDismissed, setShowDismissed] = useState(false)
+  const showScanSpinner = useDelayedLoading(scanning)
+  const scanBtnLock = useWidthLock(showScanSpinner)
 
   const stats = useMemo(
     () => computeSubscriptionStats(subscriptions.items),
@@ -85,16 +89,18 @@ export default function ExpenseSubscriptionsView({
           </span>
         </div>
         <button
+          ref={scanBtnLock.ref}
+          style={scanBtnLock.style}
           type="button"
           className="dhl-btn-verb"
           disabled={scanning}
           onClick={() => void onScan()}
         >
-          <span className={scanning ? 'expenses-spin-icon inline-flex' : 'inline-flex'}>
+          <span className={showScanSpinner ? 'expenses-spin-icon inline-flex' : 'inline-flex'}>
             <Icon name="refresh" size={11} stroke={1.9} />
           </span>
           <span>
-            {scanning ? '扫描中…' : subscriptions.lastScannedAtMs > 0 ? '重新扫描' : '扫描订阅'}
+            {showScanSpinner ? '扫描中…' : subscriptions.lastScannedAtMs > 0 ? '重新扫描' : '扫描订阅'}
           </span>
         </button>
       </div>

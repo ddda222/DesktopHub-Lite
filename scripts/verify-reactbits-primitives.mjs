@@ -43,7 +43,8 @@ const RB_COMPONENTS = [
   'RbGradualBlur',
   'RbAgentGateAction',
   'RbContextMeterRing',
-  'RbDailyBarRibbon'
+  'RbDailyBarRibbon',
+  'RbAgentCurveLoader'
 ]
 
 test('1. 15 个共享原语模块与样式入口齐全并统一导出', () => {

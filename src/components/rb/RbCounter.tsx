@@ -2,13 +2,18 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperti
 import { isRbReducedMotionNow } from './reducedMotion'
 
 export interface RbCounterProps {
-  value: number
+  /** 数值；传 null/undefined/NaN 且指定 placeholder 时原地柔和淡切为占位文本 */
+  value: number | null | undefined
   prefix?: string
   suffix?: string
   decimals?: number
   minDigits?: number
   locale?: string
   format?: Intl.NumberFormatOptions
+  /** 无有效数值时的占位文案（如 "--" / "超时"） */
+  placeholder?: string
+  /** 可选外部格式签名，变化时原地淡切而非错误滚动数字 */
+  formatSignature?: string
   /** 高频数值节流间隔（毫秒），默认 0 不节流，延迟/流量等建议传 350 */
   throttleMs?: number
   duration?: number
@@ -152,6 +157,8 @@ export function RbCounter({
   minDigits = 1,
   locale = 'en-US',
   format,
+  placeholder,
+  formatSignature,
   throttleMs = 0,
   duration = 0.42,
   stagger = 0.03,
@@ -160,12 +167,44 @@ export function RbCounter({
   className = '',
   style
 }: RbCounterProps) {
-  const safeInput = Number.isFinite(value) ? (Object.is(value, -0) ? 0 : value) : 0
+  const isValidNumber = typeof value === 'number' && Number.isFinite(value)
+  const safeInput = isValidNumber ? (Object.is(value, -0) ? 0 : value) : 0
+  const showPlaceholder = !isValidNumber && placeholder !== undefined
   const [displayValue, setDisplayValue] = useState(safeInput)
+  const [morphing, setMorphing] = useState(false)
+  const morphTimerRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
   const throttleTimerRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
   const lastEmitRef = useRef(0)
 
+  const formatKey = JSON.stringify(format ?? {})
+  const signature = `${showPlaceholder ? 'p' : 'n'}|${prefix ?? ''}|${suffix ?? ''}|${decimals ?? ''}|${formatKey}|${formatSignature ?? ''}`
+  const prevSignatureRef = useRef(signature)
+
   useEffect(() => {
+    if (prevSignatureRef.current !== signature) {
+      prevSignatureRef.current = signature
+      // 格式/单位/占位跳变时不做滚轮乱滚，改用原地柔和淡切
+      if (!isRbReducedMotionNow()) {
+        setMorphing(true)
+        clearTimeout(morphTimerRef.current)
+        morphTimerRef.current = setTimeout(() => setMorphing(false), 180)
+      }
+      // 同步清空旧数字位缓存，避免切换回来时从过期数值乱跳
+      engineRef.current.ready = false
+      engineRef.current.items.clear()
+      if (engineRef.current.raf) {
+        cancelAnimationFrame(engineRef.current.raf)
+        engineRef.current.raf = 0
+      }
+    }
+  }, [signature])
+
+  useEffect(() => {
+    return () => clearTimeout(morphTimerRef.current)
+  }, [])
+
+  useEffect(() => {
+    if (showPlaceholder) return
     if (throttleMs <= 0) {
       setDisplayValue(safeInput)
       return
@@ -182,13 +221,12 @@ export function RbCounter({
       lastEmitRef.current = performance.now()
       setDisplayValue(safeInput)
     }, throttleMs - elapsed)
-  }, [safeInput, throttleMs])
+  }, [safeInput, throttleMs, showPlaceholder])
 
   useEffect(() => () => clearTimeout(throttleTimerRef.current), [])
 
   const rowRef = useRef<HTMLSpanElement | null>(null)
   const measureRef = useRef<HTMLSpanElement | null>(null)
-  const formatKey = JSON.stringify(format ?? {})
 
   const formatter = useMemo(() => {
     const options: Intl.NumberFormatOptions = { ...JSON.parse(formatKey) }
@@ -440,19 +478,32 @@ export function RbCounter({
     }
   }, [])
 
+  const copyableText = showPlaceholder ? (placeholder ?? '') : `${prefix ?? ''}${label}${suffix ?? ''}`
+
+  if (showPlaceholder) {
+    return (
+      <span
+        className={`rb-counter${morphing ? ' is-morphing' : ''} ${className}`.trim()}
+        style={{
+          fontVariantNumeric: tabular ? 'tabular-nums lining-nums' : undefined,
+          ...style
+        }}
+      >
+        <span className="rb-counter__placeholder">{placeholder}</span>
+      </span>
+    )
+  }
+
   return (
     <span
-      className={`rb-counter ${className}`.trim()}
+      className={`rb-counter${morphing ? ' is-morphing' : ''} ${className}`.trim()}
       style={{
         fontVariantNumeric: tabular ? 'tabular-nums lining-nums' : undefined,
         ...style
       }}
     >
-      <span className="rb-counter__sr">
-        {prefix}
-        {label}
-        {suffix}
-      </span>
+      {/* 可选中复制的纯值读数层：框选/复制永远得到干净的 ¥1931.64 / 67ms，绝不混入 0123456789 */}
+      <span className="rb-counter__copy">{copyableText}</span>
       <span ref={rowRef} className="rb-counter__row" aria-hidden="true">
         {prefix ? <span className="rb-counter__affix">{prefix}</span> : null}
         {list.map((slot) =>
@@ -460,12 +511,13 @@ export function RbCounter({
             <span key={slot.key} data-rb-slot={slot.key} className="rb-counter__digit">
               <span className="rb-counter__sizer">{digits[slot.digit]}</span>
               <span className="rb-counter__window">
-                <span className="rb-counter__strip">
+                <span className="rb-counter__strip" aria-hidden="true">
                   {digits.map((char, n) => (
                     <span
                       key={n}
                       className="rb-counter__numeral"
                       data-rb-numeral=""
+                      aria-hidden="true"
                       style={{ transform: `translateY(${wrap(n - slot.start) * 100}%)` }}
                     >
                       {char}

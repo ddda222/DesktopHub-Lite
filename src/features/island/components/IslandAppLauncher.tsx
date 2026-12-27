@@ -32,6 +32,8 @@ import type { HubApp } from '@/lib/desktop/types'
 import { useGsapHover, useGsapPress } from '@/lib/gsapMotion'
 import type { GsapPose } from '@/lib/motionPresets'
 import { ensureAppIconsHydrated, iconFor, useHubStore } from '@/store'
+import { useDelayedLoading } from '@/lib/useDelayedLoading'
+import { useWidthLock } from '@/lib/useWidthLock'
 import type { AppDragState } from '../composables/useAppDragReorder'
 import type { DesktopFilesTabHandle, DesktopFilesTabProps } from './DesktopFilesTab'
 import type { FileShelfHandle, FileShelfProps, ShelfViewMode } from '@/features/files/FileShelf'
@@ -331,6 +333,8 @@ const IslandAppLauncher = forwardRef<IslandAppLauncherHandle, IslandAppLauncherP
       filtered: number
       loading: boolean
     }>({ total: 0, filtered: 0, loading: false })
+    const showDesktopLoading = useDelayedLoading(desktopMeta.loading)
+    const shelfAddLock = useWidthLock(shelfSummary.busy)
     const [appNameTip, setAppNameTip] = useState<{ text: string; x: number; y: number } | null>(null)
     const desktopFilesRef = useRef<DesktopFilesTabHandle | null>(null)
     const fileShelfRef = useRef<FileShelfHandle | null>(null)
@@ -673,7 +677,7 @@ const IslandAppLauncher = forwardRef<IslandAppLauncherHandle, IslandAppLauncherP
                 </SlidingTabs>
                 <button
                   type="button"
-                  className={`df-refresh-btn dhl-btn-verb dhl-btn-verb-md w-7 px-0${desktopMeta.loading && !reducedMotion ? ' is-loading' : ''}`}
+                  className={`df-refresh-btn dhl-btn-verb dhl-btn-verb-md w-7 px-0${showDesktopLoading && !reducedMotion ? ' is-loading' : ''}`}
                   disabled={desktopMeta.loading}
                   title="刷新桌面文件"
                   aria-label="刷新桌面文件"
@@ -709,6 +713,8 @@ const IslandAppLauncher = forwardRef<IslandAppLauncherHandle, IslandAppLauncherP
                   </button>
                 </SlidingTabs>
                 <button
+                  ref={shelfAddLock.ref}
+                  style={shelfAddLock.style}
                   type="button"
                   className="dhl-btn-verb dhl-btn-verb-md px-1.5 text-ink"
                   disabled={shelfSummary.busy}

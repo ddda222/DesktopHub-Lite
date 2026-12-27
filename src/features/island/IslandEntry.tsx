@@ -2651,6 +2651,7 @@ export default function IslandEntry() {
                                 pillTransition={layout.pillTransition}
                                 actionTapPose={layout.actionTapPose}
                                 mailNotices={mailNotices}
+                                orcaStatus={capsule.orcaStatus}
                                 onOpenWechat={interaction.openWechat}
                                 onMarkMailSeen={(ids) => {
                                   setSeenMail((prev) => {

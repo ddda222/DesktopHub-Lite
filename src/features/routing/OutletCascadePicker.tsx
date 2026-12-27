@@ -7,11 +7,21 @@
  * - 100% 复用全局主题 CSS 变量（适配全部 4 套互斥主题），直连保留语义绿、拒绝保留语义红；
  * - 无长篇说明文案、无多余 hover tooltip，列表保持单一内部滚动区。
  */
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react'
 import { DirectionalPane, useDirectionalTabDir } from '@/components/DirectionalPane'
 import Icon from '@/components/Icon'
+import { OverflowTooltip } from '@/components/OverflowTooltip'
+import { OverlayScrollbarRail } from '@/components/OverlayScrollbar'
 import { UiButton } from '@/components/UiButton'
 import { useEscapeLayer } from '@/lib/escapeLayers'
+import { smartTruncateNodeName } from '@/lib/smartTruncate'
+import { useDelayedLoading } from '@/lib/useDelayedLoading'
+import { useWidthLock } from '@/lib/useWidthLock'
+import {
+  CASCADE_STALE_TIMEOUT_MS,
+  CASCADE_SWITCH_DELAY_MS,
+  isCursorMovingTowardSubmenu
+} from './cascadeSafeTriangle'
 import {
   filterProfileNodes,
   formatOutletShortLabel,
@@ -125,11 +135,31 @@ export function OutletCascadeSheet({
   onClose
 }: OutletCascadeSheetProps) {
   const [pickedProfileId, setPickedProfileId] = useState<string | null>(null)
+  const [hoveredProfileId, setHoveredProfileId] = useState<string | null>(null)
   const [nodeQuery, setNodeQuery] = useState('')
   const [sheetFeedback, setSheetFeedback] = useState<RoutingFeedback | null>(null)
   const feedbackTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const profileListRef = useRef<HTMLDivElement | null>(null)
+  const nodePaneRef = useRef<HTMLDivElement | null>(null)
+  const nodeScrollRef = useRef<HTMLDivElement | null>(null)
+  const prevCursorRef = useRef<{ x: number; y: number } | null>(null)
+  const switchTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const staleTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const pendingProfileIdRef = useRef<string | null>(null)
 
   useEscapeLayer(open, onClose)
+
+  const clearSafeTimers = useCallback(() => {
+    if (switchTimerRef.current) {
+      clearTimeout(switchTimerRef.current)
+      switchTimerRef.current = null
+    }
+    if (staleTimerRef.current) {
+      clearTimeout(staleTimerRef.current)
+      staleTimerRef.current = null
+    }
+    pendingProfileIdRef.current = null
+  }, [])
 
   const clearFeedbackTimer = useCallback(() => {
     if (feedbackTimerRef.current) {
@@ -154,13 +184,19 @@ export function OutletCascadeSheet({
   useEffect(() => {
     if (!open) {
       setPickedProfileId(null)
+      setHoveredProfileId(null)
       setNodeQuery('')
+      prevCursorRef.current = null
+      clearSafeTimers()
       clearFeedbackTimer()
       setSheetFeedback(null)
     }
-  }, [open, clearFeedbackTimer])
+  }, [open, clearFeedbackTimer, clearSafeTimers])
 
-  useEffect(() => clearFeedbackTimer, [clearFeedbackTimer])
+  useEffect(() => () => {
+    clearFeedbackTimer()
+    clearSafeTimers()
+  }, [clearFeedbackTimer, clearSafeTimers])
 
   const defaultProfileId = useMemo(() => {
     if (initialProfileId && profiles.some((p) => p.profileId === initialProfileId)) {
@@ -196,8 +232,10 @@ export function OutletCascadeSheet({
     () => (selectedProfile ? filterProfileNodes(selectedProfile.nodes, nodeQuery) : []),
     [selectedProfile, nodeQuery]
   )
-
-  if (!open) return null
+  const filteredNodeNames = useMemo(
+    () => filteredNodes.map((n) => n.name),
+    [filteredNodes]
+  )
 
   const batchDelayBusy = Boolean(busyKeys?.has('delay:all'))
   const batchUpdateBusy = Boolean(busyKeys?.has('update:all'))
@@ -208,6 +246,71 @@ export function OutletCascadeSheet({
     selectedProfile && (batchUpdateBusy || busyKeys?.has(`update:${selectedProfile.profileId}`))
   )
   const profileActionBusy = delayBusy || updateBusy
+  // 300ms 防闪烁 + 至少转满 500ms；并锁定按钮宽度防止文案切换挤动邻居
+  const showDelaySpinner = useDelayedLoading(delayBusy)
+  const showUpdateSpinner = useDelayedLoading(updateBusy)
+  const delayBtnLock = useWidthLock(showDelaySpinner)
+  const updateBtnLock = useWidthLock(showUpdateSpinner)
+
+  const commitHoveredProfile = useCallback((profileId: string) => {
+    clearSafeTimers()
+    setHoveredProfileId(profileId)
+    setPickedProfileId(profileId)
+    setNodeQuery('')
+    clearFeedbackTimer()
+    setSheetFeedback(null)
+  }, [clearFeedbackTimer, clearSafeTimers])
+
+  const handleProfilePointerMove = useCallback(
+    (event: ReactPointerEvent<HTMLDivElement>) => {
+      const curr = { x: event.clientX, y: event.clientY }
+      const targetBtn = (event.target as HTMLElement | null)?.closest<HTMLElement>('[data-profile-id]')
+      const hoveredId = targetBtn?.dataset.profileId ?? null
+      const submenuEl = nodePaneRef.current
+      const listEl = profileListRef.current
+      let protectedByTriangle = false
+      if (submenuEl && listEl && hoveredId && hoveredId !== selectedProfileId) {
+        const subRect = submenuEl.getBoundingClientRect()
+        const listRect = listEl.getBoundingClientRect()
+        const side: 'right' | 'left' = subRect.left >= listRect.left ? 'right' : 'left'
+        protectedByTriangle = isCursorMovingTowardSubmenu(prevCursorRef.current, curr, subRect, side)
+      }
+      prevCursorRef.current = curr
+
+      if (!hoveredId || hoveredId === selectedProfileId) {
+        if (hoveredId === selectedProfileId) {
+          clearSafeTimers()
+          setHoveredProfileId(hoveredId)
+        }
+        return
+      }
+
+      if (protectedByTriangle) {
+        // 处于安全三角区保护时：路过行不高亮、不切换，但保留 1.2s 停留兜底防止卡死
+        if (pendingProfileIdRef.current !== hoveredId) {
+          if (staleTimerRef.current) clearTimeout(staleTimerRef.current)
+          pendingProfileIdRef.current = hoveredId
+          staleTimerRef.current = setTimeout(() => {
+            commitHoveredProfile(hoveredId)
+          }, CASCADE_STALE_TIMEOUT_MS)
+        }
+        return
+      }
+
+      // 离开安全区：立即高亮目标行并按 220ms 防抖切换子菜单
+      setHoveredProfileId(hoveredId)
+      if (pendingProfileIdRef.current !== hoveredId || !switchTimerRef.current) {
+        clearSafeTimers()
+        pendingProfileIdRef.current = hoveredId
+        switchTimerRef.current = setTimeout(() => {
+          commitHoveredProfile(hoveredId)
+        }, CASCADE_SWITCH_DELAY_MS)
+      }
+    },
+    [selectedProfileId, clearSafeTimers, commitHoveredProfile]
+  )
+
+  if (!open) return null
 
   const handleTestDelay = async () => {
     if (!selectedProfile || !onTestProfileDelay || profileActionBusy) return
@@ -334,62 +437,87 @@ export function OutletCascadeSheet({
 
       {profiles.length > 0 ? (
         <div className="grid flex-1 min-h-0 grid-cols-[minmax(138px,36%)_1fr] gap-2 overflow-hidden">
-          <div className="flex flex-col gap-1 min-h-0 overflow-x-hidden overflow-y-auto scroll-y [scrollbar-gutter:stable] pr-0.5 border-r border-line/70">
-            {profiles.map((prof) => {
-              const isSelected = selectedProfile?.profileId === prof.profileId
-              const isCurProfile =
-                (current?.kind === 'profile_auto' || current?.kind === 'profile_node') &&
-                current.profileId === prof.profileId
-              const dotCls =
-                prof.severity === 'error'
-                  ? 'bg-danger'
-                  : prof.severity === 'warning'
-                    ? 'bg-warning'
-                    : 'bg-success'
-              const nodesText = `${prof.aliveNodes}/${prof.totalNodes} 节点`
-              const remainingText = formatProfileRemaining(prof)
-              return (
-                <button
-                  key={prof.profileId}
-                  type="button"
-                  className={`flex flex-col gap-0.5 rounded-control border px-3 py-1.5 text-left transition-colors cursor-pointer ${
-                    isSelected
-                      ? 'lg-glass-selected text-ink'
-                      : 'border-transparent bg-transparent text-ink-2 hover:bg-[var(--hover)] hover:text-ink'
-                  }`}
-                  onClick={() => {
-                    setPickedProfileId(prof.profileId)
-                    setNodeQuery('')
-                    clearFeedbackTimer()
-                    setSheetFeedback(null)
-                  }}
-                >
-                  <div className="flex items-center gap-1.5 min-w-0">
-                    <span className={`h-1.5 w-1.5 flex-none rounded-full ${dotCls}`} aria-hidden="true" />
-                    <span className="min-w-0 flex-1 truncate text-ctrl font-medium">
-                      {prof.label || prof.prefix}
-                    </span>
-                    {prof.isActive ? (
-                      <span className="flex-none rounded-badge bg-[var(--glass-chip-bg)] px-1 py-px text-meta text-ink-2">
-                        当前
-                      </span>
-                    ) : null}
-                    {isCurProfile ? (
-                      <Icon name="check" size={11} className="flex-none text-accent" />
-                    ) : null}
-                  </div>
-                  <div className="flex items-center justify-between gap-1 text-meta text-ink-3 font-mono tabular-nums pl-3">
-                    <span className="flex-none">{nodesText}</span>
-                    {remainingText && remainingText !== nodesText ? (
-                      <span className="min-w-0 truncate">{remainingText}</span>
-                    ) : null}
-                  </div>
-                </button>
-              )
-            })}
+          <div
+            className="relative flex min-h-0 flex-col overflow-hidden"
+            onPointerMove={handleProfilePointerMove}
+            onPointerLeave={() => {
+              prevCursorRef.current = null
+              clearSafeTimers()
+              setHoveredProfileId(null)
+            }}
+          >
+            <div
+              ref={profileListRef}
+              className="flex flex-1 flex-col gap-1 min-h-0 overflow-x-hidden overflow-y-auto scroll-y [scrollbar-gutter:stable] dhl-overlay-scroll-hide pr-2.5 border-r border-line/70"
+            >
+              {profiles.map((prof) => {
+                const isSelected = selectedProfile?.profileId === prof.profileId
+                const isHovered = hoveredProfileId === prof.profileId && !isSelected
+                const isCurProfile =
+                  (current?.kind === 'profile_auto' || current?.kind === 'profile_node') &&
+                  current.profileId === prof.profileId
+                const dotCls =
+                  prof.severity === 'error'
+                    ? 'bg-danger'
+                    : prof.severity === 'warning'
+                      ? 'bg-warning'
+                      : 'bg-success'
+                const nodesText = `${prof.aliveNodes}/${prof.totalNodes} 节点`
+                const remainingText = formatProfileRemaining(prof)
+                return (
+                  <button
+                    key={prof.profileId}
+                    type="button"
+                    data-profile-id={prof.profileId}
+                    className={`flex flex-col gap-0.5 rounded-control border px-3 py-1.5 text-left transition-colors cursor-pointer ${
+                      isSelected
+                        ? 'lg-glass-selected text-ink'
+                        : isHovered
+                          ? 'border-transparent bg-[var(--hover)] text-ink'
+                          : 'border-transparent bg-transparent text-ink-2'
+                    }`}
+                    onClick={() => {
+                      commitHoveredProfile(prof.profileId)
+                    }}
+                  >
+                    <div className="flex items-center gap-1.5 min-w-0">
+                      <span className={`h-1.5 w-1.5 flex-none rounded-full ${dotCls}`} aria-hidden="true" />
+                      <OverflowTooltip
+                        text={prof.label || prof.prefix}
+                        group="routing-cascade-profiles"
+                        className="min-w-0 flex-1 truncate text-ctrl font-medium"
+                      />
+                      {prof.isActive ? (
+                        <span className="flex-none rounded-badge bg-[var(--glass-chip-bg)] px-1 py-px text-meta text-ink-2">
+                          当前
+                        </span>
+                      ) : null}
+                      {isCurProfile ? (
+                        <Icon name="check" size={11} className="flex-none text-accent" />
+                      ) : null}
+                    </div>
+                    <div className="flex items-center justify-between gap-1 text-meta text-ink-3 font-mono tabular-nums pl-3">
+                      <span className="flex-none">{nodesText}</span>
+                      {remainingText && remainingText !== nodesText ? (
+                        <span className="min-w-0 truncate">{remainingText}</span>
+                      ) : null}
+                    </div>
+                  </button>
+                )
+              })}
+            </div>
+            <OverlayScrollbarRail scrollRef={profileListRef} compact />
           </div>
 
-          <div className="flex flex-col gap-1.5 min-h-0 overflow-hidden">
+          <div
+            ref={nodePaneRef}
+            className="flex flex-col gap-1.5 min-h-0 overflow-hidden"
+            onPointerEnter={() => {
+              // 光标进入右侧节点面板后立刻解除安全区保护与待切换定时器
+              clearSafeTimers()
+              setHoveredProfileId(null)
+            }}
+          >
             {selectedProfile ? (
               <>
                 <div className="flex flex-none items-center gap-1 min-w-0">
@@ -423,6 +551,8 @@ export function OutletCascadeSheet({
                     <div className="flex flex-none items-center gap-0.5">
                       {onTestProfileDelay ? (
                         <button
+                          ref={delayBtnLock.ref}
+                          style={delayBtnLock.style}
                           type="button"
                           className="dhl-btn-verb dhl-btn-verb-sm h-7 min-h-7 px-1.5 whitespace-nowrap"
                           disabled={profileActionBusy}
@@ -431,15 +561,17 @@ export function OutletCascadeSheet({
                           onClick={() => void handleTestDelay()}
                         >
                           <Icon
-                            name={delayBusy ? 'refresh' : 'swap'}
+                            name={showDelaySpinner ? 'refresh' : 'swap'}
                             size={12}
-                            className={delayBusy && !motionReduced ? 'routing-spin text-accent' : delayBusy ? 'text-accent' : ''}
+                            className={showDelaySpinner && !motionReduced ? 'routing-spin text-accent' : showDelaySpinner ? 'text-accent' : ''}
                           />
-                          <span>测速</span>
+                          <span>{showDelaySpinner ? '测速中…' : '测速'}</span>
                         </button>
                       ) : null}
                       {onUpdateProfileSubscription ? (
                         <button
+                          ref={updateBtnLock.ref}
+                          style={updateBtnLock.style}
                           type="button"
                           className="dhl-btn-verb dhl-btn-verb-sm h-7 min-h-7 px-1.5 whitespace-nowrap"
                           disabled={profileActionBusy}
@@ -454,9 +586,9 @@ export function OutletCascadeSheet({
                           <Icon
                             name="refresh"
                             size={12}
-                            className={updateBusy && !motionReduced ? 'routing-spin text-accent' : updateBusy ? 'text-accent' : ''}
+                            className={showUpdateSpinner && !motionReduced ? 'routing-spin text-accent' : showUpdateSpinner ? 'text-accent' : ''}
                           />
-                          <span>更新</span>
+                          <span>{showUpdateSpinner ? '更新中…' : '更新'}</span>
                         </button>
                       ) : null}
                     </div>
@@ -477,12 +609,15 @@ export function OutletCascadeSheet({
                   </div>
                 ) : null}
 
+                <div className="relative flex flex-1 min-h-0 flex-col overflow-hidden">
                 <DirectionalPane
+                  scrollRef={nodeScrollRef}
                   activeKey={selectedProfile.profileId}
                   dir={profileDir}
                   reducedMotion={motionReduced}
-                  className="flex flex-1 min-h-0 flex-col gap-0.5 overflow-x-hidden overflow-y-auto scroll-y [scrollbar-gutter:stable] pr-0.5"
+                  className="flex flex-1 min-h-0 flex-col gap-0.5 overflow-x-hidden overflow-y-auto scroll-y [scrollbar-gutter:stable] dhl-overlay-scroll-hide pr-2.5"
                 >
+                  <div className="flex flex-col gap-0.5">
                   {filteredNodes.length > 0 ? (
                     filteredNodes.map((node) => {
                       const spec: RouteOutletSpec = {
@@ -493,6 +628,7 @@ export function OutletCascadeSheet({
                       }
                       const activeNode = isSameOutlet(current, spec)
                       const protoTag = formatProtocolTag(node.protocol)
+                      const displayNodeName = smartTruncateNodeName(node.name, filteredNodeNames, 24)
                       const aliveCls =
                         node.alive === true
                           ? 'bg-success'
@@ -519,11 +655,14 @@ export function OutletCascadeSheet({
                               className={`h-1.5 w-1.5 flex-none rounded-full ${aliveCls}`}
                               aria-hidden="true"
                             />
-                            <span className="min-w-0 flex-1 truncate text-ctrl">
-                              {node.name}
-                            </span>
+                            <OverflowTooltip
+                              text={node.name}
+                              displayText={displayNodeName}
+                              group="routing-cascade-nodes"
+                              className="min-w-0 flex-1 truncate text-ctrl"
+                            />
                           </div>
-                          <div className="flex flex-none items-center gap-1.5 font-mono text-meta tabular-nums text-ink-3">
+                          <div className="flex flex-none items-center gap-1.5 font-mono text-meta tabular-nums text-ink-3 whitespace-nowrap">
                             {protoTag ? (
                               <span className="rounded-badge bg-[var(--glass-chip-bg)] px-1 py-px text-meta text-ink-2">
                                 {protoTag}
@@ -548,9 +687,12 @@ export function OutletCascadeSheet({
                       )
                     })
                   ) : (
-                    <p data-fx-row="item" className="m-0 py-4 text-center text-ctrl text-ink-3">无匹配节点</p>
+                    <p data-fx-row="item" className="m-0 py-4 text-center text-xs text-ink-3">无匹配节点</p>
                   )}
+                  </div>
                 </DirectionalPane>
+                <OverlayScrollbarRail scrollRef={nodeScrollRef} compact />
+                </div>
               </>
             ) : (
               <p className="m-0 py-6 text-center text-xs text-ink-3">暂无可选节点</p>

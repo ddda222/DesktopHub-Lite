@@ -14,7 +14,9 @@ import {
   useListDirectionalSignal
 } from '@/components/DirectionalPane'
 import Icon from '@/components/Icon'
+import { OverflowTooltip } from '@/components/OverflowTooltip'
 import { PagedStrip, useContainerPageSize, usePagedItems } from '@/components/PagedStrip'
+import { smartTruncateFilename, smartTruncatePath } from '@/lib/smartTruncate'
 import UiButton from '@/components/UiButton'
 import { LiquidSurface } from '@/components/liquid-glass'
 import type { IconName } from '@/components/icon-data'
@@ -441,9 +443,12 @@ const DesktopFilesTab = forwardRef<DesktopFilesTabHandle, DesktopFilesTabProps>(
                         >
                           <Icon name={iconForItem(item)} size={15} />
                         </span>
-                        <span className="df-item-name min-w-0 flex-1 truncate text-body font-medium text-ink" title={item.name}>
-                          {item.name}
-                        </span>
+                        <OverflowTooltip
+                          text={item.name}
+                          displayText={smartTruncateFilename(item.name, 18)}
+                          group="desktop-files-grid"
+                          className="df-item-name min-w-0 flex-1 truncate text-body font-medium text-ink"
+                        />
                       </div>
                       <div className="flex items-center justify-between gap-1.5">
                         <span className="df-item-meta flex min-w-0 items-center gap-1 overflow-hidden whitespace-nowrap font-mono text-meta text-ink-3 tabular-nums">
@@ -557,9 +562,12 @@ const DesktopFilesTab = forwardRef<DesktopFilesTabHandle, DesktopFilesTabProps>(
                         </span>
 
                         <div className="df-item-main flex min-w-0 flex-1 flex-col gap-0.5">
-                          <span className="df-item-name truncate text-body font-medium leading-tight text-ink" title={item.name}>
-                            {item.name}
-                          </span>
+                          <OverflowTooltip
+                            text={item.name}
+                            displayText={smartTruncateFilename(item.name, 22)}
+                            group="desktop-files-list"
+                            className="df-item-name truncate text-body font-medium leading-tight text-ink"
+                          />
                           <span className="df-item-meta flex items-center gap-1 overflow-hidden whitespace-nowrap font-mono text-meta leading-none text-ink-3 tabular-nums">
                             <span>{formatRelativeTime(item.modifiedMs) || '未知时间'}</span>
                             <span aria-hidden="true">·</span>
@@ -585,22 +593,24 @@ const DesktopFilesTab = forwardRef<DesktopFilesTabHandle, DesktopFilesTabProps>(
                         <Icon name={iconForItem(selectedItem)} size={24} />
                       </span>
                       <div className="w-full min-w-0">
-                        <p
+                        <OverflowTooltip
+                          as="p"
+                          text={selectedItem.name}
+                          displayText={smartTruncateFilename(selectedItem.name, 28)}
+                          group="desktop-files-preview"
                           className="m-0 line-clamp-2 break-all text-body font-semibold leading-snug text-ink"
-                          title={selectedItem.name}
-                        >
-                          {selectedItem.name}
-                        </p>
+                        />
                         <p className="m-0 mt-1 font-mono text-meta text-ink-3 tabular-nums">
                           {badgeForItem(selectedItem)} · {formatRelativeTime(selectedItem.modifiedMs) || '未知时间'} · {formatFileSize(selectedItem.size, selectedItem.isDir)}
                         </p>
                       </div>
-                      <div
+                      <OverflowTooltip
+                        as="div"
+                        text={selectedItem.path}
+                        displayText={smartTruncatePath(`~/Desktop/${selectedItem.name}`, 28)}
+                        group="desktop-files-preview"
                         className="w-full truncate rounded-control border border-[var(--line)] bg-[var(--well-bg)] px-2 py-1 font-mono text-meta text-ink-2"
-                        title={selectedItem.path}
-                      >
-                        ~/Desktop/{selectedItem.name}
-                      </div>
+                      />
                     </div>
 
                     <div className="flex flex-col gap-1.5">

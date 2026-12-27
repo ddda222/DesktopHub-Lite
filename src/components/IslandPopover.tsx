@@ -18,6 +18,7 @@ import {
 } from 'react'
 import { createPortal } from 'react-dom'
 import Icon from '@/components/Icon'
+import { OverlayScrollbarRail } from '@/components/OverlayScrollbar'
 import type { IconName } from '@/components/icon-data'
 import { useEscapeLayer } from '@/lib/escapeLayers'
 import { gsap } from '@/lib/gsapMotion'
@@ -115,6 +116,7 @@ export function IslandPopover({
   children
 }: IslandPopoverProps) {
   const popoverRef = useRef<HTMLDivElement | null>(null)
+  const scrollInnerRef = useRef<HTMLDivElement | null>(null)
   const [mounted, setMounted] = useState(false)
   const [stylePos, setStylePos] = useState<CSSProperties>({})
   const [placement, setPlacement] = useState<'bottom' | 'top'>(preferredPlacement)
@@ -187,15 +189,12 @@ export function IslandPopover({
       }
       const clampedLeft = Math.max(bounds.minLeft, Math.min(rawLeft, bounds.maxRight - estW))
 
-      const originX = anchorPoint
-        ? anchorPoint.x + estW <= bounds.maxRight
-          ? 'left'
-          : 'right'
-        : align === 'start'
-          ? 'left'
-          : 'right'
-      const originY = showTop ? 'bottom' : 'top'
-      const nextOrigin = `${originY} ${originX}`
+      const triggerCenterX = anchorPoint
+        ? anchorPoint.x
+        : (anchorLeft + anchorRight) / 2
+      const relOriginX = Math.max(0, Math.min(estW, triggerCenterX - clampedLeft))
+      const originY = showTop ? '100%' : '0%'
+      const nextOrigin = `${Math.round(relOriginX)}px ${originY}`
 
       setPlacement(nextPlacement)
       if (showTop) {
@@ -255,20 +254,26 @@ export function IslandPopover({
       const offsetY = nextPlacement === 'bottom' ? -4 : 4
       gsap.killTweensOf(el)
       if (!isReducedMotion()) {
+        // 透明度先于形变完成（0.095s vs 0.17s），沿触发器方向轻微舒展、大面板零过冲
         gsap.fromTo(
           el,
-          { opacity: 0, scale: 0.96, y: offsetY },
+          { opacity: 0 },
+          { opacity: 1, duration: 0.095, ease: 'power2.out', clearProps: 'opacity' }
+        )
+        gsap.fromTo(
+          el,
+          { scaleX: 0.99, scaleY: 0.94, y: offsetY },
           {
-            opacity: 1,
-            scale: 1,
+            scaleX: 1,
+            scaleY: 1,
             y: 0,
-            duration: 0.14,
+            duration: 0.17,
             ease: 'power3.out',
-            clearProps: 'transform,opacity'
+            clearProps: 'transform'
           }
         )
       } else {
-        gsap.set(el, { opacity: 1, scale: 1, y: 0, clearProps: 'transform' })
+        gsap.set(el, { opacity: 1, scaleX: 1, scaleY: 1, y: 0, clearProps: 'transform' })
       }
     } else {
       gsap.killTweensOf(el)
@@ -278,10 +283,10 @@ export function IslandPopover({
         const offsetY = placement === 'bottom' ? -3 : 3
         gsap.to(el, {
           opacity: 0,
-          scale: 0.97,
+          scaleY: 0.96,
           y: offsetY,
           duration: 0.1,
-          ease: 'power2.out',
+          ease: 'power2.in',
           onComplete: () => {
             if (!openRef.current) setMounted(false)
           }
@@ -308,16 +313,23 @@ export function IslandPopover({
       if (target && popoverRef.current?.contains(target)) return
       onCloseRef.current()
     }
+    const onWheel = (event: WheelEvent) => {
+      const target = event.target as Node | null
+      if (target && popoverRef.current?.contains(target)) return
+      onCloseRef.current()
+    }
     const onResize = () => onCloseRef.current()
     const onBlur = () => onCloseRef.current()
 
     document.addEventListener('pointerdown', onPointerDown, true)
     window.addEventListener('scroll', onScroll, true)
+    window.addEventListener('wheel', onWheel, { capture: true, passive: true })
     window.addEventListener('resize', onResize)
     window.addEventListener('blur', onBlur)
     return () => {
       document.removeEventListener('pointerdown', onPointerDown, true)
       window.removeEventListener('scroll', onScroll, true)
+      window.removeEventListener('wheel', onWheel, true)
       window.removeEventListener('resize', onResize)
       window.removeEventListener('blur', onBlur)
     }
@@ -336,7 +348,7 @@ export function IslandPopover({
         ...stylePos,
         pointerEvents: open ? undefined : 'none'
       }}
-      className={`dhl-island-popover scroll-y fixed z-[140] flex flex-col gap-0.5 overflow-y-auto overflow-x-hidden rounded-menu border border-[var(--pop-border)] bg-[var(--pop-bg)] p-1 text-ink shadow-[var(--pop-shadow)] font-sans ${className}`}
+      className={`dhl-island-popover fixed z-[140] flex flex-col overflow-hidden rounded-menu border border-[var(--pop-border)] bg-[var(--pop-bg)] text-ink shadow-[var(--pop-shadow)] font-sans ${className}`}
       onPointerDown={(e) => e.stopPropagation()}
       onClick={(e) => e.stopPropagation()}
       onContextMenu={(e) => {
@@ -344,7 +356,13 @@ export function IslandPopover({
         e.stopPropagation()
       }}
     >
-      {children}
+      <div
+        ref={scrollInnerRef}
+        className="scroll-y dhl-overlay-scroll-hide flex min-h-0 flex-1 flex-col gap-0.5 overflow-y-auto overflow-x-hidden p-1 pr-2.5"
+      >
+        {children}
+      </div>
+      <OverlayScrollbarRail scrollRef={scrollInnerRef} compact />
     </div>,
     document.body
   )

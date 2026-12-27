@@ -247,7 +247,7 @@
   background: var(--lumina-card-bg);
   border: 1px solid var(--lumina-card-border);
   box-shadow: var(--lumina-card-shadow);
-  transition: background-color 240ms ease, border-color 180ms ease;
+  transition: background-color 240ms var(--ease-enter), border-color 180ms var(--ease-enter);
 }
 
 :root[data-theme='lumina'][data-lumina-tone='light'] .settings-ui .content .lg-glass-card .control,
@@ -291,7 +291,7 @@
   background: var(--lumina-slider-thumb, #ffffff);
   box-shadow: 0 1px 4px rgba(0, 0, 0, 0.32);
   cursor: pointer;
-  transition: transform 120ms ease;
+  transition: transform 120ms var(--ease-enter);
 }
 
 .lumina-range::-webkit-slider-thumb:hover {

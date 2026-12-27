@@ -2,7 +2,10 @@
  * FlClash 分流面板「订阅」视图（无框发丝线极简订阅行：点击直呼级联节点面板 + 设默认/免打扰 + 16 槽位健康明细）。
  */
 import Icon from '@/components/Icon'
+import { OverflowTooltip } from '@/components/OverflowTooltip'
 import { RbBellToggle, RbStatusMark } from '@/components/rb'
+import { useDelayedLoading } from '@/lib/useDelayedLoading'
+import { useWidthLock } from '@/lib/useWidthLock'
 import {
   formatExpiryBadge,
   formatOutletShortLabel,
@@ -47,6 +50,10 @@ export function ProxyPoolsTab({
 }: ProxyPoolsTabProps) {
   const batchDelayBusy = busyKeys.has('delay:all')
   const batchUpdateBusy = busyKeys.has('update:all')
+  const showDelaySpin = useDelayedLoading(batchDelayBusy)
+  const showUpdateSpin = useDelayedLoading(batchUpdateBusy)
+  const delayLock = useWidthLock(showDelaySpin)
+  const updateLock = useWidthLock(showUpdateSpin)
 
   return (
     <div className="routing-view flex flex-col gap-2 pb-2">
@@ -61,32 +68,36 @@ export function ProxyPoolsTab({
             </span>
             <div className="flex items-center gap-1 flex-none">
               <button
+                ref={delayLock.ref}
+                style={delayLock.style}
                 type="button"
                 className="dhl-btn-verb dhl-btn-verb-sm px-1.5"
                 disabled={batchDelayBusy || batchUpdateBusy}
                 title="并发测试全部订阅节点延迟"
                 onClick={() => void onTestProfileDelay(null)}
               >
-                {batchDelayBusy ? (
+                {showDelaySpin ? (
                   <RbStatusMark status="running" size={12} />
                 ) : (
                   <Icon name="swap" size={12} />
                 )}
-                <span>{batchDelayBusy ? '测速中…' : '全部测速'}</span>
+                <span>{showDelaySpin ? '测速中…' : '全部测速'}</span>
               </button>
               <button
+                ref={updateLock.ref}
+                style={updateLock.style}
                 type="button"
                 className="dhl-btn-verb dhl-btn-verb-sm px-1.5"
                 disabled={batchUpdateBusy || batchDelayBusy}
                 title="拉取全部远程订阅最新节点与余量"
                 onClick={() => void onUpdateProfileSubscription(null)}
               >
-                {batchUpdateBusy ? (
+                {showUpdateSpin ? (
                   <RbStatusMark status="running" size={12} />
                 ) : (
                   <Icon name="refresh" size={12} />
                 )}
-                <span>{batchUpdateBusy ? '更新中…' : '全部更新'}</span>
+                <span>{showUpdateSpin ? '更新中…' : '全部更新'}</span>
               </button>
             </div>
           </div>
@@ -136,9 +147,12 @@ export function ProxyPoolsTab({
                   >
                     <div className="flex items-center gap-1.5 min-w-0">
                       <RbStatusMark status={statusKind} size={12} />
-                      <strong className="min-w-0 truncate text-body font-medium text-ink">
-                        {prof.label || prof.prefix}
-                      </strong>
+                      <OverflowTooltip
+                        as="strong"
+                        text={prof.label || prof.prefix}
+                        group="routing-pools"
+                        className="min-w-0 truncate text-body font-medium text-ink"
+                      />
                       {prof.isActive ? (
                         <span className="flex-none rounded-badge bg-[var(--glass-chip-bg)] px-1 py-px text-meta text-ink-2">
                           当前

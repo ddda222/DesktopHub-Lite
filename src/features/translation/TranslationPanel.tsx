@@ -60,7 +60,64 @@ import {
   useHubStore,
   type TranslationHistoryItem
 } from '@/store'
+import { useDelayedLoading } from '@/lib/useDelayedLoading'
+import { useWidthLock } from '@/lib/useWidthLock'
+import { preprocessStreamingMarkdown } from './streamingMarkdown'
+import { useBufferedStream } from './useBufferedStream'
 import './translation.css'
+
+/**
+ * 仅对本轮新生成的最后一条快问回答启用稳速缓冲 + 轻柔焦浮现 + 未闭合 Markdown 预处理；
+ * 历史加载与组件重渲染时绝不重播动画。
+ */
+function StreamingAskAnswer({
+  answer,
+  active,
+  reducedMotion,
+  onProgress,
+  onLinkClick
+}: {
+  answer: string
+  active: boolean
+  reducedMotion: boolean
+  onProgress?: () => void
+  onLinkClick: (href: string) => void
+}) {
+  const { displayedText, isDraining } = useBufferedStream(answer, {
+    enabled: active,
+    streaming: false,
+    finishDurationMs: 260,
+    reducedMotion
+  })
+
+  useEffect(() => {
+    if (isDraining) onProgress?.()
+  }, [displayedText, isDraining, onProgress])
+
+  const renderedHtml = useMemo(
+    () => renderSimpleMarkdownHtml(isDraining ? preprocessStreamingMarkdown(displayedText) : displayedText),
+    [displayedText, isDraining]
+  )
+
+  return (
+    <div
+      className={`ask-markdown text-ink text-body leading-[1.66] [overflow-wrap:anywhere] select-text${
+        isDraining && !reducedMotion ? ' dhl-stream-chunk-in' : ''
+      }`}
+      onClick={(e) => {
+        const anchor = (e.target as HTMLElement | null)?.closest('a[href]') as HTMLAnchorElement | null
+        if (!anchor) return
+        const href = anchor.getAttribute('href') ?? ''
+        if (href.startsWith('#')) return
+        e.preventDefault()
+        if (/^https?:\/\//i.test(href)) {
+          onLinkClick(href)
+        }
+      }}
+      dangerouslySetInnerHTML={{ __html: renderedHtml }}
+    />
+  )
+}
 
 export interface TranslationPanelProps {
   standalone?: boolean
@@ -198,9 +255,66 @@ export function TranslationPanel({ standalone = false }: TranslationPanelProps) 
   }, [result])
 
   const askLoading = askStatus === 'loading'
+  const showTranslateSpinner = useDelayedLoading(isLoading)
+  const showAskSpinner = useDelayedLoading(askLoading)
+  const translateBtnLock = useWidthLock(showTranslateSpinner)
+  const askBtnLock = useWidthLock(showAskSpinner)
   const askCount = askInput.length
   const askNearLimit = askCount > NEAR_LIMIT
   const askAtLimit = askCount >= MAX_CHARS
+
+  // 记录组件挂载时已存在的历史 turn ID，确保重渲染/加载历史绝不重播流式动画
+  const settledTurnIdsRef = useRef<Set<string> | null>(null)
+  if (settledTurnIdsRef.current === null) {
+    settledTurnIdsRef.current = new Set(askHistory.map((turn) => turn.id))
+  }
+  const [liveAskTurnId, setLiveAskTurnId] = useState<string | null>(null)
+  const prevAskLoadingRef = useRef(askLoading)
+  useEffect(() => {
+    if (prevAskLoadingRef.current && !askLoading && askStatus === 'done' && askHistory.length > 0) {
+      const latest = askHistory[askHistory.length - 1]
+      if (latest && !settledTurnIdsRef.current?.has(latest.id)) {
+        setLiveAskTurnId(latest.id)
+      }
+    }
+    prevAskLoadingRef.current = askLoading
+  }, [askLoading, askStatus, askHistory])
+
+  // 不抢占用户滚动：仅当用户停留在底部附近时自动跟底；回翻立即浮现「回到底部」胶囊
+  const isPinnedToBottomRef = useRef(true)
+  const [showJumpToBottom, setShowJumpToBottom] = useState(false)
+
+  const handleAskScroll = useCallback(() => {
+    const el = askThreadRef.current
+    if (!el) return
+    const distFromBottom = el.scrollHeight - el.scrollTop - el.clientHeight
+    const nearBottom = distFromBottom <= 28
+    isPinnedToBottomRef.current = nearBottom
+    setShowJumpToBottom((prev) => (prev === !nearBottom ? prev : !nearBottom))
+  }, [])
+
+  const scrollAskToBottom = useCallback(
+    (force = false) => {
+      const el = askThreadRef.current
+      if (!el) return
+      if (!force && !isPinnedToBottomRef.current) return
+      if (force) {
+        isPinnedToBottomRef.current = true
+        setShowJumpToBottom(false)
+        el.scrollTo({
+          top: el.scrollHeight,
+          behavior: reducedMotion ? 'auto' : 'smooth'
+        })
+      } else {
+        el.scrollTop = el.scrollHeight
+      }
+    },
+    [reducedMotion]
+  )
+
+  const handleAskLinkClick = useCallback((href: string) => {
+    void invokeHost('open_external_url', { url: href }).catch(() => {})
+  }, [])
 
   const historyCount = historyItems.length
   const filteredHistoryItems = useMemo(() => {
@@ -260,10 +374,8 @@ export function TranslationPanel({ standalone = false }: TranslationPanelProps) 
   )
 
   useEffect(() => {
-    if (askThreadRef.current) {
-      askThreadRef.current.scrollTop = askThreadRef.current.scrollHeight
-    }
-  }, [askHistory.length])
+    scrollAskToBottom(false)
+  }, [askHistory.length, scrollAskToBottom])
 
   const resetClearHistoryConfirm = useCallback(() => {
     if (clearHistoryTimerRef.current) {
@@ -1146,13 +1258,16 @@ export function TranslationPanel({ standalone = false }: TranslationPanelProps) 
                       </button>
                     )}
                     <RbSpecularButton
+                      ref={translateBtnLock.ref}
+                      style={translateBtnLock.style}
                       variant="primary"
                       size="md"
                       pill
-                      loading={isLoading}
+                      loading={showTranslateSpinner}
+                      disabled={isLoading}
                       onClick={onSubmit}
                     >
-                      {isLoading ? '翻译中…' : '翻译'}
+                      {showTranslateSpinner ? '翻译中…' : '翻译'}
                     </RbSpecularButton>
                   </div>
                 </div>
@@ -1179,74 +1294,85 @@ export function TranslationPanel({ standalone = false }: TranslationPanelProps) 
               </div>
             )}
 
-            {/* 多轮对话记录与安全 Markdown 渲染 */}
+            {/* 多轮对话记录与流式缓冲 Markdown 渲染（不抢占用户滚动） */}
             {askHistory.length > 0 || askStatus === 'loading' || askStatus === 'error' ? (
-              <div
-                ref={askThreadRef}
-                className="ask-thread scroll-y flex-1 flex flex-col min-h-0 gap-2.5 overflow-y-auto overflow-x-hidden [scrollbar-gutter:stable] pr-0.5"
-              >
-                {askHistory.map((turn) => (
-                  <article
-                    key={turn.id}
-                    data-fx-row="item"
-                    className="result ask-turn flex flex-col gap-1.5 border-b border-line pb-2.5"
-                  >
-                    <div className="ask-question flex items-start gap-2 rounded-control bg-[var(--well-bg)] px-2.5 py-1.5">
-                      <span className="ask-q-tag flex-none mt-0.5 font-mono text-meta font-medium text-ink-2">
-                        问
-                      </span>
-                      <p className="ask-q-text flex-1 min-w-0 m-0 text-ink text-body leading-[1.55] whitespace-pre-wrap [overflow-wrap:anywhere]">
-                        {turn.question}
-                      </p>
-                    </div>
-                    <div className="result-head flex items-center gap-1.5">
-                      <span className="label flex-none font-mono text-meta font-medium text-ink-2">
-                        答
-                      </span>
-                      <span className="flex-1" />
-                      <button
-                        type="button"
-                        className="dhl-btn-verb h-5 min-h-5 px-1.5"
-                        onClick={() => onCopyAsk(turn.answer)}
+              <div className="relative flex flex-1 min-h-0 flex-col overflow-hidden">
+                <div
+                  ref={askThreadRef}
+                  onScroll={handleAskScroll}
+                  className="ask-thread scroll-y flex-1 flex flex-col min-h-0 gap-2.5 overflow-y-auto overflow-x-hidden [scrollbar-gutter:stable] pr-0.5"
+                >
+                  {askHistory.map((turn, idx) => {
+                    const isLiveLatest =
+                      idx === askHistory.length - 1 && liveAskTurnId === turn.id
+                    return (
+                      <article
+                        key={turn.id}
+                        data-fx-row="item"
+                        className="result ask-turn flex flex-col gap-1.5 border-b border-line pb-2.5"
                       >
-                        <Icon name="copy" size={11} />
-                        <span>复制</span>
-                      </button>
-                    </div>
-                    <div
-                      className="ask-markdown model-response text-ink text-body leading-[1.66] [overflow-wrap:anywhere] select-text"
-                      onClick={(e) => {
-                        const anchor = (e.target as HTMLElement | null)?.closest('a[href]') as HTMLAnchorElement | null
-                        if (!anchor) return
-                        const href = anchor.getAttribute('href') ?? ''
-                        if (href.startsWith('#')) return
-                        e.preventDefault()
-                        if (/^https?:\/\//i.test(href)) {
-                          void invokeHost('open_external_url', { url: href }).catch(() => {})
-                        }
-                      }}
-                      dangerouslySetInnerHTML={{ __html: renderSimpleMarkdownHtml(turn.answer) }}
-                    />
-                    <footer className="result-foot flex items-center">
-                      <span className="meta flex-1 min-w-0 truncate font-mono text-meta leading-[1.45] text-ink-3 tabular-nums">
-                        {turn.provider} · {turn.model} · 耗时 {(turn.elapsedMs / 1000).toFixed(1)}s
-                      </span>
-                    </footer>
-                  </article>
-                ))}
+                        <div className="ask-question flex items-start gap-2 rounded-control bg-[var(--well-bg)] px-2.5 py-1.5">
+                          <span className="ask-q-tag flex-none mt-0.5 font-mono text-meta font-medium text-ink-2">
+                            问
+                          </span>
+                          <p className="ask-q-text flex-1 min-w-0 m-0 text-ink text-body leading-[1.55] whitespace-pre-wrap [overflow-wrap:anywhere]">
+                            {turn.question}
+                          </p>
+                        </div>
+                        <div className="result-head flex items-center gap-1.5">
+                          <span className="label flex-none font-mono text-meta font-medium text-ink-2">
+                            答
+                          </span>
+                          <span className="flex-1" />
+                          <button
+                            type="button"
+                            className="dhl-btn-verb h-5 min-h-5 px-1.5"
+                            onClick={() => onCopyAsk(turn.answer)}
+                          >
+                            <Icon name="copy" size={11} />
+                            <span>复制</span>
+                          </button>
+                        </div>
+                        <StreamingAskAnswer
+                          answer={turn.answer}
+                          active={isLiveLatest}
+                          reducedMotion={reducedMotion}
+                          onProgress={() => scrollAskToBottom(false)}
+                          onLinkClick={handleAskLinkClick}
+                        />
+                        <footer className="result-foot flex items-center">
+                          <span className="meta flex-1 min-w-0 truncate font-mono text-meta leading-[1.45] text-ink-3 tabular-nums">
+                            {turn.provider} · {turn.model} · 耗时 {(turn.elapsedMs / 1000).toFixed(1)}s
+                          </span>
+                        </footer>
+                      </article>
+                    )
+                  })}
 
-                {askStatus === 'loading' ? (
-                  <div className="py-1">
-                    <RbThoughtLine working label="思考中…" showTimer />
-                  </div>
-                ) : askStatus === 'error' ? (
-                  <div className="error flex flex-col items-start justify-center gap-2 py-1">
-                    <p className="error-text m-0 text-danger text-body leading-[1.6]">{askError}</p>
-                    <UiButton variant="secondary" size="sm" onClick={onRetryAsk}>
-                      重试
-                    </UiButton>
-                  </div>
-                ) : null}
+                  {askStatus === 'loading' ? (
+                    <div className="py-1">
+                      <RbThoughtLine working label="思考中…" showTimer />
+                    </div>
+                  ) : askStatus === 'error' ? (
+                    <div className="error flex flex-col items-start justify-center gap-2 py-1">
+                      <p className="error-text m-0 text-danger text-body leading-[1.6]">{askError}</p>
+                      <UiButton variant="secondary" size="sm" onClick={onRetryAsk}>
+                        重试
+                      </UiButton>
+                    </div>
+                  ) : null}
+                </div>
+                {showJumpToBottom && (
+                  <button
+                    type="button"
+                    className="dhl-jump-bottom-btn"
+                    aria-label="回到底部查看最新回答"
+                    onClick={() => scrollAskToBottom(true)}
+                  >
+                    <Icon name="chevron-down" size={12} />
+                    <span>回到底部</span>
+                  </button>
+                )}
               </div>
             ) : (
               <div data-fx-row="item" className="flex flex-1 min-h-0 flex-col items-center justify-center gap-2 text-ink-2">
@@ -1293,13 +1419,16 @@ export function TranslationPanel({ standalone = false }: TranslationPanelProps) 
               </div>
               <div className="actions flex items-center justify-end gap-2 min-w-0">
                 <RbSpecularButton
+                  ref={askBtnLock.ref}
+                  style={askBtnLock.style}
                   variant="primary"
                   size="md"
                   pill
-                  loading={askLoading}
+                  loading={showAskSpinner}
+                  disabled={askLoading}
                   onClick={onSubmit}
                 >
-                  {askLoading ? '思考中…' : askHistory.length ? '追问' : '提问'}
+                  {showAskSpinner ? '思考中…' : askHistory.length ? '追问' : '提问'}
                 </RbSpecularButton>
               </div>
             </div>

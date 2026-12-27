@@ -128,6 +128,7 @@ export function useDirectionalStagger(
 export interface DirectionalPaneProps extends UseDirectionalStaggerOptions {
   className?: string
   style?: CSSProperties
+  scrollRef?: RefObject<HTMLDivElement | null>
   children: ReactNode
 }
 
@@ -141,6 +142,7 @@ export function DirectionalPane({
   animateOnMount = false,
   className,
   style,
+  scrollRef,
   children
 }: DirectionalPaneProps) {
   const ref = useRef<HTMLDivElement | null>(null)
@@ -154,7 +156,12 @@ export function DirectionalPane({
   })
   return (
     <div
-      ref={ref}
+      ref={(node) => {
+        ref.current = node
+        if (scrollRef) {
+          ;(scrollRef as { current: HTMLDivElement | null }).current = node
+        }
+      }}
       className={['overflow-x-hidden', className ?? ''].filter(Boolean).join(' ')}
       style={style}
     >

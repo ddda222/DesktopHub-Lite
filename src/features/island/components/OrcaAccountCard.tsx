@@ -4,6 +4,7 @@ import { formatQuotaBarPercent } from '@/features/notifications/agentFeedFormat'
 import type { OrcaAccountItem } from '@/lib/desktop/desktop'
 import { useGsapPress } from '@/lib/gsapMotion'
 import type { GsapPose, GsapTransitionSpec } from '@/lib/motionPresets'
+import { useDelayedLoading } from '@/lib/useDelayedLoading'
 import OrcaAccountRing from '../OrcaAccountRing'
 
 export interface OrcaAccountCardProps {
@@ -173,6 +174,7 @@ export default function OrcaAccountCard({
   onClose,
   onSwitchAccount
 }: OrcaAccountCardProps) {
+  const showRefreshSpin = useDelayedLoading(refreshing)
   if (embedded) {
     if (!open) return null
     return (
@@ -193,7 +195,7 @@ export default function OrcaAccountCard({
           <div className="flex flex-none items-center gap-1">
             <button
               type="button"
-              className={`inline-flex h-5 w-5 items-center justify-center rounded-chip text-ink-2 transition-colors hover:bg-[var(--hover)] hover:text-ink${refreshing && !motionReduced ? ' animate-spin' : ''}`}
+              className={`inline-flex h-5 w-5 items-center justify-center rounded-chip text-ink-2 transition-colors hover:bg-[var(--hover)] hover:text-ink${showRefreshSpin && !motionReduced ? ' animate-spin' : ''}`}
               disabled={refreshing || Boolean(switchingAccountId)}
               aria-label="刷新 Orca 账号"
               onClick={() => onRefresh?.()}

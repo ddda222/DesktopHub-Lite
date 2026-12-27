@@ -16,6 +16,7 @@ import SlidingTabs from '@/components/SlidingTabs'
 import ThemedSelect, { type SelectOption } from '@/components/ThemedSelect'
 import { RbCounter, RbSpecularButton, RbStatusMark } from '@/components/rb'
 import { UiButton } from '@/components/UiButton'
+import { useDelayedLoading } from '@/lib/useDelayedLoading'
 import {
   formatErrorClock,
   formatOutletShortLabel,
@@ -154,6 +155,7 @@ export function RoutingHeaderAndModals(props: RoutingHeaderAndModalsProps) {
   const moreBtnRef = useRef<HTMLButtonElement | null>(null)
   const [moreMenuOpen, setMoreMenuOpen] = useState(false)
   const [expandedErrorsInPopover, setExpandedErrorsInPopover] = useState(true)
+  const showRefreshSpin = useDelayedLoading(refreshing)
 
   useDirectionalStagger(heroRef, {
     activeKey: topTab,
@@ -322,7 +324,7 @@ export function RoutingHeaderAndModals(props: RoutingHeaderAndModalsProps) {
                 name="refresh"
                 size={14}
                 stroke={1.8}
-                className={refreshing ? (motionReduced ? '' : 'routing-spin') : ''}
+                className={showRefreshSpin ? (motionReduced ? '' : 'routing-spin') : ''}
               />
             </UiButton>
 
@@ -358,11 +360,9 @@ export function RoutingHeaderAndModals(props: RoutingHeaderAndModalsProps) {
                 >
                   <RbStatusMark status={heroStatusKind} size={12} />
                   <span className="dhl-hero-num dhl-hero-num-lg truncate">{heroOutletLabel}</span>
-                  {heroOutletDelayMs !== null ? (
-                    <span className={`min-w-[52px] text-right font-mono text-[14px] font-semibold tabular-nums flex-none ${delayToneClass}`}>
-                      <RbCounter value={heroOutletDelayMs} suffix="ms" throttleMs={350} />
-                    </span>
-                  ) : null}
+                  <span className={`min-w-[52px] text-right font-mono text-[14px] font-semibold tabular-nums flex-none ${delayToneClass}`}>
+                    <RbCounter value={heroOutletDelayMs} suffix="ms" placeholder="--" throttleMs={350} />
+                  </span>
                   <Icon name="chevron-down" size={13} className="flex-none text-ink-3" />
                 </button>
               ) : selectableSubscriptions.length > 0 ? (

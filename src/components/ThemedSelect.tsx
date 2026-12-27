@@ -17,6 +17,7 @@ import {
 } from 'react'
 import { createPortal } from 'react-dom'
 import Icon from '@/components/Icon'
+import { OverlayScrollbarRail } from '@/components/OverlayScrollbar'
 import { useGlideHighlight } from '@/components/rb/useGlideHighlight'
 import { gsap } from '@/lib/gsapMotion'
 
@@ -80,14 +81,16 @@ export function ThemedSelect({
 }: ThemedSelectProps) {
   const triggerRef = useRef<HTMLButtonElement | null>(null)
   const menuRef = useRef<HTMLDivElement | null>(null)
+  const listRef = useRef<HTMLDivElement | null>(null)
   const [open, setOpen] = useState(false)
   const [mounted, setMounted] = useState(false)
   const [highlightedIndex, setHighlightedIndex] = useState(-1)
   const [menuStyle, setMenuStyle] = useState<CSSProperties>({})
   const [placement, setPlacement] = useState<'bottom' | 'top'>('bottom')
+  const [menuOrigin, setMenuOrigin] = useState<string>('50% 0%')
   const listboxId = `themed-listbox-${useId().replace(/:/g, '-')}`
   const glidePillRef = useGlideHighlight(
-    menuRef,
+    listRef,
     highlightedIndex,
     `[data-option-index="${highlightedIndex}"]`,
     open,
@@ -142,6 +145,8 @@ export function ThemedSelect({
     const minW = size === 'xs' ? Math.max(rect.width, 96) : Math.max(rect.width, 148)
     const width = Math.min(availW, minW)
     const left = Math.max(minLeft, Math.min(rect.left, maxRight - width))
+    const relOriginX = Math.max(0, Math.min(width, rect.left + rect.width / 2 - left))
+    setMenuOrigin(`${Math.round(relOriginX)}px ${showTop ? '100%' : '0%'}`)
 
     if (showTop) {
       setMenuStyle({
@@ -259,29 +264,42 @@ export function ThemedSelect({
     if (!mounted) return
     const el = menuRef.current
     if (!el) return
-    const origin = placement === 'bottom' ? '50% 0%' : '50% 100%'
     const offsetY = placement === 'bottom' ? -4 : 4
     gsap.killTweensOf(el)
-    gsap.set(el, { transformOrigin: origin })
+    gsap.set(el, { transformOrigin: menuOrigin })
     if (open) {
       el.querySelector<HTMLElement>('.themed-option.is-highlighted')?.scrollIntoView({
         block: 'nearest'
       })
+      // 打开后一次性标记超长选项，施加行尾柔和渐隐遮罩替代生硬省略号
+      el.querySelectorAll<HTMLElement>('.themed-option-label').forEach((labelEl) => {
+        if (labelEl.scrollWidth > labelEl.clientWidth + 1) {
+          labelEl.dataset.overflow = 'true'
+        } else {
+          delete labelEl.dataset.overflow
+        }
+      })
       if (!isReducedMotion()) {
+        // 透明度先于形变完成，沿触发器方向轻微舒展、零过冲
         gsap.fromTo(
           el,
-          { opacity: 0, scale: 0.96, y: offsetY },
+          { opacity: 0 },
+          { opacity: 1, duration: 0.09, ease: 'power2.out', clearProps: 'opacity' }
+        )
+        gsap.fromTo(
+          el,
+          { scaleX: 0.99, scaleY: 0.94, y: offsetY },
           {
-            opacity: 1,
-            scale: 1,
+            scaleX: 1,
+            scaleY: 1,
             y: 0,
-            duration: 0.15,
+            duration: 0.16,
             ease: 'power3.out',
-            clearProps: 'transform,opacity'
+            clearProps: 'transform'
           }
         )
       } else {
-        gsap.set(el, { opacity: 1, scale: 1, y: 0, clearProps: 'transform' })
+        gsap.set(el, { opacity: 1, scaleX: 1, scaleY: 1, y: 0, clearProps: 'transform' })
       }
     } else {
       if (isReducedMotion()) {
@@ -289,10 +307,10 @@ export function ThemedSelect({
       } else {
         gsap.to(el, {
           opacity: 0,
-          scale: 0.96,
+          scaleY: 0.96,
           y: offsetY,
           duration: 0.1,
-          ease: 'power3.out',
+          ease: 'power2.in',
           onComplete: () => {
             if (!openRef.current) setMounted(false)
           }
@@ -302,7 +320,7 @@ export function ThemedSelect({
     return () => {
       gsap.killTweensOf(el)
     }
-  }, [open, mounted, placement])
+  }, [open, mounted, placement, menuOrigin])
 
   useEffect(() => {
     if (!open) return
@@ -313,6 +331,11 @@ export function ThemedSelect({
       close()
     }
     const handleGlobalScroll = (event: Event) => {
+      const target = event.target as Node | null
+      if (target && menuRef.current?.contains(target)) return
+      close()
+    }
+    const handleGlobalWheel = (event: WheelEvent) => {
       const target = event.target as Node | null
       if (target && menuRef.current?.contains(target)) return
       close()
@@ -331,12 +354,14 @@ export function ThemedSelect({
     document.addEventListener('pointerdown', handleOutsidePointer, true)
     window.addEventListener('keydown', handleGlobalEscape, true)
     window.addEventListener('scroll', handleGlobalScroll, true)
+    window.addEventListener('wheel', handleGlobalWheel, { capture: true, passive: true })
     window.addEventListener('resize', close)
     window.addEventListener('blur', handleWindowBlur)
     return () => {
       document.removeEventListener('pointerdown', handleOutsidePointer, true)
       window.removeEventListener('keydown', handleGlobalEscape, true)
       window.removeEventListener('scroll', handleGlobalScroll, true)
+      window.removeEventListener('wheel', handleGlobalWheel, true)
       window.removeEventListener('resize', close)
       window.removeEventListener('blur', handleWindowBlur)
     }
@@ -527,57 +552,65 @@ export function ThemedSelect({
             ref={(el) => {
               menuRef.current = el
             }}
-            className={`themed-select-menu scroll-y size-${size} place-${placement} fixed z-[120] flex flex-col gap-1 p-1 overflow-y-auto overflow-x-hidden bg-[var(--glass-chip-bg)] border border-[var(--glass-chip-border)] rounded-menu shadow-[var(--glass-surface-shadow),0_0_0_1px_var(--glass-selected-border)] text-ink font-sans`}
+            className={`themed-select-menu size-${size} place-${placement} fixed z-[120] flex flex-col overflow-hidden bg-[var(--glass-chip-bg)] border border-[var(--glass-chip-border)] rounded-menu shadow-[var(--glass-surface-shadow),0_0_0_1px_var(--glass-selected-border)] text-ink font-sans`}
             role="listbox"
             aria-label={ariaLabel}
             style={{
               ...menuStyle,
-              transformOrigin: placement === 'bottom' ? '50% 0%' : '50% 100%',
+              transformOrigin: menuOrigin,
               pointerEvents: open ? undefined : 'none'
             }}
             onPointerDown={(e) => e.stopPropagation()}
             onKeyDown={onMenuKeydown}
           >
-            <span ref={glidePillRef} className="rb-glide-pill" aria-hidden="true" />
-            {options.map((option, index) => {
-              const isSelected = option.value === value
-              const isHighlighted = index === highlightedIndex
-              return (
-                <button
-                  key={String(option.value)}
-                  id={`${listboxId}-opt-${index}`}
-                  data-option-index={index}
-                  type="button"
-                  role="option"
-                  tabIndex={-1}
-                  className={[
-                    'themed-option relative z-[1] w-full flex items-center justify-between gap-2 rounded-control border border-transparent text-left cursor-pointer leading-[1.35] transition-[background,color,border-color,transform] duration-[var(--dur-fast)] ease-[var(--ease-out)] active:enabled:scale-[0.985] disabled:opacity-45 disabled:cursor-not-allowed',
-                    size === 'default' ? 'p-2 text-body' : 'px-2 py-1 text-ctrl',
-                    isSelected
-                      ? isHighlighted && !option.disabled
-                        ? 'is-selected lg-glass-selected is-highlighted text-ink font-medium ring-1 ring-inset ring-[var(--accent-ring)]'
-                        : 'is-selected lg-glass-selected text-ink font-medium'
-                      : isHighlighted && !option.disabled
-                        ? 'is-highlighted bg-transparent text-ink'
-                        : `bg-transparent text-ink-2${option.disabled ? '' : ' hover:text-ink'}`,
-                    option.disabled ? 'is-disabled' : ''
-                  ]
-                    .filter(Boolean)
-                    .join(' ')}
-                  disabled={option.disabled}
-                  aria-selected={isSelected}
-                  onMouseEnter={() => {
-                    if (!option.disabled) setHighlightedIndex(index)
-                  }}
-                  onClick={() => selectOption(option)}
-                >
-                  <span className="themed-option-label flex-1 min-w-0 truncate">{option.label}</span>
-                  {isSelected && (
-                    <Icon className="themed-option-check shrink-0 text-accent" name="check" size={12} />
-                  )}
-                </button>
-              )
-            })}
+            <div
+              ref={listRef}
+              className="scroll-y dhl-overlay-scroll-hide relative flex min-h-0 flex-1 flex-col gap-1 overflow-y-auto overflow-x-hidden p-1 pr-2.5"
+            >
+              <span ref={glidePillRef} className="rb-glide-pill" aria-hidden="true" />
+              {options.map((option, index) => {
+                const isSelected = option.value === value
+                const isHighlighted = index === highlightedIndex
+                return (
+                  <button
+                    key={String(option.value)}
+                    id={`${listboxId}-opt-${index}`}
+                    data-option-index={index}
+                    type="button"
+                    role="option"
+                    tabIndex={-1}
+                    className={[
+                      'themed-option relative z-[1] w-full flex items-center justify-between gap-2 rounded-control border border-transparent text-left cursor-pointer leading-[1.35] transition-[background,color,border-color,transform] duration-[var(--dur-fast)] ease-[var(--ease-out)] active:enabled:scale-[0.985] disabled:opacity-45 disabled:cursor-not-allowed',
+                      size === 'default' ? 'p-2 text-body' : 'px-2 py-1 text-ctrl',
+                      isSelected
+                        ? isHighlighted && !option.disabled
+                          ? 'is-selected lg-glass-selected is-highlighted text-ink font-medium ring-1 ring-inset ring-[var(--accent-ring)]'
+                          : 'is-selected lg-glass-selected text-ink font-medium'
+                        : isHighlighted && !option.disabled
+                          ? 'is-highlighted bg-transparent text-ink'
+                          : `bg-transparent text-ink-2${option.disabled ? '' : ' hover:text-ink'}`,
+                      option.disabled ? 'is-disabled' : ''
+                    ]
+                      .filter(Boolean)
+                      .join(' ')}
+                    disabled={option.disabled}
+                    aria-selected={isSelected}
+                    onMouseEnter={() => {
+                      if (!option.disabled) setHighlightedIndex(index)
+                    }}
+                    onClick={() => selectOption(option)}
+                  >
+                    <span className="themed-option-label dhl-fade-ellipsis flex-1 min-w-0">
+                      {option.label}
+                    </span>
+                    {isSelected && (
+                      <Icon className="themed-option-check shrink-0 text-accent" name="check" size={12} />
+                    )}
+                  </button>
+                )
+              })}
+            </div>
+            <OverlayScrollbarRail scrollRef={listRef} compact />
           </div>,
           document.body
         )}

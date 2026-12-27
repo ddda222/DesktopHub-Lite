@@ -18,9 +18,37 @@ body {
   line-height: 1.5;
   color: var(--text);
   background: var(--page-bg);
+  text-autospace: normal;
+  text-spacing-trim: trim-start;
   -webkit-font-smoothing: subpixel-antialiased;
   text-rendering: auto;
   overflow: hidden;
+}
+
+/* 现代中英混排：标题均衡断行、长段防孤词、操作按钮单行不折行（不误伤多行卡片按钮） */
+h1,
+h2,
+h3,
+h4,
+.empty-guide-title,
+.dhl-subwin-title,
+.disclosure-title {
+  text-wrap: balance;
+}
+
+p,
+.empty-guide-desc,
+.result-text,
+.ask-markdown p,
+.ask-markdown li {
+  text-wrap: pretty;
+}
+
+.btn,
+.primary-btn,
+.ghost-btn,
+.empty-guide-cta {
+  white-space: nowrap;
 }
 
 strong,
@@ -265,10 +293,10 @@ input.dhl-bare-input:focus-visible {
   overscroll-behavior: contain;
 }
 
-/* 滚动条：仅用 WebKit 伪元素（与 scrollbar-width/color 混用会被新 Chromium 忽略），细、淡、无箭头 */
+/* 滚动条：仅用 WebKit 伪元素，常态约 4px 极淡，靠近/悬停增粗至 6–7px 并微显极淡底槽 */
 ::-webkit-scrollbar {
-  width: var(--scrollbar-w, 5px);
-  height: var(--scrollbar-w, 5px);
+  width: calc(var(--scrollbar-w, 5px) + 3px);
+  height: calc(var(--scrollbar-w, 5px) + 3px);
 }
 
 ::-webkit-scrollbar-button {
@@ -278,26 +306,77 @@ input.dhl-bare-input:focus-visible {
 }
 
 ::-webkit-scrollbar-thumb {
-  background: var(--scrollbar-thumb, rgba(20, 20, 22, 0.16));
+  background: color-mix(in srgb, var(--scrollbar-thumb, rgba(20, 20, 22, 0.16)) 82%, transparent);
+  border: 2px solid transparent;
+  background-clip: content-box;
   border-radius: 99px;
 }
 
 :root[data-desktop-tone='dark'] .island-hit-area ::-webkit-scrollbar-thumb,
 :root:is([data-theme='dark'], [data-theme='custom']) ::-webkit-scrollbar-thumb {
-  background: var(--scrollbar-thumb, rgba(255, 255, 255, 0.2));
+  background: color-mix(in srgb, var(--scrollbar-thumb, rgba(255, 255, 255, 0.2)) 82%, transparent);
+  border: 2px solid transparent;
+  background-clip: content-box;
 }
 
 ::-webkit-scrollbar-thumb:hover {
   background: var(--scrollbar-thumb-hover, rgba(20, 20, 22, 0.28));
+  border-width: 1px;
+  border-color: transparent;
+  background-clip: content-box;
 }
 
 :root[data-desktop-tone='dark'] .island-hit-area ::-webkit-scrollbar-thumb:hover,
 :root:is([data-theme='dark'], [data-theme='custom']) ::-webkit-scrollbar-thumb:hover {
   background: var(--scrollbar-thumb-hover, rgba(255, 255, 255, 0.34));
+  border-width: 1px;
+  border-color: transparent;
+  background-clip: content-box;
+}
+
+::-webkit-scrollbar-thumb:active {
+  background: color-mix(in srgb, var(--text-2) 62%, transparent);
+  border-width: 0.5px;
+  border-color: transparent;
+  background-clip: content-box;
 }
 
 ::-webkit-scrollbar-track {
   background: transparent;
+}
+
+:hover::-webkit-scrollbar-track {
+  background: color-mix(in srgb, var(--text) 4.5%, transparent);
+  border-radius: 99px;
+}
+
+/* 挂载自绘悬浮细滚动条轨道的容器：常规模式下隐藏原生条，高对比度模式下自动恢复系统原生滚动条 */
+@media (forced-colors: none) {
+  .dhl-overlay-scroll-hide::-webkit-scrollbar {
+    width: 0;
+    height: 0;
+    display: none;
+  }
+}
+
+@media (forced-colors: active) {
+  .dhl-overlay-rail {
+    display: none !important;
+  }
+}
+
+/* Edge WebView2 / Chromium 139+ 超椭圆连续曲率圆角渐进增强（严格排除刘海形态与收起态胶囊） */
+@supports (corner-shape: superellipse(1.25)) {
+  .island.shape-floating.expanded,
+  .settings-ui .win > .liquid-surface[data-surface-variant='shell'],
+  .settings-ui .lg-glass-card,
+  .pop-shell > .liquid-surface[data-surface-variant='shell']:not(.pop-shell-empty),
+  :is(.translation-window, .sticky-win-root, .ql-window-root, .imgprev-root) > .liquid-surface[data-surface-variant='shell'],
+  .dhl-island-popover,
+  .themed-select-menu,
+  .routing-outlet-sheet {
+    corner-shape: var(--corner-superellipse, superellipse(1.25));
+  }
 }
 
 .sr-only {
@@ -449,7 +528,7 @@ input.dhl-bare-input:focus-visible {
   border: 0.5px solid rgba(15, 23, 42, 0.1);
   box-shadow: 0 1px 4px rgba(15, 23, 42, 0.22), 0 0 0 0.5px rgba(255, 255, 255, 0.5) inset;
   pointer-events: none;
-  transition: transform 160ms var(--ease-out), background-color 140ms ease, border-color 140ms ease, box-shadow 140ms ease;
+  transition: transform 160ms var(--ease-enter), background-color 140ms var(--ease-enter), border-color 140ms var(--ease-enter), box-shadow 140ms var(--ease-enter);
 }
 .glass-range-input {
   position: absolute;
@@ -527,7 +606,7 @@ input.dhl-bare-input:focus-visible {
   color: var(--text-2);
   white-space: nowrap;
   pointer-events: none;
-  transition: opacity 120ms ease;
+  transition: opacity var(--dur-exit) var(--ease-exit);
 }
 .glass-slide-confirm.tone-danger .glass-slide-label {
   color: var(--danger);
@@ -689,7 +768,7 @@ input.dhl-bare-input:focus-visible {
   backdrop-filter: none;
   -webkit-backdrop-filter: none;
   box-shadow: var(--glass-surface-shadow);
-  transition: background-color 160ms ease, border-color 160ms ease, box-shadow 160ms ease;
+  transition: background-color 160ms var(--ease-enter), border-color 160ms var(--ease-enter), box-shadow 160ms var(--ease-enter);
 }
 :root:is([data-theme='dark'], [data-theme='custom']) .lg-glass-input:not(:focus-within) {
   background: var(--well-bg);
@@ -702,7 +781,7 @@ input.dhl-bare-input:focus-visible {
   backdrop-filter: none;
   -webkit-backdrop-filter: none;
   box-shadow: var(--well-shadow);
-  transition: background-color 160ms ease, border-color 160ms ease, box-shadow 160ms ease;
+  transition: background-color 160ms var(--ease-enter), border-color 160ms var(--ease-enter), box-shadow 160ms var(--ease-enter);
 }
 .lg-glass-chip {
   background: var(--glass-chip-bg);
@@ -710,7 +789,7 @@ input.dhl-bare-input:focus-visible {
   backdrop-filter: none;
   -webkit-backdrop-filter: none;
   box-shadow: none;
-  transition: background-color 160ms ease, border-color 160ms ease, box-shadow 160ms ease, color 160ms ease;
+  transition: background-color 160ms var(--ease-enter), border-color 160ms var(--ease-enter), box-shadow 160ms var(--ease-enter), color 160ms var(--ease-enter);
 }
 button.lg-glass-chip:not(.lg-glass-selected):not(:disabled):hover,
 a.lg-glass-chip:not(.lg-glass-selected):hover,
@@ -727,7 +806,7 @@ a.lg-glass-card:not(.lg-glass-selected):hover {
   backdrop-filter: none;
   -webkit-backdrop-filter: none;
   box-shadow: var(--glass-selected-shadow);
-  transition: background-color 160ms ease, border-color 160ms ease, box-shadow 160ms ease, color 160ms ease;
+  transition: background-color 160ms var(--ease-enter), border-color 160ms var(--ease-enter), box-shadow 160ms var(--ease-enter), color 160ms var(--ease-enter);
 }
 /* 高反差筛选/分类胶囊选中态（极简石墨下磨砂银底 + 深石墨字，与画板 .ui-chip.is-active 统一） */
 .lg-chip-active {
@@ -736,7 +815,7 @@ a.lg-glass-card:not(.lg-glass-selected):hover {
   color: var(--accent-text);
   font-weight: 600;
   box-shadow: none;
-  transition: background-color 140ms ease, border-color 140ms ease, color 140ms ease;
+  transition: background-color 140ms var(--ease-enter), border-color 140ms var(--ease-enter), color 140ms var(--ease-enter);
 }
 button.lg-chip-active:not(:disabled):hover,
 a.lg-chip-active:hover {
@@ -827,7 +906,7 @@ a.lg-chip-active:hover {
   color: var(--accent-text);
   font-size: var(--fs-sm, 12px);
   font-weight: 600;
-  transition: background-color 140ms ease, transform 140ms ease;
+  transition: background-color 140ms var(--ease-enter), transform 140ms var(--ease-enter);
 }
 .empty-guide-cta:hover {
   background: var(--accent-hover);

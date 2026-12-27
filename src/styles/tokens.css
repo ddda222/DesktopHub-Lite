@@ -73,14 +73,21 @@
   --r-pill: 9999px;
   --desk-expanded-radius: var(--r-shell);
 
-  /* 动效曲线与节奏 */
+  /* 动效曲线与节奏（5 条语义曲线：入场快进慢停 / 退场慢起加速 / 位移缓动 / 微过冲确认 / 弹簧归位） */
   --dur-fast: 120ms;
   --dur: 200ms;
-  --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
+  --dur-enter: 170ms;
+  --dur-exit: 110ms;
+  --ease-enter: cubic-bezier(0.23, 1, 0.32, 1);
+  --ease-exit: cubic-bezier(0.4, 0, 1, 1);
+  --ease-move: cubic-bezier(0.65, 0, 0.35, 1);
+  --ease-confirm: cubic-bezier(0.34, 1.36, 0.64, 1);
+  --ease-out: var(--ease-enter);
   --ease-in-out: cubic-bezier(0.77, 0, 0.175, 1);
   --ease-drawer: cubic-bezier(0.32, 0.72, 0, 1);
   --ease-spring-soft: linear(0, 0.42 13%, 0.84 26%, 1.028 45%, 0.994 67%, 1.003 84%, 1);
   --ease-spring: linear(0, 0.35 8%, 0.95 20%, 1.12 30%, 1.03 42%, 0.98 55%, 1.005 70%, 1);
+  --corner-superellipse: superellipse(1.25);
   --stretch: 0.45;
   --worm-lag: 45ms;
   --seg-dur: 260ms;

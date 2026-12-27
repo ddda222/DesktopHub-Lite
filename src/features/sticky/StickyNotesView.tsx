@@ -32,6 +32,8 @@ import { UiButton } from '@/components/UiButton'
 import { RbGradualBlur, RbSpringCheck } from '@/components/rb'
 import { GlassLens } from '@/components/liquid-glass'
 import { invokeHost } from '@/lib/desktop/desktop'
+import { useDelayedLoading } from '@/lib/useDelayedLoading'
+import { useElasticDelete } from '@/lib/useElasticDelete'
 import { useReducedMotion } from '@/store'
 import { setIslandPageStatus } from '../island/pageStatus'
 import {
@@ -274,6 +276,13 @@ const StickyNotesView = forwardRef<StickyNotesViewHandle, StickyNotesViewProps>(
     const displayedItemOffsetRef = useRef(displayedItemOffset)
     displayedItemOffsetRef.current = displayedItemOffset
     const displayedArchives = filteredArchives
+    const showDelayedLoading = useDelayedLoading(loading)
+    const noteElasticDelete = useElasticDelete(
+      numberedListRef,
+      '.note-row',
+      reducedMotion,
+      `${activeCategory?.id ?? ''}:${currentItems.length}`
+    )
 
     const hasNonEmptyItems = useMemo(
       () => Boolean(activeCategory?.items.some((item) => item.text.trim().length > 0)),
@@ -632,22 +641,25 @@ const StickyNotesView = forwardRef<StickyNotesViewHandle, StickyNotesViewProps>(
       (idx: number): void => {
         const cat = activeCategoryRef.current
         if (!cat) return
+        const target = cat.items[idx]
+        if (!target) return
         const prevId = cat.items[Math.max(0, idx - 1)]?.id
-        mutateStore(
-          (prev) => ({
-            ...prev,
-            categories: prev.categories.map((c) => {
-              if (c.id !== cat.id) return c
-              const nextItems = [...c.items]
-              nextItems.splice(idx, 1)
-              return { ...c, items: nextItems }
-            })
-          }),
-          { immediate: true, categoryId: cat.id }
-        )
-        if (prevId) focusItem(prevId)
+        void noteElasticDelete.runElasticDelete(target.id, () => {
+          mutateStore(
+            (prev) => ({
+              ...prev,
+              categories: prev.categories.map((c) => {
+                if (c.id !== cat.id) return c
+                const nextItems = c.items.filter((it) => it.id !== target.id)
+                return { ...c, items: nextItems }
+              })
+            }),
+            { immediate: true, categoryId: cat.id }
+          )
+          if (prevId && prevId !== target.id) focusItem(prevId)
+        })
       },
-      [mutateStore, focusItem]
+      [mutateStore, focusItem, noteElasticDelete]
     )
 
     const onItemKeydown = useCallback(
@@ -2047,7 +2059,7 @@ const StickyNotesView = forwardRef<StickyNotesViewHandle, StickyNotesViewProps>(
 
               {/* 主体（翻页视角逐行 85ms 错峰滑入） */}
               <div ref={bodyStageRef} className="flex flex-1 min-h-0 flex-col overflow-hidden">
-              {!activeCategory && loading ? (
+              {!activeCategory && showDelayedLoading ? (
                 <p data-fx-row="item" className="empty-msg m-0 py-8 text-center text-xs text-ink-2">读取中…</p>
               ) : activeCategory && viewTab === 'current' ? (
                 <div className="items-stage flex-1 min-h-0 flex flex-col gap-1.5 overflow-hidden">
@@ -2056,7 +2068,7 @@ const StickyNotesView = forwardRef<StickyNotesViewHandle, StickyNotesViewProps>(
                     className="items-card scroll-y flex flex-1 min-h-0 flex-col overflow-y-auto overflow-x-hidden [scrollbar-gutter:stable] pr-0.5"
                     onScroll={closeRowMenu}
                   >
-                    {loading && !activeCategory.items.length ? (
+                    {showDelayedLoading && !activeCategory.items.length ? (
                       <p data-fx-row="item" className="empty-msg m-0 py-6 text-center text-xs text-ink-2">读取中…</p>
                     ) : (
                       <ol
@@ -2076,7 +2088,8 @@ const StickyNotesView = forwardRef<StickyNotesViewHandle, StickyNotesViewProps>(
                               ? 'is-drop-before'
                               : '',
                             dragOverIdx === idx && dragInsertPos === 'after' ? 'is-drop-after' : '',
-                            rowMenu?.itemId === item.id ? 'is-menu-open bg-[var(--hover)]' : ''
+                            rowMenu?.itemId === item.id ? 'is-menu-open bg-[var(--hover)]' : '',
+                            noteElasticDelete.isDeleting(item.id) ? 'dhl-row-deleting' : ''
                           ]
                             .filter(Boolean)
                             .join(' ')
@@ -2085,6 +2098,7 @@ const StickyNotesView = forwardRef<StickyNotesViewHandle, StickyNotesViewProps>(
                             <li
                               key={item.id}
                               data-fx-row="item"
+                              data-delete-id={item.id}
                               className={rowClass}
                               onContextMenu={(e) => openRowContextMenu(e, idx, item)}
                             >

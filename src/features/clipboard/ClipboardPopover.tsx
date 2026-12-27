@@ -19,8 +19,12 @@ import {
 import type { DirectionalNavDir } from '@/lib/directionalDeepList'
 import GsapPresence from '@/components/GsapPresence'
 import Icon from '@/components/Icon'
+import { OverflowTooltip } from '@/components/OverflowTooltip'
 import OverflowChipBar from '@/components/OverflowChipBar'
 import { PagedStrip, useContainerPageSize, usePagedItems } from '@/components/PagedStrip'
+import { formatScrollDateGroup, ScrollGroupBubble } from '@/components/ScrollGroupBubble'
+import { isFilePathLike, smartTruncatePath } from '@/lib/smartTruncate'
+import { useElasticDelete } from '@/lib/useElasticDelete'
 import SlidingTabs from '@/components/SlidingTabs'
 import ThemedSelect from '@/components/ThemedSelect'
 import UiButton from '@/components/UiButton'
@@ -327,6 +331,18 @@ export function ClipboardPopover({ embedded = false, onReadingExplanation }: Cli
     `${query}::${group}::${favoritesOnly}`
   )
   const pagedClips = clipPager.pageItems
+  const clipElasticDelete = useElasticDelete(
+    listRef,
+    '.row',
+    reducedMotion,
+    `${clipPager.page}:${pagedClips.length}`
+  )
+  const clipScrollGroupLabel = useMemo(
+    () => (pagedClips[0] ? formatScrollDateGroup(pagedClips[0].copiedAt) : ''),
+    [pagedClips]
+  )
+  const clipScrollProgress =
+    clipPager.totalPages > 1 ? clipPager.page / (clipPager.totalPages - 1) : 0
 
   const snippetPager = usePagedItems(
     filteredSnippets,
@@ -743,10 +759,13 @@ export function ClipboardPopover({ embedded = false, onReadingExplanation }: Cli
         prepareDeletion([clip.id])
         return
       }
-      clipFlipStateRef.current = captureFlipSnapshot(listRef.current, '.row', reducedMotion, 24)
-      void deleteClip(clip).then(clampActive)
+      void clipElasticDelete.runElasticDelete(clip.id, async () => {
+        clipFlipStateRef.current = captureFlipSnapshot(listRef.current, '.row', reducedMotion, 24)
+        await deleteClip(clip)
+        clampActive()
+      })
     },
-    [prepareDeletion, reducedMotion, clampActive]
+    [prepareDeletion, clipElasticDelete, reducedMotion, clampActive]
   )
 
   const onTranslate = useCallback((clip: ClipItem | null) => {
@@ -2077,7 +2096,7 @@ export function ClipboardPopover({ embedded = false, onReadingExplanation }: Cli
                 </div>
               )}
 
-              <div ref={clipStageRef} className="flex min-h-0 flex-1 flex-col overflow-hidden">
+              <div ref={clipStageRef} className="relative flex min-h-0 flex-1 flex-col overflow-hidden">
               {filteredClips.length > 0 ? (
                 <div
                   className="flex min-h-0 flex-1 flex-col gap-1 overflow-hidden"
@@ -2093,7 +2112,12 @@ export function ClipboardPopover({ embedded = false, onReadingExplanation }: Cli
                       const globalIdx = clipPager.pageStartIndex + localIdx
                       const badge = clipBadgeStyle(clip)
                       const summary = clipSummary(clip)
+                      const displaySummary =
+                        clip.kind === 'text' && isFilePathLike(summary)
+                          ? smartTruncatePath(summary, 42)
+                          : summary
                       const isActive = globalIdx === activeIndex
+                      const isRowDeleting = clipElasticDelete.isDeleting(clip.id)
                       const metaText =
                         clip.kind === 'image'
                           ? `${clip.width ?? 0}×${clip.height ?? 0}`
@@ -2102,10 +2126,12 @@ export function ClipboardPopover({ embedded = false, onReadingExplanation }: Cli
                         <div
                           key={clip.id}
                           data-fx-row="item"
+                          data-delete-id={clip.id}
                           className={[
                             'row dhl-row-flat shrink-0 group relative flex w-full items-center gap-2 h-[42px] py-1 px-1.5',
                             !selecting ? 'dhl-row-swap-on-hover' : '',
-                            isActive ? 'is-active bg-[var(--hover)]' : ''
+                            isActive ? 'is-active bg-[var(--hover)]' : '',
+                            isRowDeleting ? 'dhl-row-deleting' : ''
                           ]
                             .filter(Boolean)
                             .join(' ')}
@@ -2149,9 +2175,12 @@ export function ClipboardPopover({ embedded = false, onReadingExplanation }: Cli
                                     ★
                                   </span>
                                 )}
-                                <span className="truncate text-body font-medium leading-tight text-ink">
-                                  {summary}
-                                </span>
+                                <OverflowTooltip
+                                  text={clip.kind === 'text' ? (clip.text ?? summary) : summary}
+                                  displayText={displaySummary}
+                                  group="clipboard-list"
+                                  className="truncate text-body font-medium leading-tight text-ink"
+                                />
                                 {copiedClipId === clip.id && (
                                   <span
                                     className="inline-flex h-4 w-4 flex-none items-center justify-center rounded-full text-success"
@@ -2261,6 +2290,15 @@ export function ClipboardPopover({ embedded = false, onReadingExplanation }: Cli
                     onPageChange={clipPager.setPage}
                     ariaLabel="剪贴板分页导航"
                   />
+                  {clipPager.totalPages > 1 && (
+                    <ScrollGroupBubble
+                      activeLabel={clipScrollGroupLabel}
+                      progress={clipScrollProgress}
+                      activitySeq={clipPager.pageTurnSeq}
+                      hideDelayMs={550}
+                      reducedMotion={reducedMotion}
+                    />
+                  )}
                 </div>
               ) : (
                 <div data-fx-row="item" className="col-span-full flex flex-col items-center justify-center gap-1.5 py-10 px-4 text-center text-ink-3">

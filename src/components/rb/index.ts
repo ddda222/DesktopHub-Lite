@@ -27,4 +27,13 @@ export {
   type RbDailyBarRibbonProps,
   type RbDailyBarItem
 } from './RbDailyBarRibbon'
+export {
+  RbAgentCurveLoader,
+  type RbAgentCurveLoaderProps,
+  type AgentLoaderState,
+  sampleLemniscatePoints,
+  sampleSuperellipsePoints,
+  sampleCirclePoints,
+  resampleByArcLength
+} from './RbAgentCurveLoader'
 export { isRbReducedMotionNow, useRbReducedMotion } from './reducedMotion'

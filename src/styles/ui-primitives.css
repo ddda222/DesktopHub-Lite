@@ -681,3 +681,228 @@
   outline: var(--focus-ring-w, 1.5px) solid var(--focus-ring, var(--accent-ring));
   outline-offset: -1px;
 }
+
+/* ---------- 6. 悬浮细滚动条轨道、分组日期气泡、渐隐省略、按需 Tooltip、流式柔焦与删除离场 ---------- */
+.dhl-overlay-rail {
+  position: absolute;
+  top: 2px;
+  right: 1px;
+  bottom: 2px;
+  z-index: 8;
+  width: 12px;
+  border-radius: var(--r-pill, 9999px);
+  background: transparent;
+  cursor: pointer;
+  touch-action: none;
+  user-select: none;
+  opacity: 0;
+  pointer-events: none;
+  transition:
+    opacity var(--dur-exit, 110ms) var(--ease-exit),
+    background-color var(--dur-fast, 120ms) var(--ease-enter);
+}
+
+.dhl-overlay-rail[data-visible='true'] {
+  opacity: 1;
+  pointer-events: auto;
+}
+
+.dhl-overlay-rail.is-compact {
+  width: 10px;
+  right: 1px;
+}
+
+.dhl-overlay-rail:is(:hover, .is-dragging) {
+  background: color-mix(in srgb, var(--text) 6%, transparent);
+}
+
+.dhl-overlay-thumb {
+  position: absolute;
+  top: 0;
+  right: 2px;
+  width: 7px;
+  min-height: 24px;
+  border-radius: var(--r-pill, 9999px);
+  background: color-mix(in srgb, var(--scrollbar-thumb, var(--text-3)) 76%, transparent);
+  transform-origin: right center;
+  transform: translate3d(0, 0, 0) scaleX(0.5);
+  transition:
+    transform var(--dur-fast, 120ms) var(--ease-enter),
+    background-color var(--dur-fast, 120ms) var(--ease-enter);
+  pointer-events: none;
+}
+
+.dhl-overlay-rail.is-compact .dhl-overlay-thumb {
+  width: 6px;
+  right: 2px;
+  transform: translate3d(0, 0, 0) scaleX(0.54);
+}
+
+.dhl-overlay-rail:hover .dhl-overlay-thumb {
+  background: var(--scrollbar-thumb-hover, color-mix(in srgb, var(--text-2) 55%, transparent));
+}
+
+.dhl-overlay-rail.is-dragging .dhl-overlay-thumb {
+  background: color-mix(in srgb, var(--text) 56%, transparent);
+}
+
+.dhl-scroll-group-bubble {
+  position: absolute;
+  top: 0;
+  right: 16px;
+  z-index: 12;
+  max-width: 112px;
+  padding: 2px 8px;
+  border-radius: var(--r-pill, 9999px);
+  background: var(--text);
+  color: var(--surface, var(--page-bg));
+  box-shadow: var(--pop-shadow);
+  font-size: var(--fs-meta, 11px);
+  font-weight: 600;
+  line-height: 1.4;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-variant-numeric: tabular-nums;
+  pointer-events: none;
+  opacity: 0;
+  transform: translate3d(4px, 0, 0) scale(0.96);
+  transition:
+    opacity var(--dur-exit, 110ms) var(--ease-exit),
+    transform var(--dur-enter, 170ms) var(--ease-enter);
+}
+
+.dhl-scroll-group-bubble[data-visible='true'] {
+  opacity: 1;
+  transform: translate3d(0, 0, 0) scale(1);
+}
+
+/* 下拉菜单超长选项行尾柔和渐隐遮罩（仅在真实溢出时生效） */
+.dhl-fade-ellipsis {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: clip;
+}
+
+.dhl-fade-ellipsis[data-overflow='true'] {
+  mask-image: linear-gradient(to right, #000 calc(100% - 18px), transparent 100%);
+  -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 18px), transparent 100%);
+}
+
+/* 按需截断 Portal Tooltip（停在截断文字上方左缘对齐） */
+.dhl-overflow-tip {
+  position: fixed;
+  z-index: 160;
+  max-width: 320px;
+  padding: 4px 8px;
+  border-radius: var(--r-control, 8px);
+  border: 1px solid var(--pop-border);
+  background: var(--pop-bg);
+  color: var(--text);
+  box-shadow: var(--pop-shadow);
+  font-family: var(--font-sans);
+  font-size: var(--fs-ctrl, 12px);
+  line-height: 1.45;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  pointer-events: none;
+  opacity: 0;
+  transform: translate3d(0, 2px, 0) scale(0.97);
+  transition:
+    opacity 110ms var(--ease-enter),
+    transform 130ms var(--ease-enter);
+}
+
+.dhl-overflow-tip[data-placement='bottom'] {
+  transform: translate3d(0, -2px, 0) scale(0.97);
+}
+
+.dhl-overflow-tip[data-visible='true'] {
+  opacity: 1;
+  transform: translate3d(0, 0, 0) scale(1);
+}
+
+/* 单条删除离场淡出态（下方兄弟行通过 GSAP Flip 提前弹性补位） */
+.dhl-row-deleting {
+  opacity: 0 !important;
+  transform: translate3d(8px, 0, 0) scale(0.985) !important;
+  pointer-events: none !important;
+  transition:
+    opacity var(--dur-exit, 110ms) var(--ease-exit),
+    transform var(--dur-exit, 110ms) var(--ease-exit) !important;
+}
+
+/* AI 快问流式新增片段柔焦淡入（严禁改变字号、折行与行高） */
+@keyframes dhl-stream-blur-in {
+  0% {
+    opacity: 0.28;
+    filter: blur(2.5px);
+  }
+  65% {
+    opacity: 0.92;
+    filter: blur(0px);
+  }
+  100% {
+    opacity: 1;
+    filter: blur(0px);
+  }
+}
+
+.dhl-stream-chunk-in {
+  animation: dhl-stream-blur-in 180ms var(--ease-enter) both;
+}
+
+/* 快问回到底部极简悬浮胶囊 */
+.dhl-jump-bottom-btn {
+  position: absolute;
+  right: 12px;
+  bottom: 8px;
+  z-index: 14;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 24px;
+  padding: 0 10px;
+  border-radius: var(--r-pill, 9999px);
+  border: 1px solid var(--pop-border);
+  background: var(--pop-bg);
+  color: var(--text);
+  box-shadow: var(--pop-shadow);
+  font-size: var(--fs-meta, 11px);
+  font-weight: 500;
+  white-space: nowrap;
+  cursor: pointer;
+  transition:
+    opacity var(--dur-fast, 120ms) var(--ease-enter),
+    transform var(--dur-fast, 120ms) var(--ease-enter),
+    background-color var(--dur-fast, 120ms) var(--ease-enter);
+}
+
+.dhl-jump-bottom-btn:hover {
+  background: var(--hover);
+}
+
+.dhl-jump-bottom-btn:active {
+  transform: scale(0.96);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .dhl-overlay-rail,
+  .dhl-overlay-thumb,
+  .dhl-scroll-group-bubble,
+  .dhl-overflow-tip,
+  .dhl-jump-bottom-btn {
+    transition: none !important;
+  }
+  .dhl-stream-chunk-in {
+    animation: none !important;
+  }
+}
+
+:root[data-reduced-motion='1'] :is(.dhl-overlay-rail, .dhl-overlay-thumb, .dhl-scroll-group-bubble, .dhl-overflow-tip, .dhl-jump-bottom-btn) {
+  transition: none !important;
+}
+
+:root[data-reduced-motion='1'] .dhl-stream-chunk-in {
+  animation: none !important;
+}

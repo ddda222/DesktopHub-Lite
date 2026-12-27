@@ -13,7 +13,10 @@ import { startTransition } from 'react'
 import { useDirectionalStagger, useDirectionalTabDir } from '@/components/DirectionalPane'
 import GsapPresence from '@/components/GsapPresence'
 import Icon from '@/components/Icon'
+import { OverflowTooltip } from '@/components/OverflowTooltip'
 import { PagedStrip, useContainerPageSize, usePagedItems } from '@/components/PagedStrip'
+import { smartTruncateFilename, smartTruncatePath } from '@/lib/smartTruncate'
+import { useWidthLock } from '@/lib/useWidthLock'
 import SlidingTabs from '@/components/SlidingTabs'
 import UiButton from '@/components/UiButton'
 import { RbFolder, RbHoldButton, RbSpecularButton, RbSpringCheck } from '@/components/rb'
@@ -106,6 +109,7 @@ export const FileShelf = forwardRef<FileShelfHandle, FileShelfProps>(function Fi
   const bodyRef = useRef<HTMLDivElement | null>(null)
   const stackDeckRef = useRef<HTMLDivElement | null>(null)
   const addButtonRef = useRef<HTMLButtonElement | null>(null)
+  const addBtnLock = useWidthLock(busy && activity === '选择文件中')
   const listRef = useRef<HTMLUListElement | null>(null)
   const viewDir = useDirectionalTabDir(viewMode, SHELF_VIEW_ORDER)
   useDirectionalStagger(bodyRef, {
@@ -505,7 +509,11 @@ export const FileShelf = forwardRef<FileShelfHandle, FileShelfProps>(function Fi
           <span className="h-3.5 w-px bg-line flex-none" aria-hidden="true" />
           <div className="shelf-tool-btns inline-flex items-center gap-0.5" role="group" aria-label="文件暂存操作">
             <button
-              ref={addButtonRef}
+              ref={(node) => {
+                addButtonRef.current = node
+                addBtnLock.ref.current = node
+              }}
+              style={addBtnLock.style}
               type="button"
               className="dhl-btn-verb dhl-btn-verb-md px-1.5 text-ink"
               disabled={busy}
@@ -807,15 +815,18 @@ export const FileShelf = forwardRef<FileShelfHandle, FileShelfProps>(function Fi
                       <button
                         type="button"
                         disabled={busy}
-                        title={item.name}
                         onPointerDown={(e) => beginDrag(e, item)}
                         onDragStart={(e) => e.preventDefault()}
                         onClick={() => preview(item)}
                         className="block w-full text-left bg-transparent border-0 p-0 cursor-pointer"
                       >
-                        <strong className="stack-card-name block w-full text-body font-medium leading-snug text-ink truncate">
-                          {item.name}
-                        </strong>
+                        <OverflowTooltip
+                          as="strong"
+                          text={item.name}
+                          displayText={smartTruncateFilename(item.name, 24)}
+                          group="file-shelf-grid"
+                          className="stack-card-name block w-full text-body font-medium leading-snug text-ink truncate"
+                        />
                       </button>
                       <div className="flex items-center justify-between gap-1 mt-1">
                         <small className="stack-card-sub min-w-0 flex-1 font-mono text-meta leading-none text-ink-3 truncate tabular-nums">
@@ -928,12 +939,20 @@ export const FileShelf = forwardRef<FileShelfHandle, FileShelfProps>(function Fi
                     {formatBadgeFor(item)}
                   </span>
                   <span className="file-meta flex-1 min-w-0 flex flex-col">
-                    <strong className="text-body font-medium leading-[1.35] text-ink truncate">
-                      {item.name}
-                    </strong>
-                    <small className="mt-0.5 text-ink-3 font-mono text-meta leading-[1.4] truncate">
-                      {item.available ? item.path : '原文件已失效'}
-                    </small>
+                    <OverflowTooltip
+                      as="strong"
+                      text={item.name}
+                      displayText={smartTruncateFilename(item.name, 30)}
+                      group="file-shelf-list"
+                      className="text-body font-medium leading-[1.35] text-ink truncate"
+                    />
+                    <OverflowTooltip
+                      as="small"
+                      text={item.available ? item.path : '原文件已失效'}
+                      displayText={item.available ? smartTruncatePath(item.path, 42) : '原文件已失效'}
+                      group="file-shelf-list"
+                      className="mt-0.5 text-ink-3 font-mono text-meta leading-[1.4] truncate"
+                    />
                   </span>
                 </button>
                 <div

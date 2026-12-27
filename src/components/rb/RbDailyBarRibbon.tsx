@@ -34,6 +34,28 @@ export interface RbDailyBarRibbonProps {
   className?: string
 }
 
+/**
+ * 跟随标尺浮标左右换边回差判定（纯函数，可直接用于单测）：
+ * - 默认置于光标右侧；靠近右缘放不下时翻至左侧；
+ * - 位于左侧后需向内多退回 hysteresisPx（默认 24px）才翻回右侧，彻底消除边界反复横跳。
+ */
+export function resolveRibbonFlipSide(
+  cursorX: number,
+  containerWidth: number,
+  badgeWidth: number,
+  currentSide: 'right' | 'left',
+  hysteresisPx = 24,
+  gapPx = 8
+): 'right' | 'left' {
+  const safeW = Math.max(0, containerWidth)
+  const safeBadge = Math.max(0, badgeWidth)
+  const needRight = cursorX + gapPx + safeBadge
+  if (currentSide === 'right') {
+    return needRight > safeW ? 'left' : 'right'
+  }
+  return needRight + hysteresisPx <= safeW ? 'right' : 'left'
+}
+
 interface ReadoutRollState {
   from: { text: string; index: number }
   to: { text: string; index: number }
@@ -239,6 +261,7 @@ export function RbDailyBarRibbon({
 
   const progressRef = useRef(0.5)
   const targetFracRef = useRef(0.5)
+  const stampSideRef = useRef<'right' | 'left'>('right')
   const rafRef = useRef(0)
   const layoutLabelsRef = useRef<(f: number, active: boolean) => void>(() => {})
   const prevEntranceKeyRef = useRef<string | null>(null)
@@ -283,19 +306,25 @@ export function RbDailyBarRibbon({
       layoutLabelsRef.current = (f: number, showStamp: boolean) => {
         if (width <= 0) return
         const x = Math.min(width - 2, Math.max(2, width * f))
-        const clampedStampX = Math.min(width - half, Math.max(half, x))
+        const badgeW = Math.max(36, stamp.offsetWidth)
+        const nextSide = resolveRibbonFlipSide(x, width, badgeW, stampSideRef.current, 24, 6)
+        stampSideRef.current = nextSide
+        const rawStampLeft = nextSide === 'right' ? x + 6 : x - badgeW - 6
+        const clampedStampLeft = Math.min(Math.max(0, width - badgeW), Math.max(0, rawStampLeft))
+        const clampedStampCenter = clampedStampLeft + badgeW / 2
         if (hairlineRef.current) {
           hairlineRef.current.style.transform = `translate3d(${x.toFixed(1)}px, 0, 0)`
         }
         if (stampRef.current) {
-          stampRef.current.style.transform = `translate3d(${clampedStampX.toFixed(1)}px, 0, 0) translateX(-50%)`
+          stampRef.current.style.transform = `translate3d(${clampedStampLeft.toFixed(1)}px, 0, 0)`
+          stampRef.current.dataset.side = nextSide
         }
         for (const { el, left, right } of boxes) {
           if (!showStamp) {
             el.style.opacity = '1'
             continue
           }
-          const gap = Math.max(left - clampedStampX, clampedStampX - right) - half
+          const gap = Math.max(left - clampedStampCenter, clampedStampCenter - right) - half
           const alpha = Math.max(0, Math.min(1, (gap - 4) / 12))
           el.style.opacity = alpha.toFixed(3)
         }
@@ -443,6 +472,7 @@ export function RbDailyBarRibbon({
   const handlePointerLeave = useCallback(() => {
     setHoveredIdx(null)
     setEngaged(false)
+    stampSideRef.current = 'right'
     animateCursorTo(progressRef.current, false)
   }, [animateCursorTo])
 

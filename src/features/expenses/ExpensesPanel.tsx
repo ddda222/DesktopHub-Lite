@@ -24,8 +24,14 @@ import {
   IslandPopoverItem,
   IslandPopoverSeparator
 } from '@/components/IslandPopover'
+import { OverflowTooltip } from '@/components/OverflowTooltip'
+import { OverlayScrollbarRail } from '@/components/OverlayScrollbar'
+import { ScrollGroupBubble } from '@/components/ScrollGroupBubble'
 import SlidingTabs from '@/components/SlidingTabs'
 import { UiButton } from '@/components/UiButton'
+import { useDelayedLoading } from '@/lib/useDelayedLoading'
+import { useElasticDelete } from '@/lib/useElasticDelete'
+import { useWidthLock } from '@/lib/useWidthLock'
 import {
   RbContextMeterRing,
   RbCounter,
@@ -153,6 +159,11 @@ export default function ExpensesPanel({ active = true }: ExpensesPanelProps) {
   const [hoveredCat, setHoveredCat] = useState<string | null>(null)
   const [syncing, setSyncing] = useState(false)
   const [classifying, setClassifying] = useState(false)
+  const showSyncSpinner = useDelayedLoading(syncing)
+  const showClassifySpinner = useDelayedLoading(classifying)
+  const syncBtnLock = useWidthLock(showSyncSpinner)
+  const classifyBtnLock = useWidthLock(showClassifySpinner)
+  const [expenseRailDragging, setExpenseRailDragging] = useState(false)
   const [savingBudget, setSavingBudget] = useState(false)
   const [budgetEditing, setBudgetEditing] = useState(false)
   const [savingManual, setSavingManual] = useState(false)
@@ -387,22 +398,32 @@ export default function ExpensesPanel({ active = true }: ExpensesPanelProps) {
     [applySnapshot, showFeedback]
   )
 
+  const expenseElasticDelete = useElasticDelete(
+    listStageRef,
+    '[data-expense-record-id]',
+    reducedMotion,
+    `${periodMode}|${anchorDate}|${filterCategory ?? ''}|${filterDate ?? ''}|${snapshot.records.length}`
+  )
+
   const handleDeleteRecord = useCallback(
     async (record: ExpenseRecord) => {
       setConfirmDeleteId(null)
       setEditingRowRecord(null)
-      try {
-        const nextSnap =
-          record.source === 'manual'
-            ? await expenseDeleteManual(record.id)
-            : await expenseDeleteRecord(record.id)
-        if (nextSnap) applySnapshot(nextSnap)
-        showFeedback('已移除记录', 'ok')
-      } catch (err) {
-        showFeedback(String(err || '删除失败'), 'err')
-      }
+      await expenseElasticDelete.runElasticDelete(record.id, async () => {
+        try {
+          const nextSnap =
+            record.source === 'manual'
+              ? await expenseDeleteManual(record.id)
+              : await expenseDeleteRecord(record.id)
+          if (nextSnap) applySnapshot(nextSnap)
+          showFeedback('已移除记录', 'ok')
+        } catch (err) {
+          showFeedback(String(err || '删除失败'), 'err')
+          throw err
+        }
+      })
     },
-    [applySnapshot, showFeedback]
+    [applySnapshot, showFeedback, expenseElasticDelete]
   )
 
   const handleSaveBudget = useCallback(
@@ -755,30 +776,34 @@ export default function ExpensesPanel({ active = true }: ExpensesPanelProps) {
         <div className="flex flex-none items-center gap-1">
           {(uncategorizedCount > 0 || classifying) && (
             <button
+              ref={classifyBtnLock.ref}
+              style={classifyBtnLock.style}
               type="button"
               className="dhl-btn-verb dhl-btn-verb-md px-1.5"
               disabled={classifying}
               onClick={() => void handleClassify()}
             >
               <Icon name="sparkles" size={12} stroke={1.85} />
-              <span>{classifying ? '分类中…' : `AI分类 ${uncategorizedCount}`}</span>
+              <span>{showClassifySpinner ? '分类中…' : `AI分类 ${uncategorizedCount}`}</span>
             </button>
           )}
           <button
+            ref={syncBtnLock.ref}
+            style={syncBtnLock.style}
             type="button"
             className="dhl-btn-verb dhl-btn-verb-md px-1.5"
             disabled={syncing}
             aria-label={syncing ? '正在同步招行邮件' : '同步招行邮件'}
             onClick={() => void handleSync(false)}
           >
-            {syncing ? (
+            {showSyncSpinner ? (
               <RbStatusMark status="running" size={12} />
             ) : (
               <span className="inline-flex">
                 <Icon name="refresh" size={12} stroke={1.85} />
               </span>
             )}
-            <span>{syncing ? '同步中…' : '同步'}</span>
+            <span>{showSyncSpinner ? '同步中…' : '同步'}</span>
           </button>
           <RbSpecularButton
             variant="primary"
@@ -993,10 +1018,11 @@ export default function ExpensesPanel({ active = true }: ExpensesPanelProps) {
         </div>
       )}
 
-      {/* 3. 单滚动内容区 */}
+      {/* 3. 单滚动内容区（外挂悬浮细滚动条 + 日期分组拖动气泡） */}
+      <div className="relative flex flex-1 min-h-0 flex-col overflow-hidden">
       <div
         ref={expensesScrollRef}
-        className="expenses-scroll-area flex flex-1 min-h-0 flex-col gap-2 overflow-x-hidden overflow-y-auto scroll-y pr-0.5 pb-1"
+        className="expenses-scroll-area flex flex-1 min-h-0 flex-col gap-2 overflow-x-hidden overflow-y-auto scroll-y dhl-overlay-scroll-hide pr-3.5 pb-1"
         onScroll={handleScrollExpandGroups}
       >
         {viewMode === 'subscriptions' ? (
@@ -1121,7 +1147,11 @@ export default function ExpensesPanel({ active = true }: ExpensesPanelProps) {
             ) : (
               <div className="flex flex-col gap-2">
                 {visibleDayGroups.map((group) => (
-                  <div key={group.date} className="expenses-day-group flex flex-col">
+                  <div
+                    key={group.date}
+                    data-scroll-group={group.dateLabel}
+                    className="expenses-day-group flex flex-col"
+                  >
                     <div data-fx-row="item" className="flex h-[22px] items-center justify-between gap-2 border-b border-line px-1 text-ctrl">
                       <div className="flex items-center gap-1.5">
                         <span className="font-medium text-ink-2">{group.dateLabel}</span>
@@ -1153,9 +1183,10 @@ export default function ExpensesPanel({ active = true }: ExpensesPanelProps) {
                             key={item.id}
                             data-fx-row="item"
                             data-expense-record-id={item.id}
+                            data-delete-id={item.id}
                             className={`dhl-row-flat flex flex-col${
                               highlightedRecordId === item.id ? ' expense-row-jump-highlight' : ''
-                            }`}
+                            }${expenseElasticDelete.isDeleting(item.id) ? ' dhl-row-deleting' : ''}`}
                           >
                             <div className="flex min-h-[36px] items-center justify-between gap-2 px-1 py-1 text-body">
                               <div className="flex min-w-0 flex-1 items-center gap-1.5">
@@ -1164,9 +1195,11 @@ export default function ExpensesPanel({ active = true }: ExpensesPanelProps) {
                                 </span>
                                 <div className="flex min-w-0 flex-1 flex-col">
                                   <div className="flex min-w-0 items-center gap-1">
-                                    <span className="min-w-0 truncate font-medium text-ink">
-                                      {item.merchant}
-                                    </span>
+                                    <OverflowTooltip
+                                      text={item.merchant}
+                                      group="expenses-list"
+                                      className="min-w-0 truncate font-medium text-ink"
+                                    />
                                     {isManual && (
                                       <span className="flex-none text-meta text-ink-3">
                                         {item.channel || '手动'}
@@ -1379,6 +1412,20 @@ export default function ExpensesPanel({ active = true }: ExpensesPanelProps) {
             </div>
           </>
         )}
+      </div>
+      <OverlayScrollbarRail
+        scrollRef={expensesScrollRef}
+        onDragStateChange={setExpenseRailDragging}
+      />
+      {viewMode !== 'subscriptions' && dayGroups.length > 1 && (
+        <ScrollGroupBubble
+          scrollRef={expensesScrollRef}
+          itemSelector=".expenses-day-group"
+          dragging={expenseRailDragging}
+          hideDelayMs={550}
+          reducedMotion={reducedMotion}
+        />
+      )}
       </div>
       <RbGradualBlur scrollRef={expensesScrollRef} />
       </div>
