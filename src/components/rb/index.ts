@@ -17,4 +17,14 @@ export { RbGlideSelect, useGlideHighlight, type RbGlideSelectProps } from './RbG
 export { RbSpecularButton, type RbSpecularButtonProps } from './RbSpecularButton'
 export { RbGradualBlur, type RbGradualBlurProps } from './RbGradualBlur'
 export { RbAgentGateAction, type RbAgentGateActionProps } from './RbAgentGateAction'
+export {
+  RbContextMeterRing,
+  type RbContextMeterRingProps,
+  type RbContextMeterSlice
+} from './RbContextMeterRing'
+export {
+  RbDailyBarRibbon,
+  type RbDailyBarRibbonProps,
+  type RbDailyBarItem
+} from './RbDailyBarRibbon'
 export { isRbReducedMotionNow, useRbReducedMotion } from './reducedMotion'

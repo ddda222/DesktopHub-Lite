@@ -9,17 +9,9 @@
   contain-intrinsic-size: auto 92px;
 }
 
-.expenses-donut-arc {
-  transition:
-    stroke-dasharray 240ms var(--ease-out),
-    stroke-dashoffset 240ms var(--ease-out),
-    stroke-width 170ms var(--ease-out),
-    opacity 160ms var(--ease-out);
-}
-
 .expenses-trend-bar {
   transition:
-    height 220ms var(--ease-out),
+    transform 170ms var(--ease-out),
     opacity 150ms var(--ease-out),
     background-color 150ms var(--ease-out);
 }
@@ -151,7 +143,6 @@
   background-color: color-mix(in srgb, var(--accent) 16%, transparent);
 }
 
-:root[data-reduced-motion='1'] .expenses-donut-arc,
 :root[data-reduced-motion='1'] .expenses-trend-bar,
 :root[data-reduced-motion='1'] .expenses-budget-fill,
 :root[data-reduced-motion='1'] .expenses-spin-icon {
@@ -160,7 +151,6 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .expenses-donut-arc,
   .expenses-trend-bar,
   .expenses-budget-fill,
   .expenses-spin-icon {

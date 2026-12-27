@@ -85,6 +85,8 @@ import {
 import './clipboard.css'
 
 export interface ClipboardPopoverProps {
+  /** 是否内嵌于灵动岛展开容器（内嵌态使用 region 语义，避免被错峰动效排除选择器拦杀） */
+  embedded?: boolean
   onReadingExplanation?: (active: boolean) => void
 }
 
@@ -197,7 +199,7 @@ function isSnippetSummaryRedundant(title: string, content: string): boolean {
   return false
 }
 
-export function ClipboardPopover({ onReadingExplanation }: ClipboardPopoverProps) {
+export function ClipboardPopover({ embedded = false, onReadingExplanation }: ClipboardPopoverProps) {
   const clips = useHubStore((s) => s.clips)
   const groups = useHubStore((s) => s.groups)
   const snippets = useHubStore((s) => s.snippets)
@@ -1484,7 +1486,7 @@ export function ClipboardPopover({ onReadingExplanation }: ClipboardPopoverProps
   return (
     <div
       className="pop clipboard-pop relative flex flex-1 h-full min-h-0 w-full min-w-0 flex-col gap-2 overflow-hidden p-0 text-ink"
-      role="dialog"
+      role={embedded ? 'region' : 'dialog'}
       aria-label={isHistoryView ? '剪贴板历史' : '常用短语'}
       onKeyDown={onKeydown}
     >

@@ -941,9 +941,7 @@ export default function IslandEntry() {
     telemetryStyle: capsule.telemetryStyle,
     isContextMenuOpen: contextMenuOpen,
     isAppContextMenuOpen: appContextMenuOpen,
-    getDodgeStageMinWidth: () => dodgeBridgeRef.current?.dodgeStageMinWidth ?? 0,
-    getEffectiveDodgeOffsetPx: () => dodgeBridgeRef.current?.effectiveDodgeOffsetPx ?? 0,
-    isDodgeVisualActive: () => dodgeBridgeRef.current?.dodgeVisualActive ?? false
+    getDodgeStageMinWidth: () => dodgeBridgeRef.current?.dodgeStageMinWidth ?? 0
   })
 
   const {
@@ -1443,6 +1441,9 @@ export default function IslandEntry() {
     dodgeSlidingOut: dodge.dodgeSlidingOut,
     capsuleBaseRect: dodge.capsuleBaseRect,
     getLastDodgeOffsetPx: dodge.getLastDodgeOffsetPx,
+    isDodgeSlidingOut: dodge.isDodgeSlidingOut,
+    getDodgeEnvelopeOffsetPx: dodge.getDodgeEnvelopeOffsetPx,
+    getDodgeEnvelopeBounds: dodge.getDodgeEnvelopeBounds,
     isHoverExpanding: () => interaction.hoverExpanding,
     setHoverExpanding: (value) => {
       interaction.hoverExpanding = value
@@ -2166,7 +2167,6 @@ export default function IslandEntry() {
         onMouseEnter={(e) => interaction.enter(e.nativeEvent)}
         onMouseLeave={(e) => interaction.onMouseLeave(e.nativeEvent)}
         onPointerMove={(e) => interaction.trackPointerSpeed(e.nativeEvent)}
-        onTransitionEnd={dodge.onDodgeTransitionEnd}
         onFocus={(e) => {
           void e
         }}
@@ -2670,7 +2670,7 @@ export default function IslandEntry() {
                               />
                             )}
                             {displayPage === 'clipboard' && (
-                              <ResolvedClipboardPopover onReadingExplanation={setReadingExplanation} />
+                              <ResolvedClipboardPopover embedded onReadingExplanation={setReadingExplanation} />
                             )}
                             {displayPage === 'translation' && <ResolvedTranslationPanel />}
                             {displayPage === 'audio' && <ResolvedAudioMixer active={expanded} />}

@@ -4,7 +4,8 @@
 //! - 仅当「仅底部正上方上滑」进入胶囊时允许悬停展开（`BottomHoverAllowed`），
 //!   左右逼近、顶部压入或斜向平扫均自动触发方案 A 避让（优先水平滑开 `SlideAway`，
 //!   空间不足或继续追逐滑开后胶囊则升级为窗口鼠标穿透 `Passthrough`）；
-//! - 离开 18px 滞回缓冲带并持续 180ms 后平滑复位至 `Idle`，防止边界抖动；
+//! - 左右逼近需持续满 120ms 意图确认缓冲（`APPROACH_DWELL_MS`）才触发避让，防止快速斜穿乱跳；
+//! - 离开 44px 滞回缓冲带（大于 36px 进入边距）并持续 420ms 后平滑复位至 `Idle`，防止边界抽搐；
 //! - 纯逻辑核心（`CORE_START`..`CORE_END`）仅依赖 `std` 与 `serde`，支持 100% 离线确定性单测；
 //! - 宿主后台线程通过 `Condvar` 在禁用/隐藏/展开/全屏避让态下 0% CPU 休眠，激活态按 16ms/50ms 自适应轮询。
 
@@ -33,20 +34,22 @@ pub struct DragProximityPayload {
 
 /// 左右预备感知区外扩距离（逻辑像素）。
 pub const APPROACH_MARGIN_LOGICAL: f64 = 36.0;
+/// 光标进入左右预备区或非底部直接横扫后，需持续满足该意图确认缓冲时长（毫秒）才触发避让。
+pub const APPROACH_DWELL_MS: u64 = 120;
 /// 顶部横向带下沿容差（逻辑像素，覆盖 `y <= capsule.bottom + 4px`）。
 pub const TOP_BAND_EXTRA_LOGICAL: f64 = 4.0;
-/// 滞回复位缓冲带外扩距离（逻辑像素）。
-pub const RESTORE_BUFFER_LOGICAL: f64 = 18.0;
-/// 离开滞回缓冲带后需持续保持的复位防抖时长（毫秒）。
-pub const RESTORE_HOLD_MS: u64 = 180;
+/// 滞回复位缓冲带外扩距离（逻辑像素，大于进入边距 36px 以形成真正滞回防抽搐）。
+pub const RESTORE_BUFFER_LOGICAL: f64 = 44.0;
+/// 离开滞回缓冲带后需持续保持的复位冷静期（毫秒）。
+pub const RESTORE_HOLD_MS: u64 = 420;
 /// 水平滑开额外净空（逻辑像素），目标逻辑位移 = `ceil_even(capsule_width + 24.0)`。
 pub const SLIDE_CLEARANCE_LOGICAL: f64 = 24.0;
 /// 紧凑屏幕下允许的最小水平滑开净空（逻辑像素），确保滑开后与原胶囊严格分离、零重叠且不轻易误降级穿透。
 pub const SLIDE_MIN_CLEARANCE_LOGICAL: f64 = 16.0;
 /// `SlideAway` 状态下光标逼近滑开后胶囊的追逐升级边距（逻辑像素）。
 pub const SLIDE_CHASE_MARGIN_LOGICAL: f64 = 10.0;
-/// 刚触发 `SlideAway` 后的短追逐保护宽限期（毫秒），避免滑开起步帧因惯性或外扩边距误升级为穿透。
-pub const SLIDE_CHASE_GRACE_MS: u64 = 140;
+/// 刚触发 `SlideAway` 后的短追逐保护宽限期（毫秒，配合 290ms 丝滑闪开曲线），避免滑开起步误升级为穿透。
+pub const SLIDE_CHASE_GRACE_MS: u64 = 240;
 /// 光标处于工作区顶部该逻辑高度带内时启用 16ms 高频轮询。
 pub const ACTIVE_POLL_BAND_LOGICAL: f64 = 140.0;
 /// `Idle` 状态下光标距工作区顶边超过该逻辑高度时放宽至 120ms 低功耗轮询（140..=240 保持 50ms 过渡）。
@@ -703,6 +706,8 @@ pub struct CursorDodgeMachine {
     outside_since_ms: Option<u64>,
     /// 进入 `SlideAway` 态的时间戳（毫秒），用于短宽限期内区分真实追逐与原地停留。
     slide_started_ms: Option<u64>,
+    /// 左右/顶部逼近意图确认缓冲计时 `(approach_side, started_ms)`。
+    pending_approach: Option<(ApproachSide, u64)>,
 }
 
 impl Default for CursorDodgeMachine {
@@ -724,6 +729,7 @@ impl CursorDodgeMachine {
             last_outside: None,
             outside_since_ms: None,
             slide_started_ms: None,
+            pending_approach: None,
         }
     }
 
@@ -756,6 +762,29 @@ impl CursorDodgeMachine {
         self.allow_bottom_hover = false;
         self.outside_since_ms = None;
         self.slide_started_ms = None;
+        self.pending_approach = None;
+    }
+
+    /// 累积逼近意图确认缓冲时长，满 `APPROACH_DWELL_MS` 后才正式执行躲避。
+    fn step_pending_approach(
+        &mut self,
+        side: ApproachSide,
+        dx: i32,
+        geom: &DodgeScreenGeometry,
+        scale: f64,
+        now_ms: u64,
+    ) {
+        let started_ms = match self.pending_approach {
+            Some((prev_side, started)) if prev_side == side => started,
+            _ => {
+                self.pending_approach = Some((side, now_ms));
+                now_ms
+            }
+        };
+        if now_ms.saturating_sub(started_ms) >= APPROACH_DWELL_MS {
+            self.pending_approach = None;
+            self.apply_dodge(side, dx, geom, scale, now_ms);
+        }
     }
 
     /// 按方案 A 解析避让动作：优先在安全舞台内水平滑开，仅在屏幕边缘确实无路可退时降级为窗口穿透。
@@ -834,6 +863,7 @@ impl CursorDodgeMachine {
             DodgeMode::Idle => {
                 if inside_capsule {
                     if is_bottom_hover_entry(cursor, geom.capsule, self.last_outside, dx, dy) {
+                        self.pending_approach = None;
                         self.mode = DodgeMode::BottomHoverAllowed;
                         self.offset_px = 0;
                         self.approach = ApproachSide::Bottom;
@@ -843,7 +873,10 @@ impl CursorDodgeMachine {
                     } else if let Some(side) =
                         classify_direct_entry(cursor, geom.capsule, self.last_outside, dx, dy)
                     {
-                        self.apply_dodge(side, dx, geom, scale, now_ms);
+                        self.step_pending_approach(side, dx, geom, scale, now_ms);
+                    } else if let Some((pending_side, _)) = self.pending_approach {
+                        // 从预备区刚跨入胶囊内部且当帧无位移时，延续既有同侧 dwell 计时，避免重新清零等两遍
+                        self.step_pending_approach(pending_side, dx, geom, scale, now_ms);
                     }
                 } else {
                     let in_vertical_band = cursor.y
@@ -856,11 +889,43 @@ impl CursorDodgeMachine {
                         let in_right_zone = cursor.x > geom.capsule.right
                             && cursor.x <= geom.capsule.right.saturating_add(approach_px);
 
-                        if in_left_zone && dx > 0 {
-                            self.apply_dodge(ApproachSide::Left, dx, geom, scale, now_ms);
-                        } else if in_right_zone && dx < 0 {
-                            self.apply_dodge(ApproachSide::Right, dx, geom, scale, now_ms);
+                        if in_left_zone {
+                            if dx < -1 {
+                                self.pending_approach = None;
+                            } else if dx > 0
+                                || matches!(self.pending_approach, Some((ApproachSide::Left, _)))
+                            {
+                                self.step_pending_approach(
+                                    ApproachSide::Left,
+                                    dx,
+                                    geom,
+                                    scale,
+                                    now_ms,
+                                );
+                            } else {
+                                self.pending_approach = None;
+                            }
+                        } else if in_right_zone {
+                            if dx > 1 {
+                                self.pending_approach = None;
+                            } else if dx < 0
+                                || matches!(self.pending_approach, Some((ApproachSide::Right, _)))
+                            {
+                                self.step_pending_approach(
+                                    ApproachSide::Right,
+                                    dx,
+                                    geom,
+                                    scale,
+                                    now_ms,
+                                );
+                            } else {
+                                self.pending_approach = None;
+                            }
+                        } else {
+                            self.pending_approach = None;
                         }
+                    } else {
+                        self.pending_approach = None;
                     }
                 }
             }
@@ -1793,13 +1858,22 @@ mod tests {
         let s1 = machine.step(PhysPoint { x: 840, y: 18 }, &geom, 100);
         assert_eq!(s1.mode, DodgeMode::Idle);
 
-        // 进入左侧 36px 预备区且向右逼近（dx > 0）-> 向右滑开 ceil_even(140 + 24) = 164
+        // 进入左侧 36px 预备区且向右逼近（dx > 0）：首帧进入 120ms 意图确认缓冲，尚未硬跳
         let s2 = machine.step(PhysPoint { x: 865, y: 18 }, &geom, 116);
-        assert_eq!(s2.mode, DodgeMode::SlideAway);
-        assert_eq!(s2.approach, ApproachSide::Left);
-        assert_eq!(s2.offset_px, 164);
-        assert!(!s2.passthrough);
-        assert!(!s2.allow_bottom_hover);
+        assert_eq!(s2.mode, DodgeMode::Idle);
+        assert_eq!(s2.offset_px, 0);
+
+        // 未满 120ms（经过 119ms）仍保持 Idle
+        let s3 = machine.step(PhysPoint { x: 865, y: 18 }, &geom, 235);
+        assert_eq!(s3.mode, DodgeMode::Idle);
+
+        // 满 120ms 后平滑触发向右滑开 ceil_even(140 + 24) = 164
+        let s4 = machine.step(PhysPoint { x: 866, y: 18 }, &geom, 236);
+        assert_eq!(s4.mode, DodgeMode::SlideAway);
+        assert_eq!(s4.approach, ApproachSide::Left);
+        assert_eq!(s4.offset_px, 164);
+        assert!(!s4.passthrough);
+        assert!(!s4.allow_bottom_hover);
     }
 
     #[test]
@@ -1820,8 +1894,10 @@ mod tests {
         let mut machine = CursorDodgeMachine::new();
 
         let _ = machine.step(PhysPoint { x: 1080, y: 12 }, &geom, 100);
-        // 进入右侧 36px 预备区且向左逼近（dx < 0）-> 向左滑开 -164
-        let s2 = machine.step(PhysPoint { x: 1055, y: 12 }, &geom, 116);
+        // 进入右侧 36px 预备区且向左逼近（dx < 0）：经过 120ms dwell 后向左滑开 -164
+        let s_wait = machine.step(PhysPoint { x: 1055, y: 12 }, &geom, 116);
+        assert_eq!(s_wait.mode, DodgeMode::Idle);
+        let s2 = machine.step(PhysPoint { x: 1054, y: 12 }, &geom, 116 + APPROACH_DWELL_MS);
         assert_eq!(s2.mode, DodgeMode::SlideAway);
         assert_eq!(s2.approach, ApproachSide::Right);
         assert_eq!(s2.offset_px, -164);
@@ -1863,7 +1939,10 @@ mod tests {
 
         // 左下平缓横扫擦入胶囊（交点虽在底边但斜率极平缓）
         let _ = machine.step(PhysPoint { x: 870, y: 42 }, &geom, 100);
-        let s2 = machine.step(PhysPoint { x: 930, y: 33 }, &geom, 116);
+        let s_wait = machine.step(PhysPoint { x: 930, y: 33 }, &geom, 116);
+        assert_eq!(s_wait.mode, DodgeMode::Idle);
+        assert!(!s_wait.allow_bottom_hover);
+        let s2 = machine.step(PhysPoint { x: 930, y: 33 }, &geom, 116 + APPROACH_DWELL_MS);
         assert_eq!(s2.mode, DodgeMode::SlideAway);
         assert_eq!(s2.approach, ApproachSide::Left);
         assert_eq!(s2.offset_px, 164);
@@ -1872,7 +1951,9 @@ mod tests {
         // 右下正下方极平缓向左横扫擦入，同样拒绝展开并触发向左侧滑开
         let mut machine2 = CursorDodgeMachine::new();
         let _ = machine2.step(PhysPoint { x: 1015, y: 39 }, &geom, 100);
-        let r2 = machine2.step(PhysPoint { x: 940, y: 34 }, &geom, 116);
+        let r_wait = machine2.step(PhysPoint { x: 940, y: 34 }, &geom, 116);
+        assert_eq!(r_wait.mode, DodgeMode::Idle);
+        let r2 = machine2.step(PhysPoint { x: 940, y: 34 }, &geom, 116 + APPROACH_DWELL_MS);
         assert_eq!(r2.mode, DodgeMode::SlideAway);
         assert_eq!(r2.approach, ApproachSide::Right);
         assert_eq!(r2.offset_px, -164);
@@ -1894,7 +1975,9 @@ mod tests {
         let mut machine = CursorDodgeMachine::new();
 
         let _ = machine.step(PhysPoint { x: 950, y: 4 }, &geom, 100);
-        let s2 = machine.step(PhysPoint { x: 955, y: 20 }, &geom, 116);
+        let s_wait = machine.step(PhysPoint { x: 955, y: 20 }, &geom, 116);
+        assert_eq!(s_wait.mode, DodgeMode::Idle);
+        let s2 = machine.step(PhysPoint { x: 955, y: 20 }, &geom, 116 + APPROACH_DWELL_MS);
         assert_eq!(s2.mode, DodgeMode::SlideAway);
         assert_eq!(s2.approach, ApproachSide::Top);
         assert_eq!(s2.offset_px, 164);
@@ -1906,15 +1989,16 @@ mod tests {
         let geom = standard_geom();
         let mut machine = CursorDodgeMachine::new();
 
-        // 1. 左侧逼近触发滑开（新胶囊位置 [1054..1194]）
+        // 1. 左侧逼近满 120ms 触发滑开（新胶囊位置 [1054..1194]）
         let _ = machine.step(PhysPoint { x: 840, y: 18 }, &geom, 100);
-        let s2 = machine.step(PhysPoint { x: 865, y: 18 }, &geom, 116);
+        let _ = machine.step(PhysPoint { x: 865, y: 18 }, &geom, 116);
+        let s2 = machine.step(PhysPoint { x: 866, y: 18 }, &geom, 116 + APPROACH_DWELL_MS);
         assert_eq!(s2.mode, DodgeMode::SlideAway);
         assert_eq!(s2.offset_px, 164);
         assert!(!s2.passthrough);
 
         // 2. 光标继续向右追击，进入滑开后胶囊外扩 10px 区域（1054 - 10 = 1044）
-        let s3 = machine.step(PhysPoint { x: 1046, y: 18 }, &geom, 132);
+        let s3 = machine.step(PhysPoint { x: 1046, y: 18 }, &geom, 132 + APPROACH_DWELL_MS);
         assert_eq!(s3.mode, DodgeMode::Passthrough);
         assert_eq!(s3.offset_px, 164);
         assert!(s3.passthrough);
@@ -1947,7 +2031,8 @@ mod tests {
         };
         let mut machine = CursorDodgeMachine::new();
         let _ = machine.step(PhysPoint { x: 205, y: 16 }, &left_docked, 100);
-        let s2 = machine.step(PhysPoint { x: 180, y: 16 }, &left_docked, 116);
+        let _ = machine.step(PhysPoint { x: 180, y: 16 }, &left_docked, 116);
+        let s2 = machine.step(PhysPoint { x: 179, y: 16 }, &left_docked, 116 + APPROACH_DWELL_MS);
         assert_eq!(s2.mode, DodgeMode::Passthrough);
         assert_eq!(s2.approach, ApproachSide::Right);
         assert_eq!(s2.offset_px, 0);
@@ -1977,7 +2062,8 @@ mod tests {
         };
         let mut machine_r = CursorDodgeMachine::new();
         let _ = machine_r.step(PhysPoint { x: 1720, y: 16 }, &right_docked, 100);
-        let r2 = machine_r.step(PhysPoint { x: 1740, y: 16 }, &right_docked, 116);
+        let _ = machine_r.step(PhysPoint { x: 1740, y: 16 }, &right_docked, 116);
+        let r2 = machine_r.step(PhysPoint { x: 1741, y: 16 }, &right_docked, 116 + APPROACH_DWELL_MS);
         assert_eq!(r2.mode, DodgeMode::Passthrough);
         assert_eq!(r2.approach, ApproachSide::Left);
         assert_eq!(r2.offset_px, 0);
@@ -1985,40 +2071,71 @@ mod tests {
     }
 
     #[test]
-    fn restore_debounce_requires_full_180ms_and_resets_on_reentry() {
+    fn restore_debounce_requires_full_420ms_with_44px_hysteresis_and_resets_on_reentry() {
         let geom = standard_geom();
         let mut machine = CursorDodgeMachine::new();
 
         // 触发 SlideAway (+164 -> shifted [1054..1194])，再追逐升级 Passthrough
         let _ = machine.step(PhysPoint { x: 840, y: 18 }, &geom, 100);
         let _ = machine.step(PhysPoint { x: 865, y: 18 }, &geom, 116);
-        let p = machine.step(PhysPoint { x: 1046, y: 18 }, &geom, 132);
+        let _ = machine.step(PhysPoint { x: 866, y: 18 }, &geom, 116 + APPROACH_DWELL_MS);
+        let p = machine.step(PhysPoint { x: 1046, y: 18 }, &geom, 132 + APPROACH_DWELL_MS);
         assert_eq!(p.mode, DodgeMode::Passthrough);
 
-        // 离开 18px 缓冲带（y = 100 > 36 + 18 = 54），倒计时起点 1000ms
-        let t0 = machine.step(PhysPoint { x: 960, y: 100 }, &geom, 1000);
+        // 滞回检查：离开 36px 进入区但在 44px 退出缓冲带内（y = 76 <= 36 + 44 = 80），不得启动或完成复位
+        let h1 = machine.step(PhysPoint { x: 960, y: 76 }, &geom, 1000);
+        assert_eq!(h1.mode, DodgeMode::Passthrough);
+        let h2 = machine.step(PhysPoint { x: 960, y: 76 }, &geom, 1600);
+        assert_eq!(h2.mode, DodgeMode::Passthrough);
+
+        // 离开 44px 缓冲带（y = 100 > 80），倒计时起点 2000ms
+        let t0 = machine.step(PhysPoint { x: 960, y: 100 }, &geom, 2000);
         assert_eq!(t0.mode, DodgeMode::Passthrough);
 
-        // 150ms 时回扫进入原始胶囊 18px 缓冲带（y = 50 <= 54），倒计时必须清零
-        let reenter = machine.step(PhysPoint { x: 960, y: 50 }, &geom, 1150);
+        // 250ms 时回扫进入 44px 滞回缓冲带（y = 78 <= 80），倒计时必须清零
+        let reenter = machine.step(PhysPoint { x: 960, y: 78 }, &geom, 2250);
         assert_eq!(reenter.mode, DodgeMode::Passthrough);
         assert!(reenter.passthrough);
 
-        // 1200ms 重新离开缓冲带
-        let t1 = machine.step(PhysPoint { x: 960, y: 100 }, &geom, 1200);
+        // 2400ms 重新离开缓冲带
+        let t1 = machine.step(PhysPoint { x: 960, y: 100 }, &geom, 2400);
         assert_eq!(t1.mode, DodgeMode::Passthrough);
 
-        // 1379ms（经过 179ms < 180ms）仍保持 Passthrough
-        let t179 = machine.step(PhysPoint { x: 960, y: 100 }, &geom, 1379);
-        assert_eq!(t179.mode, DodgeMode::Passthrough);
-        assert!(t179.passthrough);
+        // 2819ms（经过 419ms < 420ms）仍保持 Passthrough
+        let t419 = machine.step(PhysPoint { x: 960, y: 100 }, &geom, 2819);
+        assert_eq!(t419.mode, DodgeMode::Passthrough);
+        assert!(t419.passthrough);
 
-        // 1380ms（满 180ms）完整恢复 Idle 并取消穿透
-        let t180 = machine.step(PhysPoint { x: 960, y: 100 }, &geom, 1380);
-        assert_eq!(t180.mode, DodgeMode::Idle);
-        assert_eq!(t180.offset_px, 0);
-        assert_eq!(t180.approach, ApproachSide::None);
-        assert!(!t180.passthrough);
+        // 2820ms（满 420ms）完整恢复 Idle 并取消穿透
+        let t420 = machine.step(PhysPoint { x: 960, y: 100 }, &geom, 2820);
+        assert_eq!(t420.mode, DodgeMode::Idle);
+        assert_eq!(t420.offset_px, 0);
+        assert_eq!(t420.approach, ApproachSide::None);
+        assert!(!t420.passthrough);
+    }
+
+    #[test]
+    fn brief_pass_through_under_dwell_stays_idle_and_continuous_entry_accumulates() {
+        let geom = standard_geom();
+        let mut machine = CursorDodgeMachine::new();
+
+        // 快速斜穿擦过左侧预备区（仅 80ms < 120ms 后离开）-> 不得误跳
+        let _ = machine.step(PhysPoint { x: 840, y: 18 }, &geom, 100);
+        let _ = machine.step(PhysPoint { x: 865, y: 18 }, &geom, 120);
+        let _ = machine.step(PhysPoint { x: 870, y: 18 }, &geom, 200);
+        let left = machine.step(PhysPoint { x: 820, y: 90 }, &geom, 216);
+        assert_eq!(left.mode, DodgeMode::Idle);
+        assert_eq!(left.offset_px, 0);
+
+        // 预备区停留 80ms 后无缝进入胶囊内部再过 40ms（合计 120ms）-> 连续累加触发 SlideAway
+        let _ = machine.step(PhysPoint { x: 840, y: 18 }, &geom, 300);
+        let _ = machine.step(PhysPoint { x: 865, y: 18 }, &geom, 320);
+        let mid = machine.step(PhysPoint { x: 905, y: 18 }, &geom, 400);
+        assert_eq!(mid.mode, DodgeMode::Idle);
+        let done = machine.step(PhysPoint { x: 905, y: 18 }, &geom, 440);
+        assert_eq!(done.mode, DodgeMode::SlideAway);
+        assert_eq!(done.approach, ApproachSide::Left);
+        assert_eq!(done.offset_px, 164);
     }
 
     #[test]
@@ -2028,7 +2145,8 @@ mod tests {
 
         let _ = machine.step(PhysPoint { x: 840, y: 18 }, &geom, 100);
         let _ = machine.step(PhysPoint { x: 865, y: 18 }, &geom, 116);
-        let chased = machine.step(PhysPoint { x: 1046, y: 18 }, &geom, 132);
+        let _ = machine.step(PhysPoint { x: 866, y: 18 }, &geom, 116 + APPROACH_DWELL_MS);
+        let chased = machine.step(PhysPoint { x: 1046, y: 18 }, &geom, 132 + APPROACH_DWELL_MS);
         assert_eq!(chased.mode, DodgeMode::Passthrough);
         assert!(chased.passthrough);
         assert_eq!(chased.offset_px, 164);
@@ -2076,7 +2194,12 @@ mod tests {
             let enter_x = expected_left - (20.0 * scale).round() as i32;
             let probe_y = (16.0 * scale).round() as i32;
             let _ = machine.step(PhysPoint { x: start_x, y: probe_y }, &geom, 100);
-            let res = machine.step(PhysPoint { x: enter_x, y: probe_y }, &geom, 116);
+            let _ = machine.step(PhysPoint { x: enter_x, y: probe_y }, &geom, 116);
+            let res = machine.step(
+                PhysPoint { x: enter_x + 1, y: probe_y },
+                &geom,
+                116 + APPROACH_DWELL_MS,
+            );
             assert_eq!(res.mode, DodgeMode::SlideAway);
             assert_eq!(res.approach, ApproachSide::Left);
             assert_eq!(res.offset_px, 164);
@@ -2155,7 +2278,7 @@ mod tests {
         assert_eq!(poll_interval_ms(160, -200, 1.5, DodgeMode::Idle), 50);
         assert_eq!(poll_interval_ms(161, -200, 1.5, DodgeMode::Idle), 120);
 
-        // 只要处于非 Idle 态，即使光标已在远端也必须保持 16ms 以保障 180ms 复位准时
+        // 只要处于非 Idle 态，即使光标已在远端也必须保持 16ms 以保障 420ms 复位准时
         assert_eq!(poll_interval_ms(900, 0, 1.0, DodgeMode::SlideAway), 16);
         assert_eq!(poll_interval_ms(900, 0, 1.0, DodgeMode::Passthrough), 16);
         assert_eq!(poll_interval_ms(900, 0, 1.0, DodgeMode::BottomHoverAllowed), 16);
@@ -2235,7 +2358,8 @@ mod tests {
         let geom = standard_geom();
         let mut machine = CursorDodgeMachine::new();
         let _ = machine.step(PhysPoint { x: 840, y: 18 }, &geom, 100);
-        let dodged = machine.step(PhysPoint { x: 865, y: 18 }, &geom, 116);
+        let _ = machine.step(PhysPoint { x: 865, y: 18 }, &geom, 116);
+        let dodged = machine.step(PhysPoint { x: 866, y: 18 }, &geom, 116 + APPROACH_DWELL_MS);
         assert_eq!(dodged.mode, DodgeMode::SlideAway);
         assert_ne!(dodged.offset_px, 0);
 
@@ -2257,7 +2381,8 @@ mod tests {
 
         // 光标从 36px 预备区外直接高速甩进胶囊内部，跳过左侧预备区
         let _ = machine.step(PhysPoint { x: 800, y: 18 }, &geom, 100);
-        let s2 = machine.step(PhysPoint { x: 940, y: 18 }, &geom, 116);
+        let _ = machine.step(PhysPoint { x: 940, y: 18 }, &geom, 116);
+        let s2 = machine.step(PhysPoint { x: 942, y: 18 }, &geom, 116 + APPROACH_DWELL_MS);
         assert_eq!(s2.mode, DodgeMode::SlideAway);
         assert_eq!(s2.approach, ApproachSide::Left);
         assert_eq!(s2.offset_px, 164);
@@ -2275,8 +2400,10 @@ mod tests {
         let s2 = machine.step(PhysPoint { x: 961, y: 18 }, &geom, 116);
         assert_eq!(s2.mode, DodgeMode::Idle);
 
-        // 在胶囊内发生明显横向横扫（|dx| >= 2）时触发避让
-        let s3 = machine.step(PhysPoint { x: 975, y: 18 }, &geom, 132);
+        // 在胶囊内发生明显横向横扫（|dx| >= 2）并在确认缓冲满 120ms 后触发避让
+        let s3_wait = machine.step(PhysPoint { x: 975, y: 18 }, &geom, 132);
+        assert_eq!(s3_wait.mode, DodgeMode::Idle);
+        let s3 = machine.step(PhysPoint { x: 975, y: 18 }, &geom, 132 + APPROACH_DWELL_MS);
         assert_eq!(s3.mode, DodgeMode::SlideAway);
         assert_eq!(s3.approach, ApproachSide::Left);
     }
@@ -2366,25 +2493,42 @@ mod tests {
             // 1. 从左侧移入 -> 必须进入 SlideAway（向右滑开），绝不误入 Passthrough
             let mut left_machine = CursorDodgeMachine::new();
             let _ = left_machine.step(PhysPoint { x: cap_left - 48, y: 16 }, &geom, 100);
-            let s_left = left_machine.step(PhysPoint { x: cap_left - 20, y: 16 }, &geom, 116);
+            let _ = left_machine.step(PhysPoint { x: cap_left - 20, y: 16 }, &geom, 116);
+            let s_left = left_machine.step(
+                PhysPoint { x: cap_left - 19, y: 16 },
+                &geom,
+                116 + APPROACH_DWELL_MS,
+            );
             assert_eq!(s_left.mode, DodgeMode::SlideAway, "screen={screen_w} cap={cap_w}");
             assert_eq!(s_left.offset_px, expected_slide);
             assert_eq!(s_left.offset_px % 2, 0);
             assert!(!s_left.passthrough);
 
             // 2. 光标继续移入原胶囊内部并停留（准备点击底层浏览器标签）-> 必须保持 SlideAway
-            let stay1 = left_machine.step(PhysPoint { x: cap_left + cap_w / 2, y: 16 }, &geom, 132);
+            let stay1 = left_machine.step(
+                PhysPoint { x: cap_left + cap_w / 2, y: 16 },
+                &geom,
+                132 + APPROACH_DWELL_MS,
+            );
             assert_eq!(stay1.mode, DodgeMode::SlideAway);
             assert_eq!(stay1.offset_px, expected_slide);
             assert!(!stay1.passthrough);
 
-            let stay2 = left_machine.step(PhysPoint { x: cap_left + cap_w - 2, y: 16 }, &geom, 200);
+            let stay2 = left_machine.step(
+                PhysPoint { x: cap_left + cap_w - 2, y: 16 },
+                &geom,
+                200 + APPROACH_DWELL_MS,
+            );
             assert_eq!(stay2.mode, DodgeMode::SlideAway);
             assert!(!stay2.passthrough);
 
             // 3. 光标越过原胶囊继续向右追入滑开后的新胶囊区域 -> 正确升级为 Passthrough
             let chase_x = cap_left + cap_w + expected_slide - cap_w + 2;
-            let chased = left_machine.step(PhysPoint { x: chase_x, y: 16 }, &geom, 240);
+            let chased = left_machine.step(
+                PhysPoint { x: chase_x, y: 16 },
+                &geom,
+                240 + APPROACH_DWELL_MS,
+            );
             assert_eq!(chased.mode, DodgeMode::Passthrough);
             assert!(chased.passthrough);
             assert_eq!(chased.offset_px, expected_slide);
@@ -2392,7 +2536,12 @@ mod tests {
             // 4. 从右侧移入 -> 必须进入 SlideAway（向左滑开），绝不误入 Passthrough
             let mut right_machine = CursorDodgeMachine::new();
             let _ = right_machine.step(PhysPoint { x: cap_left + cap_w + 48, y: 16 }, &geom, 100);
-            let s_right = right_machine.step(PhysPoint { x: cap_left + cap_w + 20, y: 16 }, &geom, 116);
+            let _ = right_machine.step(PhysPoint { x: cap_left + cap_w + 20, y: 16 }, &geom, 116);
+            let s_right = right_machine.step(
+                PhysPoint { x: cap_left + cap_w + 19, y: 16 },
+                &geom,
+                116 + APPROACH_DWELL_MS,
+            );
             assert_eq!(s_right.mode, DodgeMode::SlideAway, "screen={screen_w} cap={cap_w}");
             assert_eq!(s_right.offset_px, -expected_slide);
             assert_eq!(s_right.offset_px % 2, 0);
@@ -2429,7 +2578,8 @@ mod tests {
         };
         let mut machine = CursorDodgeMachine::new();
         let _ = machine.step(PhysPoint { x: 380, y: 16 }, &geom, 100);
-        let s = machine.step(PhysPoint { x: 405, y: 16 }, &geom, 116);
+        let _ = machine.step(PhysPoint { x: 405, y: 16 }, &geom, 116);
+        let s = machine.step(PhysPoint { x: 406, y: 16 }, &geom, 116 + APPROACH_DWELL_MS);
         assert_eq!(s.mode, DodgeMode::SlideAway);
         assert_eq!(s.offset_px, 426);
         assert!(!s.passthrough);
@@ -2480,7 +2630,8 @@ mod tests {
         assert_eq!(geom.capsule.right, 1546);
         let mut machine = CursorDodgeMachine::new();
         let _ = machine.step(PhysPoint { x: 960, y: 16 }, &geom, 100);
-        let res = machine.step(PhysPoint { x: 995, y: 16 }, &geom, 116);
+        let _ = machine.step(PhysPoint { x: 995, y: 16 }, &geom, 116);
+        let res = machine.step(PhysPoint { x: 996, y: 16 }, &geom, 116 + APPROACH_DWELL_MS);
         assert_eq!(res.mode, DodgeMode::SlideAway);
         assert_eq!(res.offset_px, 556);
         assert!(!res.passthrough);
@@ -2522,7 +2673,12 @@ mod tests {
         };
         let mut machine = CursorDodgeMachine::new();
         let _ = machine.step(PhysPoint { x: 630 + 210, y: 18 }, &initial, 100);
-        let slid = machine.step(PhysPoint { x: 630 + 230, y: 18 }, &initial, 116);
+        let _ = machine.step(PhysPoint { x: 630 + 230, y: 18 }, &initial, 116);
+        let slid = machine.step(
+            PhysPoint { x: 630 + 231, y: 18 },
+            &initial,
+            116 + APPROACH_DWELL_MS,
+        );
         assert_eq!(slid.mode, DodgeMode::SlideAway);
         assert_eq!(slid.offset_px, 204);
 

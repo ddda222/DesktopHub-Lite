@@ -464,3 +464,47 @@ test('OverflowChipBar 无框选中态统一与全仓九大页逐行错峰查缺�
   )
   assert.ok(!audioSrc.includes('opacity: 0, y: 8'), 'AudioMixer 抽屉进场应改为纯透明度过渡配合横向错峰')
 })
+
+test('ClipboardPopover 内嵌态使用 region 语义，全 9 大展开页均不被 EXCLUDED_CONTAINER_SELECTOR 拦杀', () => {
+  const clipSrc = read('src/features/clipboard/ClipboardPopover.tsx')
+  assert.ok(
+    clipSrc.includes("role={embedded ? 'region' : 'dialog'}"),
+    'ClipboardPopover 内嵌态不得硬编码 role="dialog"，否则会被错峰动效排除选择器整页拦截'
+  )
+  const entrySrc = read('src/features/island/IslandEntry.tsx')
+  assert.ok(
+    entrySrc.includes('<ResolvedClipboardPopover embedded'),
+    'IslandEntry 必须向 ResolvedClipboardPopover 传入 embedded'
+  )
+  const sectionRoots = [
+    'src/features/island/components/IslandAppLauncher.tsx',
+    'src/features/notifications/NotificationsCenter.tsx',
+    'src/features/translation/TranslationPanel.tsx',
+    'src/features/audio/AudioMixer.tsx',
+    'src/features/pack/PackConsole.tsx',
+    'src/features/routing/FlClashRoutingPanel.tsx',
+    'src/features/sticky/StickyNotesView.tsx',
+    'src/features/expenses/ExpensesPanel.tsx'
+  ]
+  for (const rel of sectionRoots) {
+    const src = read(rel)
+    assert.ok(!/^\s*role=["']dialog["']/m.test(src), `${rel} 一级根容器不得声明 role="dialog"`)
+  }
+  const staggerHostFiles = [
+    'src/features/island/components/IslandAppLauncher.tsx',
+    'src/features/notifications/NotificationsCenter.tsx',
+    'src/features/clipboard/ClipboardPopover.tsx',
+    'src/features/translation/TranslationPanel.tsx',
+    'src/features/audio/AudioMixer.tsx',
+    'src/features/pack/PackConsole.tsx',
+    'src/features/routing/QuickRoutingTab.tsx',
+    'src/features/routing/RulesManagementTab.tsx',
+    'src/features/routing/ProxyPoolsTab.tsx',
+    'src/features/routing/TrafficChartView.tsx',
+    'src/features/sticky/StickyNotesView.tsx',
+    'src/features/expenses/ExpensesPanel.tsx'
+  ]
+  for (const rel of staggerHostFiles) {
+    assert.ok(read(rel).includes('data-fx-row='), `${rel} 必须具备真实 data-fx-row 错峰目标`)
+  }
+})

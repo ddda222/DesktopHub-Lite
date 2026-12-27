@@ -245,7 +245,7 @@ export function OverflowChipBar({
     <div className={`relative flex min-w-0 flex-1 items-center gap-1.5 ${className}`}>
       <div
         ref={containerRef}
-        className="categories overflow-chip-bar relative flex min-w-0 flex-1 items-center gap-1 overflow-hidden"
+        className="categories overflow-chip-bar relative flex min-w-0 flex-1 items-center gap-1 overflow-x-hidden overflow-y-visible py-0.5"
         role="group"
         aria-label={ariaLabel}
       >

@@ -166,7 +166,7 @@ export function ProxyPoolsTab({
                   >
                     <button
                       type="button"
-                      className={`dhl-btn-verb dhl-btn-verb-sm px-1.5${isDef ? ' is-active' : ''}`}
+                      className={`dhl-btn-verb dhl-btn-verb-sm min-w-[48px] px-1.5${isDef ? ' is-active' : ''}`}
                       disabled={busyKeys.has('mode-switch') || isDef}
                       onClick={(e) => {
                         e.stopPropagation()

@@ -174,8 +174,6 @@ export interface UseIslandLayoutOptions {
   isContextMenuOpen?: boolean
   isAppContextMenuOpen?: boolean
   getDodgeStageMinWidth: () => number
-  getEffectiveDodgeOffsetPx: () => number
-  isDodgeVisualActive: () => boolean
 }
 
 export function useIslandLayout(options: UseIslandLayoutOptions) {
@@ -186,9 +184,7 @@ export function useIslandLayout(options: UseIslandLayoutOptions) {
       islandAppearance: s.ui.islandAppearance,
       islandShape: s.ui.islandShape,
       islandAnchor: s.ui.islandAnchor,
-      detailId: s.ui.detailId,
-      wechatEnabled: s.ui.wechatEnabled,
-      wechatAttention: s.ui.wechatAttention
+      detailId: s.ui.detailId
     }))
   )
   const appearance = ui.islandAppearance
@@ -310,7 +306,8 @@ export function useIslandLayout(options: UseIslandLayoutOptions) {
       telemetryStyle: options.telemetryStyle,
       reserveSiteChip: false,
       reserveOrcaBot: false,
-      reserveWechat: Boolean(ui.wechatEnabled),
+      // 静态锁宽不依赖微信开关切换，确保收起态与展开态 0px 横向变化
+      reserveWechat: true,
       reserveMail: true,
       peripheralSlotCount: appearance.telemetryPeripherals !== false ? 2 : 0
     }),
@@ -319,8 +316,7 @@ export function useIslandLayout(options: UseIslandLayoutOptions) {
       appearance.showWeather,
       appearance.telemetryPeripherals,
       options.telemetryPrefs,
-      options.telemetryStyle,
-      ui.wechatEnabled
+      options.telemetryStyle
     ]
   )
 
@@ -630,13 +626,6 @@ export function useIslandLayout(options: UseIslandLayoutOptions) {
   )
 
   const rootStyle = useMemo<CSSProperties>(() => {
-    const offsetPx = options.getEffectiveDodgeOffsetPx()
-    const dodgeStyle: CSSProperties =
-      offsetPx !== 0
-        ? { transform: `translate3d(${offsetPx}px, 0, 0)`, willChange: 'transform, opacity' }
-        : options.isDodgeVisualActive()
-          ? { transform: 'translate3d(0px, 0, 0)', willChange: 'transform, opacity' }
-          : {}
     return {
       width: `${bounds.width}px`,
       height: `${bounds.height}px`,
@@ -654,8 +643,7 @@ export function useIslandLayout(options: UseIslandLayoutOptions) {
         0,
         sections.findIndex((section) => section.value === options.page)
       ),
-      '--section-count': sections.length,
-      ...dodgeStyle
+      '--section-count': sections.length
     } as CSSProperties
   }, [
     bounds,
@@ -669,9 +657,7 @@ export function useIslandLayout(options: UseIslandLayoutOptions) {
     topEarMetrics,
     wingCompensation,
     sections,
-    options.page,
-    options.getEffectiveDodgeOffsetPx,
-    options.isDodgeVisualActive
+    options.page
   ])
 
   const pageSwitchDuration = useCallback(() => 190, [])

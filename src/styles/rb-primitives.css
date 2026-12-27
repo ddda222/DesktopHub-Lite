@@ -574,6 +574,23 @@
   border-color: var(--success);
 }
 
+.rb-bell-toggle__label-slot {
+  display: inline-grid;
+  place-items: center;
+}
+
+.rb-bell-toggle__label-sizer {
+  grid-area: 1 / 1;
+  visibility: hidden;
+  pointer-events: none;
+  white-space: nowrap;
+}
+
+.rb-bell-toggle__label-live {
+  grid-area: 1 / 1;
+  white-space: nowrap;
+}
+
 /* ---------- 6. RbFolder：纯 CSS/SVG 弹纸交互文件夹（零 matter-js / 零 WebGL） ---------- */
 .rb-folder {
   --rb-folder-w: 30px;
@@ -1217,6 +1234,161 @@
   gap: 8px;
 }
 
+/* ---------- 16. RbContextMeterRing：48 段放射刻度环形图（ContextMeter 架构） ---------- */
+.rb-cm-ring {
+  position: relative;
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+}
+
+.rb-cm-ring__svg {
+  width: 100%;
+  height: 100%;
+  display: block;
+  overflow: visible;
+}
+
+.rb-cm-ring__seg {
+  transform-box: view-box;
+  transform-origin: 40px 4px;
+  transform: scaleY(0.76);
+  opacity: 1;
+  transition:
+    transform 190ms cubic-bezier(0.23, 1, 0.32, 1),
+    opacity 160ms var(--ease-out);
+  pointer-events: none;
+}
+
+.rb-cm-ring__seg.is-lit {
+  transform: scaleY(1.18);
+  opacity: 1;
+}
+
+.rb-cm-ring__seg.is-dim {
+  transform: scaleY(0.7);
+  opacity: 0.24;
+}
+
+.rb-cm-ring__hit {
+  cursor: pointer;
+}
+
+.rb-cm-ring__center {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  padding-inline: 8px;
+  text-align: center;
+  pointer-events: none;
+}
+
+/* ---------- 17. RbDailyBarRibbon：平滑标尺 + 滚轮读数 + 智能防撞刻度柱状图 ---------- */
+.rb-dbr__readout {
+  display: inline-grid;
+  justify-items: end;
+  white-space: pre;
+  font-variant-numeric: tabular-nums;
+}
+
+.rb-dbr__readout::before {
+  content: attr(data-measure);
+  visibility: hidden;
+  grid-area: 1 / 1;
+  height: 0;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.rb-dbr__digits {
+  display: inline-flex;
+  grid-area: 1 / 1;
+  justify-content: flex-end;
+  mask-image: linear-gradient(to bottom, transparent, black 18%, black 82%, transparent);
+  -webkit-mask-image: linear-gradient(to bottom, transparent, black 18%, black 82%, transparent);
+}
+
+.rb-dbr__glyph {
+  position: relative;
+  display: inline-block;
+}
+
+.rb-dbr__digit {
+  display: block;
+}
+
+.rb-dbr__ghost {
+  position: absolute;
+  top: 0;
+  left: 0;
+  display: block;
+}
+
+.rb-dbr__ghost::before {
+  content: attr(data-in);
+}
+
+.rb-dbr__hairline {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  z-index: 1;
+  width: 1px;
+  pointer-events: none;
+  background: linear-gradient(
+    to bottom,
+    transparent,
+    color-mix(in srgb, var(--chart-bar, var(--accent)) 68%, transparent) 22%,
+    color-mix(in srgb, var(--chart-bar, var(--accent)) 68%, transparent) 84%,
+    transparent
+  );
+  opacity: 0;
+  transition: opacity 140ms var(--ease-out);
+}
+
+.rb-dbr__hairline[data-visible='true'] {
+  opacity: 1;
+}
+
+.rb-dbr__bar {
+  position: relative;
+  z-index: 2;
+  transform-origin: bottom center;
+  transition:
+    transform 170ms cubic-bezier(0.23, 1, 0.32, 1),
+    opacity 140ms var(--ease-out),
+    background-color 140ms var(--ease-out);
+}
+
+.rb-dbr__tick {
+  transition: opacity 100ms linear;
+}
+
+.rb-dbr__stamp {
+  position: absolute;
+  top: 0;
+  left: 0;
+  z-index: 3;
+  padding: 1px 5px;
+  border-radius: var(--r-badge, 4px);
+  background: var(--text);
+  color: var(--surface-2, var(--page-bg));
+  font-weight: 500;
+  white-space: nowrap;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 120ms var(--ease-out);
+}
+
+.rb-dbr__stamp[data-visible='true'] {
+  opacity: 1;
+}
+
 /* 减弱动效统一降级 */
 @media (prefers-reduced-motion: reduce) {
   .rb-thought-line[data-working='true'] .rb-thought-line__text {
@@ -1228,7 +1400,12 @@
   .rb-folder__front,
   .rb-folder,
   .rb-glide-pill,
-  .rb-specular-sheen {
+  .rb-specular-sheen,
+  .rb-cm-ring__seg,
+  .rb-dbr__bar,
+  .rb-dbr__hairline,
+  .rb-dbr__tick,
+  .rb-dbr__stamp {
     transition: none;
   }
   [data-rb-fade-bottom] {
@@ -1246,6 +1423,11 @@
 :root[data-reduced-motion='1'] .rb-folder,
 :root[data-reduced-motion='1'] .rb-glide-pill,
 :root[data-reduced-motion='1'] .rb-specular-sheen,
+:root[data-reduced-motion='1'] .rb-cm-ring__seg,
+:root[data-reduced-motion='1'] .rb-dbr__bar,
+:root[data-reduced-motion='1'] .rb-dbr__hairline,
+:root[data-reduced-motion='1'] .rb-dbr__tick,
+:root[data-reduced-motion='1'] .rb-dbr__stamp,
 :root[data-reduced-motion='1'] [data-rb-fade-bottom] {
   transition: none;
 }

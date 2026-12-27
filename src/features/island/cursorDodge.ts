@@ -6,6 +6,13 @@
  * - 保持纯函数与可测试结构，便于前端单元测试及桌面/浏览器预览双端复用。
  */
 
+/// 闪开动画物理参数：290ms 零回弹果断丝滑避让（参考 React Bits DodgeField 非对称曲线）。
+export const DODGE_FLEE_SPRING = { duration: 0.29, bounce: 0.0 } as const
+/// 归位动画物理参数：440ms 温润微阻尼回弹从容复位（参考 React Bits DodgeField 非对称曲线）。
+export const DODGE_RETURN_SPRING = { duration: 0.44, bounce: 0.06 } as const
+/// 归位微阻尼回弹期间的 HRGN 单侧安全外扩边距（逻辑像素），防止微过冲被裁切。
+export const DODGE_RETURN_OVERSHOOT_PAD_PX = 18
+
 export type DodgeMode = 'idle' | 'bottom-hover-allowed' | 'slide-away' | 'passthrough'
 
 export type ApproachSide = 'none' | 'left' | 'right' | 'top' | 'bottom'
@@ -245,19 +252,21 @@ export function clampDodgeOffsetPx(
 }
 
 /**
- * 计算 `SlideAway -> Idle` 回弹过渡期的确定性水平并集 HRGN 包络（覆盖原位与前次偏移位），
- * 避免在 180ms CSS transform 回弹途中读取半途 `getBoundingClientRect()` 造成硬裁切。
+ * 计算 `SlideAway <-> Idle` 滑行过渡期的确定性水平并集 HRGN 包络（覆盖原位、当前/前次偏移位及可选回弹过冲边距），
+ * 避免在弹簧补间途中读取半途 `getBoundingClientRect()` 或因微阻尼回弹造成硬裁切。
  */
 export function computeDodgeReturnEnvelope(
   base: LogicalRect,
   stageWidth: number,
-  prevOffsetPx: number
+  prevOffsetPx: number,
+  overshootPadPx = 0
 ): LogicalRect {
   const safeW = Math.max(1, Math.min(stageWidth, base.width))
+  const pad = Math.max(0, Math.round(overshootPadPx))
   const baseX = clampDodgedRegionX(base.x, safeW, stageWidth, 0)
   const shiftedX = clampDodgedRegionX(base.x, safeW, stageWidth, prevOffsetPx)
-  const left = Math.min(baseX, shiftedX)
-  const right = Math.min(stageWidth, Math.max(baseX + safeW, shiftedX + safeW))
+  const left = Math.max(0, Math.min(baseX, shiftedX) - pad)
+  const right = Math.min(stageWidth, Math.max(baseX + safeW, shiftedX + safeW) + pad)
   return {
     x: left,
     y: base.y,

@@ -22,7 +22,7 @@
 .island-hit-area.suppressed,
 .island-hit-area.shape-notch { --surface-inset: 0px; }
 .island-hit-area.reduced { transition: none; }
-.island-hit-area.dodge-sliding { transition: transform 180ms var(--ease-out), opacity 160ms ease; }
+.island-hit-area.dodge-sliding { transition: opacity 160ms ease; }
 .island-hit-area.dodge-sliding.reduced { transition: none; }
 .island-hit-area.dodge-passthrough { opacity: 0.2; }
 .island-hit-area.narrow .island { --content-gutter: 14px; }

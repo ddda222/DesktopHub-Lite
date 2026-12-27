@@ -359,3 +359,53 @@ test('与 cursorDodge 避让协同：快捷动作期间禁用避让且护盾/触
   const touched = recordPointerEvent(createIslandInteractionFsmState(), 'touch', 1000)
   assert.equal(canScheduleHoverOpen(touched, { nowMs: 1200, manualCollapseUntil: 0 }), false)
 })
+
+test('cursorDodge 丝滑非对称物理参数、归位微过冲 HRGN 包络与零滞后命令式驱动契约', async () => {
+  const {
+    DODGE_FLEE_SPRING,
+    DODGE_RETURN_SPRING,
+    DODGE_RETURN_OVERSHOOT_PAD_PX,
+    computeDodgeReturnEnvelope
+  } = await loadTsModule('src/features/island/cursorDodge.ts')
+
+  assert.ok(DODGE_FLEE_SPRING.duration >= 0.26 && DODGE_FLEE_SPRING.duration <= 0.32)
+  assert.equal(DODGE_FLEE_SPRING.bounce, 0)
+  assert.ok(DODGE_RETURN_SPRING.duration >= 0.4 && DODGE_RETURN_SPRING.duration <= 0.48)
+  assert.ok(DODGE_RETURN_SPRING.bounce > 0 && DODGE_RETURN_SPRING.bounce <= 0.1)
+  assert.ok(DODGE_RETURN_OVERSHOOT_PAD_PX >= 12)
+
+  // 归位微阻尼包络应覆盖原位与偏移位并带安全过冲边距，同时钳制在舞台内
+  const env = computeDodgeReturnEnvelope(
+    { x: 500, y: 0, width: 480, height: 36 },
+    1480,
+    -500,
+    DODGE_RETURN_OVERSHOOT_PAD_PX
+  )
+  assert.equal(env.x, 0)
+  assert.equal(env.width, 980 + DODGE_RETURN_OVERSHOOT_PAD_PX)
+
+  const layoutSrc = fs.readFileSync(
+    path.join(root, 'src/features/island/composables/useIslandLayout.ts'),
+    'utf8'
+  )
+  assert.ok(
+    !layoutSrc.includes('getEffectiveDodgeOffsetPx') && !layoutSrc.includes('dodgeStyle'),
+    'useIslandLayout 不得通过滞后 ref 在 rootStyle 覆写避让 transform'
+  )
+  const dodgeHookSrc = fs.readFileSync(
+    path.join(root, 'src/features/island/composables/useCursorDodge.ts'),
+    'utf8'
+  )
+  assert.ok(
+    dodgeHookSrc.includes('stepAppleSpring') && dodgeHookSrc.includes('el.style.transform = `translate3d('),
+    'useCursorDodge 必须采用 AppleSpring 命令式驱动纯 GPU translate3d'
+  )
+  const baseCss = fs.readFileSync(
+    path.join(root, 'src/features/island/styles/island-base.css'),
+    'utf8'
+  )
+  assert.ok(
+    !/\.island-hit-area\.dodge-sliding\s*\{[^}]*transform\s+180ms/s.test(baseCss),
+    'dodge-sliding 不得保留 transform 180ms CSS 过渡避免与 AppleSpring 双重插值粘滞'
+  )
+})

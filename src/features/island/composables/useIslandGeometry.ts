@@ -29,7 +29,12 @@ import type { MotionMode } from '@/lib/motions'
 import type { GsapTransitionSpec, MotionPreset } from '@/lib/motionPresets'
 import { createAppleSpring, retuneAppleSpring, stepAppleSpring, type AppleSpring } from '@/lib/appleSpring'
 import { useHubStore } from '@/store'
-import { clampDodgedRegionX, computeDodgeReturnEnvelope, type LogicalRect } from '../cursorDodge'
+import {
+  clampDodgedRegionX,
+  computeDodgeReturnEnvelope,
+  DODGE_RETURN_OVERSHOOT_PAD_PX,
+  type LogicalRect
+} from '../cursorDodge'
 import {
   advanceMotionEnvelope,
   resolveThreeStageSpring,
@@ -222,6 +227,12 @@ export interface UseIslandGeometryOptions {
   capsuleBaseRect: LogicalRect
   /** 读取最近一次非零避让偏移量。 */
   getLastDodgeOffsetPx: () => number
+  /** 实时读取避让滑行动画状态（绕过 React 渲染滞后）。 */
+  isDodgeSlidingOut?: () => boolean
+  /** 实时读取避让包络起止参考偏移量（覆盖当前弹簧位置与目标位置）。 */
+  getDodgeEnvelopeOffsetPx?: () => number
+  /** 实时读取避让双向包络极值（兼容中途从一侧直接反转到另一侧）。 */
+  getDodgeEnvelopeBounds?: () => { minOffsetPx: number; maxOffsetPx: number }
   /** 读取并清理悬停展开准备标记。 */
   isHoverExpanding: () => boolean
   setHoverExpanding: (value: boolean) => void
@@ -659,9 +670,22 @@ export function useIslandGeometry(options: UseIslandGeometryOptions) {
         }
       } else if (!cur.expanded && cur.effectiveDodgeOffsetPx !== 0 && !cur.dropZoneMorphActive) {
         const base = cur.capsuleBaseRect
-        if (cur.dodgeSlidingOut) {
-          const env = computeDodgeReturnEnvelope(base, rectW, cur.effectiveDodgeOffsetPx)
-          pushSafeRegion(regions, rectW, rectH, env.x, env.y, env.width, env.height, 0)
+        const slidingNow = cur.isDodgeSlidingOut ? cur.isDodgeSlidingOut() : cur.dodgeSlidingOut
+        if (slidingNow) {
+          const bounds = cur.getDodgeEnvelopeBounds?.()
+          if (bounds) {
+            const leftEnv = computeDodgeReturnEnvelope(base, rectW, bounds.minOffsetPx, 0)
+            const rightEnv = computeDodgeReturnEnvelope(base, rectW, bounds.maxOffsetPx, 0)
+            const envX = Math.min(leftEnv.x, rightEnv.x)
+            const envRight = Math.max(leftEnv.x + leftEnv.width, rightEnv.x + rightEnv.width)
+            pushSafeRegion(regions, rectW, rectH, envX, base.y, envRight - envX, base.height, 0)
+          } else {
+            const envOffset = cur.getDodgeEnvelopeOffsetPx
+              ? cur.getDodgeEnvelopeOffsetPx()
+              : cur.effectiveDodgeOffsetPx
+            const env = computeDodgeReturnEnvelope(base, rectW, envOffset, 0)
+            pushSafeRegion(regions, rectW, rectH, env.x, env.y, env.width, env.height, 0)
+          }
         } else {
           const targetW = Math.min(rectW, Math.max(1, base.width))
           const targetH = Math.min(rectH, Math.max(1, base.height))
@@ -688,9 +712,19 @@ export function useIslandGeometry(options: UseIslandGeometryOptions) {
             pushSafeRegion(regions, rectW, rectH, targetX, targetY, targetW, targetH, radius)
           }
         }
-      } else if (!cur.expanded && cur.dodgeVisualActive && cur.getLastDodgeOffsetPx() !== 0 && !cur.dropZoneMorphActive) {
-        const lastDodgeOffsetPx = cur.getLastDodgeOffsetPx()
-        const env = computeDodgeReturnEnvelope(cur.capsuleBaseRect, rectW, lastDodgeOffsetPx)
+      } else if (
+        !cur.expanded &&
+        (cur.dodgeVisualActive || Boolean(cur.isDodgeSlidingOut?.())) &&
+        (cur.getDodgeEnvelopeOffsetPx?.() ?? cur.getLastDodgeOffsetPx()) !== 0 &&
+        !cur.dropZoneMorphActive
+      ) {
+        const lastDodgeOffsetPx = cur.getDodgeEnvelopeOffsetPx?.() ?? cur.getLastDodgeOffsetPx()
+        const env = computeDodgeReturnEnvelope(
+          cur.capsuleBaseRect,
+          rectW,
+          lastDodgeOffsetPx,
+          DODGE_RETURN_OVERSHOOT_PAD_PX
+        )
         pushSafeRegion(regions, rectW, rectH, env.x, env.y, env.width, env.height, 0)
       } else if (cur.isNotch) {
         const box = cur.panelRef.current?.getBoundingClientRect()

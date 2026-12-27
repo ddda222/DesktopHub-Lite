@@ -1576,7 +1576,7 @@ const StickyNotesView = forwardRef<StickyNotesViewHandle, StickyNotesViewProps>(
               <header data-fx-fixed="true" className="sticky-header relative flex-none flex flex-col gap-1.5 px-0.5 py-0.5 mb-1">
                 <div className="head-primary flex items-center justify-between gap-2 min-w-0">
                   <div
-                    className="cat-tabs flex items-center gap-1 overflow-x-auto min-w-0 flex-1"
+                    className="cat-tabs flex items-center gap-1 overflow-x-auto py-0.5 min-w-0 flex-1"
                     role="tablist"
                     aria-label="便签类别"
                   >

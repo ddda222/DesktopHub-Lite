@@ -165,7 +165,21 @@ export function RbBellToggle({
           <span className="rb-bell-toggle__badge">{count > 9 ? '9+' : count}</span>
         )}
       </span>
-      {!compact && labelText ? <span>{labelText}</span> : null}
+      {!compact && (offLabel || onLabel) ? (
+        <span className="rb-bell-toggle__label-slot">
+          {offLabel ? (
+            <span className="rb-bell-toggle__label-sizer" aria-hidden="true">
+              {offLabel}
+            </span>
+          ) : null}
+          {onLabel ? (
+            <span className="rb-bell-toggle__label-sizer" aria-hidden="true">
+              {onLabel}
+            </span>
+          ) : null}
+          {labelText ? <span className="rb-bell-toggle__label-live">{labelText}</span> : null}
+        </span>
+      ) : null}
     </button>
   )
 }

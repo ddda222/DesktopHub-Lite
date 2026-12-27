@@ -27,7 +27,9 @@ import {
 import SlidingTabs from '@/components/SlidingTabs'
 import { UiButton } from '@/components/UiButton'
 import {
+  RbContextMeterRing,
   RbCounter,
+  RbDailyBarRibbon,
   RbGradualBlur,
   RbSpecularButton,
   RbStatusMark,
@@ -149,7 +151,6 @@ export default function ExpensesPanel({ active = true }: ExpensesPanelProps) {
   const [filterCategory, setFilterCategory] = useState<string | null>(null)
   const [filterDate, setFilterDate] = useState<string | null>(null)
   const [hoveredCat, setHoveredCat] = useState<string | null>(null)
-  const [hoveredBarDate, setHoveredBarDate] = useState<string | null>(null)
   const [syncing, setSyncing] = useState(false)
   const [classifying, setClassifying] = useState(false)
   const [savingBudget, setSavingBudget] = useState(false)
@@ -638,17 +639,6 @@ export default function ExpensesPanel({ active = true }: ExpensesPanelProps) {
 
   const deltaLabel = useMemo(() => formatDeltaLabel(summary.deltaPercent), [summary.deltaPercent])
 
-  const activeSlice = useMemo(() => {
-    const key = hoveredCat ?? filterCategory
-    if (!key) return null
-    return summary.donut.slices.find((s) => s.category === key) ?? null
-  }, [hoveredCat, filterCategory, summary.donut.slices])
-
-  const hoveredBar = useMemo(() => {
-    if (!hoveredBarDate) return null
-    return summary.bars.find((b) => b.date === hoveredBarDate) ?? null
-  }, [hoveredBarDate, summary.bars])
-
   const toggleCategoryFilter = (cat: string) => {
     const isClearing = filterCategory === cat
     const sliceOrder = summary.donut.slices.map((s) => s.category)
@@ -688,7 +678,6 @@ export default function ExpensesPanel({ active = true }: ExpensesPanelProps) {
   const onSwitchView = (nextView: ExpenseViewMode) => {
     setViewMode(nextView)
     setFilterDate(null)
-    setHoveredBarDate(null)
     setEditingRowRecord(null)
     setConfirmDeleteId(null)
     setFxEditingId(null)
@@ -859,8 +848,8 @@ export default function ExpensesPanel({ active = true }: ExpensesPanelProps) {
         )
       ) : (
         <div data-fx-row="item" className="flex flex-none flex-col gap-1 border-b border-line pb-2">
-          {/* 轻翻月与筛选撤销行 */}
-          <div className="flex h-[22px] items-center justify-between gap-2 min-w-0">
+          {/* 轻翻月与筛选撤销行（min-h-28px 给 24px 筛选胶囊留出完整上下描边安全余量） */}
+          <div className="flex min-h-[28px] items-center justify-between gap-2 py-0.5 min-w-0">
             <div className="flex min-w-0 flex-1 items-center gap-1">
               <div className="flex flex-none items-center gap-0.5">
                 <UiButton
@@ -1024,78 +1013,22 @@ export default function ExpensesPanel({ active = true }: ExpensesPanelProps) {
           <>
             {/* 双图联动筛选区（无外框，底部发丝线分隔，保留绝对定位不截断 X 轴刻度层） */}
             <div data-fx-row="item" className="flex h-[120px] flex-none items-stretch gap-2.5 border-b border-line pb-2 pt-0.5">
-              {/* 左栏：分类占比环形图 + 紧凑联动图例 */}
+              {/* 左栏：48 段放射刻度分类环形图（React Bits ContextMeter）+ 紧凑联动图例 */}
               <div
                 className="flex w-[224px] flex-none items-center gap-2 border-r border-line pr-2"
                 onMouseLeave={() => setHoveredCat(null)}
               >
-                <div className="relative flex h-[96px] w-[96px] flex-none items-center justify-center">
-                  <svg
-                    viewBox="0 0 112 112"
-                    className="h-[96px] w-[96px]"
-                    role="img"
-                    aria-label="消费分类占比环形图"
-                  >
-                    <g transform="rotate(-90 56 56)">
-                      <circle
-                        cx="56"
-                        cy="56"
-                        r={summary.donut.radius}
-                        fill="none"
-                        stroke="var(--chart-track, var(--glass-chip-bg))"
-                        strokeWidth="11"
-                      />
-                      {summary.donut.slices.map((slice) => {
-                        const isActive =
-                          hoveredCat === slice.category ||
-                          (hoveredCat === null && filterCategory === slice.category)
-                        const hasFocus = hoveredCat !== null || filterCategory !== null
-                        return (
-                          <circle
-                            key={slice.category}
-                            cx="56"
-                            cy="56"
-                            r={summary.donut.radius}
-                            fill="none"
-                            stroke={slice.color}
-                            strokeWidth={isActive ? 14 : 11}
-                            strokeLinecap="butt"
-                            strokeDasharray={`${slice.dashLength} ${summary.donut.circumference}`}
-                            strokeDashoffset={slice.dashOffset}
-                            className="expenses-donut-arc cursor-pointer"
-                            style={{ opacity: hasFocus && !isActive ? 0.32 : 1 }}
-                            onMouseEnter={() => setHoveredCat(slice.category)}
-                            onClick={() => toggleCategoryFilter(slice.category)}
-                          />
-                        )
-                      })}
-                    </g>
-                  </svg>
-                  <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center px-2 text-center">
-                    {activeSlice ? (
-                      <>
-                        <span className="max-w-[66px] truncate text-meta leading-tight text-ink-2">
-                          {activeSlice.category}
-                        </span>
-                        <span className="mt-0.5 font-mono text-body font-semibold leading-tight text-ink tabular-nums">
-                          {activeSlice.sharePercent.toFixed(0)}%
-                        </span>
-                        <span className="mt-0.5 font-mono text-meta leading-tight text-ink-3 tabular-nums">
-                          {formatCnyCompact(activeSlice.netCents)}
-                        </span>
-                      </>
-                    ) : (
-                      <>
-                        <span className="text-meta leading-tight text-ink-2">分类</span>
-                        <span className="mt-0.5 font-mono text-body font-semibold leading-tight text-ink tabular-nums">
-                          {summary.donut.slices.length > 0
-                            ? formatCnyCompact(summary.donut.totalPositiveCents)
-                            : '—'}
-                        </span>
-                      </>
-                    )}
-                  </div>
-                </div>
+                <RbContextMeterRing
+                  slices={summary.donut.slices}
+                  totalCents={summary.donut.totalPositiveCents}
+                  hoveredCategory={hoveredCat}
+                  selectedCategory={filterCategory}
+                  entranceKey={`${periodMode}:${anchorDate}`}
+                  size={96}
+                  ariaLabel="消费分类占比环形图"
+                  onHoverCategory={setHoveredCat}
+                  onSelectCategory={toggleCategoryFilter}
+                />
 
                 <div className="flex min-w-0 flex-1 flex-col justify-center gap-0.5 overflow-hidden">
                   {summary.donut.slices.length === 0 ? (
@@ -1139,103 +1072,25 @@ export default function ExpensesPanel({ active = true }: ExpensesPanelProps) {
                 </div>
               </div>
 
-              {/* 右栏：消费趋势柱状图 */}
-              <div
-                className="flex min-w-0 flex-1 flex-col justify-between"
-                onMouseLeave={() => setHoveredBarDate(null)}
-              >
-                <div className="flex h-[16px] flex-none items-center justify-between gap-1 px-0.5">
-                  <span className="text-meta font-medium text-ink-2">
-                    {periodMode === 'day'
-                      ? '近 7 日'
-                      : periodMode === 'week'
-                        ? '本周每日'
-                        : '本月每日'}
-                  </span>
-                  <span className="truncate font-mono text-meta text-ink-3 tabular-nums">
-                    {hoveredBar
-                      ? `${hoveredBar.shortLabel} · ${formatCny(hoveredBar.netCents)} · ${hoveredBar.count}笔`
-                      : summary.maxBarCents > 0
-                        ? `峰值 ${formatCnyCompact(summary.maxBarCents)}`
-                        : ''}
-                  </span>
-                </div>
-
-                <div className="relative flex flex-1 min-h-0 items-end gap-[2px] pt-2 pb-0.5">
-                  {summary.dailyAvgCents > 0 && summary.maxBarCents > 0 && periodMode !== 'day' && (
-                    <div
-                      className="pointer-events-none absolute inset-x-0 border-t border-dashed border-[var(--chart-grid,var(--line-strong))]"
-                      style={{
-                        bottom: `${Math.min(
-                          94,
-                          Math.max(4, (summary.dailyAvgCents / summary.maxBarCents) * 100)
-                        )}%`
-                      }}
-                      aria-hidden="true"
-                    />
-                  )}
-                  {summary.bars.map((bar) => {
-                    const isSelected = filterDate === bar.date || bar.isActive
-                    const isHovered = hoveredBarDate === bar.date
-                    const hPct = bar.heightRatio > 0 ? Math.round(bar.heightRatio * 100) : 0
-                    return (
-                      <button
-                        key={bar.date}
-                        type="button"
-                        data-chart-bar="true"
-                        aria-label={`${bar.shortLabel} ${formatCny(bar.netCents)}`}
-                        className="expenses-trend-bar-btn group relative flex h-full min-w-0 flex-1 flex-col items-center justify-end border-0 bg-transparent p-0"
-                        onMouseEnter={() => setHoveredBarDate(bar.date)}
-                        onClick={() => onBarClick(bar.date)}
-                      >
-                        <span
-                          className="expenses-trend-bar w-full max-w-[16px] rounded-t-sm"
-                          style={{
-                            height: hPct > 0 ? `${hPct}%` : '2px',
-                            background:
-                              hPct <= 0
-                                ? 'var(--chart-track, var(--glass-chip-bg))'
-                                : isSelected || isHovered
-                                  ? 'var(--chart-bar, var(--accent))'
-                                  : 'var(--chart-bar-dim, color-mix(in srgb, var(--accent) 52%, transparent))',
-                            opacity:
-                              (filterDate !== null && !isSelected && !isHovered) ||
-                              (hoveredBarDate !== null && !isHovered)
-                                ? 0.42
-                                : 1
-                          }}
-                        />
-                      </button>
-                    )
-                  })}
-                </div>
-
-                {/* 独立绝对定位 X 轴刻度层：绝不截断多位数日期 */}
-                <div className="relative h-[14px] flex-none select-none">
-                  {summary.bars.map((bar, idx) => {
-                    if (!bar.tickLabel) return null
-                    const denseTicks = summary.bars.length > 14
-                    const isEdgeStart = denseTicks && idx === 0
-                    const isEdgeEnd = denseTicks && idx === summary.bars.length - 1
-                    const posStyle = isEdgeStart
-                      ? { left: 0 }
-                      : isEdgeEnd
-                        ? { right: 0 }
-                        : { left: `${((idx + 0.5) / summary.bars.length) * 100}%` }
-                    return (
-                      <span
-                        key={`t-${bar.date}`}
-                        style={posStyle}
-                        className={`absolute top-[1px] whitespace-nowrap font-mono text-meta leading-none text-ink-3 tabular-nums${
-                          !isEdgeStart && !isEdgeEnd ? ' -translate-x-1/2' : ''
-                        }`}
-                      >
-                        {bar.tickLabel}
-                      </span>
-                    )
-                  })}
-                </div>
-              </div>
+              {/* 右栏：消费趋势柱状图（React Bits ActivityRibbon + WakeSlider 邻近聚焦） */}
+              <RbDailyBarRibbon
+                title={
+                  periodMode === 'day'
+                    ? '近 7 日'
+                    : periodMode === 'week'
+                      ? '本周每日'
+                      : '本月每日'
+                }
+                bars={summary.bars}
+                maxBarCents={summary.maxBarCents}
+                dailyAvgCents={summary.dailyAvgCents}
+                showAvgLine={periodMode !== 'day'}
+                selectedDate={filterDate}
+                entranceKey={`${periodMode}:${anchorDate}`}
+                formatFullCny={formatCny}
+                formatCompactCny={formatCnyCompact}
+                onSelectBar={onBarClick}
+              />
             </div>
 
             {/* 每日无框消费流水（日抬头细线 + 无框发丝线行） */}

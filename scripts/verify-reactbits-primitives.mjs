@@ -41,7 +41,9 @@ const RB_COMPONENTS = [
   'RbGlideSelect',
   'RbSpecularButton',
   'RbGradualBlur',
-  'RbAgentGateAction'
+  'RbAgentGateAction',
+  'RbContextMeterRing',
+  'RbDailyBarRibbon'
 ]
 
 test('1. 15 个共享原语模块与样式入口齐全并统一导出', () => {
@@ -116,7 +118,7 @@ test('3. 展开页主/子页签保留 SlidingTabs 且各业务模块接入契约
     ['src/components/SegmentedControl.tsx', ['RbRubberSegment']],
     ['src/components/ThemedSelect.tsx', ['useGlideHighlight', 'rb-glide-pill']],
     ['src/features/audio/AudioMixer.tsx', ['RbElasticSlider', 'RbSpecularButton']],
-    ['src/features/expenses/ExpensesPanel.tsx', ['RbCounter', 'RbThoughtLine', 'RbSpecularButton', 'RbGradualBlur', 'RbStatusMark']],
+    ['src/features/expenses/ExpensesPanel.tsx', ['RbCounter', 'RbThoughtLine', 'RbSpecularButton', 'RbGradualBlur', 'RbStatusMark', 'RbContextMeterRing', 'RbDailyBarRibbon']],
     ['src/features/expenses/ExpenseSubscriptionsView.tsx', ['RbCounter', 'RbThoughtLine']],
     ['src/features/routing/RoutingHeaderAndModals.tsx', ['RbCounter', 'RbStatusMark', 'RbSpecularButton']],
     ['src/features/routing/ProxyPoolsTab.tsx', ['RbStatusMark', 'RbBellToggle']],
@@ -137,4 +139,37 @@ test('3. 展开页主/子页签保留 SlidingTabs 且各业务模块接入契约
       assert.ok(src.includes(tok), `${rel} 缺少接入符号：${tok}`)
     }
   }
+})
+
+test('4. Item #185 专项回归：微信开关等宽锁宽、筛选胶囊防裁切、消费双图零静息 rAF 与 Token 绑定', () => {
+  const bellSrc = read('src/components/rb/RbBellToggle.tsx')
+  assert.ok(
+    bellSrc.includes('rb-bell-toggle__label-slot') && bellSrc.includes('rb-bell-toggle__label-sizer'),
+    'RbBellToggle 带文案态必须使用等宽重叠槽位锁定外宽'
+  )
+  const layoutSrc = read('src/features/island/composables/useIslandLayout.ts')
+  assert.ok(
+    layoutSrc.includes('reserveWechat: true') && !layoutSrc.includes('reserveWechat: Boolean(ui.wechatEnabled)'),
+    'useIslandLayout 必须恒定预留 reserveWechat: true，防止点击微信开关顶宽灵动岛'
+  )
+  const expSrc = read('src/features/expenses/ExpensesPanel.tsx')
+  assert.ok(
+    expSrc.includes('min-h-[28px] items-center justify-between gap-2 py-0.5 min-w-0'),
+    'ExpensesPanel 筛选胶囊行必须留足 min-h-[28px] 安全余量防止顶部描边裁切'
+  )
+  const cmSrc = read('src/components/rb/RbContextMeterRing.tsx')
+  assert.ok(
+    cmSrc.includes('--chart-track') && cmSrc.includes('RbCounter') && cmSrc.includes('a.cancel()'),
+    'RbContextMeterRing 必须绑定 --chart-track、复用 RbCounter 并在清理时取消入场动画'
+  )
+  const dbrSrc = read('src/components/rb/RbDailyBarRibbon.tsx')
+  assert.ok(
+    dbrSrc.includes('--chart-bar') &&
+      dbrSrc.includes('--chart-grid') &&
+      dbrSrc.includes('cancelAnimationFrame') &&
+      dbrSrc.includes('expenses-trend-bar-btn') &&
+      dbrSrc.includes('data-chart-bar="true"') &&
+      !/filter\s*:\s*`?blur\(/i.test(dbrSrc),
+    'RbDailyBarRibbon 必须绑定 --chart-* Token、清理 rAF、保留 QA 选择器且禁用 blur 滤镜'
+  )
 })
