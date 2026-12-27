@@ -2401,6 +2401,8 @@ pub fn run() {
             flclash::flclash_quick_assign_domain,
             flclash::flclash_quick_assign_app,
             flclash::flclash_refresh_proxy_pool,
+            flclash::flclash_test_profile_delay,
+            flclash::flclash_update_profile_subscription,
             flclash::flclash_set_profile_muted,
             flclash::flclash_get_hub_config,
             flclash::flclash_open_hub_config_dir,

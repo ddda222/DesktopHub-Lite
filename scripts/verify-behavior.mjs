@@ -541,11 +541,11 @@ test('connectivityFormat: 信号分级、主音量规整、权限提示与无障
   )
 })
 
-test('modeNavBudget: 10 分类单排导航预算与常量一致', async () => {
+test('modeNavBudget: 9 分类单排导航预算与常量一致', async () => {
   const { MODE_NAV_BUDGET_CONSTANTS, computeModeNavBudget } = await loadTsModule(
     'src/features/island/modeNavBudget.ts'
   )
-  assert.equal(MODE_NAV_BUDGET_CONSTANTS.NAV_SECTION_COUNT, 10)
+  assert.equal(MODE_NAV_BUDGET_CONSTANTS.NAV_SECTION_COUNT, 9)
   const budget = computeModeNavBudget({
     expandedWidth: 528,
     isSplit: false,
@@ -986,4 +986,53 @@ test('telemetryReadout: areTelemetryReadoutsVisuallyEqual 阻断同读数微小�
     prefs
   )
   assert.equal(areTelemetryReadoutsVisuallyEqual(s1, sGpuThermalAlert), false, 'GPU 高温告警跨阈值时必须判定不等价')
+})
+
+test('selectVisibleAudioSessions: 跨设备折叠系统声音并为多设备同名应用标注来源', async () => {
+  const { selectVisibleAudioSessions } = await loadTsModule('src/features/audio/mixerVisibility.ts')
+  const devices = [
+    { id: 'd-default', name: 'Speakers (Realtek High Definition Audio)', isDefault: true },
+    { id: 'd-virtual', name: 'Virtual Speakers (AudioRelay)', isDefault: false }
+  ]
+  const sessions = [
+    { id: 'sys-v', name: '系统声音', deviceId: 'd-virtual', deviceName: devices[1].name, appKey: 'system-sounds', pid: 0, volume: 100, muted: false, active: false },
+    { id: 'sys-d', name: '系统声音', deviceId: 'd-default', deviceName: devices[0].name, appKey: 'system-sounds', pid: 0, volume: 100, muted: false, active: false },
+    { id: 'app-1', name: 'Edge', deviceId: 'd-default', deviceName: devices[0].name, appKey: 'msedge.exe', pid: 101, volume: 80, muted: false, active: true },
+    { id: 'app-2', name: 'Edge', deviceId: 'd-virtual', deviceName: devices[1].name, appKey: 'msedge.exe', pid: 101, volume: 60, muted: false, active: false }
+  ]
+  const entries = selectVisibleAudioSessions(sessions, devices, { devices: {}, apps: {} })
+  const sysRows = entries.filter((e) => e.session.appKey === 'system-sounds')
+  assert.equal(sysRows.length, 1, '跨设备系统声音必须去重为最多 1 行')
+  assert.equal(sysRows[0].session.deviceId, 'd-default', '应优先保留默认输出设备上的系统声音')
+  const edgeRows = entries.filter((e) => e.session.appKey === 'msedge.exe')
+  assert.equal(edgeRows.length, 2, '多设备同名非系统应用保留各自通道')
+  assert.ok(edgeRows[0].deviceHint && edgeRows[1].deviceHint, '多设备同名应用必须携带 deviceHint 区分来源')
+})
+
+test('resolveSubscriptionCharges: 按真实记录关联排序并兼容历史日期回退', async () => {
+  const { resolveSubscriptionCharges } = await loadTsModule('src/features/expenses/expenseAnalytics.ts')
+  const records = [
+    { id: 'r1', date: '2026-08-13', time: '09:00:00', amountCents: 1999, currency: 'USD' },
+    { id: 'r2', date: '2026-12-23', time: '14:20:00', amountCents: 1999, currency: 'USD' },
+    { id: 'r3', date: '2026-10-18', time: '08:15:00', amountCents: 1999, currency: 'USD' }
+  ]
+  const linked = resolveSubscriptionCharges(
+    { matchedRecordIds: ['r1', 'r2', 'r3'], lastChargeDate: '2026-12-23' },
+    records
+  )
+  assert.deepEqual(
+    linked.map((x) => x.date),
+    ['2026-12-23', '2026-10-18', '2026-08-13']
+  )
+  assert.equal(linked[0].recordId, 'r2')
+  assert.equal(linked[0].amountCents, 1999)
+
+  const fallback = resolveSubscriptionCharges(
+    { matchedRecordIds: [], matchedDates: ['2026-07-15', '2026-12-23'], lastChargeDate: '2026-12-23' },
+    []
+  )
+  assert.deepEqual(
+    fallback.map((x) => x.date),
+    ['2026-12-23', '2026-07-15']
+  )
 })

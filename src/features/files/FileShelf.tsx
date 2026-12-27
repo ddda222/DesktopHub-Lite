@@ -1,13 +1,15 @@
 import {
-  startTransition,
+  forwardRef,
   useCallback,
   useEffect,
+  useImperativeHandle,
   useMemo,
   useRef,
   useState,
   type KeyboardEvent,
   type PointerEvent as ReactPointerEvent
 } from 'react'
+import { startTransition } from 'react'
 import { useDirectionalStagger, useDirectionalTabDir } from '@/components/DirectionalPane'
 import GsapPresence from '@/components/GsapPresence'
 import Icon from '@/components/Icon'
@@ -35,8 +37,19 @@ import './files.css'
 const ARCHIVE_EXTS = new Set(['zip', 'rar', '7z', 'tar', 'gz', 'tgz', 'bz2', 'xz', 'iso'])
 const SHELF_VIEW_ORDER = ['stack', 'list'] as const
 
+export type ShelfViewMode = 'stack' | 'list'
+
 export interface FileShelfProps {
   dragOver: boolean
+  /** 嵌入「应用」三页签时隐藏重复顶部栏，由父级顶栏右侧统一承接视图切换与添加操作。 */
+  embedded?: boolean
+  viewMode?: ShelfViewMode
+  onViewModeChange?: (mode: ShelfViewMode) => void
+  onSummaryChange?: (summary: { count: number; busy: boolean; activity: string }) => void
+}
+
+export interface FileShelfHandle {
+  pick: () => Promise<void>
 }
 
 interface CardMeta {
@@ -57,7 +70,10 @@ function formatByteSize(bytes: number | null | undefined): string {
   return `${(bytes / (1024 * 1024 * 1024)).toFixed(2)} GB`
 }
 
-export function FileShelf({ dragOver }: FileShelfProps) {
+export const FileShelf = forwardRef<FileShelfHandle, FileShelfProps>(function FileShelf(
+  { dragOver, embedded = false, viewMode: controlledViewMode, onViewModeChange, onSummaryChange },
+  ref
+) {
   const entries = useShelfStore((s) => s.entries)
   const busy = useShelfStore((s) => s.busy)
   const activity = useShelfStore((s) => s.activity)
@@ -69,9 +85,21 @@ export function FileShelf({ dragOver }: FileShelfProps) {
   const reducedMotion = useHubStore((s) => s.ui.islandReducedMotion)
   const motionPreset = useActiveMotionPreset()
 
-  const [viewMode, setViewMode] = useState<'stack' | 'list'>('stack')
+  const [internalViewMode, setInternalViewMode] = useState<ShelfViewMode>('stack')
+  const viewMode = controlledViewMode ?? internalViewMode
+  const setViewMode = useCallback(
+    (next: ShelfViewMode) => {
+      if (onViewModeChange) onViewModeChange(next)
+      else setInternalViewMode(next)
+    },
+    [onViewModeChange]
+  )
   const [selected, setSelected] = useState<string[]>([])
   const [cardMetaCache, setCardMetaCache] = useState<Record<string, CardMeta>>({})
+
+  useEffect(() => {
+    onSummaryChange?.({ count: entries.length, busy, activity })
+  }, [entries.length, busy, activity, onSummaryChange])
 
   const rootRef = useRef<HTMLElement | null>(null)
   const bodyRef = useRef<HTMLDivElement | null>(null)
@@ -237,7 +265,7 @@ export function FileShelf({ dragOver }: FileShelfProps) {
     setSelected((prev) => (prev.includes(id) ? prev.filter((item) => item !== id) : [...prev, id]))
   }
 
-  async function pick(): Promise<void> {
+  const pick = useCallback(async (): Promise<void> => {
     if (useShelfStore.getState().busy) return
     useShelfStore.setState({ busy: true, error: '', activity: '选择文件中' })
     let paths: string[] | null = null
@@ -250,7 +278,9 @@ export function FileShelf({ dragOver }: FileShelfProps) {
     }
     // 先退出选文件忙碌态再入站，避免 addShelfFiles 因 busy === true 直接早退。
     if (paths?.length) await addShelfFiles(paths)
-  }
+  }, [])
+
+  useImperativeHandle(ref, () => ({ pick }), [pick])
 
   async function remove(ids: string[]): Promise<void> {
     await removeShelfFiles([...ids])
@@ -401,6 +431,7 @@ export function FileShelf({ dragOver }: FileShelfProps) {
         </p>
       )}
 
+      {!embedded ? (
       <header data-fx-fixed="true" className="shelf-tools dhl-page-toolbar justify-between gap-2 min-w-0 text-sm">
         <div className="shelf-count-wrap inline-flex items-center gap-1.5 min-w-0">
           <span
@@ -492,6 +523,52 @@ export function FileShelf({ dragOver }: FileShelfProps) {
           </div>
         </div>
       </header>
+      ) : (missingIds.length > 0 || selected.length > 0 || (busy && activity)) ? (
+        <div
+          data-fx-fixed="true"
+          className="shelf-context-bar flex items-center justify-between gap-2 min-w-0 px-0.5 text-xs"
+        >
+          <div className="inline-flex items-center gap-1.5 min-w-0">
+            {busy && activity && (
+              <span
+                className="shelf-activity-pill lg-glass-selected inline-flex items-center gap-1.5 h-5 px-2 rounded-pill text-xs font-medium text-ink"
+                role="status"
+              >
+                <span
+                  className="shelf-activity-dot w-1.5 h-1.5 rounded-full bg-accent animate-[shelf-dot-pulse_1.1s_ease-in-out_infinite]"
+                  aria-hidden="true"
+                />
+                <span>{activity}</span>
+              </span>
+            )}
+            {selected.length > 0 && (
+              <span className="text-ink-2 tabular-nums">已选 {selected.length} 项</span>
+            )}
+          </div>
+          <div className="inline-flex items-center gap-1 flex-none">
+            {missingIds.length > 0 && (
+              <button
+                type="button"
+                className="dhl-btn-verb dhl-btn-verb-sm is-danger px-1.5 text-[var(--danger-text,var(--danger))]"
+                disabled={busy}
+                onClick={() => void remove(missingIds)}
+              >
+                清理失效 ({missingIds.length})
+              </button>
+            )}
+            {selected.length > 0 && (
+              <button
+                type="button"
+                className="dhl-btn-verb dhl-btn-verb-sm px-1.5"
+                disabled={busy}
+                onClick={() => void remove(selected)}
+              >
+                移出所选
+              </button>
+            )}
+          </div>
+        </div>
+      ) : null}
 
       <GsapPresence
         presentKey={undoCount ? 'shelf-undo' : null}
@@ -906,6 +983,6 @@ export function FileShelf({ dragOver }: FileShelfProps) {
       </div>
     </section>
   )
-}
+})
 
 export default FileShelf

@@ -132,6 +132,25 @@
   animation: expenses-spin 0.85s linear infinite;
 }
 
+@keyframes expense-row-highlight-pulse {
+  0% {
+    background-color: color-mix(in srgb, var(--accent) 22%, transparent);
+  }
+  100% {
+    background-color: transparent;
+  }
+}
+
+.expense-row-jump-highlight {
+  border-radius: var(--r-control, 8px);
+  animation: expense-row-highlight-pulse 2.2s var(--ease-out) forwards;
+}
+
+:root[data-reduced-motion='1'] .expense-row-jump-highlight {
+  animation: none !important;
+  background-color: color-mix(in srgb, var(--accent) 16%, transparent);
+}
+
 :root[data-reduced-motion='1'] .expenses-donut-arc,
 :root[data-reduced-motion='1'] .expenses-trend-bar,
 :root[data-reduced-motion='1'] .expenses-budget-fill,

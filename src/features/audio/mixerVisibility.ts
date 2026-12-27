@@ -3,7 +3,114 @@
  * 原先散落在设置页空壳「调音台」Tab 中，现下沉到灵动岛展开态调音台面板右上角「管理显示项」抽屉，
  * 实现“用在哪就在哪管”，并保留跨设备/跨应用显隐与重名消歧逻辑的离线单测能力。
  */
-import type { AudioDevice, AudioSnapshot, MixerVisibility } from '@/lib/desktop/types'
+import type { AudioDevice, AudioSession, AudioSnapshot, MixerVisibility } from '@/lib/desktop/types'
+
+export interface VisibleAudioSessionEntry {
+  session: AudioSession
+  /** 仅当同名非系统应用同时出现在多个输出设备上时填充设备短名以作区分。 */
+  deviceHint?: string
+}
+
+function normalizeAudioDeviceLabel(name: string): string {
+  return name.replace(/\s+/g, ' ').replace(/\s+\)/g, ')').trim()
+}
+
+function isSystemSoundsSession(row: AudioSession): boolean {
+  const key = (row.appKey ?? '').trim().toLowerCase()
+  const name = row.name.trim()
+  return key === 'system-sounds' || name === '系统声音'
+}
+
+function pickPreferredSession(
+  candidate: AudioSession,
+  current: AudioSession,
+  defaultDeviceId: string | null
+): AudioSession {
+  const candDefault = defaultDeviceId !== null && candidate.deviceId === defaultDeviceId
+  const currDefault = defaultDeviceId !== null && current.deviceId === defaultDeviceId
+  if (candDefault !== currDefault) return candDefault ? candidate : current
+  if (Boolean(candidate.active) !== Boolean(current.active)) {
+    return candidate.active ? candidate : current
+  }
+  if (Boolean(candidate.muted) !== Boolean(current.muted)) {
+    return !candidate.muted ? candidate : current
+  }
+  return current
+}
+
+/**
+ * 过滤并去重调音台可见会话：
+ * - 先剔除已隐藏的设备与应用；
+ * - 跨所有激活设备将「系统声音」折叠为最多 1 行（默认输出设备 > 活跃发声 > 未静音 > 首条）；
+ * - 同一输出设备内同一应用重复会话折叠为 1 行；
+ * - 若同一非系统应用同时出现在多个输出设备上，保留各自滑轨并标注简洁设备短名。
+ */
+export function selectVisibleAudioSessions(
+  sessions: readonly AudioSession[],
+  devices: readonly AudioDevice[],
+  visibility: MixerVisibility
+): VisibleAudioSessionEntry[] {
+  const hiddenDevices = visibility.devices ?? {}
+  const hiddenApps = visibility.apps ?? {}
+  const filtered = sessions.filter(
+    (row) =>
+      !Object.hasOwn(hiddenDevices, row.deviceId) &&
+      (row.appKey === null || !Object.hasOwn(hiddenApps, row.appKey))
+  )
+
+  const defaultDeviceId = devices.find((dev) => dev.isDefault)?.id ?? null
+  let preferredSystemSession: AudioSession | null = null
+  const byDeviceApp = new Map<string, AudioSession>()
+  const appOrder: string[] = []
+
+  for (const row of filtered) {
+    if (isSystemSoundsSession(row)) {
+      preferredSystemSession = preferredSystemSession
+        ? pickPreferredSession(row, preferredSystemSession, defaultDeviceId)
+        : row
+      continue
+    }
+    const appIdentity = (row.appKey ?? '').trim().toLowerCase() || row.name.trim().toLowerCase()
+    const dedupKey = `${row.deviceId}\n${appIdentity}`
+    const existing = byDeviceApp.get(dedupKey)
+    if (existing) {
+      byDeviceApp.set(dedupKey, pickPreferredSession(row, existing, defaultDeviceId))
+    } else {
+      byDeviceApp.set(dedupKey, row)
+      appOrder.push(dedupKey)
+    }
+  }
+
+  const dedupedApps = appOrder.map((key) => byDeviceApp.get(key)!)
+  const deviceCountsByApp = new Map<string, Set<string>>()
+  for (const row of dedupedApps) {
+    const appIdentity = (row.appKey ?? '').trim().toLowerCase() || row.name.trim().toLowerCase()
+    let devSet = deviceCountsByApp.get(appIdentity)
+    if (!devSet) {
+      devSet = new Set()
+      deviceCountsByApp.set(appIdentity, devSet)
+    }
+    devSet.add(row.deviceId)
+  }
+
+  const result: VisibleAudioSessionEntry[] = dedupedApps.map((session) => {
+    const appIdentity = (session.appKey ?? '').trim().toLowerCase() || session.name.trim().toLowerCase()
+    const multiDevice = (deviceCountsByApp.get(appIdentity)?.size ?? 0) > 1
+    if (!multiDevice) return { session }
+    const shortDev = normalizeAudioDeviceLabel(session.deviceName)
+      .replace(/\s*\([^)]*\)\s*$/g, '')
+      .trim()
+    return {
+      session,
+      deviceHint: shortDev || normalizeAudioDeviceLabel(session.deviceName)
+    }
+  })
+
+  if (preferredSystemSession) {
+    result.push({ session: preferredSystemSession })
+  }
+  return result
+}
 
 export type MixerVisibilityGroup = keyof MixerVisibility
 

@@ -650,6 +650,43 @@ pub struct FlClashProfileRecord {
     pub selected_map: HashMap<String, String>,
     pub last_update_date: Option<i64>,
     pub order: Option<i64>,
+    /// 是否存在远程 HTTP/HTTPS 订阅地址（仅暴露布尔标记，绝不暴露 URL 本身）。
+    pub has_remote_url: bool,
+}
+
+/// 单个订阅更新后的流量与时间戳覆盖记录（仅保存在 DesktopHub 自身数据目录，绝不写入 FlClash SQLite）。
+#[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct ProfileSubscriptionOverride {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub subscription_info: Option<SubscriptionTrafficInfo>,
+    pub last_update_date: i64,
+}
+
+/// 订阅延迟测速结果回执。
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct ProfileDelayTestResult {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub profile_id: Option<String>,
+    pub tested_count: usize,
+    pub alive_count: usize,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub min_delay_ms: Option<u32>,
+    pub message: String,
+}
+
+/// 订阅拉取更新结果回执。
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct ProfileSubscriptionUpdateResult {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub profile_id: Option<String>,
+    pub updated_count: usize,
+    pub failed_count: usize,
+    pub node_count: usize,
+    pub reloaded_pool: bool,
+    pub message: String,
 }
 
 /// 节点目录条目（暴露给前端，不含 server/uuid/password 等敏感连接字段）。
@@ -690,6 +727,10 @@ pub struct FlClashProfileCatalogItem {
     pub expire_timestamp: Option<u64>,
     pub total_nodes: usize,
     pub alive_nodes: usize,
+    #[serde(default)]
+    pub has_remote_url: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub min_delay_ms: Option<u32>,
     pub severity: HealthSeverity,
     pub issue_code: SubscriptionIssueCode,
     pub reason: String,

@@ -16,7 +16,7 @@ use std::time::Duration;
 const LLM_REVIEW_TIMEOUT: Duration = Duration::from_secs(25);
 const VALID_CADENCES: [&str; 5] = ["weekly", "biweekly", "monthly", "quarterly", "yearly"];
 
-const PAYMENT_PREFIXES: [&str; 22] = [
+const PAYMENT_PREFIXES: [&str; 28] = [
     "财付通-",
     "财付通 ",
     "支付宝-",
@@ -32,13 +32,19 @@ const PAYMENT_PREFIXES: [&str; 22] = [
     "代扣-",
     "自动扣费-",
     "自动续费-",
+    "google *",
+    "google*",
+    "apple *",
+    "apple*",
     "alipay*",
     "tenpay*",
     "wechat*",
     "paypal *",
+    "paypal*",
+    "stripe *",
     "stripe*",
-    "pp*",
     "sq *",
+    "sq*",
 ];
 
 const SUBSCRIPTION_KEYWORDS: [&str; 35] = [
@@ -109,6 +115,8 @@ pub struct SubscriptionItem {
     pub source: String,
     pub advice: String,
     pub matched_record_ids: Vec<String>,
+    #[serde(default)]
+    pub matched_dates: Vec<String>,
 }
 
 impl Default for SubscriptionItem {
@@ -130,6 +138,7 @@ impl Default for SubscriptionItem {
             source: "heuristic".into(),
             advice: String::new(),
             matched_record_ids: Vec::new(),
+            matched_dates: Vec::new(),
         }
     }
 }
@@ -163,19 +172,24 @@ fn validate_cadence(raw: &str) -> Option<&'static str> {
 /// 剥离商户名中的支付通道前缀、订单尾号与地区码，返回小写归一化分组键。
 pub(crate) fn normalize_merchant_key(merchant: &str) -> String {
     let mut s = parser::normalize_spaces(merchant).to_ascii_lowercase();
-    // 循环剥离常见支付渠道前缀
+    // 循环剥离常见支付渠道前缀（兼容带/不带空格变体，如 GOOGLE* 与 GOOGLE *）
     loop {
         let mut stripped = false;
-        if let Some(rest) = s.strip_prefix("google *") {
-            s = rest.trim().to_string();
-            stripped = true;
-        } else {
-            for prefix in PAYMENT_PREFIXES {
-                if let Some(rest) = s.strip_prefix(prefix) {
-                    s = rest.trim().to_string();
-                    stripped = true;
-                    break;
-                }
+        for extra in ["pp*", "msbill*", "amzn*", "appstore*"] {
+            if let Some(rest) = s.strip_prefix(extra) {
+                s = rest.trim().to_string();
+                stripped = true;
+                break;
+            }
+        }
+        if stripped {
+            continue;
+        }
+        for prefix in PAYMENT_PREFIXES {
+            if let Some(rest) = s.strip_prefix(prefix) {
+                s = rest.trim().to_string();
+                stripped = true;
+                break;
             }
         }
         if !stripped {
@@ -253,9 +267,10 @@ fn cadence_for_diff(diff_days: i64, relaxed: bool) -> Option<&'static str> {
             Some("weekly")
         } else if (12..=17).contains(&diff_days) {
             Some("biweekly")
-        } else if (18..=50).contains(&diff_days) {
+        } else if (18..=45).contains(&diff_days) {
             Some("monthly")
-        } else if (65..=120).contains(&diff_days) {
+        } else if (78..=110).contains(&diff_days) {
+            // 收紧季度窗口，避免因跳月产生的 52..=72 天双月间隔被误判为季度订阅。
             Some("quarterly")
         } else if (320..=400).contains(&diff_days) {
             Some("yearly")
@@ -268,7 +283,7 @@ fn cadence_for_diff(diff_days: i64, relaxed: bool) -> Option<&'static str> {
         Some("biweekly")
     } else if (25..=35).contains(&diff_days) {
         Some("monthly")
-    } else if (80..=100).contains(&diff_days) {
+    } else if (82..=100).contains(&diff_days) {
         Some("quarterly")
     } else if (350..=380).contains(&diff_days) {
         Some("yearly")
@@ -377,6 +392,18 @@ fn infer_cadence(records: &[&ExpenseRecord], relaxed: bool) -> Option<(&'static 
             *counts.entry(cad).or_insert(0) += 1;
         }
     }
+    // 缺月折叠：若已有真实基础月付间隔（如 ~28-35 天），则将 52..=72 天双月间隔视为缺月/换档导致的月付间隔。
+    let has_base_monthly = counts.get("monthly").copied().unwrap_or(0) > 0;
+    if has_base_monthly {
+        let skipped_monthly_hits = diffs
+            .iter()
+            .filter(|&&d| (52..=72).contains(&d))
+            .count();
+        if skipped_monthly_hits > 0 {
+            *counts.entry("monthly").or_insert(0) += skipped_monthly_hits;
+        }
+    }
+
     let (&best_cadence, &hit_count) = counts
         .iter()
         .max_by_key(|&(&cad, &cnt)| (cnt, VALID_CADENCES.iter().position(|&v| v == cad).unwrap_or(0)))?;
@@ -393,7 +420,11 @@ fn infer_cadence(records: &[&ExpenseRecord], relaxed: bool) -> Option<(&'static 
         .filter(|&d| cadence_for_diff(d, relaxed) == Some(best_cadence))
         .collect();
     let avg_interval = if matching_diffs.is_empty() {
-        (diffs.iter().sum::<i64>() as f64 / diffs.len() as f64).round() as u32
+        let fallback_sum: f64 = diffs
+            .iter()
+            .map(|&d| if best_cadence == "monthly" && (52..=72).contains(&d) { d as f64 / 2.0 } else { d as f64 })
+            .sum();
+        (fallback_sum / diffs.len() as f64).round() as u32
     } else {
         (matching_diffs.iter().sum::<i64>() as f64 / matching_diffs.len() as f64).round() as u32
     };
@@ -434,9 +465,26 @@ fn evaluate_cluster(
         None
     };
     let id = make_subscription_id(merchant_key, currency, bucket_tag);
-    let mut matched_ids: Vec<String> = cluster.iter().map(|r| r.id.clone()).collect();
-    matched_ids.sort();
-    matched_ids.dedup();
+    // 按发生日期与时间从新到旧排列关联记录 ID 与去重后的消费日期列表。
+    let mut ordered_cluster = cluster.to_vec();
+    ordered_cluster.sort_by(|a, b| {
+        b.date
+            .cmp(&a.date)
+            .then_with(|| b.time.cmp(&a.time))
+            .then_with(|| a.id.cmp(&b.id))
+    });
+    let mut matched_ids: Vec<String> = Vec::with_capacity(ordered_cluster.len());
+    let mut seen_ids = HashSet::new();
+    let mut matched_dates: Vec<String> = Vec::new();
+    let mut seen_dates = HashSet::new();
+    for rec in &ordered_cluster {
+        if seen_ids.insert(rec.id.clone()) {
+            matched_ids.push(rec.id.clone());
+        }
+        if !rec.date.is_empty() && seen_dates.insert(rec.date.clone()) {
+            matched_dates.push(rec.date.clone());
+        }
+    }
 
     let display_name = if merchant_key == "apple.com/bill" && multi_tier {
         let amt = format!("{}.{:02}", avg_amount_cents / 100, avg_amount_cents % 100);
@@ -462,6 +510,7 @@ fn evaluate_cluster(
         source: "heuristic".into(),
         advice: build_heuristic_advice(distinct_dates.len(), cadence, is_kw),
         matched_record_ids: matched_ids,
+        matched_dates,
     })
 }
 
@@ -529,18 +578,34 @@ fn sort_subscriptions(items: &mut [SubscriptionItem]) {
     });
 }
 
+fn infer_single_charge_cny_cents(item: &SubscriptionItem) -> i64 {
+    let val = item.monthly_cny_cents as f64;
+    let charge = match item.cadence.as_str() {
+        "weekly" => val * 12.0 / 52.0,
+        "biweekly" => val * 12.0 / 26.0,
+        "monthly" => val,
+        "quarterly" => val * 3.0,
+        "yearly" => val * 12.0,
+        _ => val,
+    };
+    charge.round() as i64
+}
+
 /// 构造发给大模型的脱敏复核消息（严禁含卡尾号、邮箱、姓名等隐私字段）。
 fn build_llm_review_messages(candidates: &[SubscriptionItem]) -> Vec<Value> {
     let summary: Vec<Value> = candidates
         .iter()
         .map(|s| {
             let avg_yuan = format!("{:.2}", s.avg_amount_cents as f64 / 100.0);
+            let avg_cny_yuan = format!("{:.2}", infer_single_charge_cny_cents(s) as f64 / 100.0);
             let monthly_cny_yuan = format!("{:.2}", s.monthly_cny_cents as f64 / 100.0);
             json!({
                 "id": s.id,
                 "merchant": s.raw_merchant,
                 "occurrences": s.occurrences,
+                "chargeDates": s.matched_dates,
                 "avgAmountYuan": avg_yuan,
+                "avgCnyYuan": avg_cny_yuan,
                 "currency": s.currency,
                 "monthlyCnyYuan": monthly_cny_yuan,
                 "avgIntervalDays": s.avg_interval_days,
@@ -552,6 +617,8 @@ fn build_llm_review_messages(candidates: &[SubscriptionItem]) -> Vec<Value> {
     let payload = serde_json::to_string(&summary).unwrap_or_else(|_| "[]".into());
     let sys_prompt = "你是个人财务订阅审计助手。下面是一组经过本地规则预筛的脱敏重复扣款候选摘要。\
         请逐项复核是否为真实的定期订阅/连续包月/年费服务（排除高频外卖/打车/超市等非固定订阅）。\
+        周期判定要求：1) 间隔 52–72 天通常是中间缺月/换档导致的月付而非季付；2) 常见 $19.99–$20 档 AI/SaaS（如 ChatGPT Plus、Claude Pro、Cursor）通常为 monthly 按月扣费；\
+        3) monthlyCnyCents 必须与单次平均人民币金额 avgCnyYuan 按最终 cadence 折算严格保持数学一致（monthly 等于单次金额，quarterly 除以 3，yearly 除以 12）。\
         严格只输出 JSON 对象，不要包含解释或 Markdown 围栏，格式为：\
         {\"items\":[{\"id\":\"...\",\"serviceName\":\"标准化中文服务名\",\"cadence\":\"monthly\",\"monthlyCnyCents\":9800,\"isSubscription\":true,\"advice\":\"连续4个月扣款，确认是否仍在用\"}]}。\
         cadence 仅允许 weekly / biweekly / monthly / quarterly / yearly；monthlyCnyCents 为正整数（分）；advice 不超过 24 个汉字。";
@@ -680,6 +747,9 @@ fn apply_llm_review_patches(
 ) -> Vec<SubscriptionItem> {
     let mut kept = Vec::new();
     for mut item in candidates {
+        let base_charge_cny = infer_single_charge_cny_cents(&item);
+        let strong_monthly =
+            item.cadence == "monthly" && item.occurrences >= 3 && (22..=38).contains(&item.avg_interval_days);
         if let Some(patch) = patches.get(&item.id) {
             if !patch.is_subscription {
                 continue;
@@ -688,11 +758,26 @@ fn apply_llm_review_patches(
                 item.service_name = name.clone();
             }
             if let Some(cad) = patch.cadence {
-                item.cadence = cad.to_string();
-                item.next_expected_date = compute_next_expected_date(&item.last_charge_date, cad);
+                // 本地已有多次稳定月付实证时，禁止大模型误改回季度。
+                if !(strong_monthly && cad == "quarterly") {
+                    item.cadence = cad.to_string();
+                    item.next_expected_date = compute_next_expected_date(&item.last_charge_date, cad);
+                }
             }
+            let expected_monthly = monthly_equiv_cents(base_charge_cny, &item.cadence);
             if let Some(cents) = patch.monthly_cny_cents {
-                item.monthly_cny_cents = cents;
+                let deviation = if expected_monthly > 0 {
+                    ((cents - expected_monthly).abs() as f64) / (expected_monthly as f64)
+                } else {
+                    0.0
+                };
+                item.monthly_cny_cents = if expected_monthly > 0 && deviation > 0.25 {
+                    expected_monthly
+                } else {
+                    cents
+                };
+            } else if expected_monthly > 0 {
+                item.monthly_cny_cents = expected_monthly;
             }
             if let Some(adv) = &patch.advice {
                 item.advice = adv.clone();
@@ -898,5 +983,61 @@ mod tests {
         assert_eq!(merged.len(), 2);
         assert_eq!(merged.iter().find(|s| s.id == saas_id).unwrap().status, "confirmed");
         assert_eq!(merged.iter().find(|s| s.id == food_id).unwrap().status, "dismissed");
+    }
+
+    #[test]
+    fn chatgpt_plus_unspaced_prefix_and_skipped_month_stay_monthly() {
+        // 复现真实消费记录结构：含无空格 GOOGLE*CHATGPT 变体、换档金额及退款项
+        let records = vec![
+            mk_rec("exp-a56c6ed4f5cef304", "2026-07-15", "GOOGLE *ChatGPT MOUNTAIN VIEWCA US", "USD", 1999, 14493),
+            mk_rec("exp-6345abffb022a85c", "2026-08-13", "GOOGLE*CHATGPT MOUNTAIN VIEWCA US", "USD", 1999, 14493),
+            mk_rec("exp-0bfdc449d2ef1f46", "2026-09-09", "GOOGLE *ChatGPT MOUNTAIN VIEWCA US", "USD", 1583, 11477),
+            mk_rec("exp-cc2683722b5bf6ee", "2026-09-20", "GOOGLE *ChatGPT MOUNTAIN VIEWCA US", "USD", 1999, 14493),
+            mk_rec("exp-42c07bb024ea95a3", "2026-10-18", "GOOGLE *ChatGPT MOUNTAIN VIEWCA US", "USD", 1999, 14493),
+            mk_rec("exp-d18bdc608a159fb8", "2026-11-16", "GOOGLE *ChatGPT MOUNTAIN VIEWCA US", "USD", 1089, 7895),
+            mk_rec("exp-94902ede68e2da4a", "2026-11-19", "GOOGLE *ChatGPT MOUNTAIN VIEWCA US", "USD", 10000, 72500),
+            mk_rec("exp-0c5f156d734fd064", "2026-11-20", "GOOGLE *ChatGPT MOUNTAIN VIEWCA US", "USD", -10000, -72500),
+            mk_rec("exp-f358bc7a441441fd", "2026-12-23", "GOOGLE *ChatGPT MOUNTAIN VIEWCA US", "USD", 1999, 14493),
+        ];
+
+        let detected = detect_heuristic_subscriptions(&records);
+        let gpt = detected
+            .iter()
+            .find(|s| s.merchant_key.contains("chatgpt") && s.avg_amount_cents == 1999)
+            .expect("应精准聚合全部 5 笔 $19.99 ChatGPT Plus 记录");
+        assert_eq!(gpt.cadence, "monthly");
+        assert_eq!(gpt.occurrences, 5);
+        assert_eq!(gpt.avg_amount_cents, 1999);
+        assert_eq!(gpt.monthly_cny_cents, 14493);
+        assert_eq!(gpt.next_expected_date, "2027-01-23");
+        assert_eq!(
+            gpt.matched_dates,
+            vec!["2026-12-23", "2026-10-18", "2026-09-20", "2026-08-13", "2026-07-15"]
+        );
+
+        // AI 若误将稳定月付改回季度并除以 3，后处理必须拦截回正
+        let bad_patch = HashMap::from([(
+            gpt.id.clone(),
+            LlmReviewPatch {
+                service_name: Some("ChatGPT Plus".into()),
+                cadence: Some("quarterly"),
+                monthly_cny_cents: Some(4831),
+                is_subscription: true,
+                advice: Some("确认是否续费".into()),
+            },
+        )]);
+        let refined = apply_llm_review_patches(vec![gpt.clone()], &bad_patch);
+        assert_eq!(refined[0].cadence, "monthly");
+        assert_eq!(refined[0].monthly_cny_cents, 14493);
+
+        // 真实 ~90 天季度订阅依然精准判为 quarterly
+        let quarterly = detect_heuristic_subscriptions(&[
+            mk_rec("q1", "2026-03-01", "QuarterCloud Pro", "CNY", 9000, 9000),
+            mk_rec("q2", "2026-06-01", "QuarterCloud Pro", "CNY", 9000, 9000),
+            mk_rec("q3", "2026-09-01", "QuarterCloud Pro", "CNY", 9000, 9000),
+        ]);
+        assert_eq!(quarterly.len(), 1);
+        assert_eq!(quarterly[0].cadence, "quarterly");
+        assert_eq!(quarterly[0].monthly_cny_cents, 3000);
     }
 }

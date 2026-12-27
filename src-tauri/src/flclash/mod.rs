@@ -33,11 +33,13 @@ pub(crate) use discovery::discover_local_proxy_endpoint;
 #[cfg(windows)]
 pub(crate) use runtime::process_name_for_pid;
 
+use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicU64};
 use std::sync::Mutex;
 
 pub const ROUTING_FILE: &str = "flclash_routing.json";
+pub const SUB_OVERRIDES_FILE: &str = "flclash_sub_overrides.json";
 pub const HUB_CONFIG_FILE: &str = "desktophub-flclash-hub.yaml";
 pub const SCHEMA_VERSION: u32 = 1;
 pub const DEFAULT_LISTEN_PORT: u16 = 47891;
@@ -124,6 +126,8 @@ pub struct FlClashState {
     pub last_high_net_ms: AtomicU64,
     /// 最近一次按需探测连接 FlClash 失败的时间戳（用于 10 秒退避）。
     pub last_probe_fail_ms: AtomicU64,
+    /// DesktopHub 自有订阅流量/更新时间覆盖表（仅在比 FlClash SQLite 更新时生效）。
+    pub subscription_overrides: Mutex<HashMap<String, ProfileSubscriptionOverride>>,
     http: reqwest::Client,
     /// 无总超时长连接客户端（仅用于 Mihomo `/logs?level=warning` 阻塞流式订阅）。
     stream_http: reqwest::Client,
@@ -151,6 +155,8 @@ impl FlClashState {
             .unwrap_or_else(|_| reqwest::Client::new());
         let mut traffic = crate::flclash_traffic::TrafficLedger::default();
         traffic.set_recording(true, crate::flclash_traffic::now_unix_ms());
+        let sub_overrides: HashMap<String, ProfileSubscriptionOverride> =
+            store.read(SUB_OVERRIDES_FILE).unwrap_or_default();
         Self {
             config: Mutex::new(config),
             server_running: AtomicBool::new(false),
@@ -166,8 +172,42 @@ impl FlClashState {
             download_probe_running: AtomicBool::new(false),
             last_high_net_ms: AtomicU64::new(0),
             last_probe_fail_ms: AtomicU64::new(0),
+            subscription_overrides: Mutex::new(sub_overrides),
             http,
             stream_http,
+        }
+    }
+
+    /// 仅当自有覆盖表中的更新时间比 FlClash SQLite 更新时，合并流量与更新时间到内存快照。
+    pub(super) fn apply_subscription_overrides(&self, discovery: &mut FlClashDiscovery) {
+        let overrides = self
+            .subscription_overrides
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .clone();
+        if overrides.is_empty() {
+            return;
+        }
+        let active_id = discovery.current_profile_id.clone();
+        for prof in &mut discovery.all_profiles {
+            if let Some(ov) = overrides.get(&prof.id) {
+                let db_ts = prof.last_update_date.unwrap_or(0);
+                // 兼容 FlClash 可能使用毫秒或秒时间戳
+                let db_ms = if db_ts > 0 && db_ts < 10_000_000_000 {
+                    db_ts * 1000
+                } else {
+                    db_ts
+                };
+                if ov.last_update_date >= db_ms {
+                    prof.last_update_date = Some(ov.last_update_date);
+                    if ov.subscription_info.is_some() {
+                        prof.subscription_info = ov.subscription_info.clone();
+                    }
+                    if active_id.as_deref() == Some(prof.id.as_str()) {
+                        discovery.profile_subscription_info = prof.subscription_info.clone();
+                    }
+                }
+            }
         }
     }
 

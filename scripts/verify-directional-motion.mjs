@@ -5,7 +5,7 @@
  * - 错峰延迟（前 6 项 0/85/170/255/340/425ms，第 7 项起温和压缩并严格封顶 <= 450ms）
  * - 多列网格按 offsetTop 同排合波
  * - reduced-motion 降级零过渡、首帧挂载 0ms 瞬落、切 tab 显式过渡属性（禁 transition: all）
- * - 全仓接入契约与红线守卫（一级 10 分类 + 9 大页内切换 + 零模糊 + 零 TODO/FIXME）
+ * - 全仓接入契约与红线守卫（一级 9 分类 + 9 大页内切换 + 零模糊 + 零 TODO/FIXME）
  */
 import fs from 'node:fs'
 import path from 'node:path'
@@ -43,11 +43,11 @@ test('翻页视角方向与起点位移计算精确匹配拍板参数', async ()
   assert.equal(mod.DIRECTIONAL_STAGGER_MAX_DELAY_MS, 450)
   assert.equal(mod.DIRECTIONAL_STAGGER_EASING, 'cubic-bezier(0.16, 1, 0.3, 1)')
 
-  const sections = ['applications', 'notifications', 'clipboard', 'translation', 'files']
+  const sections = ['applications', 'notifications', 'clipboard', 'translation', 'audio']
   assert.equal(mod.resolveDirectionalNavDir(sections, 'applications', 'notifications'), 1)
   assert.equal(mod.resolveDirectionalNavDir(sections, 'notifications', 'applications'), -1)
   assert.equal(mod.resolveDirectionalNavDir(sections, 'translation', 'translation', -1), -1)
-  assert.equal(mod.resolveDirectionalNavDir(sections, 'unknown', 'files', 1), 1)
+  assert.equal(mod.resolveDirectionalNavDir(sections, 'unknown', 'audio', 1), 1)
 
   // carousel 翻页视角：左切右(+1)从右侧(+52)滑入，右切左(-1)从左侧(-52)滑入
   assert.equal(mod.computeCarouselStartX(1), 52)
@@ -132,7 +132,7 @@ test('滑动页签指示器：首帧 0ms 瞬落、切 tab 显式过渡、降级�
   assert.equal(hiddenStyle.opacity, 0)
 })
 
-test('全软件接入契约：一级 10 分类 + 9 大页内切换 + 红线零违反', () => {
+test('全软件接入契约：一级 9 分类 + 9 大页内切换 + 红线零违反', () => {
   const geom = read('src/features/island/composables/useIslandGeometry.ts')
   assert.ok(geom.includes('runDirectionalStagger') && geom.includes('cancelDirectionalStagger'))
   assert.ok(!geom.includes('PANE_SWITCH_EASE') && !geom.includes('paneTween'))
@@ -316,7 +316,7 @@ test('横向抖动 P0/P1 回归守卫：零字重挤跳、SlidingTabs 防打断�
   const stickyWin = read('src/windows/StickyNoteWindow.tsx')
   assert.ok(stickyWin.includes('min-w-[42px] px-1.5 text-center tabular-nums'))
   const audioMixer = read('src/features/audio/AudioMixer.tsx')
-  assert.ok(audioMixer.includes('ml-auto mr-3 w-[38px] text-right'))
+  assert.ok(audioMixer.includes('w-9 flex-none text-right font-mono text-ctrl font-medium tabular-nums'))
 
   // 壳体偶数宽度对齐、低过冲、顶栏整数格宽与 livingMotion 零 setShiftX / 零 CSS 变量守卫
   const geom = read('src/features/island/composables/useIslandGeometry.ts')
@@ -326,7 +326,7 @@ test('横向抖动 P0/P1 回归守卫：零字重挤跳、SlidingTabs 防打断�
   assert.ok(geom.includes('retuneAppleSpring(rt.shellSpringW, 0.28, 0.03)'))
 
   const toolbar = read('src/features/island/components/IslandToolbar.tsx')
-  assert.ok(toolbar.includes('more-slot relative z-[1] inline-flex h-[26px] w-[32px]'))
+  assert.ok(toolbar.includes('more-slot relative z-[1] inline-flex h-[26px] w-[40px]'))
 
   const living = read('src/features/island/composables/useIslandLivingMotion.ts')
   assert.ok(!living.includes('setShiftX') && !living.includes('shiftX') && !living.includes('--living-shift-x'))

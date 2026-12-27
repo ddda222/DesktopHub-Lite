@@ -36,6 +36,8 @@ export interface FlClashProfileCatalogItem {
   expireTimestamp?: number | null
   totalNodes: number
   aliveNodes: number
+  hasRemoteUrl?: boolean
+  minDelayMs?: number | null
   severity: HealthSeverity
   issueCode: SubscriptionIssueCode
   reason: string
@@ -57,6 +59,23 @@ export interface RefreshPoolResult {
   profileCount: number
   nodeCount: number
   switchedSlots: number
+  reloadedPool: boolean
+  message: string
+}
+
+export interface ProfileDelayTestResult {
+  profileId?: string | null
+  testedCount: number
+  aliveCount: number
+  minDelayMs?: number | null
+  message: string
+}
+
+export interface ProfileSubscriptionUpdateResult {
+  profileId?: string | null
+  updatedCount: number
+  failedCount: number
+  nodeCount: number
   reloadedPool: boolean
   message: string
 }

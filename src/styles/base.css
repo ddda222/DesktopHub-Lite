@@ -226,10 +226,20 @@ select:focus-visible {
   outline: none !important;
 }
 
-input:not([type='checkbox']):not([type='radio']):not(.lg-glass-input):not(.lg-glass-trough):focus-visible,
-textarea:not(.lg-glass-input):not(.lg-glass-trough):focus-visible,
+input:not([type='checkbox']):not([type='radio']):not(.lg-glass-input):not(.lg-glass-trough):not(.dhl-bare-input):focus-visible,
+textarea:not(.lg-glass-input):not(.lg-glass-trough):not(.dhl-bare-textarea):focus-visible,
 select:not(.lg-glass-input):not(.lg-glass-trough):focus-visible {
   box-shadow: var(--glass-focus-ring);
+}
+
+textarea.dhl-bare-textarea,
+textarea.dhl-bare-textarea:focus,
+textarea.dhl-bare-textarea:focus-visible,
+input.dhl-bare-input,
+input.dhl-bare-input:focus,
+input.dhl-bare-input:focus-visible {
+  outline: none !important;
+  box-shadow: none !important;
 }
 
 .lg-glass-input :is(input, textarea, select),

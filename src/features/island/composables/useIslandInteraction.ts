@@ -109,7 +109,6 @@ export type IslandPageKey =
   | 'notifications'
   | 'clipboard'
   | 'translation'
-  | 'files'
   | 'audio'
   | 'pack'
   | 'routing'
@@ -174,6 +173,10 @@ export interface UseIslandInteractionOptions {
   setDropZoneProximityActive?: (value: boolean) => void
   setDropZoneOleActive?: (value: boolean) => void
   dropZoneMorphActive?: boolean
+  /** 当前「应用」页签内部激活的子视图（用于判断拖入文件是否已在文件中转）。 */
+  getLauncherTab?: () => 'apps' | 'files' | 'shelf'
+  /** 请求「应用」页签切至文件中转子视图（兼容合并后的 9+1 顶栏）。 */
+  onOpenShelfTab?: () => void
   /** 文件拖入中标记。 */
   receivingFiles: boolean
   setReceivingFiles: (value: boolean) => void
@@ -1614,6 +1617,7 @@ export function useIslandInteraction(options: UseIslandInteractionOptions) {
         receivingFiles: o.receivingFiles,
         expanded: o.hostExpanded,
         page: o.page,
+        launcherTab: o.getLauncherTab?.(),
         hovering: o.hovering,
         editing: editing()
       },
@@ -1692,11 +1696,12 @@ export function useIslandInteraction(options: UseIslandInteractionOptions) {
       if (!o.hostExpanded) {
         o.armDirectJumpHold()
       }
+      o.onOpenShelfTab?.()
       rt.visibilityIntent = rt.visibilityIntent
         .catch(() => {})
         .then(async () => {
           if (optRef.current.isDisposed()) return
-          await invokeHost('select_island_page', { page: 'files', focus: false })
+          await invokeHost('select_island_page', { page: 'applications', focus: false })
         })
         .catch(error => {
           optRef.current.clearDirectJumpHold()
@@ -1708,6 +1713,7 @@ export function useIslandInteraction(options: UseIslandInteractionOptions) {
         })
       await rt.visibilityIntent
     } else if (decision.shouldSwitchToFiles && rt.fileDropSwitchInFlight) {
+      o.onOpenShelfTab?.()
       await rt.visibilityIntent
     }
 

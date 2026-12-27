@@ -8,25 +8,22 @@ import {
   useRef,
   useState
 } from 'react'
-import type { ButtonHTMLAttributes, KeyboardEvent as ReactKeyboardEvent } from 'react'
+import type { KeyboardEvent as ReactKeyboardEvent } from 'react'
 import GsapPresence from '@/components/GsapPresence'
 import Icon from '@/components/Icon'
 import { GlassLens } from '@/components/liquid-glass'
 import type { IconName } from '@/components/icon-data'
 import { INSTANT_TRANSITION } from '@/lib/motionPresets'
 import type { TaskState } from '@/features/pack/useTaskRunner'
-import { useGsapPress } from '@/lib/gsapMotion'
 import type { IslandNavLayout } from '@/lib/islandNavLayouts'
 import type { GsapPose } from '@/lib/motionPresets'
 import { useReducedMotion } from '@/store'
-import { useIslandPageStatusStore, type IslandStatusPage } from '../pageStatus'
 
 export type IslandSectionValue =
   | 'applications'
   | 'notifications'
   | 'clipboard'
   | 'translation'
-  | 'files'
   | 'audio'
   | 'pack'
   | 'routing'
@@ -97,26 +94,6 @@ export interface IslandToolbarHandle {
   closeMoreMenu: (restoreFocus?: boolean) => void
 }
 
-interface PressButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
-  pressPose?: GsapPose
-}
-
-const PressButton = forwardRef<HTMLButtonElement, PressButtonProps>(function PressButton(
-  { pressPose, ...rest },
-  forwardedRef
-) {
-  const pressRef = useGsapPress<HTMLButtonElement>(pressPose)
-  const mergedRef = useCallback(
-    (node: HTMLButtonElement | null) => {
-      ;(pressRef as { current: HTMLButtonElement | null }).current = node
-      if (typeof forwardedRef === 'function') forwardedRef(node)
-      else if (forwardedRef) forwardedRef.current = node
-    },
-    [pressRef, forwardedRef]
-  )
-  return <button ref={mergedRef} {...rest} />
-})
-
 /**
  * 灵动岛顶栏组件（仅保留单排图标坞 dock 布局与更多操作浮层）。
  */
@@ -175,36 +152,14 @@ const IslandToolbar = forwardRef<IslandToolbarHandle, IslandToolbarProps>(functi
   },
   ref
 ) {
-  const pageStatusFull = useIslandPageStatusStore((s) => s.full)
-
   const auxiliaryActive = viewingMail || viewingOrcaActivity || ocrPanelOpen
   const activeSectionIndex = useMemo(
     () => (auxiliaryActive ? -1 : sections.findIndex((sec) => sec.value === page)),
     [auxiliaryActive, sections, page]
   )
 
-  const liveStatusFull = auxiliaryActive
-    ? ''
-    : (pageStatusFull as Partial<Record<IslandStatusPage, string>>)[page as IslandStatusPage] || ''
-
-  const currentViewTitle = useMemo(() => {
-    if (ocrPanelOpen) return '截图识字'
-    if (viewingOrcaActivity) return 'Orca 动态'
-    if (viewingMail) return '最近邮件'
-    if (liveStatusFull) return liveStatusFull
-    return sections.find((sec) => sec.value === page)?.label ?? '应用'
-  }, [ocrPanelOpen, viewingOrcaActivity, viewingMail, liveStatusFull, sections, page])
-
-  const hoveredSectionItem = useMemo(() => {
-    if (!hoveredSection) return null
-    return sections.find((sec) => sec.value === hoveredSection) ?? null
-  }, [hoveredSection, sections])
-
-  const isNavHoverPreview = Boolean(
-    hoveredSectionItem && (auxiliaryActive || hoveredSectionItem.value !== page)
-  )
-  void isNavHoverPreview
-  void currentViewTitle
+  void actionTapPose
+  void hoveredSection
   void compactToolbarSignals
   void compactModeNavLabels
   void isTightPack
@@ -467,10 +422,9 @@ const IslandToolbar = forwardRef<IslandToolbarHandle, IslandToolbarProps>(functi
                   : 'selected font-semibold text-ink'
                 : 'text-ink-2 hover:bg-[var(--glass-hover-bg)]'
               return (
-                <PressButton
+                <button
                   key={section.value}
                   data-page={section.value}
-                  pressPose={actionTapPose}
                   type="button"
                   className={`d-item relative z-[1] inline-flex h-[26px] min-w-0 flex-1 items-center justify-center gap-1 rounded-full px-1 text-xs font-medium transition-colors hover:text-ink ${selectedClass}`}
                   tabIndex={index === dockTabStopIndex ? 0 : -1}
@@ -499,15 +453,14 @@ const IslandToolbar = forwardRef<IslandToolbarHandle, IslandToolbarProps>(functi
                       />
                     )}
                   </span>
-                </PressButton>
+                </button>
               )
             })}
-            <PressButton
+            <button
               id="island-more-trigger"
               ref={moreBtnRef}
-              pressPose={actionTapPose}
               type="button"
-              className={`d-item more-slot relative z-[1] inline-flex h-[26px] w-[32px] flex-none items-center justify-center rounded-full transition-colors ${moreMenuOpen ? 'is-open lg-glass-selected text-ink' : 'text-ink-2 hover:bg-[var(--glass-hover-bg)] hover:text-ink'}`}
+              className={`d-item more-slot relative z-[1] inline-flex h-[26px] w-[40px] flex-none items-center justify-center rounded-full transition-colors ${moreMenuOpen ? 'is-open lg-glass-selected text-ink' : 'text-ink-2 hover:bg-[var(--glass-hover-bg)] hover:text-ink'}`}
               aria-label="更多操作"
               aria-haspopup="menu"
               aria-controls="island-more-menu"
@@ -518,7 +471,7 @@ const IslandToolbar = forwardRef<IslandToolbarHandle, IslandToolbarProps>(functi
               }}
             >
               <Icon name="more" size={14} stroke={1.75} />
-            </PressButton>
+            </button>
           </nav>
 
           <GsapPresence

@@ -60,7 +60,6 @@ export const ISLAND_SECTIONS: ReadonlyArray<{
     | 'notifications'
     | 'clipboard'
     | 'translation'
-    | 'files'
     | 'audio'
     | 'pack'
     | 'routing'
@@ -74,7 +73,6 @@ export const ISLAND_SECTIONS: ReadonlyArray<{
   { value: 'notifications', label: '通知', shortLabel: '通知', icon: 'bell' },
   { value: 'clipboard', label: '剪贴板', shortLabel: '剪贴', icon: 'clipboard' },
   { value: 'translation', label: '翻译', shortLabel: '翻译', icon: 'translate' },
-  { value: 'files', label: '文件中转', shortLabel: '中转', icon: 'folder' },
   { value: 'audio', label: '音频', shortLabel: '音频', icon: 'volume' },
   { value: 'pack', label: '控制台', shortLabel: '控制', icon: 'terminal' },
   { value: 'routing', label: '分流', shortLabel: '分流', icon: 'route' },

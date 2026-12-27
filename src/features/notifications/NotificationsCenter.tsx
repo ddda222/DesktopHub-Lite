@@ -448,23 +448,28 @@ export default function NotificationsCenter({
               </button>
             </>
           ) : (
-            <div className="flex items-center gap-1">
+            <div className="flex items-center gap-0.5">
               <button
                 type="button"
-                className={`notif-wechat-indicator relative inline-flex h-7 w-7 items-center justify-center rounded-control border transition-[background-color,border-color,color,box-shadow,opacity,transform] duration-[var(--dur-fast)] ease-[var(--ease-out)] active:scale-[0.97] cursor-pointer ${
-                  wechatEnabled ? 'is-on' : 'is-off'
+                className={`notif-wechat-btn dhl-btn-verb dhl-btn-verb-md px-1.5${
+                  wechatEnabled ? ' is-on text-ink' : ' text-ink-2'
                 }`}
                 aria-label={wechatEnabled ? '微信提醒已开启，点击关闭' : '微信提醒已关闭，点击开启'}
                 aria-pressed={wechatEnabled}
                 onClick={() => void handleToggleWechat()}
               >
-                <Icon name="wechat" size={14} stroke={1.8} />
-                {wechatEnabled ? (
-                  <span
-                    className="absolute right-0.5 top-0.5 h-1.5 w-1.5 rounded-full bg-success"
-                    aria-hidden="true"
-                  />
-                ) : null}
+                <span
+                  className={`h-1.5 w-1.5 flex-none rounded-full ${
+                    wechatEnabled
+                      ? 'bg-success'
+                      : 'border border-ink-3/70 bg-transparent'
+                  }`}
+                  aria-hidden="true"
+                />
+                <Icon name="wechat" size={14} stroke={1.75} />
+                <span className={wechatEnabled ? 'font-medium text-ink' : 'text-ink-2'}>
+                  {wechatEnabled ? '微信已开' : '微信已关'}
+                </span>
               </button>
               <button
                 type="button"

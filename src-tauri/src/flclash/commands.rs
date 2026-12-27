@@ -7,9 +7,11 @@ use super::runtime::{
     close_connection, default_builtin_groups, fetch_mihomo_version,
     fetch_mounted_dhl_providers, fetch_proxy_groups, fetch_proxy_groups_detailed,
     fetch_proxy_providers_detailed, fetch_raw_connections,
-    fetch_raw_connections_with_traffic, fetch_runtime_proxies_state, persist_routing_config,
-    reconcile_slots_with_controller, reload_all_dhl_providers_inner, reload_rule_provider,
-    sync_after_mutation, test_group_delay_api,
+    fetch_raw_connections_with_traffic, fetch_remote_subscription_yaml,
+    fetch_runtime_proxies_state, persist_routing_config, reconcile_slots_with_controller,
+    reload_all_dhl_providers_inner, reload_rule_provider, reload_universal_proxy_provider,
+    sync_after_mutation, test_group_delay_api, test_nodes_delay_concurrent,
+    write_profile_yaml_atomic,
 };
 use super::*;
 use crate::AppState;
@@ -57,8 +59,9 @@ pub async fn flclash_get_snapshot(
     fc: State<'_, FlClashState>,
 ) -> Result<FlClashSnapshot, String> {
     let config = fc.config_snapshot();
-    let discovery =
+    let mut discovery =
         discover_flclash_in_dir(&resolve_flclash_data_dir(config.flclash_data_dir.as_deref()));
+    fc.apply_subscription_overrides(&mut discovery);
     let recent_fg = fc.recent_foreground_snapshot();
     let server_running = fc.server_running.load(Ordering::Relaxed);
     let server_port = *fc.server_port.lock().unwrap_or_else(|e| e.into_inner());
@@ -1284,6 +1287,230 @@ pub async fn flclash_ensure_gmail_proxy_rule(
         reloaded_providers: reloaded,
         closed_connections: 0,
         needs_flclash_reload: needs_reload,
+        message,
+    })
+}
+
+#[tauri::command]
+pub async fn flclash_test_profile_delay(
+    app: AppHandle,
+    fc: State<'_, FlClashState>,
+    profile_id: Option<String>,
+) -> Result<ProfileDelayTestResult, String> {
+    let config = fc.config_snapshot();
+    let mut discovery =
+        discover_flclash_in_dir(&resolve_flclash_data_dir(config.flclash_data_dir.as_deref()));
+    fc.apply_subscription_overrides(&mut discovery);
+    fetch_mihomo_version(&fc.http, &discovery).await?;
+
+    let pool = fc.get_proxy_pool(&discovery, false);
+    let (runtime_nodes, _, _) = fetch_runtime_proxies_state(&fc.http, &discovery)
+        .await
+        .unwrap_or_default();
+
+    let clean_pid = profile_id
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(str::to_string);
+
+    let (target_nodes, max_conc, fallback_group) = if let Some(ref pid) = clean_pid {
+        let prof = discovery.all_profiles.iter().find(|p| p.id == *pid);
+        let raw_list = pool.profile_nodes.get(pid).cloned().unwrap_or_default();
+        let names: Vec<String> = raw_list
+            .into_iter()
+            .filter_map(|(orig, kernel, _)| {
+                if runtime_nodes.contains_key(&kernel) {
+                    Some(kernel)
+                } else if runtime_nodes.contains_key(&orig) {
+                    Some(orig)
+                } else {
+                    None
+                }
+            })
+            .collect();
+        (
+            names,
+            10usize,
+            prof.and_then(|p| p.current_group_name.clone()),
+        )
+    } else {
+        let mut names = Vec::new();
+        for raw_list in pool.profile_nodes.values() {
+            for (orig, kernel, _) in raw_list {
+                if runtime_nodes.contains_key(kernel) {
+                    names.push(kernel.clone());
+                } else if runtime_nodes.contains_key(orig) {
+                    names.push(orig.clone());
+                }
+            }
+        }
+        (names, 14usize, None)
+    };
+
+    let (tested_count, alive_count, min_delay_ms) = if target_nodes.is_empty() {
+        if let Some(ref grp) = fallback_group {
+            test_group_delay_api(&fc.http, &discovery, grp).await?;
+            let health = collect_routing_health_snapshot(&fc).await;
+            emit_routing_health_if_changed(&app, &fc, &health, true);
+            return Ok(ProfileDelayTestResult {
+                profile_id: clean_pid,
+                tested_count: 1,
+                alive_count: 1,
+                min_delay_ms: None,
+                message: format!("已测速策略组「{grp}」"),
+            });
+        }
+        (0, 0, None)
+    } else {
+        test_nodes_delay_concurrent(&fc.http, &discovery, target_nodes, max_conc).await
+    };
+
+    let health = collect_routing_health_snapshot(&fc).await;
+    emit_routing_health_if_changed(&app, &fc, &health, true);
+
+    let message = if tested_count == 0 {
+        "未在运行内核中找到可测速节点（请确认 FlClash 已重载总控配置）".to_string()
+    } else if let Some(min_ms) = min_delay_ms {
+        format!("测速完成：{alive_count}/{tested_count} 可用，最低 {min_ms} ms")
+    } else {
+        format!("测速完成：{alive_count}/{tested_count} 可用（节点均超时）")
+    };
+
+    Ok(ProfileDelayTestResult {
+        profile_id: clean_pid,
+        tested_count,
+        alive_count,
+        min_delay_ms,
+        message,
+    })
+}
+
+#[tauri::command]
+pub async fn flclash_update_profile_subscription(
+    app: AppHandle,
+    app_state: State<'_, AppState>,
+    fc: State<'_, FlClashState>,
+    profile_id: Option<String>,
+) -> Result<ProfileSubscriptionUpdateResult, String> {
+    let config = fc.config_snapshot();
+    let mut discovery =
+        discover_flclash_in_dir(&resolve_flclash_data_dir(config.flclash_data_dir.as_deref()));
+    fc.apply_subscription_overrides(&mut discovery);
+
+    let clean_pid = profile_id
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(str::to_string);
+
+    let db_path = discovery.data_dir.join("database.sqlite");
+    let urls = if db_path.exists() {
+        read_profile_subscription_urls(&db_path).unwrap_or_default()
+    } else {
+        std::collections::HashMap::new()
+    };
+
+    let targets: Vec<FlClashProfileRecord> = if let Some(ref pid) = clean_pid {
+        discovery
+            .all_profiles
+            .iter()
+            .filter(|p| p.id == *pid)
+            .cloned()
+            .collect()
+    } else {
+        discovery.all_profiles.clone()
+    };
+
+    if targets.is_empty() {
+        return Err("未找到对应的订阅配置".into());
+    }
+
+    let now_ms = crate::flclash_traffic::now_unix_ms() as i64;
+    let mut updated_count = 0usize;
+    let mut failed_count = 0usize;
+    let mut local_only_count = 0usize;
+    let mut last_err = String::new();
+    let mut override_updates: Vec<(String, ProfileSubscriptionOverride)> = Vec::new();
+
+    for prof in &targets {
+        let Some(sub_url) = urls.get(&prof.id) else {
+            local_only_count += 1;
+            continue;
+        };
+        match fetch_remote_subscription_yaml(&discovery, sub_url).await {
+            Ok((yaml_text, sub_info)) => {
+                if let Err(err) = write_profile_yaml_atomic(&discovery.data_dir, &prof.id, &yaml_text) {
+                    failed_count += 1;
+                    last_err = err;
+                    continue;
+                }
+                override_updates.push((
+                    prof.id.clone(),
+                    ProfileSubscriptionOverride {
+                        subscription_info: sub_info,
+                        last_update_date: now_ms,
+                    },
+                ));
+                updated_count += 1;
+            }
+            Err(err) => {
+                failed_count += 1;
+                last_err = err;
+            }
+        }
+    }
+
+    if !override_updates.is_empty() {
+        let snapshot_to_save = {
+            let mut guard = fc
+                .subscription_overrides
+                .lock()
+                .unwrap_or_else(|e| e.into_inner());
+            for (pid, ov) in override_updates {
+                guard.insert(pid, ov);
+            }
+            guard.clone()
+        };
+        let _ = app_state.store.write(SUB_OVERRIDES_FILE, &snapshot_to_save);
+        fc.apply_subscription_overrides(&mut discovery);
+    }
+
+    let pool = fc.get_proxy_pool(&discovery, true);
+    let online = fetch_mihomo_version(&fc.http, &discovery).await.is_ok();
+    let mut reloaded_pool = false;
+    if online {
+        reloaded_pool = reload_universal_proxy_provider(&fc.http, &discovery).await.is_ok();
+        let _ = reconcile_slots_with_controller(&fc.http, &discovery, &config, &pool, false).await;
+    }
+
+    let health = collect_routing_health_snapshot(&fc).await;
+    emit_routing_health_if_changed(&app, &fc, &health, true);
+
+    let message = if updated_count > 0 && failed_count == 0 {
+        format!(
+            "已更新 {updated_count} 个订阅，共 {} 个节点{}",
+            pool.node_count,
+            if reloaded_pool { "并已热重载" } else { "" }
+        )
+    } else if updated_count > 0 && failed_count > 0 {
+        format!(
+            "更新 {updated_count} 个成功、{failed_count} 个失败（{last_err}）"
+        )
+    } else if failed_count > 0 {
+        format!("订阅更新失败：{last_err}")
+    } else if local_only_count > 0 {
+        format!("该配置无远程订阅地址，已重新扫描本地文件（{} 个节点）", pool.node_count)
+    } else {
+        format!("已完成重扫（{} 个节点）", pool.node_count)
+    };
+
+    Ok(ProfileSubscriptionUpdateResult {
+        profile_id: clean_pid,
+        updated_count,
+        failed_count,
+        node_count: pool.node_count,
+        reloaded_pool,
         message,
     })
 }

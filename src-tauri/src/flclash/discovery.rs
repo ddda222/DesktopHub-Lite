@@ -1122,6 +1122,7 @@ pub fn parse_all_profiles_from_sqlite_bytes(
     let id_idx = col_index("id", 0);
     let label_idx = col_index("label", 2);
     let current_group_idx = col_names.iter().position(|c| c == "current_group_name");
+    let url_idx = col_names.iter().position(|c| c == "url");
     let extend_idx = col_index("extend_type", 7);
     let script_idx = col_index("script_id", 8);
     let sub_info_idx = col_names.iter().position(|c| c == "subscription_info");
@@ -1170,6 +1171,14 @@ pub fn parse_all_profiles_from_sqlite_bytes(
         let order = order_idx
             .and_then(|idx| cols.get(idx))
             .and_then(SqliteValue::as_i64);
+        let has_remote_url = url_idx
+            .and_then(|idx| cols.get(idx))
+            .and_then(SqliteValue::as_string)
+            .map(|u| {
+                let t = u.trim().to_ascii_lowercase();
+                t.starts_with("http://") || t.starts_with("https://")
+            })
+            .unwrap_or(false);
 
         out.push(FlClashProfileRecord {
             id: id_str,
@@ -1181,6 +1190,7 @@ pub fn parse_all_profiles_from_sqlite_bytes(
             selected_map,
             last_update_date,
             order,
+            has_remote_url,
         });
     }
 
@@ -1193,6 +1203,117 @@ pub fn parse_all_profiles_from_sqlite_bytes(
             .then_with(|| a.id.cmp(&b.id))
     });
     Ok(out)
+}
+
+/// 仅在 Rust 后端内存中读取各订阅的远程 HTTP/HTTPS URL（绝不序列化给前端或写入日志）。
+pub(super) fn read_profile_subscription_urls(db_path: &Path) -> Result<HashMap<String, String>, String> {
+    let main_bytes =
+        std::fs::read(db_path).map_err(|e| format!("无法只读打开 FlClash 数据库：{e}"))?;
+    let wal_path = PathBuf::from(format!("{}-wal", db_path.to_string_lossy()));
+    let wal_bytes = std::fs::read(&wal_path).ok();
+    let reader = ReadonlySqlite::open(&main_bytes, wal_bytes.as_deref())?;
+    let master_rows = reader.scan_table(1)?;
+
+    let mut profiles_root: Option<u32> = None;
+    let mut profiles_sql: Option<String> = None;
+    for (_rowid, cols) in master_rows {
+        let obj_type = cols.first().and_then(SqliteValue::as_string).unwrap_or_default();
+        let name = cols.get(1).and_then(SqliteValue::as_string).unwrap_or_default();
+        if obj_type == "table" && name == "profiles" {
+            profiles_root = cols.get(3).and_then(SqliteValue::as_i64).map(|n| n as u32);
+            profiles_sql = cols.get(4).and_then(SqliteValue::as_string);
+            break;
+        }
+    }
+    let Some(root_pgno) = profiles_root else {
+        return Ok(HashMap::new());
+    };
+    let col_names = profiles_sql
+        .as_deref()
+        .map(parse_create_table_columns)
+        .unwrap_or_default();
+    let id_idx = col_names.iter().position(|c| c == "id").unwrap_or(0);
+    let Some(url_idx) = col_names.iter().position(|c| c == "url") else {
+        return Ok(HashMap::new());
+    };
+
+    let rows = reader.scan_table(root_pgno)?;
+    let mut map = HashMap::new();
+    for (rowid, cols) in rows {
+        let id = cols
+            .get(id_idx)
+            .and_then(SqliteValue::as_string)
+            .filter(|s| !s.trim().is_empty())
+            .unwrap_or_else(|| rowid.to_string());
+        if let Some(raw_url) = cols.get(url_idx).and_then(SqliteValue::as_string) {
+            let trimmed = raw_url.trim();
+            let lower = trimmed.to_ascii_lowercase();
+            if lower.starts_with("http://") || lower.starts_with("https://") {
+                map.insert(id, trimmed.to_string());
+            }
+        }
+    }
+    Ok(map)
+}
+
+/// 解析订阅 HTTP 响应头 `Subscription-Userinfo`（大小写无关，兼容浮点/科学计数法数字）。
+pub(crate) fn parse_subscription_userinfo_header(raw: &str) -> Option<SubscriptionTrafficInfo> {
+    let mut upload = 0u64;
+    let mut download = 0u64;
+    let mut total = 0u64;
+    let mut expire: Option<u64> = None;
+    let mut matched = false;
+
+    for part in raw.split(';') {
+        let Some((k, v)) = part.split_once('=') else {
+            continue;
+        };
+        let key = k.trim().to_ascii_lowercase();
+        let val_str = v.trim();
+        let parsed = val_str
+            .parse::<u64>()
+            .ok()
+            .or_else(|| {
+                val_str
+                    .parse::<f64>()
+                    .ok()
+                    .filter(|n| n.is_finite() && *n >= 0.0)
+                    .map(|n| n as u64)
+            });
+        let Some(num) = parsed else {
+            continue;
+        };
+        match key.as_str() {
+            "upload" => {
+                upload = num;
+                matched = true;
+            }
+            "download" => {
+                download = num;
+                matched = true;
+            }
+            "total" => {
+                total = num;
+                matched = true;
+            }
+            "expire" => {
+                if num > 0 {
+                    expire = Some(num);
+                    matched = true;
+                }
+            }
+            _ => {}
+        }
+    }
+    if !matched {
+        return None;
+    }
+    Some(SubscriptionTrafficInfo {
+        upload,
+        download,
+        total,
+        expire,
+    })
 }
 
 /// 从内存字节流解析 `profiles` 表中指定 `id` 的记录。

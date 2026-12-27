@@ -53,7 +53,11 @@ import {
   resolveConnectivityAccessNotice,
   resolveWifiSignalLevel
 } from './connectivityFormat'
-import { buildMixerVisibilitySummary, type MixerVisibilityGroup } from './mixerVisibility'
+import {
+  buildMixerVisibilitySummary,
+  selectVisibleAudioSessions,
+  type MixerVisibilityGroup
+} from './mixerVisibility'
 import './audio.css'
 
 export interface AudioMixerProps {
@@ -140,7 +144,7 @@ function sessionInitialChar(name: string): string {
   return Array.from(clean)[0]?.toUpperCase() || '♪'
 }
 
-interface EmbeddedVolumeBarProps {
+interface SlimVolumeSliderProps {
   value: number
   min?: number
   max?: number
@@ -149,11 +153,8 @@ interface EmbeddedVolumeBarProps {
   muted?: boolean
   ariaLabel: string
   ariaValuetext: string
+  variant: 'master' | 'app'
   className?: string
-  testKind: 'master' | 'app'
-  fxRow?: 'item'
-  leading: React.ReactNode
-  trailing: React.ReactNode
   onChange: (next: number) => void
   onCommit?: (next: number) => void
 }
@@ -170,12 +171,12 @@ const EMBED_COMMIT_KEYS = new Set([
 ])
 
 /**
- * macOS 控制中心风格一体式嵌入式横向音量轨道：
- * - 纯 GPU scaleX 平滑填充 + 右缘亮棱指示条；
- * - 底层保留原生 <input type="range">，完整支持键盘/拖拽/点击/读屏无障碍；
- * - 静音按钮与读数位于独立高层槽位，互不冲突。
+ * 纤细精工横向音量滑轨：
+ * - 主音量采用 6px 圆角细轨 + 常显 12px 精致圆点拇指；
+ * - 应用混音采用 4px 细轨 + 悬停/拖拽/聚焦显现的 10px 圆点；
+ * - 完整复用主题 v3 的 --slider-track / --slider-fill / --slider-knob-* Token。
  */
-function EmbeddedVolumeBar({
+function SlimVolumeSlider({
   value,
   min = 0,
   max = 100,
@@ -184,14 +185,11 @@ function EmbeddedVolumeBar({
   muted = false,
   ariaLabel,
   ariaValuetext,
+  variant,
   className = '',
-  testKind,
-  fxRow,
-  leading,
-  trailing,
   onChange,
   onCommit
-}: EmbeddedVolumeBarProps) {
+}: SlimVolumeSliderProps) {
   const [dragging, setDragging] = useState(false)
   const clamped = Math.max(min, Math.min(max, value))
   const span = Math.max(1, max - min)
@@ -199,22 +197,31 @@ function EmbeddedVolumeBar({
 
   return (
     <div
-      data-fx-row={fxRow}
-      className={`audio-embed-track is-${testKind}${muted ? ' is-muted' : ''}${
+      className={`audio-slim-slider is-${variant}${muted ? ' is-muted' : ''}${
         dragging ? ' is-dragging' : ''
       }${disabled ? ' is-disabled' : ''} ${className}`}
+      onWheel={(e) => {
+        if (disabled) return
+        // 在细滑轨上滚动微调音量，避免误翻页
+        e.stopPropagation()
+        e.preventDefault()
+        const delta = e.deltaY < 0 ? 4 : -4
+        const next = Math.max(min, Math.min(max, clamped + delta))
+        if (next !== clamped) {
+          onChange(next)
+          onCommit?.(next)
+        }
+      }}
     >
-      <div
-        className="audio-embed-fill"
-        style={{ transform: `scaleX(${ratio.toFixed(4)})` }}
-        aria-hidden="true"
-      />
+      <div className="audio-slim-rail" aria-hidden="true">
+        <div
+          className="audio-slim-fill"
+          style={{ transform: `scaleX(${ratio.toFixed(4)})` }}
+        />
+      </div>
       <span
-        className="audio-embed-edge"
-        style={{
-          left: `clamp(6px, ${(ratio * 100).toFixed(2)}%, calc(100% - 6px))`,
-          opacity: ratio <= 0.01 ? 0 : undefined
-        }}
+        className="audio-slim-knob"
+        style={{ left: `${(ratio * 100).toFixed(2)}%` }}
         aria-hidden="true"
       />
       <input
@@ -226,7 +233,7 @@ function EmbeddedVolumeBar({
         disabled={disabled}
         aria-label={ariaLabel}
         aria-valuetext={ariaValuetext}
-        className={`audio-embed-input ${testKind === 'master' ? 'left-9 right-12' : 'left-10 right-[76px]'}`}
+        className="audio-slim-input"
         onPointerDown={() => {
           if (!disabled) setDragging(true)
         }}
@@ -243,8 +250,6 @@ function EmbeddedVolumeBar({
           }
         }}
       />
-      {leading}
-      {trailing}
     </div>
   )
 }
@@ -411,26 +416,27 @@ export function AudioMixer({ active = true }: AudioMixerProps) {
     setIslandPageStatus('audio', def ? def.name : '', '输出中')
   }, [devices])
 
-  const visibleSessions = useMemo(() => {
-    return sessions.filter(
-      (row) =>
-        !Object.hasOwn(mixerVisibility.devices, row.deviceId) &&
-        (row.appKey === null || !Object.hasOwn(mixerVisibility.apps, row.appKey))
-    )
-  }, [sessions, mixerVisibility])
+  const visibleSessionEntries = useMemo(
+    () => selectVisibleAudioSessions(sessions, devices, mixerVisibility),
+    [sessions, devices, mixerVisibility]
+  )
+  const visibleSessions = useMemo(
+    () => visibleSessionEntries.map((entry) => entry.session),
+    [visibleSessionEntries]
+  )
 
-  const hasVisibleSessions = visibleSessions.length > 0
+  const hasVisibleSessions = visibleSessionEntries.length > 0
   const sessionPageSize = useContainerPageSize(
     soundListRef,
-    44,
-    8,
+    40,
+    0,
     4,
     2,
     8,
     hasVisibleSessions && active,
     true
   )
-  const sessionPager = usePagedItems(visibleSessions, sessionPageSize)
+  const sessionPager = usePagedItems(visibleSessionEntries, sessionPageSize)
 
   const visibilitySummary = useMemo(
     () => buildMixerVisibilitySummary({ devices, sessions, warnings }, mixerVisibility),
@@ -1686,7 +1692,7 @@ export function AudioMixer({ active = true }: AudioMixerProps) {
           <div className="flex flex-none items-center gap-0.5">
             <button
               type="button"
-              className={`mixer-icon-btn dhl-btn-verb dhl-btn-verb-md relative px-2${visibilityDrawerOpen ? ' is-active' : ''}`}
+              className={`mixer-icon-btn dhl-btn-verb dhl-btn-verb-md px-2${visibilityDrawerOpen ? ' is-active' : ''}`}
               aria-label="管理调音台显示项"
               aria-expanded={visibilityDrawerOpen}
               onClick={() => {
@@ -1695,12 +1701,11 @@ export function AudioMixer({ active = true }: AudioMixerProps) {
               }}
             >
               <Icon name="sliders" size={13} />
-              <span>管理</span>
-              {visibilitySummary.totalHiddenCount > 0 && (
-                <span className="mixer-hidden-dot absolute -top-0.5 -right-0.5 inline-flex items-center justify-center min-w-[15px] h-[15px] px-1 rounded-full text-meta font-medium leading-none tabular-nums">
-                  {visibilitySummary.totalHiddenCount}
-                </span>
-              )}
+              <span className="tabular-nums">
+                {visibilitySummary.totalHiddenCount > 0
+                  ? `管理 (${visibilitySummary.totalHiddenCount})`
+                  : '管理'}
+              </span>
             </button>
 
             <button
@@ -1715,45 +1720,44 @@ export function AudioMixer({ active = true }: AudioMixerProps) {
           </div>
         </div>
 
-        <EmbeddedVolumeBar
-          testKind="master"
-          value={displayedMasterVolume}
-          disabled={!masterReady}
-          muted={isMasterEffectivelyMuted}
-          ariaLabel="系统主音量"
-          ariaValuetext={
-            masterReady
-              ? `${displayedMasterVolume}%${masterMuted ? '，已静音' : ''}`
-              : '暂不可用'
-          }
-          onChange={handleMasterVolumeChange}
-          onCommit={handleMasterVolumeCommit}
-          leading={
-            <button
-              type="button"
-              className={`audio-embed-mute master-mute-btn relative z-[4] ml-1 inline-flex h-7 w-7 flex-none items-center justify-center rounded-control border-0 bg-transparent cursor-pointer${
-                isMasterEffectivelyMuted ? ' is-muted text-danger' : ' text-ink'
-              }`}
-              disabled={!masterReady || masterMuteBusy}
-              aria-pressed={masterMuted}
-              aria-label={masterMuted ? '取消系统静音' : '系统静音'}
-              onClick={() => void handleToggleMasterMute()}
-            >
-              <Icon name={isMasterEffectivelyMuted ? 'volume-mute' : 'volume'} size={15} />
-            </button>
-          }
-          trailing={
-            <output
-              className="audio-embed-pct relative z-[3] pointer-events-none ml-auto mr-3 w-[38px] text-right font-mono text-ctrl font-medium tabular-nums text-ink"
-              aria-hidden="true"
-            >
-              {masterReady ? `${displayedMasterVolume}%` : '--'}
-            </output>
-          }
-        />
+        <div className="audio-master-row flex h-7 items-center gap-2.5 px-1">
+          <button
+            type="button"
+            className={`audio-embed-mute master-mute-btn inline-flex h-6 w-6 flex-none items-center justify-center rounded-control border-0 bg-transparent cursor-pointer${
+              isMasterEffectivelyMuted ? ' is-muted text-danger' : ' text-ink'
+            }`}
+            disabled={!masterReady || masterMuteBusy}
+            aria-pressed={masterMuted}
+            aria-label={masterMuted ? '取消系统静音' : '系统静音'}
+            onClick={() => void handleToggleMasterMute()}
+          >
+            <Icon name={isMasterEffectivelyMuted ? 'volume-mute' : 'volume'} size={15} />
+          </button>
+          <SlimVolumeSlider
+            variant="master"
+            className="flex-1 min-w-0"
+            value={displayedMasterVolume}
+            disabled={!masterReady}
+            muted={isMasterEffectivelyMuted}
+            ariaLabel="系统主音量"
+            ariaValuetext={
+              masterReady
+                ? `${displayedMasterVolume}%${masterMuted ? '，已静音' : ''}`
+                : '暂不可用'
+            }
+            onChange={handleMasterVolumeChange}
+            onCommit={handleMasterVolumeCommit}
+          />
+          <output
+            className="w-9 flex-none text-right font-mono text-ctrl font-medium tabular-nums text-ink"
+            aria-hidden="true"
+          >
+            {masterReady ? `${displayedMasterVolume}%` : '--'}
+          </output>
+        </div>
       </div>
 
-      {/* 第三段：单应用嵌入式横向混音轨道行（44px 行高 + 8px 间距，456px 下与 PagedStrip 完美对齐零死白） */}
+      {/* 第三段：单应用清爽无框混音行（40px 行高 + 发丝底线 + 右侧纤细横向滑轨） */}
       <div className="audio-body relative flex flex-1 min-h-0 flex-col overflow-hidden">
         {!sessions.length ? (
           <LiquidSurface
@@ -1783,7 +1787,7 @@ export function AudioMixer({ active = true }: AudioMixerProps) {
               <span>刷新音频会话</span>
             </UiButton>
           </LiquidSurface>
-        ) : !visibleSessions.length ? (
+        ) : !visibleSessionEntries.length ? (
           <LiquidSurface
             flat
             variant="card"
@@ -1811,104 +1815,114 @@ export function AudioMixer({ active = true }: AudioMixerProps) {
           </LiquidSurface>
         ) : (
           <div
-            className="flex flex-1 min-h-0 flex-col gap-1.5 overflow-hidden"
+            className="flex flex-1 min-h-0 flex-col gap-1 overflow-hidden"
             onWheel={sessionPager.onWheel}
           >
             <div
               ref={soundListRef}
-              className={`sound-list flex-1 min-h-0 overflow-hidden flex flex-col gap-2 py-0.5 bg-transparent${
+              className={`sound-list flex-1 min-h-0 overflow-hidden flex flex-col bg-transparent${
                 hasScrollTop ? ' has-scroll-top' : ''
               }${hasScrollBottom ? ' has-scroll-bottom' : ''}`}
             >
-              {sessionPager.pageItems.map((session) => {
+              {sessionPager.pageItems.map(({ session, deviceHint }) => {
                 const vol = displayedVolume(session)
                 const isActive = Boolean(session.active && !session.muted)
                 const appIcon = resolveSessionAppIcon(session, hubApps, hubIcons)
-                const devHint = tidyDeviceName(session.deviceName)
+                const fullDevHint = tidyDeviceName(session.deviceName)
                 return (
-                  <EmbeddedVolumeBar
+                  <div
                     key={session.id}
-                    testKind="app"
-                    fxRow="item"
-                    className={`sound-channel shrink-0${session.muted ? ' muted' : ''}`}
-                    value={vol}
-                    disabled={exclusive}
-                    muted={session.muted}
-                    ariaLabel={`${session.name}音量`}
-                    ariaValuetext={`${vol}%${session.muted ? '，已静音' : ''}`}
-                    onChange={(nextVol) => draftVolumeValue(session.id, nextVol)}
-                    onCommit={(nextVol) => void updateSession(session, nextVol)}
-                    leading={
-                      <div className="relative z-[3] pointer-events-none flex min-w-0 flex-1 items-center gap-2.5 pl-2.5 pr-2">
-                        <span className="audio-app-icon flex-none inline-flex h-7 w-7 items-center justify-center rounded-inner overflow-hidden">
-                          {appIcon ? (
-                            <img
-                              src={appIcon}
-                              alt=""
-                              draggable={false}
-                              className="h-[18px] w-[18px] object-contain"
-                            />
-                          ) : (
-                            <span className="text-ctrl font-medium text-ink-2">
-                              {sessionInitialChar(session.name)}
-                            </span>
-                          )}
-                        </span>
+                    data-fx-row="item"
+                    className={`audio-app-row dhl-row-flat sound-channel shrink-0 flex h-[40px] items-center gap-2 px-1.5${
+                      session.muted ? ' muted' : ''
+                    }`}
+                  >
+                    <div className="flex min-w-0 flex-1 items-center gap-2">
+                      <span className="audio-app-icon flex-none inline-flex h-[22px] w-[22px] items-center justify-center rounded-inner overflow-hidden">
+                        {appIcon ? (
+                          <img
+                            src={appIcon}
+                            alt=""
+                            draggable={false}
+                            className="h-[16px] w-[16px] object-contain"
+                          />
+                        ) : (
+                          <span className="text-meta font-medium text-ink-2">
+                            {sessionInitialChar(session.name)}
+                          </span>
+                        )}
+                      </span>
+                      <div className="flex min-w-0 flex-1 items-center gap-1.5">
                         <span
                           className={`min-w-0 truncate text-body font-medium ${
                             session.muted ? 'text-ink-2' : 'text-ink'
                           }`}
-                          title={devHint ? `${session.name} · ${devHint}` : session.name}
+                          title={fullDevHint ? `${session.name} · ${fullDevHint}` : session.name}
                         >
                           {session.name}
                         </span>
+                        {deviceHint && (
+                          <span className="max-w-[76px] flex-none truncate text-meta text-ink-3" title={fullDevHint}>
+                            {deviceHint}
+                          </span>
+                        )}
                         {isActive && (
                           <span
-                            className="audio-live-bars inline-flex items-end gap-[2px] h-3 flex-none"
+                            className="audio-live-bars inline-flex items-end gap-[2px] h-2.5 flex-none"
                             aria-hidden="true"
                           >
-                            <span className="w-[2px] h-1.5 rounded-full bg-accent opacity-75" />
-                            <span className="w-[2px] h-3 rounded-full bg-accent" />
-                            <span className="w-[2px] h-2 rounded-full bg-accent opacity-85" />
+                            <span className="w-[2px] h-1 rounded-full bg-accent opacity-75" />
+                            <span className="w-[2px] h-2.5 rounded-full bg-accent" />
+                            <span className="w-[2px] h-1.5 rounded-full bg-accent opacity-85" />
                           </span>
                         )}
                       </div>
-                    }
-                    trailing={
-                      <div className="relative z-[4] flex flex-none items-center gap-1 pr-1.5">
-                        <output
-                          className={`pointer-events-none w-[38px] text-right font-mono text-ctrl font-medium tabular-nums ${
-                            session.muted ? 'text-ink-3' : 'text-ink'
-                          }`}
-                          aria-hidden="true"
-                        >
-                          {vol}%
-                        </output>
-                        <button
-                          type="button"
-                          className={`audio-embed-mute mute inline-flex h-7 w-7 flex-none items-center justify-center rounded-inner border-0 bg-transparent cursor-pointer${
-                            session.muted ? ' is-active text-danger' : ' text-ink-2 hover:text-ink'
-                          }`}
-                          disabled={busy}
-                          aria-pressed={session.muted}
-                          aria-label={`${session.muted ? '取消' : ''}静音${session.name}`}
-                          onClick={(e) => {
-                            e.stopPropagation()
-                            void updateSession(session, undefined, !session.muted)
-                          }}
-                        >
-                          <Icon name={session.muted ? 'volume-mute' : 'volume'} size={14} />
-                        </button>
-                      </div>
-                    }
-                  />
+                    </div>
+
+                    <div className="flex flex-none items-center gap-1.5">
+                      <button
+                        type="button"
+                        className={`audio-embed-mute mute inline-flex h-6 w-6 flex-none items-center justify-center rounded-inner border-0 bg-transparent cursor-pointer${
+                          session.muted ? ' is-active text-danger' : ' text-ink-2 hover:text-ink'
+                        }`}
+                        disabled={busy}
+                        aria-pressed={session.muted}
+                        aria-label={`${session.muted ? '取消' : ''}静音${session.name}`}
+                        onClick={(e) => {
+                          e.stopPropagation()
+                          void updateSession(session, undefined, !session.muted)
+                        }}
+                      >
+                        <Icon name={session.muted ? 'volume-mute' : 'volume'} size={13} />
+                      </button>
+                      <SlimVolumeSlider
+                        variant="app"
+                        className="w-[116px] flex-none"
+                        value={vol}
+                        disabled={exclusive}
+                        muted={session.muted}
+                        ariaLabel={`${session.name}音量`}
+                        ariaValuetext={`${vol}%${session.muted ? '，已静音' : ''}`}
+                        onChange={(nextVol) => draftVolumeValue(session.id, nextVol)}
+                        onCommit={(nextVol) => void updateSession(session, nextVol)}
+                      />
+                      <output
+                        className={`w-9 flex-none text-right font-mono text-ctrl font-medium tabular-nums ${
+                          session.muted ? 'text-ink-3' : 'text-ink-2'
+                        }`}
+                        aria-hidden="true"
+                      >
+                        {vol}%
+                      </output>
+                    </div>
+                  </div>
                 )
               })}
             </div>
             <PagedStrip
               page={sessionPager.page}
               totalPages={sessionPager.totalPages}
-              totalItems={visibleSessions.length}
+              totalItems={visibleSessionEntries.length}
               onPageChange={sessionPager.setPage}
               ariaLabel="音频通道分页导航"
             />

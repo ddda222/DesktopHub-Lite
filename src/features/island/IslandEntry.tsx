@@ -51,7 +51,10 @@ import {
 import { resolveMatchedCategoryId, searchAppsAcrossCategories } from './appSearch'
 import { computeTopShellWidth, resolveCapsuleTucked } from './capsuleVisibility'
 import CapsuleEdgeProgress from './components/CapsuleEdgeProgress'
-import IslandAppLauncher, { type IslandAppLauncherHandle } from './components/IslandAppLauncher'
+import IslandAppLauncher, {
+  type IslandAppLauncherHandle,
+  type LauncherTab
+} from './components/IslandAppLauncher'
 import IslandCapsuleBar from './components/IslandCapsuleBar'
 import IslandContextMenu from './components/IslandContextMenu'
 import IslandDropZoneMorph from './components/IslandDropZoneMorph'
@@ -157,7 +160,6 @@ const loadClipboardPopover = createSectionLoader(
   'clipboard',
   () => import('@/features/clipboard/ClipboardPopover')
 )
-const loadFileShelf = createSectionLoader('files', () => import('@/features/files/FileShelf'))
 const loadNotificationsCenter = createSectionLoader(
   'notifications',
   () => import('@/features/notifications/NotificationsCenter')
@@ -198,7 +200,6 @@ const PREWARM_SECTION_ORDER: readonly IslandSectionValue[] = [
   'notifications',
   'clipboard',
   'translation',
-  'files',
   'audio',
   'pack',
   'routing',
@@ -210,7 +211,6 @@ const SECTION_PANEL_LOADERS: Partial<Record<IslandSectionValue, () => Promise<un
   notifications: loadNotificationsCenter,
   clipboard: loadClipboardPopover,
   translation: loadTranslationPanel,
-  files: loadFileShelf,
   audio: loadAudioMixer,
   pack: loadPackConsole,
   routing: loadFlClashRoutingPanel,
@@ -227,7 +227,6 @@ function warmSectionPanel(section: IslandSectionValue): Promise<unknown> | undef
 
 const AudioMixer = lazy(loadAudioMixer)
 const ClipboardPopover = lazy(loadClipboardPopover)
-const FileShelf = lazy(loadFileShelf)
 const NotificationsCenter = lazy(loadNotificationsCenter)
 const OcrResultPanel = lazy(loadOcrResultPanel)
 const PackConsole = lazy(loadPackConsole)
@@ -243,7 +242,23 @@ export default function IslandEntry() {
   const activeCategoryId = useHubStore((s) => s.ui.activeCategoryId)
   const islandAnchor = useHubStore((s) => s.ui.islandAnchor)
   const hostExpanded = useHubStore((s) => s.ui.islandExpanded)
-  const page = useHubStore((s) => s.ui.islandPage)
+  const rawPage = useHubStore((s) => s.ui.islandPage)
+  const page: IslandSectionValue = rawPage === 'files' ? 'applications' : rawPage
+  const [launcherTabRequest, setLauncherTabRequest] = useState<{
+    tab: LauncherTab
+    seq: number
+  }>(() => ({ tab: rawPage === 'files' ? 'shelf' : 'apps', seq: rawPage === 'files' ? 1 : 0 }))
+  const activeLauncherTabRef = useRef<LauncherTab>(rawPage === 'files' ? 'shelf' : 'apps')
+  const openShelfTab = useCallback(() => {
+    setLauncherTabRequest((prev) => ({ tab: 'shelf', seq: prev.seq + 1 }))
+  }, [])
+  useEffect(() => {
+    // 兼容旧配置 islandPage='files'：落地到「应用 → 文件中转」并同步写回规范页名
+    if (rawPage === 'files') {
+      openShelfTab()
+      void selectIslandPage('applications', false)
+    }
+  }, [rawPage, openShelfTab])
   const detailId = useHubStore((s) => s.ui.detailId)
   const suppressed = useHubStore((s) => s.ui.fullscreenSuppressed)
   const islandReducedMotion = useHubStore((s) => s.ui.islandReducedMotion)
@@ -1289,6 +1304,8 @@ export default function IslandEntry() {
     setDropZoneProximityActive,
     setDropZoneOleActive,
     dropZoneMorphActive,
+    getLauncherTab: () => activeLauncherTabRef.current,
+    onOpenShelfTab: openShelfTab,
     receivingFiles,
     setReceivingFiles,
     geometryMoving,
@@ -2147,7 +2164,6 @@ export default function IslandEntry() {
   const ResolvedNotificationsCenter = getSectionPanel('notifications', NotificationsCenter)
   const ResolvedClipboardPopover = getSectionPanel('clipboard', ClipboardPopover)
   const ResolvedTranslationPanel = getSectionPanel('translation', TranslationPanel)
-  const ResolvedFileShelf = getSectionPanel('files', FileShelf)
   const ResolvedAudioMixer = getSectionPanel('audio', AudioMixer)
   const ResolvedPackConsole = getSectionPanel('pack', PackConsole)
   const ResolvedFlClashRoutingPanel = getSectionPanel('routing', FlClashRoutingPanel)
@@ -2630,6 +2646,12 @@ export default function IslandEntry() {
                           reducedMotion={motionReduced}
                           searchActive={Boolean(appSearchQuery)}
                           matchedCategoryId={matchedCategoryId}
+                          requestedTab={launcherTabRequest.tab}
+                          requestedTabSeq={launcherTabRequest.seq}
+                          receivingFiles={receivingFiles}
+                          onActiveTabChange={(tab) => {
+                            activeLauncherTabRef.current = tab
+                          }}
                           actionTapPose={layout.actionTapPose}
                           actionHoverPose={layout.actionHoverPose}
                           tileTapPose={layout.tileTapPose}
@@ -2701,7 +2723,6 @@ export default function IslandEntry() {
                               <ResolvedClipboardPopover onReadingExplanation={setReadingExplanation} />
                             )}
                             {displayPage === 'translation' && <ResolvedTranslationPanel />}
-                            {displayPage === 'files' && <ResolvedFileShelf dragOver={receivingFiles} />}
                             {displayPage === 'audio' && <ResolvedAudioMixer active={expanded} />}
                             {displayPage === 'pack' && <ResolvedPackConsole />}
                             {displayPage === 'routing' && <ResolvedFlClashRoutingPanel active={expanded} />}

@@ -737,6 +737,10 @@ pub fn build_profile_catalog_and_augment_health(
             });
         }
         let total_nodes = nodes.len();
+        let min_delay_ms = nodes
+            .iter()
+            .filter_map(|n| n.delay_ms.filter(|&d| d > 0))
+            .min();
         let effective_alive = if any_runtime_info { alive_count } else { total_nodes };
 
         let (used_bytes, total_bytes, remaining_bytes, remaining_percent, expire_timestamp) =
@@ -790,6 +794,8 @@ pub fn build_profile_catalog_and_augment_health(
             expire_timestamp,
             total_nodes,
             alive_nodes: effective_alive,
+            has_remote_url: p.has_remote_url,
+            min_delay_ms,
             severity,
             issue_code,
             reason,
@@ -1202,8 +1208,9 @@ pub(super) async fn run_proxy_error_log_monitor(app: AppHandle) {
 
 pub(super) async fn collect_routing_health_snapshot(fc: &FlClashState) -> RoutingHealthSnapshot {
     let cfg = fc.config_snapshot();
-    let discovery =
+    let mut discovery =
         discover_flclash_in_dir(&resolve_flclash_data_dir(cfg.flclash_data_dir.as_deref()));
+    fc.apply_subscription_overrides(&mut discovery);
     let pool = fc.get_proxy_pool(&discovery, false);
     let (version_res, groups_res, providers_res, mounted_res, runtime_res) = tokio::join!(
         fetch_mihomo_version(&fc.http, &discovery),

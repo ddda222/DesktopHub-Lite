@@ -695,3 +695,68 @@ export function formatSubscriptionCadence(cadence: string): string {
       return '定期'
   }
 }
+
+export interface SubscriptionChargeLink {
+  date: string
+  recordId?: string
+  amountCents?: number
+  currency?: string
+}
+
+/**
+ * 解析订阅关联的真实消费记录与日期列表（从新到旧排序，最多保留去重后的最近 8 笔）：
+ * - 优先通过 `matchedRecordIds` 关联 `records` 获取准确日期、金额与记录 ID；
+ * - 兼容未重扫的旧订阅数据，回退读取 `matchedDates` 或 `lastChargeDate`。
+ */
+export function resolveSubscriptionCharges(
+  item: SubscriptionItem,
+  records: ReadonlyArray<ExpenseRecord>
+): SubscriptionChargeLink[] {
+  const byId = new Map<string, ExpenseRecord>()
+  for (const r of records) {
+    byId.set(r.id, r)
+  }
+
+  const resolved: SubscriptionChargeLink[] = []
+  const seenKeys = new Set<string>()
+  for (const recId of item.matchedRecordIds ?? []) {
+    const rec = byId.get(recId)
+    if (!rec || !rec.date) continue
+    if (seenKeys.has(rec.id)) continue
+    seenKeys.add(rec.id)
+    resolved.push({
+      date: rec.date,
+      recordId: rec.id,
+      amountCents: rec.amountCents,
+      currency: rec.currency
+    })
+  }
+
+  if (resolved.length > 0) {
+    resolved.sort((a, b) => {
+      const cmp = b.date.localeCompare(a.date)
+      if (cmp !== 0) return cmp
+      const ta = a.recordId ? byId.get(a.recordId)?.time ?? '' : ''
+      const tb = b.recordId ? byId.get(b.recordId)?.time ?? '' : ''
+      return tb.localeCompare(ta)
+    })
+    return resolved.slice(0, 8)
+  }
+
+  const fallbackDates =
+    item.matchedDates && item.matchedDates.length > 0
+      ? item.matchedDates
+      : item.lastChargeDate
+        ? [item.lastChargeDate]
+        : []
+  const seenDates = new Set<string>()
+  const out: SubscriptionChargeLink[] = []
+  for (const d of fallbackDates) {
+    const clean = d.trim()
+    if (!clean || seenDates.has(clean)) continue
+    seenDates.add(clean)
+    out.push({ date: clean })
+  }
+  out.sort((a, b) => b.date.localeCompare(a.date))
+  return out.slice(0, 8)
+}

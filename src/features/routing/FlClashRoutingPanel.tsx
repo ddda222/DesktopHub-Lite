@@ -201,6 +201,8 @@ export function FlClashRoutingPanel({ active = true }: FlClashRoutingPanelProps)
             busyKeys={vm.busyKeys}
             onToggleProfileMuted={vm.toggleProfileMuted}
             onSetDefaultOutlet={vm.setDefaultOutlet}
+            onTestProfileDelay={vm.testProfileDelay}
+            onUpdateProfileSubscription={vm.updateProfileSubscription}
           />
         ) : (
           <TrafficChartView

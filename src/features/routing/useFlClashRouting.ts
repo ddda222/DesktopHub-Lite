@@ -55,6 +55,8 @@ import {
   type FlClashTrafficReportExportResult,
   type FlClashTrafficSnapshot,
   type HubConfigInfo,
+  type ProfileDelayTestResult,
+  type ProfileSubscriptionUpdateResult,
   type RefreshPoolResult,
   type RouteOutletSpec,
   type RoutingHealthSnapshot,
@@ -778,6 +780,46 @@ export function useFlClashRouting(active = true) {
     }
   }, [addBusyKey, removeBusyKey, effectivePrimaryGroup, setFeedback])
 
+  const testProfileDelay = useCallback(
+    async (profileId?: string | null) => {
+      const key = profileId ? `delay:${profileId}` : 'delay:all'
+      addBusyKey(key)
+      try {
+        const res = await invokeHost<ProfileDelayTestResult>('flclash_test_profile_delay', {
+          profileId: profileId ?? null
+        })
+        setFeedback(res.message, res.aliveCount > 0 ? 'ok' : 'warn')
+        await refreshSnapshot(true)
+      } catch (err) {
+        setFeedback(String(err), 'warn')
+      } finally {
+        removeBusyKey(key)
+      }
+    },
+    [addBusyKey, removeBusyKey, refreshSnapshot, setFeedback]
+  )
+
+  const updateProfileSubscription = useCallback(
+    async (profileId?: string | null) => {
+      const key = profileId ? `update:${profileId}` : 'update:all'
+      addBusyKey(key)
+      try {
+        const res = await invokeHost<ProfileSubscriptionUpdateResult>(
+          'flclash_update_profile_subscription',
+          { profileId: profileId ?? null }
+        )
+        const tone = res.failedCount > 0 ? (res.updatedCount > 0 ? 'warn' : 'err') : 'ok'
+        setFeedback(res.message, tone)
+        await refreshSnapshot(true)
+      } catch (err) {
+        setFeedback(String(err), 'err')
+      } finally {
+        removeBusyKey(key)
+      }
+    },
+    [addBusyKey, removeBusyKey, refreshSnapshot, setFeedback]
+  )
+
   const loadScriptPreview = useCallback(async () => {
     setScriptBusy(true)
     setScriptError('')
@@ -1069,6 +1111,8 @@ export function useFlClashRouting(active = true) {
     reloadAllProviders,
     clearRequestErrors,
     testCurrentGroupDelay,
+    testProfileDelay,
+    updateProfileSubscription,
     loadScriptPreview,
     openScriptDrawer,
     applyScriptHook,

@@ -1081,6 +1081,193 @@ pub(super) async fn test_group_delay_api(
     Ok(())
 }
 
+/// 测速单个节点，返回延迟毫秒数（超时或异常返回 `None`）。
+pub(super) async fn test_node_delay_api(
+    client: &reqwest::Client,
+    discovery: &FlClashDiscovery,
+    node_name: &str,
+) -> Option<u32> {
+    let trimmed = node_name.trim();
+    if trimmed.is_empty() {
+        return None;
+    }
+    let encoded = percent_encode_path_segment(trimmed);
+    let path = format!("/proxies/{encoded}/delay?url=http://www.gstatic.com/generate_204&timeout=3000");
+    let url = mihomo_url(discovery, &path).ok()?;
+    let resp = apply_auth(client.get(&url), discovery)
+        .timeout(std::time::Duration::from_secs(4))
+        .send()
+        .await
+        .ok()?;
+    if !resp.status().is_success() {
+        return None;
+    }
+    let val: serde_json::Value = resp.json().await.ok()?;
+    val.get("delay")
+        .and_then(|v| v.as_u64())
+        .filter(|&d| d > 0 && d <= u32::MAX as u64)
+        .map(|d| d as u32)
+}
+
+/// 并发测速一组节点，返回 `(tested_count, alive_count, min_delay_ms)`。
+pub(super) async fn test_nodes_delay_concurrent(
+    client: &reqwest::Client,
+    discovery: &FlClashDiscovery,
+    node_names: Vec<String>,
+    max_concurrency: usize,
+) -> (usize, usize, Option<u32>) {
+    let mut unique = Vec::new();
+    let mut seen = HashSet::new();
+    for name in node_names {
+        let trimmed = name.trim();
+        if !trimmed.is_empty() && seen.insert(trimmed.to_string()) {
+            unique.push(trimmed.to_string());
+        }
+    }
+    let total = unique.len();
+    if total == 0 {
+        return (0, 0, None);
+    }
+    let sem = std::sync::Arc::new(tokio::sync::Semaphore::new(max_concurrency.max(1)));
+    let mut join_set = tokio::task::JoinSet::new();
+    for name in unique {
+        let permit_sem = sem.clone();
+        let cli = client.clone();
+        let disc = discovery.clone();
+        join_set.spawn(async move {
+            let Ok(_permit) = permit_sem.acquire_owned().await else {
+                return None;
+            };
+            test_node_delay_api(&cli, &disc, &name).await
+        });
+    }
+    let mut alive_count = 0usize;
+    let mut min_delay: Option<u32> = None;
+    while let Some(res) = join_set.join_next().await {
+        if let Ok(Some(delay)) = res {
+            alive_count += 1;
+            min_delay = Some(min_delay.map_or(delay, |cur| cur.min(delay)));
+        }
+    }
+    (total, alive_count, min_delay)
+}
+
+fn validate_subscription_yaml(body: &str) -> Result<(), String> {
+    let cleaned = body.trim();
+    if cleaned.is_empty() {
+        return Err("订阅返回内容为空".into());
+    }
+    let sample_len = cleaned.len().min(512);
+    let prefix_lower = cleaned[..sample_len].to_ascii_lowercase();
+    if prefix_lower.contains("<!doctype") || prefix_lower.contains("<html") {
+        return Err("订阅返回了网页而非 YAML 配置".into());
+    }
+    let has_proxies = !extract_proxies_from_yaml(body).is_empty()
+        || body.contains("\nproxies:")
+        || body.starts_with("proxies:")
+        || body.contains("proxy-providers:");
+    if !has_proxies {
+        return Err("订阅内容缺少有效的节点定义".into());
+    }
+    Ok(())
+}
+
+async fn request_subscription_once(
+    client: &reqwest::Client,
+    url: &str,
+) -> Result<(String, Option<SubscriptionTrafficInfo>), String> {
+    let resp = client
+        .get(url)
+        .header("User-Agent", "clash.meta/FlClash")
+        .send()
+        .await
+        .map_err(|e| {
+            if e.is_timeout() {
+                "拉取订阅超时".to_string()
+            } else {
+                "连接订阅服务器失败".to_string()
+            }
+        })?;
+    let status = resp.status();
+    if !status.is_success() {
+        return Err(format!("订阅服务器返回 HTTP {}", status.as_u16()));
+    }
+    let sub_info = resp
+        .headers()
+        .get("subscription-userinfo")
+        .and_then(|v| v.to_str().ok())
+        .and_then(parse_subscription_userinfo_header);
+    let body = resp
+        .text()
+        .await
+        .map_err(|_| "读取订阅响应内容失败".to_string())?;
+    validate_subscription_yaml(&body)?;
+    Ok((body, sub_info))
+}
+
+/// 拉取远端订阅 YAML：优先走本机 FlClash 混合代理端口，失败时自动回退直连。错误文案严格脱敏不含 URL。
+pub(super) async fn fetch_remote_subscription_yaml(
+    discovery: &FlClashDiscovery,
+    url: &str,
+) -> Result<(String, Option<SubscriptionTrafficInfo>), String> {
+    let custom_dir = discovery.data_dir.to_str();
+    let mut last_err = String::new();
+    if let Some(ep) = discover_local_proxy_endpoint(custom_dir) {
+        let proxy_url = if let Some(ref auth) = ep.auth_basic {
+            format!("http://{auth}@{}:{}", ep.host, ep.port)
+        } else {
+            format!("http://{}:{}", ep.host, ep.port)
+        };
+        if let Ok(proxy) = reqwest::Proxy::all(&proxy_url) {
+            if let Ok(proxy_client) = reqwest::Client::builder()
+                .timeout(std::time::Duration::from_secs(10))
+                .proxy(proxy)
+                .build()
+            {
+                match request_subscription_once(&proxy_client, url).await {
+                    Ok(ok) => return Ok(ok),
+                    Err(err) => last_err = err,
+                }
+            }
+        }
+    }
+    let direct_client = reqwest::Client::builder()
+        .timeout(std::time::Duration::from_secs(12))
+        .no_proxy()
+        .build()
+        .map_err(|_| "无法创建网络请求客户端".to_string())?;
+    match request_subscription_once(&direct_client, url).await {
+        Ok(ok) => Ok(ok),
+        Err(err) => Err(if err.is_empty() { last_err } else { err }),
+    }
+}
+
+/// 原子写入订阅 YAML 文件（首次写入前保留 `.dhl-sub.bak` 备份，绝不触碰 `database.sqlite`）。
+pub(super) fn write_profile_yaml_atomic(
+    data_dir: &std::path::Path,
+    profile_id: &str,
+    yaml_text: &str,
+) -> Result<(), String> {
+    let profiles_dir = data_dir.join("profiles");
+    std::fs::create_dir_all(&profiles_dir).map_err(|_| "无法创建订阅配置目录".to_string())?;
+    let target = profiles_dir.join(format!("{profile_id}.yaml"));
+    let backup = profiles_dir.join(format!("{profile_id}.yaml.dhl-sub.bak"));
+    if target.exists() && !backup.exists() {
+        let _ = std::fs::copy(&target, &backup);
+    }
+    let tmp = profiles_dir.join(format!("{profile_id}.yaml.dhl.tmp"));
+    std::fs::write(&tmp, yaml_text.as_bytes()).map_err(|_| "写入临时订阅文件失败".to_string())?;
+    if std::fs::rename(&tmp, &target).is_err() {
+        let _ = std::fs::remove_file(&target);
+        if std::fs::rename(&tmp, &target).is_err() {
+            let write_res = std::fs::write(&target, yaml_text.as_bytes());
+            let _ = std::fs::remove_file(&tmp);
+            write_res.map_err(|_| "更新订阅文件失败".to_string())?;
+        }
+    }
+    Ok(())
+}
+
 /// 读取运行态 `/proxies` 返回的节点存活/延迟表以及各通用槽位当前选中的节点与候选列表。
 pub(super) async fn fetch_runtime_proxies_state(
     client: &reqwest::Client,
@@ -1144,7 +1331,7 @@ pub(super) async fn fetch_runtime_proxies_state(
     Ok((nodes, slots, has_default))
 }
 
-async fn reload_universal_proxy_provider(
+pub(super) async fn reload_universal_proxy_provider(
     client: &reqwest::Client,
     discovery: &FlClashDiscovery,
 ) -> Result<(), String> {

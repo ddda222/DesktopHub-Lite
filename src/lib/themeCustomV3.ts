@@ -276,7 +276,6 @@ export type ThemeCategoryId =
   | 'notifications'
   | 'clipboard'
   | 'translation'
-  | 'files'
   | 'audio'
   | 'console'
   | 'routing'
@@ -378,7 +377,6 @@ export const THEME_CATEGORY_IDS: readonly ThemeCategoryId[] = [
   'notifications',
   'clipboard',
   'translation',
-  'files',
   'audio',
   'console',
   'routing',
@@ -394,7 +392,6 @@ export const THEME_CATEGORY_META: Record<
   notifications: { label: '通知', dataPage: 'notifications', ariaLabel: '通知' },
   clipboard: { label: '剪贴板', dataPage: 'clipboard', ariaLabel: '剪贴板' },
   translation: { label: '翻译', dataPage: 'translation', ariaLabel: '翻译' },
-  files: { label: '文件中转', dataPage: 'files', ariaLabel: '文件中转' },
   audio: { label: '音频', dataPage: 'audio', ariaLabel: '音频' },
   console: { label: '控制台', dataPage: 'pack', ariaLabel: '控制台' },
   routing: { label: '分流', dataPage: 'routing', ariaLabel: '分流' },

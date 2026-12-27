@@ -8,9 +8,11 @@ import {
   computeSubscriptionStats,
   formatCny,
   formatOriginalCurrency,
-  formatSubscriptionCadence
+  formatSubscriptionCadence,
+  resolveSubscriptionCharges
 } from './expenseAnalytics'
 import type {
+  ExpenseRecord,
   ExpenseSubscriptionsDoc,
   SubscriptionItem,
   SubscriptionStatus
@@ -18,18 +20,27 @@ import type {
 
 export interface ExpenseSubscriptionsViewProps {
   subscriptions: ExpenseSubscriptionsDoc
+  records: ReadonlyArray<ExpenseRecord>
   scanning: boolean
   busyId: string | null
   onScan: () => Promise<void>
   onSetStatus: (id: string, status: SubscriptionStatus) => Promise<void>
+  onJumpToCharge: (date: string, recordId?: string) => void
+}
+
+function formatShortChargeDate(dateKey: string): string {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(dateKey)
+  return m ? `${m[2]}-${m[3]}` : dateKey
 }
 
 export default function ExpenseSubscriptionsView({
   subscriptions,
+  records,
   scanning,
   busyId,
   onScan,
-  onSetStatus
+  onSetStatus,
+  onJumpToCharge
 }: ExpenseSubscriptionsViewProps) {
   const [showDismissed, setShowDismissed] = useState(false)
 
@@ -104,11 +115,27 @@ export default function ExpenseSubscriptionsView({
           {activeItems.map((sub) => {
             const isConfirmed = sub.status === 'confirmed'
             const isBusy = busyId === sub.id
+            const charges = resolveSubscriptionCharges(sub, records)
+            const latestCharge = charges[0]
             return (
               <div
                 key={sub.id}
                 data-fx-row="item"
-                className="dhl-row-flat dhl-row-swap-on-hover flex min-h-[44px] items-center justify-between gap-2 px-1 py-1.5"
+                role={latestCharge ? 'button' : undefined}
+                tabIndex={latestCharge ? 0 : undefined}
+                className={`dhl-row-flat dhl-row-swap-on-hover flex min-h-[48px] items-center justify-between gap-2 px-1 py-1.5${
+                  latestCharge ? ' cursor-pointer' : ''
+                }`}
+                onClick={() => {
+                  if (latestCharge) onJumpToCharge(latestCharge.date, latestCharge.recordId)
+                }}
+                onKeyDown={(e) => {
+                  if (!latestCharge) return
+                  if (e.key === 'Enter' || e.key === ' ') {
+                    e.preventDefault()
+                    onJumpToCharge(latestCharge.date, latestCharge.recordId)
+                  }
+                }}
               >
                 <div className="flex min-w-0 flex-1 flex-col gap-0.5">
                   <div className="flex min-w-0 items-center gap-1.5">
@@ -133,9 +160,40 @@ export default function ExpenseSubscriptionsView({
                     )}
                     {sub.advice && <span className="min-w-0 truncate">{sub.advice}</span>}
                   </div>
+                  {charges.length > 0 && (
+                    <div
+                      className="flex flex-wrap items-center gap-1 pt-0.5"
+                      onClick={(e) => e.stopPropagation()}
+                    >
+                      <span className="text-meta text-ink-3">扣款</span>
+                      {charges.slice(0, 5).map((ch, idx) => {
+                        const titleText =
+                          typeof ch.amountCents === 'number' && ch.currency
+                            ? `查看 ${ch.date}（${formatOriginalCurrency(ch.amountCents, ch.currency)}）`
+                            : `跳转到 ${ch.date} 消费记录`
+                        return (
+                          <button
+                            key={`${sub.id}-ch-${ch.recordId ?? ch.date}-${idx}`}
+                            type="button"
+                            className="expenses-charge-chip rounded-badge border border-line bg-[var(--glass-chip-bg)] px-1 py-px font-mono text-meta leading-tight text-ink-2 tabular-nums transition-colors hover:border-line-strong hover:text-ink cursor-pointer"
+                            title={titleText}
+                            onClick={(e) => {
+                              e.stopPropagation()
+                              onJumpToCharge(ch.date, ch.recordId)
+                            }}
+                          >
+                            {formatShortChargeDate(ch.date)}
+                          </button>
+                        )
+                      })}
+                    </div>
+                  )}
                 </div>
 
-                <div className="relative flex flex-none items-center justify-end min-w-[104px] whitespace-nowrap">
+                <div
+                  className="relative flex flex-none items-center justify-end min-w-[104px] whitespace-nowrap"
+                  onClick={(e) => e.stopPropagation()}
+                >
                   <span className="dhl-row-rest-meta text-right font-mono text-body font-medium text-ink tabular-nums transition-opacity">
                     {formatCny(sub.monthlyCnyCents)}
                     <span className="text-meta font-normal text-ink-3">/月</span>
@@ -146,9 +204,10 @@ export default function ExpenseSubscriptionsView({
                       className={`dhl-btn-verb px-1.5${isConfirmed ? ' is-active' : ''}`}
                       disabled={isBusy}
                       aria-label={isConfirmed ? '取消在用标记' : '确认在用'}
-                      onClick={() =>
+                      onClick={(e) => {
+                        e.stopPropagation()
                         void onSetStatus(sub.id, isConfirmed ? 'candidate' : 'confirmed')
-                      }
+                      }}
                     >
                       {isConfirmed ? '已确认' : '确认'}
                     </button>
@@ -157,7 +216,10 @@ export default function ExpenseSubscriptionsView({
                       className="dhl-btn-verb px-1.5"
                       disabled={isBusy}
                       aria-label="忽略此项"
-                      onClick={() => void onSetStatus(sub.id, 'dismissed')}
+                      onClick={(e) => {
+                        e.stopPropagation()
+                        void onSetStatus(sub.id, 'dismissed')
+                      }}
                     >
                       忽略
                     </button>

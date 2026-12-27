@@ -164,11 +164,14 @@ test('IslandToolbar.tsx 与 IslandNavRail.tsx 保持 dock/dual/rail 三导航形
   const sectionOrder = [...layout.matchAll(/\{\s*value:\s*'([^']+)'/g)].map((m) => m[1])
   assert.deepEqual(
     sectionOrder,
-    ['applications', 'notifications', 'clipboard', 'translation', 'files', 'audio', 'pack', 'routing', 'sticky', 'expenses'],
-    '展开态顶栏必须固定 10 格顺序且第 2 格为 notifications、第 9 格保留 sticky、第 10 格为 expenses'
+    ['applications', 'notifications', 'clipboard', 'translation', 'audio', 'pack', 'routing', 'sticky', 'expenses'],
+    '展开态顶栏必须固定 9 格顺序且第 2 格为 notifications、第 8 格保留 sticky、第 9 格为 expenses（文件中转已并入应用三页签）'
   )
   const budget = readIsland('modeNavBudget.ts')
-  assert.ok(/NAV_SECTION_COUNT\s*=\s*10/.test(budget), 'modeNavBudget.ts 中 NAV_SECTION_COUNT 应为 10')
+  assert.ok(/NAV_SECTION_COUNT\s*=\s*9/.test(budget), 'modeNavBudget.ts 中 NAV_SECTION_COUNT 应为 9')
+  assert.ok(toolbar.includes('w-[40px]'), '9+1 顶栏 more-slot 必须为 40px 以确保 100% 缩放每格精确 46.0px 整数宽')
+  assert.ok(!toolbar.includes('PressButton') && !toolbar.includes('useGsapPress'), '顶栏导航按钮禁止挂载 PressButton/useGsapPress 防止 14px SVG 切页抖动')
+  assert.ok(!toolbar.includes('useIslandPageStatusStore'), 'IslandToolbar 禁止订阅未使用的 useIslandPageStatusStore')
   assert.ok(!toolbar.includes('::after'), '导航按钮不应定义 ::after Tooltip 气泡')
   assert.ok(toolbar.includes('notificationsHasDot'), 'IslandToolbar 应支持通知图标右上角小红点')
   assert.ok(
@@ -882,7 +885,7 @@ test('分流单/多订阅切换、健康告警判定、冷却去重与静态红�
   assert.ok(panelSrc.includes('routing-status-pill') && panelSrc.includes('flclash_set_profile_muted') && panelSrc.includes('flclash_open_hub_config_dir'), 'FlClashRoutingPanel 必须接入合并状态标签、免打扰与固定总控目录入口')
 
   const notifSrc = fs.readFileSync(path.join(root, 'src', 'features', 'notifications', 'NotificationsCenter.tsx'), 'utf8')
-  assert.ok(notifSrc.includes('notif-wechat-indicator') && notifSrc.includes('open_external_url') && notifSrc.includes('formatMailAccountBadge'), 'NotificationsCenter 必须含微信亮标、点击开浏览器与来源账号徽章')
+  assert.ok(notifSrc.includes('notif-wechat-btn') && notifSrc.includes('dhl-btn-verb') && notifSrc.includes('open_external_url') && notifSrc.includes('formatMailAccountBadge'), 'NotificationsCenter 必须含克制无框微信开关按钮、点击开浏览器与来源账号徽章')
 
   const mailSetSrc = fs.readFileSync(path.join(root, 'src', 'features', 'settings', 'MailSettings.tsx'), 'utf8')
   assert.ok(mailSetSrc.includes('mail_refresh_account') && mailSetSrc.includes('错误详情') && mailSetSrc.includes('flclash_ensure_gmail_proxy_rule'), 'MailSettings 必须含刷新按钮、折叠错误详情与 Gmail 分流规则同步')
@@ -1137,5 +1140,41 @@ test('切页零空壳直出缓存、2D 无 force3D 切页动画与消费页快�
   assert.ok(
     baseCss.includes('var(--expanded-body-height, 408px)'),
     'island-base.css 展开内容 fallback 高度必须同步为 408px'
+  )
+})
+
+test('本轮 7 项回归守卫：无框 textarea 零聚焦白线、调音台细轨与去重、文件中转三页签、分流订阅测速更新、消费跳转', async () => {
+  const globalBaseCss = fs.readFileSync(path.join(root, 'src', 'styles', 'base.css'), 'utf8')
+  assert.ok(
+    globalBaseCss.includes(':not(.dhl-bare-textarea)') &&
+      globalBaseCss.includes('textarea.dhl-bare-textarea:focus-visible'),
+    'base.css 必须排除 .dhl-bare-textarea 的聚焦阴影白线'
+  )
+  for (const rel of [
+    'src/features/translation/TranslationPanel.tsx',
+    'src/features/files/QuickLookViewer.tsx',
+    'src/features/sticky/StickyNotesView.tsx'
+  ]) {
+    const content = fs.readFileSync(path.join(root, rel), 'utf8')
+    assert.ok(content.includes('dhl-bare-textarea'), `${rel} 的无框 textarea 必须携带 dhl-bare-textarea`)
+  }
+
+  const audioSrc = fs.readFileSync(path.join(root, 'src', 'features', 'audio', 'AudioMixer.tsx'), 'utf8')
+  assert.ok(audioSrc.includes('SlimVolumeSlider') && audioSrc.includes('selectVisibleAudioSessions'), 'AudioMixer 必须采用纤细滑轨组件与去重选择纯函数')
+  assert.ok(!audioSrc.includes('mixer-hidden-dot'), 'AudioMixer 不得保留压字的圆形角标 .mixer-hidden-dot')
+
+  const launcherSrc = fs.readFileSync(path.join(root, 'src', 'features', 'island', 'components', 'IslandAppLauncher.tsx'), 'utf8')
+  assert.ok(
+    launcherSrc.includes("'shelf'") && launcherSrc.includes('文件中转') && launcherSrc.includes('桌面文件'),
+    'IslandAppLauncher 必须提供应用 / 桌面文件 / 文件中转同级三页签'
+  )
+
+  const poolTabSrc = fs.readFileSync(path.join(root, 'src', 'features', 'routing', 'ProxyPoolsTab.tsx'), 'utf8')
+  assert.ok(
+    poolTabSrc.includes('onTestProfileDelay') &&
+      poolTabSrc.includes('onUpdateProfileSubscription') &&
+      poolTabSrc.includes('全部测速') &&
+      poolTabSrc.includes('全部更新'),
+    'ProxyPoolsTab 必须提供单条与批量的测速和更新订阅直达操作'
   )
 })

@@ -1214,7 +1214,7 @@ export const QuickLookViewer = forwardRef<QuickLookViewerHandle, QuickLookViewer
                 ref={editorTextareaRef}
                 value={editDraft}
                 onChange={(e) => setEditDraft(e.target.value)}
-                className="ql-editor-textarea scroll-y flex-1 min-h-0 w-full p-3.5 bg-[var(--ql-bg)] text-[var(--ql-text)] font-mono text-sm leading-relaxed border-0 resize-none focus:outline-none"
+                className="dhl-bare-textarea ql-editor-textarea scroll-y flex-1 min-h-0 w-full p-3.5 bg-[var(--ql-bg)] text-[var(--ql-text)] font-mono text-sm leading-relaxed border-0 resize-none focus:outline-none"
                 spellCheck={false}
                 aria-label={`编辑 ${item.name}`}
                 onKeyDown={onEditorKeydown}

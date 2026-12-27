@@ -834,6 +834,7 @@ fn yaml_proxy_extractor_supports_flow_and_block_and_filters_info_nodes_only() {
             selected_map: HashMap::new(),
             last_update_date: None,
             order: Some(1),
+            has_remote_url: false,
         },
         FlClashProfileRecord {
             id: "1002".into(),
@@ -845,6 +846,7 @@ fn yaml_proxy_extractor_supports_flow_and_block_and_filters_info_nodes_only() {
             selected_map: HashMap::new(),
             last_update_date: None,
             order: Some(2),
+            has_remote_url: false,
         },
         FlClashProfileRecord {
             id: "2003".into(),
@@ -856,6 +858,7 @@ fn yaml_proxy_extractor_supports_flow_and_block_and_filters_info_nodes_only() {
             selected_map: HashMap::new(),
             last_update_date: None,
             order: Some(3),
+            has_remote_url: false,
         },
     ];
 
@@ -963,6 +966,7 @@ fn outlet_resolver_falls_back_on_missing_node_and_deleted_profile_with_alerts() 
         selected_map: HashMap::from([("G1".into(), "JP-01".into())]),
         last_update_date: None,
         order: Some(1),
+        has_remote_url: false,
     }];
     let mut pool = ProxyPoolSnapshot::default();
     pool.profile_prefixes.insert("p1".into(), "Alpha".into());
@@ -1524,4 +1528,17 @@ fn tiered_domain_routing_prevents_parent_shadowing_and_detects_conflicts() {
     );
     assert!(health.alerts.iter().any(|a| a.code == "tiered_script_upgrade"));
     let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn parses_subscription_userinfo_header_case_insensitively() {
+    let parsed = parse_subscription_userinfo_header(
+        "upload=1024; Download=2048.5; TOTAL=102400; expire=1800000000",
+    )
+    .expect("应成功解析标准响应头");
+    assert_eq!(parsed.upload, 1024);
+    assert_eq!(parsed.download, 2048);
+    assert_eq!(parsed.total, 102400);
+    assert_eq!(parsed.expire, Some(1800000000));
+    assert!(parse_subscription_userinfo_header("foo=bar").is_none());
 }

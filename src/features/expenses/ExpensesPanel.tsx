@@ -155,6 +155,9 @@ export default function ExpensesPanel({ active = true }: ExpensesPanelProps) {
   const [fxDraft, setFxDraft] = useState('')
   const [fxError, setFxError] = useState<string | null>(null)
   const [savingFx, setSavingFx] = useState(false)
+  const [jumpTarget, setJumpTarget] = useState<{ date: string; recordId?: string } | null>(null)
+  const [highlightedRecordId, setHighlightedRecordId] = useState<string | null>(null)
+  const highlightTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
   const [feedback, setFeedback] = useState<{ text: string; tone: 'ok' | 'err' } | null>(null)
 
   const moreBtnRef = useRef<HTMLButtonElement | null>(null)
@@ -187,8 +190,52 @@ export default function ExpensesPanel({ active = true }: ExpensesPanelProps) {
   useEffect(() => {
     return () => {
       if (feedbackTimerRef.current) clearTimeout(feedbackTimerRef.current)
+      if (highlightTimerRef.current) clearTimeout(highlightTimerRef.current)
     }
   }, [])
+
+  const handleJumpToSubscriptionCharge = useCallback((date: string, recordId?: string) => {
+    setFilterCategory(null)
+    setFilterDate(null)
+    setEditingRowRecord(null)
+    setConfirmDeleteId(null)
+    setFxEditingId(null)
+    setAnchorDate(date)
+    setViewMode('day')
+    setJumpTarget({ date, recordId })
+  }, [])
+
+  useEffect(() => {
+    if (!jumpTarget || viewMode !== 'day' || anchorDate !== jumpTarget.date) return
+    let cancelled = false
+    const frame = requestAnimationFrame(() => {
+      if (cancelled) return
+      const targetId = jumpTarget.recordId
+      const selector = targetId
+        ? `[data-expense-record-id="${targetId}"]`
+        : `.expenses-day-group [data-expense-record-id]`
+      const el = document.querySelector<HTMLElement>(selector)
+      if (el) {
+        el.scrollIntoView({
+          behavior: reducedMotion ? 'auto' : 'smooth',
+          block: 'center'
+        })
+        const resolvedId = el.dataset.expenseRecordId ?? targetId ?? null
+        if (resolvedId) {
+          setHighlightedRecordId(resolvedId)
+          if (highlightTimerRef.current) clearTimeout(highlightTimerRef.current)
+          highlightTimerRef.current = setTimeout(() => {
+            setHighlightedRecordId((prev) => (prev === resolvedId ? null : prev))
+          }, 2200)
+        }
+      }
+      setJumpTarget(null)
+    })
+    return () => {
+      cancelled = true
+      cancelAnimationFrame(frame)
+    }
+  }, [jumpTarget, viewMode, anchorDate, reducedMotion])
 
   useEffect(() => {
     if (!fxEditingId) return
@@ -876,10 +923,12 @@ export default function ExpensesPanel({ active = true }: ExpensesPanelProps) {
         {viewMode === 'subscriptions' ? (
           <ExpenseSubscriptionsView
             subscriptions={snapshot.subscriptions}
+            records={snapshot.records}
             scanning={scanningSubs}
             busyId={busySubId}
             onScan={handleScanSubscriptions}
             onSetStatus={handleSetSubStatus}
+            onJumpToCharge={handleJumpToSubscriptionCharge}
           />
         ) : (
           <>
@@ -1153,7 +1202,14 @@ export default function ExpensesPanel({ active = true }: ExpensesPanelProps) {
                         const isEditingFx = fxEditingId === item.id
 
                         return (
-                          <div key={item.id} data-fx-row="item" className="dhl-row-flat flex flex-col">
+                          <div
+                            key={item.id}
+                            data-fx-row="item"
+                            data-expense-record-id={item.id}
+                            className={`dhl-row-flat flex flex-col${
+                              highlightedRecordId === item.id ? ' expense-row-jump-highlight' : ''
+                            }`}
+                          >
                             <div className="flex min-h-[36px] items-center justify-between gap-2 px-1 py-1 text-body">
                               <div className="flex min-w-0 flex-1 items-center gap-1.5">
                                 <span className="w-[38px] flex-none font-mono text-meta text-ink-3 tabular-nums">

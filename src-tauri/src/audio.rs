@@ -550,6 +550,8 @@ mod platform {
                     result.devices.push(OutputDevice { id: device_id.clone(), name: device_name.clone(), is_default });
                     let manager: IAudioSessionManager2 = device.Activate(CLSCTX_ALL, None)?;
                     let sessions = manager.GetSessionEnumerator()?;
+                    let mut result_device_entries: Vec<Entry> = Vec::new();
+                    let mut system_sounds_idx: Option<usize> = None;
                     for number in 0..sessions.GetCount()? {
                         let session_result = (|| -> windows::core::Result<Option<Entry>> {
                             let control = sessions.GetSession(number)?;
@@ -571,11 +573,30 @@ mod platform {
                                 volume: (volume.GetMasterVolume()? * 100.0).round(), muted: volume.GetMute()?.as_bool(), active: status == AudioSessionStateActive }, volume }))
                         })();
                         match session_result {
-                            Ok(Some(entry)) => result.entries.push(entry),
+                            Ok(Some(entry)) => {
+                                // 同一输出设备内若出现多条系统声音会话，仅保留更活跃/未静音的一条。
+                                if entry.info.app_key.as_deref() == Some("system-sounds") {
+                                    if let Some(existing_idx) = system_sounds_idx {
+                                        let existing = &result_device_entries[existing_idx].info;
+                                        let candidate_better =
+                                            (entry.info.active && !existing.active)
+                                                || (entry.info.active == existing.active
+                                                    && !entry.info.muted
+                                                    && existing.muted);
+                                        if candidate_better {
+                                            result_device_entries[existing_idx] = entry;
+                                        }
+                                        continue;
+                                    }
+                                    system_sounds_idx = Some(result_device_entries.len());
+                                }
+                                result_device_entries.push(entry);
+                            }
                             Ok(None) => {},
                             Err(_) => result.warnings.push(format!("{device_name}：部分会话已退出或无法访问")),
                         }
                     }
+                    result.entries.extend(result_device_entries);
                     Ok(())
                 })();
                 if device_result.is_err() { result.warnings.push(format!("播放设备 {} 暂时不可用，请刷新", index + 1)); }

@@ -538,7 +538,7 @@ export function TranslationPanel({ standalone = false }: TranslationPanelProps) 
         className={`head dhl-page-toolbar relative flex-none justify-between h-[30px] border-b border-line pb-0.5 ${standalone ? 'select-none' : ''}`}
         onPointerDown={onHeaderPointerDown}
       >
-        <div className="head-left flex-1 flex items-center gap-3 min-w-0">
+        <div className="head-left flex-1 flex items-center gap-2.5 min-w-0">
           <SlidingTabs
             activeKey={!historyOpen ? mode : null}
             ariaLabel="翻译与快问模式切换"
@@ -546,7 +546,7 @@ export function TranslationPanel({ standalone = false }: TranslationPanelProps) 
             <button
               type="button"
               role="tab"
-              className={`mode-tab dhl-tab-text h-[28px]${!historyOpen && !isAskMode ? ' is-active is-on' : ''}`}
+              className={`mode-tab dhl-tab-text h-7 min-h-7 pl-0 pr-1.5${!historyOpen && !isAskMode ? ' is-active is-on' : ''}`}
               aria-selected={!historyOpen && !isAskMode}
               onClick={() => {
                 setHistoryOpen(false)
@@ -560,7 +560,7 @@ export function TranslationPanel({ standalone = false }: TranslationPanelProps) 
             <button
               type="button"
               role="tab"
-              className={`mode-tab dhl-tab-text h-[28px]${!historyOpen && isAskMode ? ' is-active is-on' : ''}`}
+              className={`mode-tab dhl-tab-text h-7 min-h-7 px-1.5${!historyOpen && isAskMode ? ' is-active is-on' : ''}`}
               aria-selected={!historyOpen && isAskMode}
               onClick={() => {
                 setLangMenuOpen(false)
@@ -578,7 +578,7 @@ export function TranslationPanel({ standalone = false }: TranslationPanelProps) 
             <button
               ref={langBtnRef}
               type="button"
-              className={`dhl-live-trigger${langMenuOpen ? ' is-open' : ''}`}
+              className={`dhl-live-trigger m-0 inline-flex h-7 min-h-7 items-center gap-1${langMenuOpen ? ' is-open' : ''}`}
               aria-haspopup="menu"
               aria-expanded={langMenuOpen}
               aria-label="选择目标语言"
@@ -593,7 +593,7 @@ export function TranslationPanel({ standalone = false }: TranslationPanelProps) 
         <div className="head-actions inline-flex items-center gap-0.5 flex-none">
           <button
             type="button"
-            className={`history-toggle-btn dhl-btn-verb px-1.5${historyOpen ? ' is-active' : ''}`}
+            className={`history-toggle-btn dhl-btn-verb dhl-btn-verb-md h-7 min-h-7 px-1.5${historyOpen ? ' is-active' : ''}`}
             aria-pressed={historyOpen}
             aria-label="翻译与快问历史记录"
             onClick={toggleHistoryView}
@@ -610,7 +610,7 @@ export function TranslationPanel({ standalone = false }: TranslationPanelProps) 
             <>
               <UiButton
                 variant="ghost"
-                size="sm"
+                size="md"
                 iconOnly
                 className="popout-btn"
                 aria-label="独立窗口"
@@ -620,7 +620,7 @@ export function TranslationPanel({ standalone = false }: TranslationPanelProps) 
               </UiButton>
               <UiButton
                 variant="ghost"
-                size="sm"
+                size="md"
                 iconOnly
                 className="panel-close-btn"
                 aria-label="关闭"
@@ -809,7 +809,7 @@ export function TranslationPanel({ standalone = false }: TranslationPanelProps) 
                 <div data-fx-row="item" className="history-search flex items-center gap-1.5 h-7 border-b border-line px-0.5 text-ink-2 focus-within:text-ink">
                   <Icon name="search" size={13} />
                   <input
-                    className="flex-1 min-w-0 border-0 bg-transparent text-ink text-body outline-none placeholder:text-ink-3"
+                    className="dhl-bare-input flex-1 min-w-0 border-0 bg-transparent text-ink text-body outline-none placeholder:text-ink-3"
                     value={historyQuery}
                     type="search"
                     placeholder="搜索历史…"
@@ -1062,9 +1062,9 @@ export function TranslationPanel({ standalone = false }: TranslationPanelProps) 
               </>
             ) : (
               <>
-                {/* 原文无框编辑画布 */}
+                {/* 原文无框编辑画布（统一左基准垂线，无聚焦边缘白线） */}
                 <div data-fx-row="item" className="source relative flex flex-1 flex-col gap-1 min-w-0 min-h-0 overflow-hidden border-b border-line pb-2">
-                  <div className="flex h-5 flex-none items-center justify-between gap-2">
+                  <div className="flex h-5 flex-none items-center justify-between gap-2 px-0">
                     <span className="tr-label text-meta font-medium text-ink-2">
                       {filledFromClip && hasSource ? '来自剪贴板' : directionLabel(direction)}
                     </span>
@@ -1086,7 +1086,7 @@ export function TranslationPanel({ standalone = false }: TranslationPanelProps) 
                     <textarea
                       ref={sourceTextareaRef}
                       maxLength={MAX_CHARS}
-                      className="textarea flex-1 block w-full min-h-0 h-full pt-1 px-0.5 pb-2 border-0 bg-transparent shadow-none text-ink font-sans text-body leading-[1.68] resize-none placeholder:text-ink-3 outline-none"
+                      className="dhl-bare-textarea textarea flex-1 block w-full min-h-0 h-full pt-1 px-0 pb-2 border-0 bg-transparent shadow-none text-ink font-sans text-body leading-[1.68] resize-none placeholder:text-ink-3 outline-none"
                       value={source}
                       rows={4}
                       placeholder="输入或粘贴需要翻译的文本…"
@@ -1094,12 +1094,12 @@ export function TranslationPanel({ standalone = false }: TranslationPanelProps) 
                       spellCheck={false}
                       onChange={onSourceInput}
                     />
-                    {/* 空态内联填入剪贴板（不阻断打字与粘贴） */}
+                    {/* 空态内联填入剪贴板（左缘与正文/计数严齐同一基准垂线） */}
                     {!hasSource && latestClipText && (
-                      <div className="pointer-events-none absolute inset-x-0 bottom-2 flex items-center justify-start">
+                      <div className="pointer-events-none absolute inset-x-0 bottom-1.5 flex items-center justify-start">
                         <button
                           type="button"
-                          className="dhl-btn-verb pointer-events-auto h-6 bg-[var(--glass-chip-bg)] px-2"
+                          className="dhl-btn-verb pointer-events-auto h-6 min-h-6 -ml-1.5 px-1.5 text-ink-2 hover:text-ink"
                           onClick={fillFromLatestClip}
                         >
                           <Icon name="clipboard" size={12} />
@@ -1251,11 +1251,11 @@ export function TranslationPanel({ standalone = false }: TranslationPanelProps) 
 
             {/* 底部快问输入框与主钮 */}
             <div data-fx-row="item" className="source flex-none flex flex-col gap-1.5 border-t border-line pt-2">
-              <div className="field relative rounded-control bg-[var(--well-bg)]">
+              <div className="field lg-glass-trough relative rounded-control">
                 <textarea
                   ref={askTextareaRef}
                   maxLength={MAX_CHARS}
-                  className="textarea block w-full h-[64px] min-h-[58px] pt-2 px-2.5 pb-5 border-0 bg-transparent text-ink font-sans text-body leading-[1.58] resize-none placeholder:text-ink-3 outline-none"
+                  className="dhl-bare-textarea textarea block w-full h-[64px] min-h-[58px] pt-2 px-2.5 pb-5 border-0 bg-transparent shadow-none text-ink font-sans text-body leading-[1.58] resize-none placeholder:text-ink-3 outline-none"
                   value={askInput}
                   rows={2}
                   placeholder={askHistory.length ? '继续追问…' : '问点什么…'}

@@ -1353,9 +1353,14 @@ export function ClipboardPopover({ onReadingExplanation }: ClipboardPopoverProps
   )
 
   useEffect(() => {
-    requestAnimationFrame(() => {
-      searchRef.current?.focus({ preventScroll: true })
-    })
+    // 避开切页首帧动效与玻璃透镜滑动，待面板就绪后再温和聚焦搜索框。
+    const timer = window.setTimeout(() => {
+      const ae = document.activeElement
+      if (!ae || ae === document.body || ae === document.documentElement) {
+        searchRef.current?.focus({ preventScroll: true })
+      }
+    }, 190)
+    return () => window.clearTimeout(timer)
   }, [])
 
   // 从详情返回列表后焦点回到搜索框

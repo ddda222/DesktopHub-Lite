@@ -99,6 +99,7 @@ export interface SubscriptionItem {
   source: SubscriptionSource | string
   advice: string
   matchedRecordIds: string[]
+  matchedDates?: string[]
 }
 
 export interface ExpenseSubscriptionsDoc {

@@ -23,6 +23,7 @@ export interface FileDropRuntimeState {
   receivingFiles: boolean
   expanded: boolean
   page: string
+  launcherTab?: 'apps' | 'files' | 'shelf'
   hovering: boolean
   editing: boolean
 }
@@ -122,10 +123,14 @@ export function reduceFileDropEvent(
   current: FileDropRuntimeState,
   event: FileDropEventPayload
 ): FileDropDecision {
+  const alreadyOnShelf =
+    current.page === 'files' ||
+    (current.page === 'applications' && current.launcherTab === 'shelf')
   if (event.kind === 'enter' || event.kind === 'over') {
-    // 仅在首次进入拖入态（或尚未展开/未停留在 files 页且为 enter 事件）时触发切页展开，
+    // 仅在首次进入拖入态（或尚未展开/未停留在文件中转页签且为 enter 事件）时触发切页展开，
     // 避免高频 over 事件在 IPC 返回前重复排队 select_island_page。
-    const needSwitch = !current.receivingFiles || (event.kind === 'enter' && (!current.expanded || current.page !== 'files'))
+    const needSwitch =
+      !current.receivingFiles || (event.kind === 'enter' && (!current.expanded || !alreadyOnShelf))
     return {
       nextReceivingFiles: true,
       shouldCancelCollapseAndOverlays: true,
@@ -139,7 +144,7 @@ export function reduceFileDropEvent(
 
   if (event.kind === 'drop') {
     const pathsToAdd = normalizeDropPaths(event.paths)
-    const needSwitch = pathsToAdd.length > 0 && (!current.expanded || current.page !== 'files')
+    const needSwitch = pathsToAdd.length > 0 && (!current.expanded || !alreadyOnShelf)
     return {
       nextReceivingFiles: false,
       shouldCancelCollapseAndOverlays: pathsToAdd.length > 0,

@@ -2109,7 +2109,7 @@ const StickyNotesView = forwardRef<StickyNotesViewHandle, StickyNotesViewProps>(
                                   ref={(el) => bindItemRef(item.id, el)}
                                   value={item.text}
                                   rows={1}
-                                  className={`item-input flex-1 min-w-0 py-0.5 px-1.5 rounded-inner border border-transparent bg-transparent resize-none text-body leading-[1.42] placeholder:text-ink-3 overflow-hidden focus:bg-[var(--well-bg)] focus:border-[var(--line-strong)] ${
+                                  className={`dhl-bare-textarea item-input flex-1 min-w-0 py-0.5 px-1.5 rounded-inner border border-transparent bg-transparent resize-none text-body leading-[1.42] placeholder:text-ink-3 overflow-hidden focus:bg-[var(--well-bg)] focus:border-[var(--line-strong)] ${
                                     item.done ? 'line-through text-ink-3' : 'text-ink'
                                   }`}
                                   placeholder="输入待办条目…"

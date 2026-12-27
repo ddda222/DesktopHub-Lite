@@ -30,13 +30,17 @@ import type { GsapPose } from '@/lib/motionPresets'
 import { ensureAppIconsHydrated, iconFor, useHubStore } from '@/store'
 import type { AppDragState } from '../composables/useAppDragReorder'
 import type { DesktopFilesTabHandle, DesktopFilesTabProps } from './DesktopFilesTab'
+import type { FileShelfHandle, FileShelfProps, ShelfViewMode } from '@/features/files/FileShelf'
 import '../styles/island-subcomponents.css'
 
-const LAUNCHER_TAB_ORDER = ['apps', 'files'] as const
+export type LauncherTab = 'apps' | 'files' | 'shelf'
+const LAUNCHER_TAB_ORDER = ['apps', 'files', 'shelf'] as const
 
-// 桌面文件子页同步解析直出缓存：预热完成后切入零 Suspense 空壳闪烁。
+// 桌面文件与文件中转子页同步解析直出缓存：预热完成后切入零 Suspense 空壳闪烁。
 let resolvedDesktopFilesTab: ComponentType<DesktopFilesTabProps & { ref?: React.Ref<DesktopFilesTabHandle> }> | null = null
 let desktopFilesTabPromise: Promise<{ default: ComponentType<DesktopFilesTabProps & { ref?: React.Ref<DesktopFilesTabHandle> }> }> | null = null
+let resolvedFileShelfTab: ComponentType<FileShelfProps & { ref?: React.Ref<FileShelfHandle> }> | null = null
+let fileShelfTabPromise: Promise<{ default: ComponentType<FileShelfProps & { ref?: React.Ref<FileShelfHandle> }> }> | null = null
 
 function loadDesktopFilesTab() {
   if (desktopFilesTabPromise) return desktopFilesTabPromise
@@ -53,12 +57,33 @@ function loadDesktopFilesTab() {
   return next
 }
 
+function loadFileShelfTab() {
+  if (fileShelfTabPromise) return fileShelfTabPromise
+  const next = import('@/features/files/FileShelf')
+    .then((mod) => {
+      resolvedFileShelfTab = mod.default
+      return mod
+    })
+    .catch((err) => {
+      fileShelfTabPromise = null
+      throw err
+    })
+  fileShelfTabPromise = next
+  return next
+}
+
 function warmDesktopFilesTab(): void {
   if (resolvedDesktopFilesTab) return
   void loadDesktopFilesTab().catch(() => {})
 }
 
+function warmFileShelfTab(): void {
+  if (resolvedFileShelfTab) return
+  void loadFileShelfTab().catch(() => {})
+}
+
 const LazyDesktopFilesTab = lazy(loadDesktopFilesTab)
+const LazyFileShelfTab = lazy(loadFileShelfTab)
 
 function readDesktopFilesViewMode(): DesktopFilesViewMode {
   try {
@@ -95,6 +120,10 @@ export interface IslandAppLauncherProps {
   reducedMotion?: boolean
   matchedCategoryId?: string | null
   searchActive?: boolean
+  requestedTab?: LauncherTab
+  requestedTabSeq?: number
+  receivingFiles?: boolean
+  onActiveTabChange?: (tab: LauncherTab) => void
   onUpdateModelValue: (value: string) => void
   onLaunchFirst: () => void
   onSelectCategory: (categoryId: string) => void
@@ -256,6 +285,10 @@ const IslandAppLauncher = forwardRef<IslandAppLauncherHandle, IslandAppLauncherP
       reducedMotion = false,
       matchedCategoryId,
       searchActive,
+      requestedTab,
+      requestedTabSeq = 0,
+      receivingFiles = false,
+      onActiveTabChange,
       onUpdateModelValue,
       onLaunchFirst,
       onSelectCategory,
@@ -276,12 +309,19 @@ const IslandAppLauncher = forwardRef<IslandAppLauncherHandle, IslandAppLauncherP
       }
     }, [expanded, appsCount])
 
-    const [activeTab, setActiveTab] = useState<'apps' | 'files'>('apps')
+    const [activeTab, setActiveTab] = useState<LauncherTab>('apps')
+    const lastTabSeqRef = useRef(0)
     const [, setDesktopReadyTick] = useState(0)
     const [desktopQuery, setDesktopQuery] = useState('')
     const [desktopViewMode, setDesktopViewModeState] = useState<DesktopFilesViewMode>(() =>
       readDesktopFilesViewMode()
     )
+    const [shelfViewMode, setShelfViewMode] = useState<ShelfViewMode>('stack')
+    const [shelfSummary, setShelfSummary] = useState<{ count: number; busy: boolean; activity: string }>({
+      count: 0,
+      busy: false,
+      activity: ''
+    })
     const [desktopMeta, setDesktopMeta] = useState<{
       total: number
       filtered: number
@@ -289,9 +329,21 @@ const IslandAppLauncher = forwardRef<IslandAppLauncherHandle, IslandAppLauncherP
     }>({ total: 0, filtered: 0, loading: false })
     const [appNameTip, setAppNameTip] = useState<{ text: string; x: number; y: number } | null>(null)
     const desktopFilesRef = useRef<DesktopFilesTabHandle | null>(null)
+    const fileShelfRef = useRef<FileShelfHandle | null>(null)
     const bodyRef = useRef<HTMLDivElement | null>(null)
     const appGridRef = useRef<HTMLDivElement | null>(null)
     const tabDir = useDirectionalTabDir(activeTab, LAUNCHER_TAB_ORDER)
+
+    useEffect(() => {
+      onActiveTabChange?.(activeTab)
+    }, [activeTab, onActiveTabChange])
+
+    useEffect(() => {
+      if (requestedTab && requestedTabSeq > lastTabSeqRef.current) {
+        lastTabSeqRef.current = requestedTabSeq
+        setActiveTab(requestedTab)
+      }
+    }, [requestedTab, requestedTabSeq])
 
     useDirectionalStagger(bodyRef, {
       activeKey: activeTab,
@@ -299,13 +351,20 @@ const IslandAppLauncher = forwardRef<IslandAppLauncherHandle, IslandAppLauncherP
       reducedMotion
     })
 
-    // 展开后闲时静默预热桌面文件子页，确保首次切入零空壳直出
+    // 展开后闲时静默预热桌面文件与文件中转子页，确保首次切入零空壳直出
     useEffect(() => {
-      if (!expanded || resolvedDesktopFilesTab) return
+      if (!expanded || (resolvedDesktopFilesTab && resolvedFileShelfTab)) return
       const timer = window.setTimeout(() => {
-        void loadDesktopFilesTab()
-          .then(() => setDesktopReadyTick((v) => v + 1))
-          .catch(() => {})
+        if (!resolvedDesktopFilesTab) {
+          void loadDesktopFilesTab()
+            .then(() => setDesktopReadyTick((v) => v + 1))
+            .catch(() => {})
+        }
+        if (!resolvedFileShelfTab) {
+          void loadFileShelfTab()
+            .then(() => setDesktopReadyTick((v) => v + 1))
+            .catch(() => {})
+        }
       }, 150)
       return () => window.clearTimeout(timer)
     }, [expanded])
@@ -448,7 +507,7 @@ const IslandAppLauncher = forwardRef<IslandAppLauncherHandle, IslandAppLauncherP
     tabCleanupRef.current = { hideAppNameTip, onCloseContextMenu, bindAppSearchEl, bindAppGridEl }
 
     useEffect(() => {
-      if (activeTab === 'files') {
+      if (activeTab !== 'apps') {
         tabCleanupRef.current.hideAppNameTip()
         tabCleanupRef.current.onCloseContextMenu()
         tabCleanupRef.current.bindAppSearchEl(null)
@@ -489,6 +548,7 @@ const IslandAppLauncher = forwardRef<IslandAppLauncherHandle, IslandAppLauncherP
       ? `桌面条目：${desktopMeta.filtered} / ${desktopMeta.total} 项`
       : `桌面条目：共 ${desktopMeta.total} 项`
     const ResolvedDesktopFilesTab = resolvedDesktopFilesTab ?? LazyDesktopFilesTab
+    const ResolvedFileShelfTab = resolvedFileShelfTab ?? LazyFileShelfTab
 
     return (
       <>
@@ -497,8 +557,8 @@ const IslandAppLauncher = forwardRef<IslandAppLauncherHandle, IslandAppLauncherP
             <SlidingTabs
               activeKey={activeTab}
               ariaLabel="应用面板视图切换"
-              className="launcher-mode-tabs"
-              measureKey={dfCountBadge}
+              className="launcher-mode-tabs flex-none"
+              measureKey={`${dfCountBadge}:${shelfSummary.count}`}
             >
               <button
                 type="button"
@@ -525,11 +585,27 @@ const IslandAppLauncher = forwardRef<IslandAppLauncherHandle, IslandAppLauncherP
                   </span>
                 )}
               </button>
+              <button
+                type="button"
+                role="tab"
+                className={`launcher-mode-btn dhl-tab-text${activeTab === 'shelf' ? ' is-active is-on' : ''}`}
+                aria-selected={activeTab === 'shelf'}
+                onMouseEnter={warmFileShelfTab}
+                onFocus={warmFileShelfTab}
+                onClick={() => setActiveTab('shelf')}
+              >
+                <span>文件中转</span>
+                {(activeTab === 'shelf' || shelfSummary.count > 0) && (
+                  <span className="dhl-tab-count" title={`文件中转：${shelfSummary.count} 项`}>
+                    {shelfSummary.count}
+                  </span>
+                )}
+              </button>
             </SlidingTabs>
 
             {activeTab === 'apps' ? (
               <GlassSearch
-                className="min-w-0 flex-1 max-w-[230px]"
+                className="min-w-0 flex-1 max-w-[188px]"
                 inputRef={bindAppSearchEl}
                 value={modelValue}
                 placeholder="搜索应用"
@@ -543,10 +619,10 @@ const IslandAppLauncher = forwardRef<IslandAppLauncherHandle, IslandAppLauncherP
                   }
                 }}
               />
-            ) : (
+            ) : activeTab === 'files' ? (
               <div className="flex min-w-0 flex-1 items-center justify-end gap-1">
                 <GlassSearch
-                  className="df-search-box min-w-[96px] flex-1 max-w-[190px]"
+                  className="df-search-box min-w-0 flex-1 max-w-[136px]"
                   value={desktopQuery}
                   placeholder="搜索"
                   ariaLabel="搜索桌面文件"
@@ -585,6 +661,42 @@ const IslandAppLauncher = forwardRef<IslandAppLauncherHandle, IslandAppLauncherP
                   onClick={() => void desktopFilesRef.current?.refresh()}
                 >
                   <Icon name="refresh" size={14} />
+                </button>
+              </div>
+            ) : (
+              <div className="flex min-w-0 flex-1 items-center justify-end gap-1.5">
+                <SlidingTabs
+                  compact
+                  role="group"
+                  activeKey={shelfViewMode}
+                  ariaLabel="中转视图切换"
+                  className="shelf-view-toggle"
+                >
+                  <button
+                    type="button"
+                    className={`shelf-view-btn dhl-tab-text px-1${shelfViewMode === 'stack' ? ' is-active is-on' : ''}`}
+                    aria-pressed={shelfViewMode === 'stack'}
+                    onClick={() => setShelfViewMode('stack')}
+                  >
+                    网格
+                  </button>
+                  <button
+                    type="button"
+                    className={`shelf-view-btn dhl-tab-text px-1${shelfViewMode === 'list' ? ' is-active is-on' : ''}`}
+                    aria-pressed={shelfViewMode === 'list'}
+                    onClick={() => setShelfViewMode('list')}
+                  >
+                    列表
+                  </button>
+                </SlidingTabs>
+                <button
+                  type="button"
+                  className="dhl-btn-verb dhl-btn-verb-md px-1.5 text-ink"
+                  disabled={shelfSummary.busy}
+                  onClick={() => void fileShelfRef.current?.pick()}
+                >
+                  <Icon name="plus" size={13} />
+                  <span>{shelfSummary.busy && shelfSummary.activity === '选择文件中' ? '选择中…' : '添加'}</span>
                 </button>
               </div>
             )}
@@ -663,7 +775,7 @@ const IslandAppLauncher = forwardRef<IslandAppLauncherHandle, IslandAppLauncherP
                 </div>
               )}
             </>
-          ) : (
+          ) : activeTab === 'files' ? (
             <Suspense fallback={<div className="empty-guide-card df-empty lg-glass-card text-ctrl text-ink-2">正在加载桌面文件…</div>}>
               <ResolvedDesktopFilesTab
                 ref={desktopFilesRef}
@@ -673,6 +785,17 @@ const IslandAppLauncher = forwardRef<IslandAppLauncherHandle, IslandAppLauncherP
                 onSearchQueryChange={setDesktopQuery}
                 viewMode={desktopViewMode}
                 onCountsChange={handleDesktopCountsChange}
+              />
+            </Suspense>
+          ) : (
+            <Suspense fallback={<div className="empty-guide-card lg-glass-card text-ctrl text-ink-2">正在加载文件中转…</div>}>
+              <ResolvedFileShelfTab
+                ref={fileShelfRef}
+                embedded
+                dragOver={receivingFiles}
+                viewMode={shelfViewMode}
+                onViewModeChange={setShelfViewMode}
+                onSummaryChange={setShelfSummary}
               />
             </Suspense>
           )}
