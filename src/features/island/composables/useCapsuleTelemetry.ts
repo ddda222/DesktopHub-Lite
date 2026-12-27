@@ -215,7 +215,9 @@ export function useCapsuleTelemetry(options: UseCapsuleTelemetryOptions) {
             ? 4200
             : kind.startsWith('task-') || kind === 'app-error'
               ? 3400
-              : 2400
+              : kind === 'copied'
+                ? 1650
+                : 2400
       feedbackTimerRef.current = setTimeout(() => {
         setFeedbackText('')
         setFeedbackTooltip('')
@@ -746,37 +748,6 @@ export function useCapsuleTelemetry(options: UseCapsuleTelemetryOptions) {
   }, [packLiveSummary, showPackStrip, options.motionReduced])
 
   const isNoticeStatus = capsuleStatus.kind !== 'idle' && capsuleStatus.kind !== 'telemetry'
-  const orbitActive =
-    !options.motionReduced &&
-    !options.tucked &&
-    !options.expanded &&
-    (capsuleStatus.kind === 'working' ||
-      capsuleStatus.kind === 'approval' ||
-      options.urgentFeedback ||
-      packHighlightTone !== null)
-
-  const orbitTone: 'accent' | 'success' | 'error' | 'warning' = options.urgentFeedback
-    ? feedbackIsError
-      ? 'error'
-      : 'warning'
-    : packHighlightTone
-      ? packHighlightTone
-      : options.runTask.stage === 'running' && runOvertime
-        ? 'warning'
-        : 'accent'
-
-  const orbitSpeed =
-    packHighlightTone === 'error'
-      ? 1.5
-      : packHighlightTone === 'success'
-        ? 1.25
-        : options.runTask.stage === 'running'
-          ? runOvertime
-            ? 1.65
-            : options.runTask.env === 'remote'
-              ? 1.35
-              : 1.05
-          : 1
 
   const taskSignal =
     capsuleStatus.kind === 'idle'
@@ -784,15 +755,6 @@ export function useCapsuleTelemetry(options: UseCapsuleTelemetryOptions) {
       : capsuleStatus.kind === 'telemetry'
         ? 'telemetry'
         : `${capsuleStatus.kind}:${capsuleStatus.text}`
-
-  const skinBreathState: 'idle' | 'expanding' | 'working' | 'question' =
-    options.motionReduced || options.tucked
-      ? 'idle'
-      : capsuleStatus.kind === 'question' || options.pendingPromptCount > 0
-        ? 'question'
-        : capsuleStatus.kind === 'working' || options.runTask.stage === 'running'
-          ? 'working'
-          : 'idle'
 
   useEffect(() => {
     disposedRef.current = false
@@ -900,11 +862,7 @@ export function useCapsuleTelemetry(options: UseCapsuleTelemetryOptions) {
     capsuleStatus,
     capsuleBadges,
     isNoticeStatus,
-    orbitActive,
-    orbitTone,
-    orbitSpeed,
     taskSignal,
-    skinBreathState,
     showFeedback,
     clearFeedback,
     applyTelemetrySample

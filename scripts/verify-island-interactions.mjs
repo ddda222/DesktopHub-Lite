@@ -32,7 +32,6 @@ test('灵动岛全部核心组件与 Hooks 文件齐全', () => {
     'QuestionForm.tsx',
     'TelemetryCapsuleReadout.tsx',
     'weatherFormat.ts',
-    'components/CapsuleEdgeProgress.tsx',
     'components/DesktopFilesTab.tsx',
     'components/IslandAppLauncher.tsx',
     'components/IslandCapsuleBar.tsx',
@@ -47,12 +46,10 @@ test('灵动岛全部核心组件与 Hooks 文件齐全', () => {
     'components/OrcaQuickCard.tsx',
     'components/PeripheralBatteryChip.tsx',
     'components/WeatherBadge.tsx',
-    'motion/CapsuleOrbitTrack.tsx',
     'motion/IslandParticles.tsx',
     'motion/LiquidSkin.tsx',
     'motion/useIslandEffects.ts',
     'composables/useAppDragReorder.ts',
-    'composables/useCapsuleEdgeProgress.ts',
     'composables/useCapsuleTelemetry.ts',
     'composables/useCursorDodge.ts',
     'composables/useIslandContextMenu.ts',
@@ -100,7 +97,6 @@ test('IslandCapsuleBar.tsx 保留日常生命感、锁宽遥测裁切、天气�
     bar.includes('capsule-zone-left') && bar.includes('capsule-zone-center') && bar.includes('capsule-zone-right'),
     '胶囊栏应采用左/中/右三段式 Flex 隔离结构'
   )
-  assert.ok(bar.includes('living-receipt-timer'), '胶囊栏应保留瞬态回执底缘倒计时微线')
   assert.ok(bar.includes('WeatherBadge'), '胶囊栏应渲染今日天气徽标')
   assert.ok(bar.includes('living-inline-mail-btn'), '胶囊栏应渲染普通新邮件小图标提醒')
   assert.ok(bar.includes('onDismissQuickMailCode'), '胶囊栏应支持忽略验证码提示')
@@ -117,7 +113,6 @@ test('IslandCapsuleBar.tsx 保留日常生命感、锁宽遥测裁切、天气�
     !bar.includes('living-inline-eq') && !bar.includes('showInlineAudioEqualizer') && !bar.includes('onToggleAudioMute'),
     '收起态胶囊栏应彻底移除音乐播放声波图标及其回调'
   )
-  assert.ok(bar.includes('edge-theme-light'), '胶囊栏应统一使用 edge-theme-light 浅色轮廓')
   assert.ok(!bar.includes('mecha-badge') && !bar.includes('pixel-hp'), '胶囊栏不应保留旧特种主题徽章')
 
   const controlsCss = readIsland('styles/island-controls.css')
@@ -575,9 +570,7 @@ test('流光内照（Lumina）贴顶刘海同源 SDF、完整闭合顶边光照�
     ['capsule-prompt-breathe', controlsCss, 'island-controls.css'],
     ['wechat-breathe-ring', subcomponentsCss, 'island-subcomponents.css'],
     ['morph-ant-sway', subcomponentsCss, 'island-subcomponents.css'],
-    ['morph-eye-blink', subcomponentsCss, 'island-subcomponents.css'],
-    ['liquid-breath-working', motionCss, 'motion.css'],
-    ['liquid-breath-question', motionCss, 'motion.css']
+    ['morph-eye-blink', subcomponentsCss, 'island-subcomponents.css']
   ]) {
     const infiniteRe = new RegExp(`animation:\\s*${animName}[^;]*\\binfinite\\b`)
     assert.ok(!infiniteRe.test(cssText), `${label} 中 ${animName} 严禁使用常驻 infinite 锁死 180Hz 合成器`)
@@ -593,9 +586,6 @@ test('流光内照（Lumina）贴顶刘海同源 SDF、完整闭合顶边光照�
     /:root\[data-theme='lumina'\]\s+\.island\.expanded\s*>\s*\.island-body-shell\.acrylic-sheet\s*\{[^}]*backdrop-filter:\s*none/s.test(luminaCss),
     'lumina-theme.css 必须关闭 .acrylic-sheet 的实时 backdrop-filter'
   )
-
-  const orbitSrc = readIsland('motion/CapsuleOrbitTrack.tsx')
-  assert.ok(!orbitSrc.includes('gsap.ticker.add'), 'CapsuleOrbitTrack 不得占用 gsap.ticker 阻止 autoSleep')
 
   assert.ok(entrySrc.includes('shouldMountBody') && entrySrc.includes('bodyKeepAlive'), 'IslandEntry 必须具备收起态闲置面板卸载门控')
   assert.ok(entrySrc.includes('releaseClipImageCache'), 'IslandEntry 必须接入剪贴板图片引用释放')
@@ -1201,5 +1191,108 @@ test('本轮 7 项回归守卫：无框 textarea 零聚焦白线、调音台细�
       routingPanelSrc.includes('onTestProfileDelay={vm.testProfileDelay}') &&
       routingPanelSrc.includes('onUpdateProfileSubscription={vm.updateProfileSubscription}'),
     'FlClashRoutingPanel 必须打通订阅行预选与级联面板内测速/更新回调'
+  )
+})
+
+test('Ctrl+C 复制回执默认配置(livingMotion=false)必触发且 0px 锁宽 + 状态边缘流动/底沿绿线已彻底移除', async () => {
+  const ts = (await import('typescript')).default
+  const livingPath = path.join(islandDir, 'livingMotion.ts')
+  const { outputText } = ts.transpileModule(fs.readFileSync(livingPath, 'utf8'), {
+    fileName: livingPath,
+    compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 }
+  })
+  const livingMod = await import(`data:text/javascript;base64,${Buffer.from(outputText, 'utf8').toString('base64')}`)
+
+  assert.equal(
+    livingMod.shouldShowLivingReceipt({ kind: 'copy', livingEnabled: false, expanded: false, tucked: false }),
+    true,
+    'livingMotion=false 时收起态 Ctrl+C 复制回执必须照常显示'
+  )
+  assert.equal(
+    livingMod.shouldShowLivingReceipt({ kind: 'copy', livingEnabled: true, expanded: false, tucked: false }),
+    true,
+    'livingMotion=true 时收起态 Ctrl+C 复制回执必须显示'
+  )
+  assert.equal(
+    livingMod.shouldShowLivingReceipt({ kind: 'volume', livingEnabled: false, expanded: false, tucked: false }),
+    false,
+    'livingMotion=false 时音量微回执仍应受开关控制'
+  )
+  assert.equal(
+    livingMod.shouldShowLivingReceipt({ kind: 'route', livingEnabled: false, expanded: false, tucked: false }),
+    false,
+    'livingMotion=false 时出口切换微回执仍应受开关控制'
+  )
+  assert.equal(
+    livingMod.shouldShowLivingReceipt({ kind: 'copy', livingEnabled: false, expanded: true, tucked: false }),
+    false,
+    '展开态不应渲染收起态复制微回执'
+  )
+  assert.equal(
+    livingMod.shouldShowLivingReceipt({ kind: 'copy', livingEnabled: false, expanded: false, tucked: true }),
+    false,
+    '贴边细线隐藏态不应渲染收起态复制微回执'
+  )
+
+  const livingHook = readIsland('composables/useIslandLivingMotion.ts')
+  const copyListenerMatch = livingHook.match(/listen<CopyFeedbackPayload>\('island-copy-feedback',[\s\S]*?\n    \}\)/)
+  assert.ok(copyListenerMatch, 'useIslandLivingMotion.ts 必须监听 island-copy-feedback')
+  assert.ok(
+    !copyListenerMatch[0].includes('!livingEnabledRef.current') &&
+      !copyListenerMatch[0].includes('quickOcrClip') &&
+      !copyListenerMatch[0].includes('showQuickOcr'),
+    'island-copy-feedback 监听不得再被 livingMotion=false 或截屏快捷态拦截吞掉'
+  )
+  assert.ok(livingHook.includes('shouldShowLivingReceipt('), 'showLivingReceipt 必须接入 shouldShowLivingReceipt 仲裁')
+  const reducedEffectMatch = livingHook.match(/if \(options\.motionReduced\) \{[\s\S]*?\n  \}, \[options\.motionReduced/)
+  assert.ok(reducedEffectMatch && !reducedEffectMatch[0].includes('clearLivingReceipt'), 'motionReduced 清理逻辑不得误清复制回执')
+  assert.ok(
+    /if \(receipt\.kind === 'volume'\)[\s\S]*?ensurePhysicsRaf\(\)[\s\S]*?if \(receipt\.kind !== 'copy'\)/.test(livingHook),
+    'copy 回执不得启动多余 rAF 或触发 HRGN 重算'
+  )
+
+  const bar = readIsland('components/IslandCapsuleBar.tsx')
+  assert.ok(
+    /<GsapPresence[\s\S]*?className="pointer-events-none absolute inset-0 z-\[2\]"[\s\S]*?presentKey=\{hasLivingReceipt && livingReceipt \? 'receipt-live' : null\}/.test(bar),
+    '瞬态回执 GsapPresence 必须设为绝对定位铺满父级，杜绝 0x0 裁切'
+  )
+  assert.ok(!bar.includes("filter: 'blur("), '瞬态回执动画不得使用 blur 滤镜重绘')
+  assert.ok(!bar.includes('living-receipt-timer') && !bar.includes('living-receipt-sheen'), '胶囊栏必须移除回执底沿倒计时线与扫光')
+  assert.ok(!bar.includes('edge-theme-light'), '胶囊栏必须移除 edge-theme-light 死类名')
+  assert.ok(bar.includes('living-inline-wechat-btn') && bar.includes('capsule-wechat-pulse-glyph'), '必须保留微信正常图标与通知脉冲图标')
+
+  const layoutSrc = readIsland('composables/useIslandLayout.ts')
+  const visibleWidthMatch = layoutSrc.match(/const visibleWidth = useMemo\([\s\S]*?\r?\n  \}, \[[\s\S]*?\]\)/)
+  assert.ok(visibleWidthMatch, '应定位到 visibleWidth 计算块')
+  assert.ok(
+    !visibleWidthMatch[0].includes('livingReceipt') && !visibleWidthMatch[0].includes('feedbackText'),
+    '收起态 visibleWidth 必须严守 0px 锁宽，不得依赖 livingReceipt 或 feedbackText'
+  )
+
+  for (const deleted of [
+    'components/CapsuleEdgeProgress.tsx',
+    'composables/useCapsuleEdgeProgress.ts',
+    'edgeProgress.ts',
+    'motion/CapsuleOrbitTrack.tsx'
+  ]) {
+    assert.equal(fs.existsSync(path.join(islandDir, deleted)), false, `已删除的状态边缘线条文件不应存在: ${deleted}`)
+  }
+
+  const bannedEdgeRe = /CapsuleEdgeProgress|CapsuleOrbitTrack|orbit-overlay|orbit-edge-rail|orbit-glint-beam|capsule-edge-progress|breath-rim|skinBreathState/
+  const filesToCheck = [
+    readIsland('IslandEntry.tsx'),
+    readIsland('motion/LiquidSkin.tsx'),
+    readIsland('motion/motion.css'),
+    readIsland('styles/island-subcomponents.css'),
+    fs.readFileSync(path.join(root, 'src', 'styles', 'lumina-theme.css'), 'utf8')
+  ]
+  for (const text of filesToCheck) {
+    assert.equal(bannedEdgeRe.test(text), false, '核心源码与样式不得残留状态边缘流动或底沿进度线条引用')
+  }
+
+  const entrySrc = readIsland('IslandEntry.tsx')
+  assert.ok(
+    entrySrc.includes('<IslandInnerLitLayer') && entrySrc.includes('customEdgeState.edgeLight.enabled'),
+    '必须完整保留自定义主题 v3 的 IslandInnerLitLayer 与 edgeLight 接入契约'
   )
 })

@@ -35,6 +35,7 @@ import {
   formatStopwatch,
   formatVolumePercent,
   resolveOrcaActivitySummary,
+  shouldShowLivingReceipt,
   type ActiveSiteExitContext,
   type LivingReceipt,
   type ResolvedLivingState
@@ -86,6 +87,9 @@ export interface UseIslandLivingMotionOptions {
   onOpenRoutingPanel: () => void
   onFocusOrca: () => void
   onOpenQuestionCard: () => void
+  /** 复制回执触发时清理截图快捷操作与传统 feedback 文案，确保最新复制立即可见。 */
+  onClearQuickOcr?: () => void
+  onClearFeedback?: () => void
 }
 
 export function useIslandLivingMotion(options: UseIslandLivingMotionOptions) {
@@ -126,6 +130,7 @@ export function useIslandLivingMotion(options: UseIslandLivingMotionOptions) {
   const cardDragRef = useRef({ pointerId: null as number | null, startY: 0, lastY: 0, lastT: 0, velY: 0 })
 
   const receiptTimerRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
+  const receiptSeqRef = useRef(0)
   const orcaStopwatchTimerRef = useRef<ReturnType<typeof setInterval> | undefined>(undefined)
   const sitePollTimerRef = useRef<ReturnType<typeof setInterval> | undefined>(undefined)
   const hoverLeaveQuickCardTimerRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
@@ -239,7 +244,16 @@ export function useIslandLivingMotion(options: UseIslandLivingMotionOptions) {
   const showLivingReceipt = useCallback(
     (receipt: LivingReceipt, durationMs: number) => {
       const cur = optsRef.current
-      if (!livingEnabledRef.current || cur.expanded || cur.tucked) return
+      if (
+        !shouldShowLivingReceipt({
+          kind: receipt.kind,
+          livingEnabled: livingEnabledRef.current,
+          expanded: cur.expanded,
+          tucked: cur.tucked
+        })
+      ) {
+        return
+      }
       cur.setLivingReceipt({ ...receipt, durationMs })
       cur.setOrcaQuickCardOpen(false)
       clearReceiptTimer()
@@ -258,9 +272,16 @@ export function useIslandLivingMotion(options: UseIslandLivingMotionOptions) {
           cur.motionReduced
         )
         setVolFill(spVolFillRef.current.x)
+        ensurePhysicsRaf()
+      } else if (
+        Math.abs(spShiftXRef.current.x) >= 0.05 ||
+        Math.abs(spShiftXRef.current.v) >= 0.08
+      ) {
+        ensurePhysicsRaf()
       }
-      ensurePhysicsRaf()
-      cur.onRequestQueueGeometry()
+      if (receipt.kind !== 'copy') {
+        cur.onRequestQueueGeometry()
+      }
     },
     [clearReceiptTimer, ensurePhysicsRaf]
   )
@@ -295,9 +316,10 @@ export function useIslandLivingMotion(options: UseIslandLivingMotionOptions) {
   const triggerCopyReceipt = useCallback(
     (text: string) => {
       const cur = optsRef.current
-      if (cur.quickOcrClip || cur.showQuickOcr) return
       const trimmed = text.trim()
       if (!trimmed) return
+      cur.onClearQuickOcr?.()
+      cur.onClearFeedback?.()
       const charCount = Array.from(trimmed).length
       const isUrl = /^https?:\/\//i.test(trimmed)
       const collapsed = trimmed.replace(/\s+/g, ' ')
@@ -306,7 +328,7 @@ export function useIslandLivingMotion(options: UseIslandLivingMotionOptions) {
       showLivingReceipt(
         {
           kind: 'copy',
-          key: `copy-${Date.now()}`,
+          key: `copy-${Date.now()}-${++receiptSeqRef.current}`,
           charCount,
           isUrl,
           preview,
@@ -323,10 +345,12 @@ export function useIslandLivingMotion(options: UseIslandLivingMotionOptions) {
     (code: string) => {
       const clean = code.trim()
       if (!clean) return
+      optsRef.current.onClearQuickOcr?.()
+      optsRef.current.onClearFeedback?.()
       showLivingReceipt(
         {
           kind: 'copy',
-          key: `copy-code-${Date.now()}`,
+          key: `copy-code-${Date.now()}-${++receiptSeqRef.current}`,
           charCount: clean.length,
           isUrl: false,
           preview: clean,
@@ -651,8 +675,14 @@ export function useIslandLivingMotion(options: UseIslandLivingMotionOptions) {
   }, [cyclingSiteExit, triggerRouteReceipt])
 
   useEffect(() => {
-    ensurePhysicsRaf()
-  }, [Boolean(options.livingReceipt), audioMuted, options.motionReduced, ensurePhysicsRaf])
+    if (
+      options.livingReceipt?.kind === 'volume' ||
+      Math.abs(spShiftXRef.current.x) >= 0.05 ||
+      Math.abs(spShiftXRef.current.v) >= 0.08
+    ) {
+      ensurePhysicsRaf()
+    }
+  }, [options.livingReceipt?.kind, audioMuted, options.motionReduced, ensurePhysicsRaf])
 
   useEffect(() => {
     const summary = resolveOrcaActivitySummary(options.orcaStatus)
@@ -691,7 +721,7 @@ export function useIslandLivingMotion(options: UseIslandLivingMotionOptions) {
   }, [options.orcaStatus, options.orcaQuickCardOpen, options.barWindowVisible, triggerOrcaDoneReceipt])
 
   useEffect(() => {
-    if (options.expanded || options.tucked || options.motionReduced) {
+    if (options.expanded || options.tucked) {
       options.setOrcaQuickCardOpen(false)
       clearLivingReceipt()
       spShiftXRef.current.x = 0
@@ -699,7 +729,17 @@ export function useIslandLivingMotion(options: UseIslandLivingMotionOptions) {
       spShiftXRef.current.target = 0
       syncMainMotionTransform(0)
     }
-  }, [options.expanded, options.tucked, options.motionReduced, clearLivingReceipt, syncMainMotionTransform])
+  }, [options.expanded, options.tucked, clearLivingReceipt, syncMainMotionTransform])
+
+  // 减弱动画模式下仅清零位移弹簧，不误清已触发的复制微回执。
+  useEffect(() => {
+    if (options.motionReduced) {
+      spShiftXRef.current.x = 0
+      spShiftXRef.current.v = 0
+      spShiftXRef.current.target = 0
+      syncMainMotionTransform(0)
+    }
+  }, [options.motionReduced, syncMainMotionTransform])
 
   useEffect(() => {
     clearInterval(sitePollTimerRef.current)
@@ -784,15 +824,16 @@ export function useIslandLivingMotion(options: UseIslandLivingMotionOptions) {
     })
 
     listen<CopyFeedbackPayload>('island-copy-feedback', (payload) => {
-      if (disposedRef.current || !livingEnabledRef.current) return
-      if (optsRef.current.quickOcrClip || optsRef.current.showQuickOcr) return
+      if (disposedRef.current || !payload) return
+      optsRef.current.onClearQuickOcr?.()
+      optsRef.current.onClearFeedback?.()
       showLivingReceipt(
         {
           kind: 'copy',
-          key: `copy-${Date.now()}`,
-          charCount: payload.charCount,
-          isUrl: payload.isUrl,
-          preview: payload.preview,
+          key: `copy-${Date.now()}-${++receiptSeqRef.current}`,
+          charCount: Number.isFinite(payload.charCount) ? payload.charCount : 0,
+          isUrl: Boolean(payload.isUrl),
+          preview: typeof payload.preview === 'string' ? payload.preview : '',
           lockedWidth: resolveCopyLockedWidth()
         },
         1650

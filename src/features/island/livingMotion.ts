@@ -141,6 +141,18 @@ export function resolveLivingState(input: ResolveLivingStateInput): ResolvedLivi
   }
 }
 
+/** 判定瞬态微回执是否允许显示：复制回执为系统级操作反馈，不受 livingMotion 开关限制。 */
+export function shouldShowLivingReceipt(input: {
+  kind: LivingReceipt['kind']
+  livingEnabled: boolean
+  expanded: boolean
+  tucked: boolean
+}): boolean {
+  if (input.expanded || input.tucked) return false
+  if (input.kind === 'copy') return true
+  return input.livingEnabled
+}
+
 /** 快捷循环下一个可用代理出口（跳过当前出口，无候选时在可用代理组与 DIRECT 间切换）。 */
 export function cycleNextSiteTarget(ctx: ActiveSiteExitContext): string {
   const pool = ctx.availableTargets.length >= 2

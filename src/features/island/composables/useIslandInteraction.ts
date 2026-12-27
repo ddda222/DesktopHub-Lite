@@ -277,6 +277,8 @@ export interface UseIslandInteractionOptions {
   showFeedback: (kind: string, customLabel?: string, customTooltip?: string, urgent?: boolean, durationMs?: number) => void
   /** 清空胶囊原位反馈。 */
   clearFeedback: () => void
+  /** 清理瞬态微回执（用于截屏快捷操作及时接管收起态）。 */
+  clearLivingReceipt?: () => void
   /** 启动台应用搜索词。 */
   appSearch: string
   setAppSearch: (value: string) => void
@@ -977,6 +979,7 @@ export function useIslandInteraction(options: UseIslandInteractionOptions) {
     if (!payload?.clipId || o.tucked || o.blockingApproval) return
     cancelHover()
     o.clearFeedback()
+    o.clearLivingReceipt?.()
     o.setQuickOcrClip(payload)
     scheduleQuickOcrExpire(15000)
   }, [cancelHover, scheduleQuickOcrExpire])

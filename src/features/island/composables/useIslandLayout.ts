@@ -27,10 +27,8 @@ import {
 import { computeAsymmetricCenterCompensation, selectShellTransition } from '../motionEnvelope'
 import { type NotificationPulseItem } from '../notificationPulse'
 import {
-  buildNotchPath,
   computeNotchEarMetrics,
   normalizeNotchAnchor,
-  resolveAutoEarTension,
   type NotchAnchor
 } from '../notchPath'
 import type { IslandVariant } from '../motion/LiquidSkin'
@@ -173,7 +171,6 @@ export interface UseIslandLayoutOptions {
   telemetryPrefs: TelemetryPrefs
   telemetryReadout: TelemetryReadout | null
   telemetryStyle: TelemetryStyle
-  orbitActive: boolean
   isContextMenuOpen?: boolean
   isAppContextMenuOpen?: boolean
   getDodgeStageMinWidth: () => number
@@ -553,42 +550,6 @@ export function useIslandLayout(options: UseIslandLayoutOptions) {
 
   const totalVisibleHeight = visibleHeight
 
-  const topCollapsedNotchPath = useMemo(() => {
-    if (isFloating || options.expanded || options.tucked) {
-      return { strokePath: '', fillPath: '' }
-    }
-    const built = buildNotchPath({
-      width: topShellWidth,
-      height: topShellHeight,
-      variant,
-      anchor: notchAnchor,
-      expandRatio: topExpandRatio,
-      line: false,
-      earTension: resolveAutoEarTension({
-        line: false,
-        expanded: false,
-        moving: options.geometryMoving || pageSwitching,
-        expandRatio: topExpandRatio
-      })
-    })
-    return { strokePath: built.strokePath, fillPath: built.fillPath }
-  }, [
-    isFloating,
-    options.expanded,
-    options.tucked,
-    topShellWidth,
-    topShellHeight,
-    variant,
-    notchAnchor,
-    topExpandRatio,
-    options.geometryMoving,
-    pageSwitching
-  ])
-
-  const topOrbitPath = options.orbitActive ? topCollapsedNotchPath.strokePath : ''
-  const topEdgeContourPath = topCollapsedNotchPath.strokePath
-  const topNotchClipPath = topCollapsedNotchPath.fillPath
-
   const expandedOuterWidth = useMemo(() => {
     if (isFloating) return expandedWidth
     const maxEars = computeNotchEarMetrics(300, variant, notchAnchor, 1, false)
@@ -787,9 +748,6 @@ export function useIslandLayout(options: UseIslandLayoutOptions) {
     topEarMetrics,
     topShellWidth,
     totalVisibleHeight,
-    topOrbitPath,
-    topEdgeContourPath,
-    topNotchClipPath,
     useUniformExpandedFrame,
     floatingShellRadius,
     expandedOuterWidth,

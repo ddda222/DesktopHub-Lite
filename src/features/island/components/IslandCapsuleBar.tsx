@@ -88,8 +88,6 @@ export interface IslandCapsuleBarProps {
   livingReceipt?: LivingReceipt | null
   /** 当前收起态锁定的胶囊逻辑宽度（用于窄胶囊内自适应隐藏辅助标签防溢出） */
   capsuleWidth?: number
-  /** 音量条是否正在被用户 1:1 拖拽（拖拽期间暂停底缘静默倒计时微线） */
-  volumeDragging?: boolean
   /** 音量条弹簧填充值 0..100 */
   volumeFillPercent?: number
   /** 音量等宽滚轮显示字符串（如 64%） */
@@ -108,8 +106,6 @@ export interface IslandCapsuleBarProps {
   /** 收起常态下普通新邮件提醒小图标按钮（无验证码） */
   showInlineMailAttention?: boolean
   ordinaryMailTooltip?: string
-  /** 启用纳米微晶微粒时隐去旧 CSS 粗白扫光，避免双层重影打架 */
-  suppressReceiptSheen?: boolean
 
   onBeginWindowDrag: (event: ReactPointerEvent<HTMLElement>) => void
   onActivateCapsule: (event: MouseEvent) => void
@@ -183,7 +179,6 @@ export default function IslandCapsuleBar(props: IslandCapsuleBarProps) {
     bindQuickCodeTextEl,
     livingReceipt,
     capsuleWidth,
-    volumeDragging,
     volumeFillPercent,
     volumePercentText,
     showInlineOrcaBot,
@@ -195,7 +190,6 @@ export default function IslandCapsuleBar(props: IslandCapsuleBarProps) {
     showInlineWechatAttention,
     showInlineMailAttention,
     ordinaryMailTooltip,
-    suppressReceiptSheen = false,
     onBeginWindowDrag,
     onActivateCapsule,
     onFocusOrcaFromBadge,
@@ -389,14 +383,6 @@ export default function IslandCapsuleBar(props: IslandCapsuleBarProps) {
     capsuleStatus.kind === 'telemetry' && (fittedTelemetryReadout?.segments?.length ?? 0) > 0
   const hasCenterContent = capsuleStatus.kind === 'idle' || hasCenterTelemetry
 
-  const livingTimerKey = useMemo(() => {
-    if (!livingReceipt) return 'none'
-    if (livingReceipt.kind === 'volume') {
-      return `vol-${livingReceipt.muted ? 'm' : livingReceipt.volume}`
-    }
-    return livingReceipt.key
-  }, [livingReceipt])
-
   /**
    * 右键/中键按下时不让胶囊抢到焦点，避免触发右键菜单时留下粗焦点框；
    * 键盘 Tab 仍保留原生 `:focus-visible` 焦点环。
@@ -429,7 +415,6 @@ export default function IslandCapsuleBar(props: IslandCapsuleBarProps) {
 
   const capsuleClassName = [
     'capsule',
-    'edge-theme-light',
     !expanded && isNoticeStatus ? 'has-feedback' : ''
   ]
     .filter(Boolean)
@@ -472,21 +457,16 @@ export default function IslandCapsuleBar(props: IslandCapsuleBarProps) {
 
   const depthInitial = motionReduced
     ? { opacity: 0 }
-    : suppressReceiptSheen
-      ? { opacity: 1, y: 0, scale: 1 }
-      : { opacity: 0, y: 8, scale: 0.96, filter: 'blur(2px)' }
+    : { opacity: 0, y: 5, scale: 0.97 }
   const depthAnimate = motionReduced
     ? { opacity: 1 }
-    : { opacity: 1, y: 0, scale: 1, filter: 'blur(0px)' }
-  const depthExit =
-    motionReduced || suppressReceiptSheen
-      ? { opacity: 0 }
-      : { opacity: 0, y: -6, scale: 0.97, filter: 'blur(2px)' }
+    : { opacity: 1, y: 0, scale: 1 }
+  const depthExit = motionReduced
+    ? { opacity: 0 }
+    : { opacity: 0, y: -4, scale: 0.98 }
   const depthTransition: GsapTransitionSpec = motionReduced
-    ? { duration: 0.14, ease: 'power1.out' }
-    : suppressReceiptSheen
-      ? { duration: 0.14, ease: 'power2.out' }
-      : { duration: 0.26, ease: 'power3.out' }
+    ? { duration: 0.12, ease: 'power1.out' }
+    : { duration: 0.18, ease: 'power3.out' }
 
   const peripheralStripItems = useMemo(
     () =>
@@ -532,35 +512,6 @@ export default function IslandCapsuleBar(props: IslandCapsuleBarProps) {
             onContextMenu={onCapsuleContextMenu}
             onClick={(e) => onActivateCapsule(e.nativeEvent)}
           >
-            {/* 瞬态回执入场柔和掠光微扫（纳米微粒开启时让位，避免双重扫光重影） */}
-            {!suppressReceiptSheen && hasLivingReceipt && revealed && !motionReduced && livingReceipt && (
-              <span
-                key={`sheen-${livingReceipt.key}`}
-                className="living-receipt-sheen pointer-events-none absolute inset-0 z-[1] overflow-hidden rounded-[inherit]"
-                aria-hidden="true"
-              />
-            )}
-
-            {/* 瞬态回执底缘 1.5px 极细静默倒计时微线 */}
-            {hasLivingReceipt && revealed && livingReceipt && (
-              <span
-                key={`timer-${livingTimerKey}`}
-                className={`living-receipt-timer kind-${livingReceipt.kind}${
-                  volumeDragging ? ' is-paused' : ''
-                }${motionReduced ? ' is-reduced' : ''}`}
-                aria-hidden="true"
-              >
-                <span
-                  className="living-receipt-timer-fill block h-full origin-left"
-                  style={
-                    {
-                      '--receipt-dur': `${Math.max(400, livingReceipt.durationMs ?? 1600)}ms`
-                    } as CSSProperties
-                  }
-                />
-              </span>
-            )}
-
             <span ref={bindCapsuleTextEl} className={capsuleTextClassName} aria-hidden="true">
               {/* 同槽双层重叠景深舞台（grid-area: 1 / 1） */}
               <span
@@ -966,8 +917,9 @@ export default function IslandCapsuleBar(props: IslandCapsuleBarProps) {
               )}
             </span>
 
-            {/* 第 2 层：瞬态回执层 */}
+            {/* 第 2 层：瞬态回执层（定位容器绝对铺满父级，防止动画变换导致子级 inset-0 被裁切为 0×0） */}
             <GsapPresence
+              className="pointer-events-none absolute inset-0 z-[2]"
               presentKey={hasLivingReceipt && livingReceipt ? 'receipt-live' : null}
               initial={depthInitial}
               animate={depthAnimate}
@@ -1061,7 +1013,9 @@ export default function IslandCapsuleBar(props: IslandCapsuleBarProps) {
                           {livingReceipt.label ??
                             (livingReceipt.isUrl
                               ? '已复制链接'
-                              : `已复制 · ${livingReceipt.charCount} 字`)}
+                              : livingReceipt.charCount > 0
+                                ? `已复制 · ${livingReceipt.charCount} 字`
+                                : '已复制')}
                         </span>
                         {!livingReceipt.label && livingReceipt.preview && showCopyPreview && (
                           <span className="living-receipt-sub">

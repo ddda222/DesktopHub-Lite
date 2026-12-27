@@ -1507,24 +1507,16 @@ async function main() {
       const colWhiteSnap = await cap.call('capture_snapshot', { hwnd: curCol.hwnd, margin: 20, backdropMode: 'white', outPath: colWhitePath, checkDwmBorder: true })
       report.artifacts.push(colWhitePath)
 
-      // 贴顶刘海形态收起态边缘叠层同源 clip-path 裁剪守卫（防止底沿溢出深色半圆残影）
-      const notchEdgeClip = await bar.eval(`(() => {
+      // 贴顶刘海形态收起态确认已彻底移除全部状态驱动边缘流动/底沿进度线条残留节点
+      const removedEdgeResidue = await bar.eval(`(() => {
         const isl = document.querySelector('.island.shape-notch')
-        if (!isl) return { applicable: false, unclipped: [] }
-        const unclipped = []
-        for (const sel of ['.orbit-overlay', '.capsule-edge-progress']) {
-          for (const el of Array.from(isl.querySelectorAll(sel))) {
-            const st = getComputedStyle(el)
-            const cp = String(st.clipPath || '')
-            if (!cp.includes('path(') || st.overflow !== 'hidden') {
-              unclipped.push({ sel, clipPath: cp.slice(0, 48), overflow: st.overflow })
-            }
-          }
-        }
-        return { applicable: true, unclipped }
+        if (!isl) return { applicable: false, found: [] }
+        const sels = ['.orbit-overlay', '.capsule-edge-progress', '.breath-rim', '.living-receipt-timer', '.living-receipt-sheen']
+        const found = sels.filter((sel) => isl.querySelector(sel) !== null)
+        return { applicable: true, found }
       })()`, false)
-      for (const u of (notchEdgeClip?.unclipped || [])) {
-        report.contractViolations.push({ scenario: 'S1:collapsed_notch_edge', kind: 'notch_edge_unclipped', msg: `${u.sel} 未施加同源 path() clip-path 或 overflow!=hidden (overflow=${u.overflow})` })
+      for (const sel of (removedEdgeResidue?.found || [])) {
+        report.contractViolations.push({ scenario: 'S1:collapsed_notch_edge', kind: 'removed_edge_line_residue', msg: `检测到已下线的状态边缘线条节点残留: ${sel}` })
       }
 
       // 真实鼠标从胶囊正下方垂直上滑悬停展开（录前强制校验稳定收起态，避免漏录展开过程）

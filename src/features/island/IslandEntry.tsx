@@ -50,7 +50,6 @@ import {
 } from '@/store'
 import { resolveMatchedCategoryId, searchAppsAcrossCategories } from './appSearch'
 import { computeTopShellWidth, resolveCapsuleTucked } from './capsuleVisibility'
-import CapsuleEdgeProgress from './components/CapsuleEdgeProgress'
 import IslandAppLauncher, {
   type IslandAppLauncherHandle,
   type LauncherTab
@@ -68,7 +67,6 @@ import IslandToolbar, {
 } from './components/IslandToolbar'
 import OrcaQuickCard from './components/OrcaQuickCard'
 import { useAppDragReorder } from './composables/useAppDragReorder'
-import { useCapsuleEdgeProgress } from './composables/useCapsuleEdgeProgress'
 import { useCapsuleTelemetry } from './composables/useCapsuleTelemetry'
 import { useCursorDodge } from './composables/useCursorDodge'
 import { clearRestingLayerProps, useIslandGeometry } from './composables/useIslandGeometry'
@@ -90,7 +88,6 @@ import {
   type LivingReceipt
 } from './livingMotion'
 import { resolveEffectiveExpanded } from './motionEnvelope'
-import CapsuleOrbitTrack from './motion/CapsuleOrbitTrack'
 import LiquidSkin, { type IslandVariant, type LiquidSkinHandle } from './motion/LiquidSkin'
 import { useIslandEffects } from './motion/useIslandEffects'
 import { computeNotchEarMetrics } from './notchPath'
@@ -942,7 +939,6 @@ export default function IslandEntry() {
     telemetryPrefs: capsule.telemetryPrefs,
     telemetryReadout: capsule.telemetryReadout,
     telemetryStyle: capsule.telemetryStyle,
-    orbitActive: capsule.orbitActive,
     isContextMenuOpen: contextMenuOpen,
     isAppContextMenuOpen: appContextMenuOpen,
     getDodgeStageMinWidth: () => dodgeBridgeRef.current?.dodgeStageMinWidth ?? 0,
@@ -997,19 +993,6 @@ export default function IslandEntry() {
     !capsule.showQuickOcr &&
     !capsule.showQuickCode
 
-  const edgeProgress = useCapsuleEdgeProgress({
-    expanded,
-    revealed,
-    barWindowVisible,
-    variant: VARIANT,
-    motionReduced,
-    liquidChargeActive: false,
-    capsuleReceipt: activeReceipt,
-    capsuleStatus: capsule.capsuleStatus,
-    activePulseBanner: pulse.activePulseBanner,
-    suppressNotificationPulse: false
-  })
-
   const visibleWidthRef = useRef(layout.visibleWidth)
   visibleWidthRef.current = layout.visibleWidth
 
@@ -1038,7 +1021,9 @@ export default function IslandEntry() {
       interactionBridgeRef.current?.expand(true, true, 'click')
     },
     onFocusOrca: () => interactionBridgeRef.current?.focusOrcaFromBadge(),
-    onOpenQuestionCard: () => interactionBridgeRef.current?.openQuestionCard()
+    onOpenQuestionCard: () => interactionBridgeRef.current?.openQuestionCard(),
+    onClearQuickOcr: () => interactionBridgeRef.current?.clearQuickOcr?.(),
+    onClearFeedback: capsule.clearFeedback
   })
 
   // 拖拽靠近自动张口投放舱尺寸覆盖
@@ -1122,9 +1107,6 @@ export default function IslandEntry() {
     dropZoneInset
   ])
 
-  const effectiveTopOrbitPath = dropZoneMorphActive ? '' : layout.topOrbitPath
-  const effectiveTopEdgeContourPath = dropZoneMorphActive ? '' : layout.topEdgeContourPath
-  const effectiveTopNotchClipPath = dropZoneMorphActive ? '' : layout.topNotchClipPath
   const effectiveBounds = useMemo(() => {
     if (!dropZoneMorphActive) return layout.bounds
     const outerW = layout.isFloating ? effectiveVisibleWidth : topShellWidth
@@ -1344,11 +1326,7 @@ export default function IslandEntry() {
     ordinaryNewMail,
     quickMailCode,
     onQuickMailCodeCopied: (code) => {
-      if (islandAppearance.livingMotion !== false) {
-        livingMotion.triggerMailCodeCopiedReceipt(code)
-      } else {
-        capsule.showFeedback('copied', `验证码 ${code} 已复制`, undefined, false, 1650)
-      }
+      livingMotion.triggerMailCodeCopiedReceipt(code)
     },
     onClearPreviewMailCode: () => setPreviewQuickMailCode(null),
     copyingQuickCode,
@@ -1367,6 +1345,7 @@ export default function IslandEntry() {
     setUrgentFeedback,
     showFeedback: capsule.showFeedback,
     clearFeedback: capsule.clearFeedback,
+    clearLivingReceipt: () => livingMotion.clearLivingReceipt(),
     appSearch,
     setAppSearch,
     filteredApps,
@@ -2245,7 +2224,6 @@ export default function IslandEntry() {
             anchor={notchAnchor}
             radius={isNotch ? topEarMetrics.bottomCorner : cornerRadius}
             moving={geometryMoving || pageSwitching}
-            breathState={capsule.skinBreathState}
             reduced={motionReduced}
           />
           <div
@@ -2272,33 +2250,6 @@ export default function IslandEntry() {
             cornerRadius={isNotch ? topEarMetrics.bottomCorner : cornerRadius}
             customEdgeLight={activeTheme === 'custom' ? customEdgeState.edgeLight : null}
             customTone={customEdgeState.tone}
-          />
-          <CapsuleOrbitTrack
-            width={topShellWidth}
-            height={effectiveVisibleHeight}
-            cornerRadius={cornerRadius}
-            customPath={isNotch ? effectiveTopOrbitPath : ''}
-            clipPath={isNotch ? effectiveTopNotchClipPath : ''}
-            active={
-              !expanded &&
-              capsule.orbitActive &&
-              !dropZoneMorphActive
-            }
-            tone={capsule.orbitTone}
-            speed={capsule.orbitSpeed}
-            reduced={motionReduced}
-          />
-          <CapsuleEdgeProgress
-            state={edgeProgress.edgeProgressState}
-            theme={edgeProgress.resolvedTheme}
-            reduced={motionReduced}
-            visible={!expanded && revealed && !dropZoneMorphActive}
-            width={topShellWidth}
-            height={effectiveVisibleHeight}
-            cornerRadius={cornerRadius}
-            customPath={isNotch ? effectiveTopEdgeContourPath : ''}
-            clipPath={isNotch ? effectiveTopNotchClipPath : ''}
-            countdown={edgeProgress.countdown}
           />
 
           <div
@@ -2344,7 +2295,6 @@ export default function IslandEntry() {
                     )
                   : layout.visibleWidth
               }
-              volumeDragging={livingMotion.volumeDragging}
               volumeFillPercent={livingMotion.volFill}
               volumePercentText={livingMotion.volumePercentText}
               showInlineOrcaBot={livingState.showInlineOrcaBot}

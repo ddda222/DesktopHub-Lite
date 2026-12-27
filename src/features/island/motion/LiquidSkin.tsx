@@ -10,8 +10,6 @@ export type IslandVariant =
   | 'blueprint'
   | 'neon'
 
-export type BreathState = 'idle' | 'expanding' | 'working' | 'question'
-
 export interface LiquidSkinHandle {
   /** 动画帧内零 React 重渲染直接更新 SVG viewBox 与刘海单路径 d 属性。 */
   syncGeometry: (width: number, height: number) => void
@@ -31,25 +29,14 @@ export interface LiquidSkinProps {
   radius?: number
   /** 可选流体耳翼张力系数（未传时按展开度与运动态自动微调） */
   earTension?: number
-  /** 单路径边缘微呼吸高光状态（idle 态零渲染零功耗） */
-  breathState?: BreathState
   /** 减弱动效模式开关 */
   reduced?: boolean
-}
-
-function isMotionReduced(reducedProp: boolean): boolean {
-  return (
-    reducedProp ||
-    document.documentElement.dataset.reducedMotion === '1' ||
-    window.matchMedia('(prefers-reduced-motion: reduce)').matches
-  )
 }
 
 /**
  * 灵动岛外壳 SVG 皮肤：
  * - floating 形态在运动期间交由 CSS 圆角图层承担，零重绘开销；
- * - notch 贴顶形态在运动期间通过 syncGeometry 命令式直写 SVG DOM，零 React 重渲染；
- * - 仅在 working/question 态按需渲染柔和边缘呼吸提示。
+ * - notch 贴顶形态在运动期间通过 syncGeometry 命令式直写 SVG DOM，零 React 重渲染。
  */
 export const LiquidSkin = forwardRef<LiquidSkinHandle, LiquidSkinProps>(function LiquidSkin(
   {
@@ -62,11 +49,11 @@ export const LiquidSkin = forwardRef<LiquidSkinHandle, LiquidSkinProps>(function
     anchor = 'center',
     radius,
     earTension,
-    breathState = 'idle',
     reduced = false
   },
   ref
 ) {
+  void reduced
   const isNotchContour = contourMode === 'notch'
   const suspendDuringMotion = !isNotchContour && moving
 
@@ -76,7 +63,6 @@ export const LiquidSkin = forwardRef<LiquidSkinHandle, LiquidSkinProps>(function
   const sheenPathRef = useRef<SVGPathElement | null>(null)
   const strokePathRef = useRef<SVGPathElement | null>(null)
   const facePathRef = useRef<SVGPathElement | null>(null)
-  const breathRimRef = useRef<SVGPathElement | null>(null)
   const notchGlowId = `notch-glow-${useId().replace(/[^a-zA-Z0-9_-]/g, '')}`
 
   const [drawnSize, setDrawnSize] = useState(() => ({
@@ -93,9 +79,7 @@ export const LiquidSkin = forwardRef<LiquidSkinHandle, LiquidSkinProps>(function
     shape,
     anchor,
     radius,
-    earTension,
-    breathState,
-    reduced
+    earTension
   })
   stateRef.current = {
     moving,
@@ -104,9 +88,7 @@ export const LiquidSkin = forwardRef<LiquidSkinHandle, LiquidSkinProps>(function
     shape,
     anchor,
     radius,
-    earTension,
-    breathState,
-    reduced
+    earTension
   }
 
   useImperativeHandle(
@@ -148,7 +130,6 @@ export const LiquidSkin = forwardRef<LiquidSkinHandle, LiquidSkinProps>(function
         fillPathRef.current?.setAttribute('d', notch.fillPath)
         sheenPathRef.current?.setAttribute('d', notch.fillPath)
         strokePathRef.current?.setAttribute('d', notch.strokePath)
-        breathRimRef.current?.setAttribute('d', notch.strokePath)
       }
     }),
     []
@@ -203,9 +184,6 @@ export const LiquidSkin = forwardRef<LiquidSkinHandle, LiquidSkinProps>(function
     }
   }, [])
 
-  const showBreathRim =
-    !reduced && !isMotionReduced(reduced) && shape !== 'line' && (breathState === 'working' || breathState === 'question')
-
   const contours = useMemo(() => {
     const w = Math.max(4, drawnSize.width)
     const h = Math.max(4, drawnSize.height)
@@ -255,8 +233,6 @@ export const LiquidSkin = forwardRef<LiquidSkinHandle, LiquidSkinProps>(function
       facePath
     }
   }, [drawnSize.width, drawnSize.height, shape, moving, earTension, isNotchContour, anchor, radius])
-
-  const breathRimPath = contours.isNotch ? contours.strokePath : contours.facePath
 
   const classNames = [
     'liquid-skin pointer-events-none absolute inset-0 z-0 h-full w-full overflow-hidden',
@@ -331,20 +307,6 @@ export const LiquidSkin = forwardRef<LiquidSkinHandle, LiquidSkinProps>(function
           </>
         ) : (
           <path ref={facePathRef} className="skin" d={contours.facePath} />
-        )}
-
-        {showBreathRim && breathRimPath && (
-          <path
-            ref={breathRimRef}
-            className={[
-              'breath-rim',
-              breathState === 'working' ? 'is-working' : '',
-              breathState === 'question' ? 'is-question' : ''
-            ]
-              .filter(Boolean)
-              .join(' ')}
-            d={breathRimPath}
-          />
         )}
       </svg>
     </>

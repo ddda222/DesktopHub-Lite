@@ -29,6 +29,27 @@ unsafe extern "system" {
     fn AddClipboardFormatListener(hwnd: windows::Win32::Foundation::HWND) -> windows::core::BOOL;
     #[cfg(windows)]
     fn RemoveClipboardFormatListener(hwnd: windows::Win32::Foundation::HWND) -> windows::core::BOOL;
+    #[cfg(windows)]
+    fn IsClipboardFormatAvailable(format: u32) -> i32;
+}
+
+/// 零拷贝检测系统剪贴板当前是否包含图片格式（仅在关闭历史图片捕获时用于触发轻量回执）。
+fn clipboard_has_image_format() -> bool {
+    #[cfg(windows)]
+    {
+        const CF_BITMAP: u32 = 2;
+        const CF_DIB: u32 = 8;
+        const CF_DIBV5: u32 = 17;
+        unsafe {
+            IsClipboardFormatAvailable(CF_DIB) != 0
+                || IsClipboardFormatAvailable(CF_DIBV5) != 0
+                || IsClipboardFormatAvailable(CF_BITMAP) != 0
+        }
+    }
+    #[cfg(not(windows))]
+    {
+        false
+    }
 }
 
 /// 判定剪贴板捕获或持久化出错时是否应当安排短延迟重试。
@@ -404,6 +425,10 @@ fn process_clipboard_change(app: &AppHandle, sequence: &mut u32, failures: &mut 
         Ok(None) => {
             *sequence = current;
             *failures = 0;
+            // 关闭图片历史记录时仍给出轻量「已复制」回执，不拷贝像素也不落盘。
+            if !capture_images && clipboard_has_image_format() {
+                copied(app, None);
+            }
             false
         }
         Err(message) => {
