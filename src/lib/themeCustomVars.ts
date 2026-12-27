@@ -92,9 +92,21 @@ export {
   upsertImportedThemePreset,
   upsertImportedThemePresetAsync,
   saveCurrentAsThemePreset,
+  updateThemeCustomPreset,
   selectThemeCustomPreset,
   deleteThemeCustomPreset,
   migrateLegacyCustomThemeIfNeeded,
   syncThemeCustomVarsForTheme,
+  applyIncomingThemeSyncPayload,
   initThemeCustomVarsSync,
 } from './theme-custom/presetStore'
+
+export {
+  countOverriddenZones,
+  syncZonesForGlobalImageReplace,
+  syncZonesForGlobalImageClear,
+  syncZonesForGlobalModeSwitch,
+  syncImageZonesWithGlobalParam,
+  resetAllZonesToInherit,
+} from './theme-custom/zoneSync'
+export type { ZoneGlobalParamPatch, ZoneSyncResult } from './theme-custom/zoneSync'

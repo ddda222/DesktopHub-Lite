@@ -43,7 +43,7 @@ function buildModuleDataUrl(fullPath) {
     },
   })
   const tauriStubUrl = `data:text/javascript;base64,${Buffer.from(
-    'export const invoke = async () => null; export const emit = async () => {}; export const listen = async () => () => {}; export const getCurrentWindow = () => ({ label: "settings" });',
+    'export const invoke = async (cmd, args) => (globalThis.__mockTauriInvoke ? globalThis.__mockTauriInvoke(cmd, args) : null); export const emit = async (ev, payload) => { globalThis.__mockTauriEmit?.(ev, payload) }; export const listen = async () => () => {}; export const getCurrentWindow = () => ({ label: "settings" });',
     'utf8'
   ).toString('base64')}`
   const rewritten = outputText.replace(
@@ -104,6 +104,11 @@ const SAMPLE_PNG_DATA_URL = `data:image/png;base64,${SAMPLE_PNG_B64}`
 
 const SAMPLE_WEBP_B64 = Buffer.from('RIFF\x24\x00\x00\x00WEBPVP8L\x00\x00\x00\x00', 'binary').toString('base64')
 const SAMPLE_WEBP_DATA_URL = `data:image/webp;base64,${SAMPLE_WEBP_B64}`
+
+const SAMPLE_JPEG_B64 = Buffer.from([
+  0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10, 0x4a, 0x46, 0x49, 0x46, 0x00, 0x01, 0x01, 0x00, 0x00, 0x01,
+]).toString('base64')
+const SAMPLE_JPEG_DATA_URL = `data:image/jpeg;base64,${SAMPLE_JPEG_B64}`
 
 test('THEME_PARAM_REGISTRY、ThemeCustomVars、默认值与导出 v3 JSON 字段 100% 一一对应', async () => {
   const {
@@ -1121,5 +1126,347 @@ test('P2：.dhtheme 主题包前后端契约与 5 套 v3 + 4 套 v2 真实主题
     } finally {
       globalThis.document = prevDoc
     }
+  }
+})
+
+test('换图与更新预设回归：玄焰青烬分区覆写联动、全渐变主题换图、参数实时同步与清图', async () => {
+  const {
+    DEFAULT_THEME_CUSTOM_VARS,
+    applyThemeCustomVars,
+    countOverriddenZones,
+    createDefaultThemeCustomV3,
+    resetAllZonesToInherit,
+    syncImageZonesWithGlobalParam,
+    syncZonesForGlobalImageClear,
+    syncZonesForGlobalImageReplace,
+    syncZonesForGlobalModeSwitch,
+  } = await loadTsModule('src/lib/themeCustomVars.ts')
+  const { clearThemeAssetMemoryCache, parseImageDataUrl, putCachedThemeAssetSync } =
+    await loadTsModule('src/lib/themeAssets.ts')
+
+  clearThemeAssetMemoryCache()
+  const makeRec = (dataUrl) => {
+    const p = parseImageDataUrl(dataUrl)
+    const rec = {
+      id: p.id,
+      mime: p.mime,
+      base64: p.base64,
+      dataUrl: p.dataUrl,
+      sha256: p.sha256,
+      bytes: p.bytes,
+      width: 64,
+      height: 64,
+      createdAt: Date.now(),
+    }
+    putCachedThemeAssetSync(rec)
+    return rec
+  }
+  const oldA = makeRec(SAMPLE_PNG_DATA_URL)
+  const oldB = makeRec(SAMPLE_WEBP_DATA_URL)
+  const newImg = makeRec(SAMPLE_JPEG_DATA_URL)
+
+  const { doc, props, dataset } = createFakeDocument()
+  const prevDoc = globalThis.document
+  globalThis.document = doc
+  dataset.theme = 'custom'
+  try {
+    // 复刻「玄焰青烬」5 分区结构
+    const v3 = createDefaultThemeCustomV3()
+    v3.backdropAssetId = oldA.id
+    v3.zones.collapsed.source = 'gradient'
+    v3.zones.popover.source = 'solid'
+    v3.zones.expanded = { ...v3.zones.expanded, source: 'image', assetId: oldA.id, imageOpacity: 92, dim: 18, imageBlur: 0 }
+    v3.zones.settings = { ...v3.zones.settings, source: 'image', assetId: oldB.id, posY: 46, imageOpacity: 88, dim: 28, imageBlur: 0 }
+    v3.zones.windows = { ...v3.zones.windows, source: 'image', assetId: oldB.id, posY: 46, imageOpacity: 84, dim: 34, imageBlur: 0 }
+
+    const baseVars = { ...DEFAULT_THEME_CUSTOM_VARS, enabled: true, bgMode: 'image', bgImageDataUrl: oldA.dataUrl }
+    assert.equal(countOverriddenZones(v3.zones), 5)
+
+    // 1) 不换图直接调整全局图片参数：同步写入各图片分区且保留各自独立 assetId
+    const patchedZones = syncImageZonesWithGlobalParam(v3.zones, {
+      imageBlur: 'auto',
+      dim: 'auto',
+      imageOpacity: 'auto',
+      posX: 22,
+      scale: 135,
+    })
+    assert.equal(patchedZones.expanded.assetId, oldA.id, '调全局参数不得破坏展开态独立图片')
+    assert.equal(patchedZones.settings.assetId, oldB.id, '调全局参数不得破坏设置窗独立图片')
+    applyThemeCustomVars(
+      { ...baseVars, bgImageBlur: 9, bgImageDim: 45, bgImageOpacity: 60 },
+      { ...v3, zones: patchedZones }
+    )
+    assert.equal(props.get('--z-expanded-img-filter'), 'blur(9px)')
+    assert.equal(props.get('--z-settings-img-dim'), '0.450')
+    assert.equal(props.get('--z-windows-img-opacity'), '0.600')
+    assert.equal(props.get('--z-settings-img-pos'), '22% 46%')
+    assert.ok(props.get('--z-windows-img-scale')?.includes('scale(1.'))
+    assert.equal(props.get('--z-expanded-img'), `url("${oldA.dataUrl}")`)
+    assert.equal(props.get('--z-settings-img'), `url("${oldB.dataUrl}")`)
+
+    // 2) 更换全局背景图：expanded/settings/windows 同步跟随新图，保留 collapsed=gradient 与 popover=solid
+    const rep = syncZonesForGlobalImageReplace(v3.zones)
+    assert.deepEqual([...rep.syncedZoneIds].sort(), ['expanded', 'settings', 'windows'])
+    assert.equal(rep.zones.collapsed.source, 'gradient')
+    assert.equal(rep.zones.popover.source, 'solid')
+    applyThemeCustomVars(
+      { ...baseVars, bgImageDataUrl: newImg.dataUrl },
+      { ...v3, backdropAssetId: newImg.id, zones: rep.zones }
+    )
+    assert.equal(props.get('--custom-bg-image-url'), `url("${newImg.dataUrl}")`)
+    assert.equal(props.get('--z-expanded-img'), `url("${newImg.dataUrl}")`)
+    assert.equal(props.get('--z-settings-img'), `url("${newImg.dataUrl}")`)
+    assert.equal(props.get('--z-windows-img'), `url("${newImg.dataUrl}")`)
+    assert.equal(dataset.zoneCollapsed, 'gradient')
+    assert.equal(dataset.zonePopover, 'solid')
+
+    // 3) 若某分区原本是图片（如 collapsed），清除全局图或切离 image 模式均会解除图片覆盖
+    const withCollapsedImg = structuredClone(v3.zones)
+    withCollapsedImg.collapsed.source = 'image'
+    withCollapsedImg.collapsed.assetId = oldA.id
+    const cleared = syncZonesForGlobalImageClear(withCollapsedImg)
+    assert.deepEqual([...cleared.syncedZoneIds].sort(), ['collapsed', 'expanded', 'settings', 'windows'])
+    applyThemeCustomVars(
+      { ...DEFAULT_THEME_CUSTOM_VARS, enabled: true, bgMode: 'solid', bgImageDataUrl: '' },
+      { ...v3, backdropAssetId: '', zones: cleared.zones }
+    )
+    assert.equal(props.get('--z-expanded-img'), 'none')
+    assert.equal(props.get('--z-settings-img'), 'none')
+    assert.equal(props.get('--z-windows-img'), 'none')
+    assert.equal(props.get('--z-collapsed-img'), 'none')
+
+    const modeSwitched = syncZonesForGlobalModeSwitch(withCollapsedImg, 'gradient')
+    assert.equal(modeSwitched.syncedZoneIds.length, 4)
+    assert.equal(countOverriddenZones(resetAllZonesToInherit(v3.zones)), 0)
+
+    // 4) 全渐变 v3 主题（5 分区皆 gradient/solid）换全局图后，expanded/settings/windows 立刻显示新图
+    const gradV3 = createDefaultThemeCustomV3()
+    for (const z of ['collapsed', 'expanded', 'settings', 'windows']) {
+      gradV3.zones[z].source = 'gradient'
+    }
+    gradV3.zones.popover.source = 'solid'
+    const gradRep = syncZonesForGlobalImageReplace(gradV3.zones)
+    applyThemeCustomVars(
+      { ...DEFAULT_THEME_CUSTOM_VARS, enabled: true, bgMode: 'image', bgImageDataUrl: newImg.dataUrl },
+      { ...gradV3, backdropAssetId: newImg.id, zones: gradRep.zones }
+    )
+    assert.equal(props.get('--z-expanded-img'), `url("${newImg.dataUrl}")`)
+    assert.equal(props.get('--z-settings-img'), `url("${newImg.dataUrl}")`)
+    assert.equal(props.get('--z-windows-img'), `url("${newImg.dataUrl}")`)
+    assert.equal(dataset.zoneCollapsed, 'gradient')
+    assert.equal(dataset.zonePopover, 'solid')
+  } finally {
+    globalThis.document = prevDoc
+    clearThemeAssetMemoryCache()
+  }
+})
+
+test('跨窗口 inlineAssets 0ms 同步、localStorage 配额隔离、hydrate 异常恢复与更新预设', async () => {
+  const {
+    DEFAULT_THEME_CUSTOM_VARS,
+    THEME_CUSTOM_BG_IMAGE_STORAGE_KEY,
+    THEME_CUSTOM_V3_STORAGE_KEY,
+    THEME_CUSTOM_VARS_STORAGE_KEY,
+    applyIncomingThemeSyncPayload,
+    applyThemeCustomVars,
+    createDefaultThemeCustomV3,
+    resetThemeCustomVars,
+    saveCurrentAsThemePreset,
+    saveThemeCustomState,
+    selectThemeCustomPreset,
+    updateThemeCustomPreset,
+  } = await loadTsModule('src/lib/themeCustomVars.ts')
+  const {
+    clearThemeAssetMemoryCache,
+    getCachedThemeAssetSync,
+    parseImageDataUrl,
+    putCachedThemeAssetSync,
+  } = await loadTsModule('src/lib/themeAssets.ts')
+
+  clearThemeAssetMemoryCache()
+  const makeRec = (dataUrl) => {
+    const p = parseImageDataUrl(dataUrl)
+    return {
+      id: p.id,
+      mime: p.mime,
+      base64: p.base64,
+      dataUrl: p.dataUrl,
+      sha256: p.sha256,
+      bytes: p.bytes,
+      width: 64,
+      height: 64,
+      createdAt: Date.now(),
+    }
+  }
+  const img1 = makeRec(SAMPLE_PNG_DATA_URL)
+  const img2 = makeRec(SAMPLE_JPEG_DATA_URL)
+
+  const emitted = []
+  let throwBgQuota = false
+  let invokeCount = 0
+  let failNextInvoke = false
+  const store = new Map()
+  const fakeWindow = {
+    __TAURI_INTERNALS__: {},
+    localStorage: {
+      getItem: (k) => (store.has(k) ? store.get(k) : null),
+      setItem: (k, v) => {
+        if (throwBgQuota && k === THEME_CUSTOM_BG_IMAGE_STORAGE_KEY) {
+          throw new Error('QuotaExceededError')
+        }
+        store.set(k, String(v))
+      },
+      removeItem: (k) => store.delete(k),
+    },
+    addEventListener: () => {},
+  }
+  const { doc, props, dataset } = createFakeDocument()
+  const prevWindow = globalThis.window
+  const prevDoc = globalThis.document
+  const prevEmit = globalThis.__mockTauriEmit
+  const prevInvoke = globalThis.__mockTauriInvoke
+  globalThis.window = fakeWindow
+  globalThis.document = doc
+  globalThis.__mockTauriEmit = (_ev, payload) => emitted.push(payload)
+  globalThis.__mockTauriInvoke = async (cmd, args) => {
+    if (cmd === 'theme_asset_load') {
+      invokeCount += 1
+      if (failNextInvoke) {
+        failNextInvoke = false
+        throw new Error('temporary io error')
+      }
+      if (args?.assetId === img2.id) {
+        return {
+          meta: { id: img2.id, mime: img2.mime, ext: 'jpg', sha256: img2.sha256, bytes: img2.bytes, fileName: `${img2.id}.jpg` },
+          dataBase64: img2.base64,
+        }
+      }
+    }
+    return null
+  }
+  try {
+    dataset.theme = 'custom'
+    resetThemeCustomVars()
+    emitted.length = 0
+
+    // 1) 换图广播携带 inlineAssets，后续滑块拖动不重复携带
+    putCachedThemeAssetSync(img1)
+    const v3 = createDefaultThemeCustomV3()
+    v3.backdropAssetId = img1.id
+    saveThemeCustomState(
+      { ...DEFAULT_THEME_CUSTOM_VARS, enabled: true, bgMode: 'image', bgImageDataUrl: img1.dataUrl },
+      v3,
+      { immediate: true }
+    )
+    assert.equal(emitted.length, 1)
+    assert.equal(emitted[0].inlineAssets?.length, 1)
+    assert.equal(emitted[0].inlineAssets[0].id, img1.id)
+
+    saveThemeCustomState(
+      { ...DEFAULT_THEME_CUSTOM_VARS, enabled: true, bgMode: 'image', bgImageDataUrl: img1.dataUrl, bgImageBlur: 6 },
+      v3,
+      { immediate: true }
+    )
+    assert.equal(emitted.length, 2)
+    assert.equal(emitted[1].inlineAssets, undefined, '资产集合未变化时滑块调整不得重复携带大图')
+
+    // 2) 模拟另一独立 WebView（清空内存缓存），收到载荷后 0ms 刷新 CSS 变量
+    const crossPayload = { ...emitted[0], senderId: 'other-window-sender' }
+    clearThemeAssetMemoryCache()
+    props.clear()
+    applyIncomingThemeSyncPayload(crossPayload)
+    assert.equal(getCachedThemeAssetSync(img1.id)?.id, img1.id)
+    assert.equal(props.get('--custom-bg-image-url'), `url("${img1.dataUrl}")`)
+    assert.equal(props.get('--z-expanded-img'), `url("${img1.dataUrl}")`)
+
+    // 3) 大图触发 localStorage QuotaExceededError 时，不连坐 vars/v3 且清理旧脏图
+    store.set(THEME_CUSTOM_BG_IMAGE_STORAGE_KEY, img1.dataUrl)
+    putCachedThemeAssetSync(img2)
+    throwBgQuota = true
+    const v3Img2 = createDefaultThemeCustomV3()
+    v3Img2.backdropAssetId = img2.id
+    const saveRes = saveThemeCustomState(
+      { ...DEFAULT_THEME_CUSTOM_VARS, enabled: true, bgMode: 'image', bgImageDataUrl: img2.dataUrl, bgImageDim: 33 },
+      v3Img2,
+      { immediate: true }
+    )
+    throwBgQuota = false
+    assert.equal(saveRes.storageWarning, undefined, '已有 backdropAssetId 时大图配额满应静默降级')
+    assert.equal(store.get(THEME_CUSTOM_BG_IMAGE_STORAGE_KEY), undefined, '写入失败应清理旧背景图脏数据')
+    assert.equal(JSON.parse(store.get(THEME_CUSTOM_V3_STORAGE_KEY)).backdropAssetId, img2.id)
+    assert.equal(JSON.parse(store.get(THEME_CUSTOM_VARS_STORAGE_KEY)).bgImageDim, 33)
+
+    // 4) 异步 hydrateThemeAssets：失败不锁死，未设置 dataset.theme 时也能自动补水重调
+    clearThemeAssetMemoryCache()
+    delete dataset.theme
+    props.clear()
+    failNextInvoke = true
+    const hydrateV3 = createDefaultThemeCustomV3()
+    hydrateV3.zones.expanded.source = 'image'
+    hydrateV3.zones.expanded.assetId = img2.id
+    applyThemeCustomVars({ ...DEFAULT_THEME_CUSTOM_VARS, enabled: true, bgMode: 'solid' }, hydrateV3)
+    await new Promise((r) => setTimeout(r, 20))
+    assert.equal(invokeCount, 1)
+    assert.equal(props.get('--z-expanded-img'), 'none')
+
+    // 二次触发：未被 inFlightAssetIds 锁死，成功补水并在 dataset.theme 未设置时自动刷新
+    applyThemeCustomVars({ ...DEFAULT_THEME_CUSTOM_VARS, enabled: true, bgMode: 'solid' }, hydrateV3)
+    await new Promise((r) => setTimeout(r, 20))
+    assert.equal(invokeCount, 2)
+    assert.equal(props.get('--z-expanded-img'), `url("${img2.dataUrl}")`)
+
+    // 5) 更新预设：原地覆盖且切走/切回不丢新图
+    dataset.theme = 'custom'
+    putCachedThemeAssetSync(img1)
+    putCachedThemeAssetSync(img2)
+    const p1 = saveCurrentAsThemePreset(
+      '玄焰测试',
+      { ...DEFAULT_THEME_CUSTOM_VARS, enabled: true, bgMode: 'image', bgImageDataUrl: img1.dataUrl },
+      { ...createDefaultThemeCustomV3(), backdropAssetId: img1.id }
+    )
+    const p2 = saveCurrentAsThemePreset(
+      '备用预设',
+      { ...DEFAULT_THEME_CUSTOM_VARS, enabled: true, bgMode: 'solid' },
+      createDefaultThemeCustomV3()
+    )
+    const updated = updateThemeCustomPreset(
+      p1.preset.id,
+      { ...DEFAULT_THEME_CUSTOM_VARS, enabled: true, bgMode: 'image', bgImageDataUrl: img2.dataUrl },
+      { ...createDefaultThemeCustomV3(), backdropAssetId: img2.id }
+    )
+    assert.equal(updated.preset?.id, p1.preset.id)
+    assert.equal(updated.store.activePresetId, p1.preset.id)
+    assert.equal(updated.v3?.backdropAssetId, img2.id)
+    selectThemeCustomPreset(p2.preset.id)
+    clearThemeAssetMemoryCache()
+    putCachedThemeAssetSync(img2)
+    const back = selectThemeCustomPreset(p1.preset.id)
+    assert.equal(back.v3?.backdropAssetId, img2.id)
+    assert.equal(back.vars?.bgImageDataUrl, img2.dataUrl)
+    assert.equal(props.get('--custom-bg-image-url'), `url("${img2.dataUrl}")`)
+
+    // 6) 静态源码契约
+    const panel = fs.readFileSync(path.join(root, 'src/features/settings/ThemeCustomPanel.tsx'), 'utf8')
+    const zonesSection = fs.readFileSync(path.join(root, 'src/features/settings/theme-custom/ThemeZonesSection.tsx'), 'utf8')
+    for (const marker of [
+      '更新预设',
+      '全部跟随全局',
+      'syncZonesForGlobalImageReplace',
+      'syncZonesForGlobalImageClear',
+      'syncZonesForGlobalModeSwitch',
+      'syncImageZonesWithGlobalParam',
+      'varsRef.current',
+      'v3Ref.current',
+      'subscribeThemeCustomState',
+    ]) {
+      assert.ok(panel.includes(marker), `ThemeCustomPanel.tsx 缺少关键修复点：${marker}`)
+    }
+    assert.ok(zonesSection.includes("currentAsset ? '更换图片' : '上传图片'"))
+  } finally {
+    globalThis.window = prevWindow
+    globalThis.document = prevDoc
+    globalThis.__mockTauriEmit = prevEmit
+    globalThis.__mockTauriInvoke = prevInvoke
+    clearThemeAssetMemoryCache()
   }
 })

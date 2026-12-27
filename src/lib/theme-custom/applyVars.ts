@@ -45,7 +45,7 @@ import type { ThemeBgMode, ThemeCustomVars } from './types'
 
 let lastAppliedBgImageDataUrl: string | null = null
 let lastAppliedRoot: HTMLElement | null = null
-let hydratingKey = ''
+const inFlightAssetIds = new Set<string>()
 
 function hexToRgb(hex: string): [number, number, number] {
   const clean = hex.replace('#', '')
@@ -235,7 +235,11 @@ function applyGlobalBackdrop(
     root.style.setProperty('--surface-glass', globalShellBgCss)
     root.style.setProperty('--glass-outer-bg', globalShellBgCss)
     root.style.setProperty('--glass-ear-bridge-bg', globalShellBgCss)
-    if (lastAppliedRoot !== root || lastAppliedBgImageDataUrl !== globalImageUrl) {
+    if (
+      lastAppliedRoot !== root ||
+      lastAppliedBgImageDataUrl !== globalImageUrl ||
+      !root.style.getPropertyValue('--custom-bg-image-url')
+    ) {
       root.style.setProperty('--custom-bg-image-url', `url("${globalImageUrl}")`)
       lastAppliedBgImageDataUrl = globalImageUrl
       lastAppliedRoot = root
@@ -1085,17 +1089,28 @@ export function applyThemeCustomVars(vars: ThemeCustomVars, v3Override?: ThemeCu
   applyTextureLayers(root, vars, v3, missingAssetIds)
 
   if (missingAssetIds.length > 0 && typeof window !== 'undefined') {
-    const key = [...new Set(missingAssetIds)].sort().join(',')
-    if (key !== hydratingKey) {
-      hydratingKey = key
-      void hydrateThemeAssets(missingAssetIds).then((loadedAny) => {
-        hydratingKey = ''
-        const latestVars = getLastActiveVars()
-        const latestV3 = getLastActiveV3()
-        if (loadedAny && document.documentElement.dataset.theme === 'custom' && latestVars?.enabled) {
-          applyThemeCustomVars(latestVars, latestV3 ?? undefined)
-        }
-      })
+    const toHydrate = [...new Set(missingAssetIds)].filter((id) => !inFlightAssetIds.has(id))
+    if (toHydrate.length > 0) {
+      for (const id of toHydrate) inFlightAssetIds.add(id)
+      void hydrateThemeAssets(toHydrate)
+        .then((loadedAny) => {
+          // 重调前先释放本批在途 ID，确保后续若仍缺新资产能正常补水
+          for (const id of toHydrate) inFlightAssetIds.delete(id)
+          const latestVars = getLastActiveVars()
+          const latestV3 = getLastActiveV3()
+          const curDomTheme = document.documentElement.dataset.theme
+          const blocked =
+            typeof curDomTheme === 'string' && curDomTheme.length > 0 && curDomTheme !== 'custom'
+          if (loadedAny && !blocked && latestVars?.enabled) {
+            applyThemeCustomVars(latestVars, latestV3 ?? undefined)
+          }
+        })
+        .catch(() => {
+          for (const id of toHydrate) inFlightAssetIds.delete(id)
+        })
+        .finally(() => {
+          for (const id of toHydrate) inFlightAssetIds.delete(id)
+        })
     }
   }
 

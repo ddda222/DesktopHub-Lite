@@ -6,11 +6,14 @@
 import { emitHost, listenHost } from '@/lib/desktop/desktop'
 import {
   getCachedThemeAssetSync,
+  isValidThemeAssetId,
   putCachedThemeAssetSync,
   saveThemeAssetFromExportEntry,
+  type ThemeAssetRecord,
 } from '@/lib/themeAssets'
 import {
   DEFAULT_THEME_CUSTOM_V3,
+  collectReferencedAssetIds,
   createDefaultThemeCustomV3,
   normalizeThemeCustomV3,
   type ThemeCustomV3,
@@ -18,7 +21,7 @@ import {
 import { applyThemeCustomVars } from './applyVars'
 import { parseImportedThemeDocument } from './importExport'
 import { DEFAULT_THEME_CUSTOM_VARS } from './presetsData'
-import { normalizeThemeCustomVars } from './registry'
+import { normalizeImageDataUrl, normalizeThemeCustomVars } from './registry'
 import {
   getLastActiveV3,
   getLastPersistedBgImage,
@@ -48,10 +51,14 @@ import {
   type ThemeCustomVars,
 } from './types'
 
+const MAX_INLINE_SYNC_ASSET_BYTES = 3 * 1024 * 1024
+
 let pendingPersistVars: ThemeCustomVars | null = null
 let pendingPersistV3: ThemeCustomV3 | null = null
+let pendingForceInlineAssets = false
 let pendingPersistTimer: ReturnType<typeof setTimeout> | null = null
 let pendingStorageWarningHandler: ((warning: string) => void) | undefined
+let lastBroadcastAssetSignature = ''
 let pageHideBound = false
 let syncInitialized = false
 
@@ -62,36 +69,92 @@ function clearPendingPersistTimer(): void {
   }
   pendingPersistVars = null
   pendingPersistV3 = null
+  pendingForceInlineAssets = false
   pendingStorageWarningHandler = undefined
 }
 
-function persistAndBroadcastNow(normalized: ThemeCustomVars, normalizedV3: ThemeCustomV3): SaveThemeCustomResult {
+function collectInlineAssetsForBroadcast(
+  v3: ThemeCustomV3,
+  forceInlineAssets: boolean
+): ThemeAssetRecord[] | undefined {
+  const refIds = collectReferencedAssetIds(v3)
+  if (refIds.length === 0) {
+    lastBroadcastAssetSignature = ''
+    return undefined
+  }
+  const sig = [...refIds].sort().join(',')
+  if (!forceInlineAssets && sig === lastBroadcastAssetSignature) {
+    return undefined
+  }
+  const collected: ThemeAssetRecord[] = []
+  let totalBytes = 0
+  for (const id of refIds) {
+    const rec = getCachedThemeAssetSync(id)
+    if (!rec) continue
+    if (totalBytes + rec.bytes > MAX_INLINE_SYNC_ASSET_BYTES) break
+    collected.push(rec)
+    totalBytes += rec.bytes
+  }
+  if (collected.length === refIds.length) {
+    lastBroadcastAssetSignature = sig
+  }
+  return collected.length > 0 ? collected : undefined
+}
+
+function persistAndBroadcastNow(
+  normalized: ThemeCustomVars,
+  normalizedV3: ThemeCustomV3,
+  forceInlineAssets = false
+): SaveThemeCustomResult {
   let storageWarning: string | undefined
   let bgImageInStorage = false
   if (typeof window !== 'undefined') {
-    try {
-      // 背景图独立落盘且仅在内容变化时写入，拖动滑块/改色时全程零序列化大图
-      if (normalized.bgImageDataUrl !== getLastPersistedBgImage()) {
+    // 1) 背景大图独立 try/catch，触及 localStorage 配额时绝不连坐轻量 vars/v3 写入，并清理残留脏图
+    if (normalized.bgImageDataUrl !== getLastPersistedBgImage()) {
+      try {
         if (normalized.bgImageDataUrl) {
           window.localStorage.setItem(THEME_CUSTOM_BG_IMAGE_STORAGE_KEY, normalized.bgImageDataUrl)
         } else {
           window.localStorage.removeItem(THEME_CUSTOM_BG_IMAGE_STORAGE_KEY)
         }
         setLastPersistedBgImage(normalized.bgImageDataUrl)
+        bgImageInStorage = true
+      } catch {
+        try {
+          window.localStorage.removeItem(THEME_CUSTOM_BG_IMAGE_STORAGE_KEY)
+        } catch {
+          // 忽略清理异常
+        }
+        setLastPersistedBgImage('')
+        bgImageInStorage = false
+        if (!normalizedV3.backdropAssetId) {
+          storageWarning = '本地存储空间不足，已仅应用于当前窗口'
+        }
       }
-      const lightVars: ThemeCustomVars = { ...normalized, bgImageDataUrl: '' }
-      window.localStorage.setItem(THEME_CUSTOM_VARS_STORAGE_KEY, JSON.stringify(lightVars))
-      window.localStorage.setItem(THEME_CUSTOM_V3_STORAGE_KEY, JSON.stringify(normalizedV3))
+    } else {
       bgImageInStorage = true
+    }
+
+    // 2) 轻量参数单独落盘（先写 v3 再写 vars，降低 storage 事件读到撕裂态的概率）
+    try {
+      const lightVars: ThemeCustomVars = { ...normalized, bgImageDataUrl: '' }
+      window.localStorage.setItem(THEME_CUSTOM_V3_STORAGE_KEY, JSON.stringify(normalizedV3))
+      window.localStorage.setItem(THEME_CUSTOM_VARS_STORAGE_KEY, JSON.stringify(lightVars))
     } catch {
       storageWarning = '本地存储空间不足，已仅应用于当前窗口'
     }
   }
+  const inlineAssets = collectInlineAssetsForBroadcast(normalizedV3, forceInlineAssets)
+  const backdropCoveredByInline = Boolean(
+    normalizedV3.backdropAssetId &&
+      inlineAssets?.some((asset) => asset.id === normalizedV3.backdropAssetId)
+  )
   const payload: ThemeCustomSyncPayload = {
     senderId: WINDOW_SYNC_SENDER_ID,
-    vars: bgImageInStorage ? { ...normalized, bgImageDataUrl: '' } : normalized,
+    vars: bgImageInStorage || backdropCoveredByInline ? { ...normalized, bgImageDataUrl: '' } : normalized,
     v3: normalizedV3,
     bgImageInStorage,
+    ...(inlineAssets ? { inlineAssets } : {}),
   }
   void emitHost(THEME_CUSTOM_VARS_EVENT, payload).catch(() => {})
   return { vars: normalized, v3: normalizedV3, storageWarning }
@@ -102,9 +165,10 @@ export function flushPendingThemeCustomVars(): void {
   if (!pendingPersistVars) return
   const next = pendingPersistVars
   const nextV3 = pendingPersistV3 ?? getLastActiveV3() ?? createDefaultThemeCustomV3()
+  const forceInline = pendingForceInlineAssets
   const warnCb = pendingStorageWarningHandler
   clearPendingPersistTimer()
-  const res = persistAndBroadcastNow(next, nextV3)
+  const res = persistAndBroadcastNow(next, nextV3, forceInline)
   if (res.storageWarning && warnCb) {
     warnCb(res.storageWarning)
   }
@@ -133,12 +197,13 @@ export function saveThemeCustomVarsWithStatus(
 
   if (options?.immediate) {
     clearPendingPersistTimer()
-    return persistAndBroadcastNow(normalized, normalizedV3)
+    return persistAndBroadcastNow(normalized, normalizedV3, Boolean(options.forceInlineAssets))
   }
 
   ensurePageHideFlush()
   pendingPersistVars = normalized
   pendingPersistV3 = normalizedV3
+  pendingForceInlineAssets = pendingForceInlineAssets || Boolean(options?.forceInlineAssets)
   pendingStorageWarningHandler = options?.onStorageWarning
   if (pendingPersistTimer !== null) {
     clearTimeout(pendingPersistTimer)
@@ -160,6 +225,7 @@ export function saveThemeCustomState(
 
 export function resetThemeCustomVars(): ThemeCustomVars {
   clearPendingPersistTimer()
+  lastBroadcastAssetSignature = ''
   setLastPersistedBgImage('')
   const defaultV3 = createDefaultThemeCustomV3()
   setLastActiveVars(DEFAULT_THEME_CUSTOM_VARS)
@@ -385,7 +451,11 @@ export function upsertImportedThemePreset(
     presets: [preset, ...current.presets],
   }
   const savedPresets = saveThemeCustomPresets(nextStore)
-  const savedVars = saveThemeCustomVarsWithStatus(preset.vars, { immediate: true, v3: imported.v3 })
+  const savedVars = saveThemeCustomVarsWithStatus(preset.vars, {
+    immediate: true,
+    forceInlineAssets: true,
+    v3: imported.v3,
+  })
   return {
     preset,
     store: savedPresets.store,
@@ -447,6 +517,49 @@ export function saveCurrentAsThemePreset(
   return { preset, store: saved.store, storageWarning: saved.storageWarning }
 }
 
+/** 将当前参数原地覆盖更新至指定预设，并立即跨窗口广播同步（含引用图片资产）。 */
+export function updateThemeCustomPreset(
+  presetId: string,
+  vars: ThemeCustomVars,
+  v3?: ThemeCustomV3
+): {
+  preset: ThemeCustomPreset | null
+  store: ThemeCustomPresetStore
+  vars: ThemeCustomVars | null
+  v3: ThemeCustomV3 | null
+  storageWarning?: string
+} {
+  const current = loadThemeCustomPresets()
+  const idx = current.presets.findIndex((p) => p.id === presetId)
+  if (idx < 0) return { preset: null, store: current, vars: null, v3: null }
+  const normalized = normalizeThemeCustomVars({ ...vars, enabled: true })
+  const normalizedV3 = v3 ? normalizeThemeCustomV3(v3) : getLastActiveV3() ?? loadThemeCustomV3()
+  const updatedPreset: ThemeCustomPreset = {
+    ...current.presets[idx],
+    vars: normalized,
+    v3: normalizedV3,
+    updatedAt: Date.now(),
+  }
+  const nextPresets = current.presets.map((item, i) => (i === idx ? updatedPreset : item))
+  const nextStore: ThemeCustomPresetStore = {
+    activePresetId: updatedPreset.id,
+    presets: nextPresets,
+  }
+  const savedPresets = saveThemeCustomPresets(nextStore)
+  const savedVars = saveThemeCustomVarsWithStatus(normalized, {
+    immediate: true,
+    forceInlineAssets: true,
+    v3: normalizedV3,
+  })
+  return {
+    preset: updatedPreset,
+    store: savedPresets.store,
+    vars: savedVars.vars,
+    v3: savedVars.v3,
+    storageWarning: savedVars.storageWarning ?? savedPresets.storageWarning,
+  }
+}
+
 /** 切换并立即应用指定预设，广播给全部窗口。 */
 export function selectThemeCustomPreset(
   presetId: string
@@ -465,7 +578,12 @@ export function selectThemeCustomPreset(
   }
   saveThemeCustomPresets(nextStore)
   const nextV3 = found.v3 ? normalizeThemeCustomV3(found.v3) : createDefaultThemeCustomV3()
-  const res = saveThemeCustomVarsWithStatus({ ...found.vars, enabled: true }, { immediate: true, v3: nextV3 })
+  const cachedBackdrop = nextV3.backdropAssetId ? getCachedThemeAssetSync(nextV3.backdropAssetId) : null
+  const bgImageDataUrl = found.vars.bgImageDataUrl || cachedBackdrop?.dataUrl || ''
+  const res = saveThemeCustomVarsWithStatus(
+    { ...found.vars, enabled: true, bgImageDataUrl },
+    { immediate: true, forceInlineAssets: true, v3: nextV3 }
+  )
   return { preset: found, store: nextStore, vars: res.vars, v3: res.v3 }
 }
 
@@ -529,6 +647,58 @@ export function syncThemeCustomVarsForTheme(theme: string): void {
   }
 }
 
+/** 应用来自其他 WebView 窗口的主题同步载荷（优先将 inlineAssets 写入本窗口内存缓存以 0ms 刷新图片）。 */
+export function applyIncomingThemeSyncPayload(payload: ThemeCustomSyncPayload | ThemeCustomVars): void {
+  if (typeof document === 'undefined') return
+  const curTheme = document.documentElement.dataset.theme
+  if (curTheme && curTheme !== 'custom') {
+    applyThemeCustomVars({ ...DEFAULT_THEME_CUSTOM_VARS, enabled: false }, DEFAULT_THEME_CUSTOM_V3)
+    return
+  }
+  if (payload && typeof payload === 'object' && 'senderId' in payload && 'vars' in payload) {
+    if (payload.senderId === WINDOW_SYNC_SENDER_ID) return
+    if (Array.isArray(payload.inlineAssets)) {
+      for (const rec of payload.inlineAssets) {
+        if (
+          rec &&
+          typeof rec === 'object' &&
+          isValidThemeAssetId(rec.id) &&
+          typeof rec.dataUrl === 'string'
+        ) {
+          const safeUrl = normalizeImageDataUrl(rec.dataUrl)
+          if (safeUrl) {
+            putCachedThemeAssetSync({ ...rec, dataUrl: safeUrl })
+          }
+        }
+      }
+    }
+    const normalized = normalizeThemeCustomVars(payload.vars)
+    const nextV3 = payload.v3 ? normalizeThemeCustomV3(payload.v3) : loadThemeCustomV3()
+    const cachedBackdrop = nextV3.backdropAssetId
+      ? getCachedThemeAssetSync(nextV3.backdropAssetId)
+      : null
+    const storedBgImage = payload.bgImageInStorage ? readStoredBgImage() : ''
+    if (payload.bgImageInStorage) {
+      setLastPersistedBgImage(storedBgImage)
+    }
+    const bgImageDataUrl = normalized.bgImageDataUrl || cachedBackdrop?.dataUrl || storedBgImage
+    applyThemeCustomVars(
+      {
+        ...normalized,
+        enabled: curTheme === 'custom' ? true : normalized.enabled,
+        bgImageDataUrl,
+      },
+      nextV3
+    )
+    return
+  }
+  const normalized = normalizeThemeCustomVars(payload)
+  applyThemeCustomVars(
+    curTheme === 'custom' ? { ...normalized, enabled: true } : normalized,
+    loadThemeCustomV3()
+  )
+}
+
 export function initThemeCustomVarsSync(): void {
   if (typeof window === 'undefined') return
   const domTheme = document.documentElement.dataset.theme
@@ -558,31 +728,8 @@ export function initThemeCustomVarsSync(): void {
     }
   })
 
-  void listenHost<ThemeCustomSyncPayload | ThemeCustomVars>(THEME_CUSTOM_VARS_EVENT, (payload) => {
-    const curTheme = document.documentElement.dataset.theme
-    if (curTheme && curTheme !== 'custom') {
-      applyThemeCustomVars({ ...DEFAULT_THEME_CUSTOM_VARS, enabled: false }, DEFAULT_THEME_CUSTOM_V3)
-      return
-    }
-    if (payload && typeof payload === 'object' && 'senderId' in payload && 'vars' in payload) {
-      if (payload.senderId === WINDOW_SYNC_SENDER_ID) return
-      const normalized = normalizeThemeCustomVars(payload.vars)
-      const nextV3 = payload.v3 ? normalizeThemeCustomV3(payload.v3) : loadThemeCustomV3()
-      const bgImageDataUrl =
-        payload.bgImageInStorage && !normalized.bgImageDataUrl
-          ? readStoredBgImage()
-          : normalized.bgImageDataUrl
-      applyThemeCustomVars(
-        {
-          ...normalized,
-          enabled: curTheme === 'custom' ? true : normalized.enabled,
-          bgImageDataUrl,
-        },
-        nextV3
-      )
-      return
-    }
-    const normalized = normalizeThemeCustomVars(payload)
-    applyThemeCustomVars(curTheme === 'custom' ? { ...normalized, enabled: true } : normalized, loadThemeCustomV3())
-  }).catch(() => {})
+  void listenHost<ThemeCustomSyncPayload | ThemeCustomVars>(
+    THEME_CUSTOM_VARS_EVENT,
+    applyIncomingThemeSyncPayload
+  ).catch(() => {})
 }

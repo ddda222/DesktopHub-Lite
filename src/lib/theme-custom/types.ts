@@ -4,7 +4,7 @@
  * 本文件处于 theme-custom 子模块的依赖底层（零内部依赖），
  * 仅引用外部类型模块，供 registry、presetsData、runtimeState、applyVars、importExport、presetStore 单向依赖。
  */
-import type { ThemeAssetExportEntry } from '@/lib/themeAssets'
+import type { ThemeAssetExportEntry, ThemeAssetRecord } from '@/lib/themeAssets'
 import type { ThemeCustomV3 } from '@/lib/themeCustomV3'
 
 export type ThemeBgMode = 'solid' | 'gradient' | 'image'
@@ -264,6 +264,8 @@ export interface ThemeCustomSyncPayload {
   vars: ThemeCustomVars
   v3?: ThemeCustomV3
   bgImageInStorage: boolean
+  /** 仅在引用资产集合变化或离散切图/切预设/更新预设时附带，用于跨 WebView 零延迟同步 */
+  inlineAssets?: ThemeAssetRecord[]
 }
 
 export interface ThemeGradientPreset {
@@ -285,6 +287,8 @@ export interface SaveThemeCustomResult {
 export interface SaveThemeCustomOptions {
   /** 为 true 时立即持久化并跨窗广播（用于开关、模板、图片上传、导入等离散操作） */
   immediate?: boolean
+  /** 为 true 时强制在跨窗广播载荷中附带当前引用的图片资产记录 */
+  forceInlineAssets?: boolean
   /** 同步写入的 v3 扩展状态（缺省沿用当前内存态） */
   v3?: ThemeCustomV3
   /** 延迟防抖落盘时若触发存储配额警告的回调 */

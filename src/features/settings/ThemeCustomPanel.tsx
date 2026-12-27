@@ -11,6 +11,7 @@ import UiButton from '@/components/UiButton'
 import { invokeHost } from '@/lib/desktop/desktop'
 import {
   compressZoneImageFile,
+  hydrateThemeAssets,
   listThemeAssets,
   saveThemeAssetFromDataUrl,
   type ThemeAssetRecord,
@@ -29,8 +30,11 @@ import {
   THEME_CUSTOM_V3_STORAGE_KEY,
   THEME_CUSTOM_VARS_STORAGE_KEY,
   THEME_GRADIENT_PRESETS,
+  THEME_ZONE_LABELS,
   buildGradientCss,
   buildThemeExportFileName,
+  collectReferencedAssetIds,
+  countOverriddenZones,
   deleteThemeCustomPreset,
   estimateDataUrlBytes,
   exportThemeCustomVarsJson,
@@ -38,11 +42,18 @@ import {
   loadThemeCustomPresets,
   loadThemeCustomV3,
   loadThemeCustomVars,
+  resetAllZonesToInherit,
   resetThemeCustomVars,
   saveCurrentAsThemePreset,
   saveThemeCustomState,
   selectThemeCustomPreset,
   setActiveThemeCustomPresetId,
+  subscribeThemeCustomState,
+  syncImageZonesWithGlobalParam,
+  syncZonesForGlobalImageClear,
+  syncZonesForGlobalImageReplace,
+  syncZonesForGlobalModeSwitch,
+  updateThemeCustomPreset,
   upsertImportedThemePresetAsync,
   type ThemeBgMode,
   type ThemeCustomPresetStore,
@@ -131,9 +142,19 @@ export function ThemeCustomPanel() {
   const [dragOver, setDragOver] = useState(false)
   const imageInputRef = useRef<HTMLInputElement | null>(null)
   const jsonInputRef = useRef<HTMLInputElement | null>(null)
+  const varsRef = useRef(vars)
+  varsRef.current = vars
+  const v3Ref = useRef(v3)
+  v3Ref.current = v3
+  const assetsRef = useRef(assets)
+  assetsRef.current = assets
+  const checkedMissingAssetsRef = useRef<Set<string>>(new Set())
 
   useEffect(() => {
-    void listThemeAssets().then((list) => setAssets(list))
+    void listThemeAssets().then((list) => {
+      checkedMissingAssetsRef.current.clear()
+      setAssets(list)
+    })
     const onStorage = (e: StorageEvent) => {
       if (
         e.key === THEME_CUSTOM_VARS_STORAGE_KEY ||
@@ -148,8 +169,29 @@ export function ThemeCustomPanel() {
         setPresetStore(loadThemeCustomPresets())
       }
     }
+    const offState = subscribeThemeCustomState((nextVars, nextV3) => {
+      if (!nextVars.enabled) return
+      if (nextVars !== varsRef.current) {
+        varsRef.current = nextVars
+        setVars(nextVars)
+      }
+      if (nextV3 !== v3Ref.current) {
+        v3Ref.current = nextV3
+        setV3(nextV3)
+      }
+      const refIds = collectReferencedAssetIds(nextV3)
+      const knownIds = new Set(assetsRef.current.map((a) => a.id))
+      const uncheckedMissing = refIds.filter(
+        (id) => !knownIds.has(id) && !checkedMissingAssetsRef.current.has(id)
+      )
+      if (uncheckedMissing.length > 0) {
+        for (const id of uncheckedMissing) checkedMissingAssetsRef.current.add(id)
+        void listThemeAssets().then((list) => setAssets(list))
+      }
+    })
     window.addEventListener('storage', onStorage)
     return () => {
+      offState()
       window.removeEventListener('storage', onStorage)
       flushPendingThemeCustomVars()
     }
@@ -168,16 +210,20 @@ export function ThemeCustomPanel() {
   const commit = (
     nextCandidate: ThemeCustomVars,
     nextV3Candidate: ThemeCustomV3 = v3,
-    immediate = false
+    immediate = false,
+    forceInlineAssets = false
   ) => {
     const res = saveThemeCustomState(
       { ...nextCandidate, enabled: true },
       nextV3Candidate,
       {
         immediate,
+        forceInlineAssets,
         onStorageWarning: (warning) => flashStatus('error', warning),
       }
     )
+    varsRef.current = res.vars
+    v3Ref.current = res.v3
     setVars(res.vars)
     setV3(res.v3)
     if (res.storageWarning) {
@@ -217,10 +263,42 @@ export function ThemeCustomPanel() {
     const res = selectThemeCustomPreset(presetId)
     setPresetStore(res.store)
     if (res.vars && res.preset) {
+      varsRef.current = res.vars
       setVars(res.vars)
-      if (res.v3) setV3(res.v3)
+      if (res.v3) {
+        v3Ref.current = res.v3
+        setV3(res.v3)
+        const refIds = collectReferencedAssetIds(res.v3)
+        if (refIds.length > 0) {
+          void hydrateThemeAssets(refIds).then(() => refreshAssets())
+        }
+      }
       flashStatus('info', `已切换：${res.preset.name}`)
     }
+  }
+
+  const handleUpdateActivePreset = () => {
+    if (!activePreset) return
+    const res = updateThemeCustomPreset(activePreset.id, varsRef.current, v3Ref.current)
+    setPresetStore(res.store)
+    if (res.vars && res.preset) {
+      varsRef.current = res.vars
+      setVars(res.vars)
+      if (res.v3) {
+        v3Ref.current = res.v3
+        setV3(res.v3)
+      }
+      if (res.storageWarning) flashStatus('error', res.storageWarning)
+      else flashStatus('info', `已更新预设：${res.preset.name}`)
+    }
+  }
+
+  const handleResetAllZonesToInherit = () => {
+    const curV3 = v3Ref.current
+    const count = countOverriddenZones(curV3.zones)
+    if (count === 0) return
+    commit(varsRef.current, { ...curV3, zones: resetAllZonesToInherit(curV3.zones) }, true)
+    flashStatus('info', `已将 ${count} 个分区恢复为跟随全局`)
   }
 
   const handleDeletePreset = (presetId: string, presetName: string) => {
@@ -244,6 +322,7 @@ export function ThemeCustomPanel() {
   }
 
   const refreshAssets = async () => {
+    checkedMissingAssetsRef.current.clear()
     const list = await listThemeAssets()
     setAssets(list)
   }
@@ -257,18 +336,28 @@ export function ThemeCustomPanel() {
         height: compressed.height,
       })
       await refreshAssets()
+      const curVars = varsRef.current
+      const curV3 = v3Ref.current
+      const { zones: nextZones, syncedZoneIds } = syncZonesForGlobalImageReplace(curV3.zones)
       commit(
         {
-          ...vars,
+          ...curVars,
           enabled: true,
           bgMode: 'image',
           bgImageDataUrl: saved.record.dataUrl,
         },
-        { ...v3, backdropAssetId: saved.record.id },
+        { ...curV3, backdropAssetId: saved.record.id, zones: nextZones },
+        true,
         true
       )
       if (saved.storageWarning) {
         flashStatus('error', saved.storageWarning)
+      } else if (syncedZoneIds.length > 0) {
+        const zoneNames = syncedZoneIds.map((id) => THEME_ZONE_LABELS[id]).join(' / ')
+        flashStatus(
+          'info',
+          `已应用 ${compressed.width}×${compressed.height} · ${formatBytes(saved.record.bytes)}（已同步 ${zoneNames}）`
+        )
       } else {
         flashStatus(
           'info',
@@ -291,18 +380,22 @@ export function ThemeCustomPanel() {
         height: compressed.height,
       })
       await refreshAssets()
-      updateV3(
+      const curVars = varsRef.current
+      const curV3 = v3Ref.current
+      commit(
+        curVars,
         {
-          ...v3,
+          ...curV3,
           zones: {
-            ...v3.zones,
+            ...curV3.zones,
             [zone]: {
-              ...v3.zones[zone],
+              ...curV3.zones[zone],
               source: 'image',
               assetId: saved.record.id,
             },
           },
         },
+        true,
         true
       )
       if (saved.storageWarning) {
@@ -397,7 +490,9 @@ export function ThemeCustomPanel() {
         height: compressed.height,
       })
       await refreshAssets()
-      const nextTextures = v3.textures.map((item, idx) =>
+      const curVars = varsRef.current
+      const curV3 = v3Ref.current
+      const nextTextures = curV3.textures.map((item, idx) =>
         idx === layerIndex
           ? {
               ...item,
@@ -407,7 +502,7 @@ export function ThemeCustomPanel() {
             }
           : item
       )
-      updateV3({ ...v3, textures: nextTextures }, true)
+      commit(curVars, { ...curV3, textures: nextTextures }, true, true)
       if (saved.storageWarning) {
         flashStatus('error', saved.storageWarning)
       } else {
@@ -466,7 +561,16 @@ export function ThemeCustomPanel() {
   }
 
   const opacityMin = v3.glass.allowSeeThrough ? 10 : v3.glass.opacityFloor
-  const imageBytes = estimateDataUrlBytes(vars.bgImageDataUrl)
+  const overrideCount = countOverriddenZones(v3.zones)
+  const globalBackdropAsset = v3.backdropAssetId
+    ? assets.find((a) => a.id === v3.backdropAssetId) ?? null
+    : null
+  const resolvedGlobalImageUrl =
+    (v3.backdropAssetId ? globalBackdropAsset?.dataUrl : '') ||
+    vars.bgImageDataUrl ||
+    globalBackdropAsset?.dataUrl ||
+    ''
+  const imageBytes = globalBackdropAsset?.bytes ?? estimateDataUrlBytes(resolvedGlobalImageUrl)
 
   return (
     <div className="sec-group flex flex-col gap-2" role="region" aria-label="自定义预设与参数">
@@ -588,6 +692,16 @@ export function ThemeCustomPanel() {
             }}
             className="control control-sm rounded-control flex-1 min-w-0"
           />
+          {activePreset && (
+            <UiButton
+              variant="secondary"
+              size="md"
+              title={`将当前修改覆盖保存到「${activePreset.name}」`}
+              onClick={handleUpdateActivePreset}
+            >
+              更新预设
+            </UiButton>
+          )}
           <UiButton variant="secondary" size="md" onClick={handleSavePreset}>
             保存预设
           </UiButton>
@@ -637,9 +751,31 @@ export function ThemeCustomPanel() {
                 options={BG_MODE_OPTIONS}
                 name="theme-bg-mode"
                 label="背景模式"
-                onChange={(mode) => update({ bgMode: mode })}
+                onChange={(mode) => {
+                  if (mode !== 'image') {
+                    const { zones: nextZones, syncedZoneIds } = syncZonesForGlobalModeSwitch(
+                      v3.zones,
+                      mode
+                    )
+                    if (syncedZoneIds.length > 0) {
+                      commit({ ...vars, bgMode: mode }, { ...v3, zones: nextZones }, true)
+                      flashStatus('info', `已切换背景模式（已同步 ${syncedZoneIds.length} 个分区）`)
+                      return
+                    }
+                  }
+                  commit({ ...vars, bgMode: mode }, v3, true)
+                }}
               />
             </div>
+
+            {overrideCount > 0 && (
+              <div className="set-row min-h-[38px] py-1.5 flex items-center justify-between gap-2">
+                <span className="text-xs text-ink-2">已有 {overrideCount} 个分区独立覆盖</span>
+                <UiButton variant="secondary" size="sm" onClick={handleResetAllZonesToInherit}>
+                  全部跟随全局
+                </UiButton>
+              </div>
+            )}
 
             <ColorOpacityRow
               label="壳体底色"
@@ -851,12 +987,12 @@ export function ThemeCustomPanel() {
                         : 'border-line-strong bg-[var(--well-bg)] hover:border-[var(--accent)]'
                     }`}
                   >
-                    {vars.bgImageDataUrl ? (
+                    {resolvedGlobalImageUrl ? (
                       <>
                         <div
                           className="absolute inset-0 pointer-events-none"
                           style={{
-                            backgroundImage: `linear-gradient(rgba(0,0,0,${(vars.bgImageDim / 100).toFixed(3)}), rgba(0,0,0,${(vars.bgImageDim / 100).toFixed(3)})), url("${vars.bgImageDataUrl}")`,
+                            backgroundImage: `linear-gradient(rgba(0,0,0,${(vars.bgImageDim / 100).toFixed(3)}), rgba(0,0,0,${(vars.bgImageDim / 100).toFixed(3)})), url("${resolvedGlobalImageUrl}")`,
                             backgroundSize:
                               v3.globalImage.fit === 'tile'
                                 ? 'auto'
@@ -879,7 +1015,7 @@ export function ThemeCustomPanel() {
                       </span>
                     )}
                   </div>
-                  {vars.bgImageDataUrl && (
+                  {resolvedGlobalImageUrl && (
                     <div className="flex items-center justify-end gap-1.5">
                       <UiButton variant="secondary" size="sm" onClick={() => imageInputRef.current?.click()}>
                         更换
@@ -887,13 +1023,19 @@ export function ThemeCustomPanel() {
                       <UiButton
                         variant="danger"
                         size="sm"
-                        onClick={() =>
+                        onClick={() => {
+                          const { zones: nextZones, syncedZoneIds } = syncZonesForGlobalImageClear(
+                            v3.zones
+                          )
                           commit(
                             { ...vars, bgImageDataUrl: '', bgMode: 'solid' },
-                            { ...v3, backdropAssetId: '' },
+                            { ...v3, backdropAssetId: '', zones: nextZones },
                             true
                           )
-                        }
+                          if (syncedZoneIds.length > 0) {
+                            flashStatus('info', `已清除背景图（已同步 ${syncedZoneIds.length} 个分区）`)
+                          }
+                        }}
                       >
                         清除
                       </UiButton>
@@ -910,7 +1052,11 @@ export function ThemeCustomPanel() {
                     onChange={(fit) =>
                       commit(
                         { ...vars, bgImageFit: fit === 'contain' ? 'contain' : 'cover' },
-                        { ...v3, globalImage: { ...v3.globalImage, fit } }
+                        {
+                          ...v3,
+                          globalImage: { ...v3.globalImage, fit },
+                          zones: syncImageZonesWithGlobalParam(v3.zones, { fit }),
+                        }
                       )
                     }
                   />
@@ -923,7 +1069,11 @@ export function ThemeCustomPanel() {
                   max={100}
                   unit="%"
                   onChange={(posX) =>
-                    updateV3({ ...v3, globalImage: { ...v3.globalImage, posX } })
+                    updateV3({
+                      ...v3,
+                      globalImage: { ...v3.globalImage, posX },
+                      zones: syncImageZonesWithGlobalParam(v3.zones, { posX }),
+                    })
                   }
                 />
                 <RangeRow
@@ -934,7 +1084,11 @@ export function ThemeCustomPanel() {
                   max={100}
                   unit="%"
                   onChange={(posY) =>
-                    updateV3({ ...v3, globalImage: { ...v3.globalImage, posY } })
+                    updateV3({
+                      ...v3,
+                      globalImage: { ...v3.globalImage, posY },
+                      zones: syncImageZonesWithGlobalParam(v3.zones, { posY }),
+                    })
                   }
                 />
                 <RangeRow
@@ -945,30 +1099,62 @@ export function ThemeCustomPanel() {
                   max={200}
                   unit="%"
                   onChange={(scale) =>
-                    updateV3({ ...v3, globalImage: { ...v3.globalImage, scale } })
+                    updateV3({
+                      ...v3,
+                      globalImage: { ...v3.globalImage, scale },
+                      zones: syncImageZonesWithGlobalParam(v3.zones, { scale }),
+                    })
                   }
                 />
                 <RegistryRangeRow
                   paramKey="bgImageOpacity"
                   value={vars.bgImageOpacity}
-                  onChange={(bgImageOpacity) => update({ bgImageOpacity })}
+                  onChange={(bgImageOpacity) =>
+                    commit(
+                      { ...vars, bgImageOpacity },
+                      {
+                        ...v3,
+                        zones: syncImageZonesWithGlobalParam(v3.zones, { imageOpacity: 'auto' }),
+                      }
+                    )
+                  }
                 />
                 <RegistryRangeRow
                   paramKey="bgImageDim"
                   value={vars.bgImageDim}
-                  onChange={(bgImageDim) => update({ bgImageDim })}
+                  onChange={(bgImageDim) =>
+                    commit(
+                      { ...vars, bgImageDim },
+                      {
+                        ...v3,
+                        zones: syncImageZonesWithGlobalParam(v3.zones, { dim: 'auto' }),
+                      }
+                    )
+                  }
                 />
                 <RegistryRangeRow
                   paramKey="bgImageBlur"
                   value={vars.bgImageBlur}
-                  onChange={(bgImageBlur) => update({ bgImageBlur })}
+                  onChange={(bgImageBlur) =>
+                    commit(
+                      { ...vars, bgImageBlur },
+                      {
+                        ...v3,
+                        zones: syncImageZonesWithGlobalParam(v3.zones, { imageBlur: 'auto' }),
+                      }
+                    )
+                  }
                 />
                 <AutoColorRow
                   label="单色调色罩"
                   value={v3.globalImage.tintColor}
                   fallbackHex={vars.accentColor}
                   onChange={(tintColor) =>
-                    updateV3({ ...v3, globalImage: { ...v3.globalImage, tintColor } })
+                    updateV3({
+                      ...v3,
+                      globalImage: { ...v3.globalImage, tintColor },
+                      zones: syncImageZonesWithGlobalParam(v3.zones, { tintColor }),
+                    })
                   }
                 />
                 <RangeRow
@@ -979,7 +1165,11 @@ export function ThemeCustomPanel() {
                   max={60}
                   unit="%"
                   onChange={(tintOpacity) =>
-                    updateV3({ ...v3, globalImage: { ...v3.globalImage, tintOpacity } })
+                    updateV3({
+                      ...v3,
+                      globalImage: { ...v3.globalImage, tintOpacity },
+                      zones: syncImageZonesWithGlobalParam(v3.zones, { tintOpacity }),
+                    })
                   }
                 />
               </>

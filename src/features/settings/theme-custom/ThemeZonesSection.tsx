@@ -179,7 +179,7 @@ export function ThemeZonesSection({
                     disabled={uploading}
                     onClick={() => fileRef.current?.click()}
                   >
-                    {uploading ? '处理中…' : '上传图片'}
+                    {uploading ? '处理中…' : currentAsset ? '更换图片' : '上传图片'}
                   </UiButton>
                   {zoneSpec.assetId && (
                     <UiButton
