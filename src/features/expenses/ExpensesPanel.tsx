@@ -26,6 +26,13 @@ import {
 } from '@/components/IslandPopover'
 import SlidingTabs from '@/components/SlidingTabs'
 import { UiButton } from '@/components/UiButton'
+import {
+  RbCounter,
+  RbGradualBlur,
+  RbSpecularButton,
+  RbStatusMark,
+  RbThoughtLine
+} from '@/components/rb'
 import { useReducedMotion } from '@/store'
 import {
   expenseAddManual,
@@ -170,6 +177,7 @@ export default function ExpensesPanel({ active = true }: ExpensesPanelProps) {
   const fxInputRef = useRef<HTMLInputElement | null>(null)
   const viewBodyRef = useRef<HTMLDivElement | null>(null)
   const listStageRef = useRef<HTMLDivElement | null>(null)
+  const expensesScrollRef = useRef<HTMLDivElement | null>(null)
   const feedbackTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
   const autoSyncedRef = useRef(false)
   const reducedMotion = useReducedMotion()
@@ -774,12 +782,16 @@ export default function ExpensesPanel({ active = true }: ExpensesPanelProps) {
             aria-label={syncing ? '正在同步招行邮件' : '同步招行邮件'}
             onClick={() => void handleSync(false)}
           >
-            <span className={syncing ? 'expenses-spin-icon inline-flex' : 'inline-flex'}>
-              <Icon name="refresh" size={12} stroke={1.85} />
-            </span>
+            {syncing ? (
+              <RbStatusMark status="running" size={12} />
+            ) : (
+              <span className="inline-flex">
+                <Icon name="refresh" size={12} stroke={1.85} />
+              </span>
+            )}
             <span>{syncing ? '同步中…' : '同步'}</span>
           </button>
-          <UiButton
+          <RbSpecularButton
             variant="primary"
             size="md"
             pill
@@ -789,7 +801,7 @@ export default function ExpensesPanel({ active = true }: ExpensesPanelProps) {
             onClick={openAddManual}
           >
             <span>补记</span>
-          </UiButton>
+          </RbSpecularButton>
           <UiButton
             ref={moreBtnRef}
             variant="ghost"
@@ -818,6 +830,16 @@ export default function ExpensesPanel({ active = true }: ExpensesPanelProps) {
             setEditingManualRecord(null)
           }}
         />
+      )}
+
+      {(classifying || scanningSubs) && (
+        <div className="flex flex-none items-center px-0.5">
+          <RbThoughtLine
+            working
+            label={classifying ? 'AI 分类中…' : 'AI 复核订阅中…'}
+            showTimer
+          />
+        </div>
       )}
 
       {/* Row 2 + Row 3：翻页视角逐行 85ms 错峰横向滑入容器 */}
@@ -935,7 +957,15 @@ export default function ExpensesPanel({ active = true }: ExpensesPanelProps) {
           <div className="dhl-hero-head">
             <div className="flex min-w-0 items-baseline gap-2 whitespace-nowrap">
               <span className="dhl-hero-num dhl-hero-num-lg">
-                {loaded ? formatCny(summary.netTotalCents) : '—'}
+                {loaded ? (
+                  <RbCounter
+                    prefix={summary.netTotalCents < 0 ? '-¥' : '¥'}
+                    value={Math.abs(summary.netTotalCents) / 100}
+                    decimals={2}
+                  />
+                ) : (
+                  '—'
+                )}
               </span>
               {loaded && deltaLabel && (
                 <span
@@ -976,6 +1006,7 @@ export default function ExpensesPanel({ active = true }: ExpensesPanelProps) {
 
       {/* 3. 单滚动内容区 */}
       <div
+        ref={expensesScrollRef}
         className="expenses-scroll-area flex flex-1 min-h-0 flex-col gap-2 overflow-x-hidden overflow-y-auto scroll-y pr-0.5 pb-1"
         onScroll={handleScrollExpandGroups}
       >
@@ -1494,6 +1525,7 @@ export default function ExpensesPanel({ active = true }: ExpensesPanelProps) {
           </>
         )}
       </div>
+      <RbGradualBlur scrollRef={expensesScrollRef} />
       </div>
 
       {/* 共享防裁切「更多」菜单（CSV 导出 / 预算 / AI 分类） */}

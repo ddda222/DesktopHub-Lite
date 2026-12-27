@@ -17,8 +17,9 @@ import { GlassSearch, LiquidSurface } from '@/components/liquid-glass'
 import MotionSwitch from '@/components/MotionSwitch'
 import ThemedSelect from '@/components/ThemedSelect'
 import { UiButton } from '@/components/UiButton'
+import { RbStatusMark } from '@/components/rb'
 import PortSentinel, { type PortSentinelHandle } from './PortSentinel'
-import { gsap, startPulseLoop } from '@/lib/gsapMotion'
+import { gsap } from '@/lib/gsapMotion'
 import { INSTANT_TRANSITION } from '@/lib/motionPresets'
 import { invokeHost, listenHost, pickApplicationTarget } from '@/lib/desktop/desktop'
 import { openSettings, pushToast, useActiveMotionPreset, useHubStore } from '@/store'
@@ -117,7 +118,6 @@ export function PackConsole() {
     dir: subTabDir,
     reducedMotion: reduced
   })
-  const runDotRef = useRef<HTMLSpanElement | null>(null)
   const logRef = useRef<HTMLPreElement | null>(null)
   const logFollowRef = useRef(true)
   const settingsRef = useRef<PackSettings | null>(null)
@@ -229,16 +229,6 @@ export function PackConsole() {
     const el = logRef.current
     if (el && logFollowRef.current) el.scrollTop = el.scrollHeight
   }, [logExpanded, logLines])
-
-  useEffect(() => {
-    const el = runDotRef.current
-    if (!el || !running || reduced) return
-    const tween = startPulseLoop(el, { scale: [1, 1.38], opacity: [0.75, 1], duration: 1.2 })
-    return () => {
-      tween?.kill()
-      gsap.set(el, { clearProps: 'transform,opacity' })
-    }
-  }, [running, reduced, showRunCard])
 
   const adbReady = Boolean(adb?.serial)
   const adbDeviceOptions = useMemo(
@@ -767,10 +757,18 @@ export function PackConsole() {
             >
               <div className="run-top flex items-center justify-between gap-2 min-w-0">
                 <div className="run-title flex items-center gap-1.5 min-w-0">
-                  <span
-                    ref={runDotRef}
-                    className={`run-dot is-${task.stage} flex-none w-2 h-2 rounded-full ${stageDotClass}`}
-                    aria-hidden="true"
+                  <RbStatusMark
+                    status={
+                      task.stage === 'running'
+                        ? 'running'
+                        : task.stage === 'done'
+                          ? 'success'
+                          : task.stage === 'error'
+                            ? 'error'
+                            : 'cancelled'
+                    }
+                    size={14}
+                    className={`run-dot is-${task.stage} flex-none`}
                   />
                   <span
                     className={`phase-pill is-${task.stage} flex-none px-1.5 py-0.5 rounded-pill text-meta font-medium ${stagePillClass}`}
@@ -981,15 +979,18 @@ export function PackConsole() {
             aria-label="设备连接状态"
           >
             <div className="status-bar flex flex-1 items-center gap-2 min-w-0">
-              <span
-                className={`status-dot flex-none w-1.5 h-1.5 rounded-full ${
-                  adbStateTone === 'is-on'
-                    ? 'is-on bg-success'
-                    : adbStateTone === 'is-err'
-                      ? 'is-err bg-danger'
-                      : 'bg-ink-3/50'
-                }`}
-                aria-hidden="true"
+              <RbStatusMark
+                status={
+                  adbBusy
+                    ? 'running'
+                    : adbStateTone === 'is-on'
+                      ? 'success'
+                      : adbStateTone === 'is-err'
+                        ? 'error'
+                        : 'idle'
+                }
+                size={12}
+                className={`status-dot flex-none${adbStateTone ? ` ${adbStateTone}` : ''}`}
               />
               <div className="status-copy flex-1 min-w-0 flex items-center gap-2">
                 {adbReady && (adb?.devices.length ?? 0) > 1 ? (

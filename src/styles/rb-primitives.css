@@ -1,0 +1,1251 @@
+/*
+ * DesktopHub-Lite 精选 15 个 React Bits 交互原语统一样式底座
+ * - 100% 绑定 tokens.css 与自定义主题 v3 语义变量，零硬编码原型暗色 Hex
+ * - 严禁 transition: all、严禁 backdrop-filter: blur(、严禁常驻 will-change
+ */
+
+@property --rb-blur-fade {
+  syntax: '<length>';
+  inherits: false;
+  initial-value: 0px;
+}
+
+/* ---------- 1. RbElasticSlider：横向物理弹性滑轨 ---------- */
+.rb-elastic-slider {
+  --rb-es-track: var(--slider-track, color-mix(in srgb, var(--text-3) 26%, transparent));
+  --rb-es-fill: var(--slider-fill, var(--volume-fill, var(--accent)));
+  --rb-es-knob: var(--slider-knob-bg, var(--text));
+  --rb-es-knob-bd: var(--slider-knob-border, var(--line-strong));
+  --rb-es-knob-sh: var(--slider-glow, var(--switch-knob-shadow, 0 1px 3px color-mix(in srgb, var(--page-bg) 42%, transparent)));
+  position: relative;
+  display: flex;
+  align-items: center;
+  height: 22px;
+  min-width: 0;
+  padding-inline: 2px;
+  box-sizing: border-box;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.rb-elastic-slider.is-disabled {
+  opacity: 0.5;
+}
+
+.rb-elastic-slider__hit {
+  position: relative;
+  display: flex;
+  align-items: center;
+  width: 100%;
+  height: 100%;
+  cursor: pointer;
+  touch-action: none;
+  outline: none;
+}
+
+.rb-elastic-slider.is-disabled .rb-elastic-slider__hit {
+  cursor: wait;
+}
+
+.rb-elastic-slider__hit:focus-visible .rb-elastic-slider__track {
+  box-shadow: var(--glass-focus-ring);
+}
+
+.rb-elastic-slider__track {
+  position: relative;
+  width: 100%;
+  height: 4px;
+  border-radius: var(--r-pill, 9999px);
+  overflow: hidden;
+  background: var(--rb-es-track);
+  transition: background-color var(--dur-fast, 120ms) var(--ease-out);
+}
+
+.rb-elastic-slider.is-master .rb-elastic-slider__track {
+  height: 6px;
+}
+
+.rb-elastic-slider.is-app .rb-elastic-slider__track {
+  height: 4px;
+}
+
+.rb-elastic-slider__range {
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background: var(--rb-es-fill);
+  transition: background-color var(--dur-fast, 120ms) var(--ease-out);
+}
+
+.rb-elastic-slider.is-muted .rb-elastic-slider__range {
+  background: color-mix(in srgb, var(--text-3) 42%, transparent);
+}
+
+.rb-elastic-slider__thumb {
+  position: absolute;
+  top: 50%;
+  left: 0;
+  z-index: 1;
+  border-radius: var(--r-pill, 9999px);
+  pointer-events: none;
+  background: var(--rb-es-knob);
+  border: 1px solid var(--rb-es-knob-bd);
+  box-shadow: var(--rb-es-knob-sh);
+  transition:
+    opacity var(--dur-fast, 120ms) var(--ease-out),
+    box-shadow var(--dur-fast, 120ms) var(--ease-out);
+}
+
+.rb-elastic-slider.is-master .rb-elastic-slider__thumb {
+  width: 12px;
+  height: 12px;
+  margin-left: -6px;
+  margin-top: -6px;
+  opacity: 1;
+}
+
+.rb-elastic-slider.is-app .rb-elastic-slider__thumb {
+  width: 10px;
+  height: 10px;
+  margin-left: -5px;
+  margin-top: -5px;
+  opacity: 0;
+}
+
+.audio-app-row:hover .rb-elastic-slider.is-app:not(.is-disabled) .rb-elastic-slider__thumb,
+.rb-elastic-slider.is-app:is(:hover, .is-dragging, :focus-within):not(.is-disabled) .rb-elastic-slider__thumb {
+  opacity: 1;
+}
+
+.rb-elastic-slider:is(.is-dragging, :hover):not(.is-disabled) .rb-elastic-slider__thumb {
+  box-shadow:
+    var(--rb-es-knob-sh),
+    0 0 0 3px color-mix(in srgb, var(--rb-es-fill) 18%, transparent);
+}
+
+.rb-elastic-slider.is-muted .rb-elastic-slider__thumb {
+  border-color: var(--line);
+}
+
+/* ---------- 2. RbCounter：机械翻滚数字（tabular-nums 防横抖，零模糊滤镜） ---------- */
+.rb-counter {
+  --rb-counter-fade: 0.22em;
+  position: relative;
+  display: inline-block;
+  line-height: 1.1;
+  vertical-align: baseline;
+  font-variant-numeric: tabular-nums lining-nums;
+}
+
+.rb-counter__sr {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  border: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+.rb-counter__row {
+  position: relative;
+  display: inline-flex;
+  align-items: baseline;
+  white-space: nowrap;
+}
+
+.rb-counter__affix {
+  display: inline-block;
+  flex: none;
+}
+
+.rb-counter__digit {
+  position: relative;
+  display: inline-block;
+  flex: none;
+  overflow: hidden;
+  vertical-align: baseline;
+  opacity: var(--rb-counter-shown, 1);
+}
+
+.rb-counter__sizer {
+  display: inline-block;
+  visibility: hidden;
+  pointer-events: none;
+}
+
+.rb-counter__window {
+  position: absolute;
+  inset: -0.1em 0;
+  overflow: hidden;
+  mask-image: linear-gradient(
+    to bottom,
+    transparent 0%,
+    black var(--rb-counter-fade, 0.22em),
+    black calc(100% - var(--rb-counter-fade, 0.22em)),
+    transparent 100%
+  );
+  -webkit-mask-image: linear-gradient(
+    to bottom,
+    transparent 0%,
+    black var(--rb-counter-fade, 0.22em),
+    black calc(100% - var(--rb-counter-fade, 0.22em)),
+    transparent 100%
+  );
+}
+
+.rb-counter__strip {
+  position: relative;
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.rb-counter__numeral {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  line-height: 1;
+}
+
+.rb-counter__symbol {
+  position: relative;
+  display: inline-block;
+  flex: none;
+  overflow: hidden;
+  opacity: var(--rb-counter-shown, 1);
+}
+
+.rb-counter__symbol-text {
+  display: inline-block;
+}
+
+.rb-counter__measure {
+  position: absolute;
+  visibility: hidden;
+  pointer-events: none;
+  white-space: nowrap;
+  height: 0;
+  overflow: hidden;
+}
+
+/* ---------- 3. RbStatusMark：多态变形状态点（0px 外盒抖动） ---------- */
+.rb-status-mark {
+  --rb-sm-size: 14px;
+  --rb-sm-stroke: 2.2;
+  --rb-sm-color: var(--text-3);
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  flex: none;
+  vertical-align: middle;
+  line-height: 1;
+}
+
+.rb-status-mark__glyph {
+  display: block;
+  flex: none;
+  width: var(--rb-sm-size);
+  height: var(--rb-sm-size);
+  overflow: visible;
+  color: var(--rb-sm-color);
+  transition: color var(--dur-fast, 120ms) var(--ease-out);
+}
+
+.rb-status-mark[data-status='idle'] .rb-status-mark__glyph {
+  color: var(--text-3);
+}
+
+.rb-status-mark[data-status='running'] .rb-status-mark__glyph {
+  color: var(--accent);
+}
+
+.rb-status-mark[data-status='success'] .rb-status-mark__glyph {
+  color: var(--success);
+}
+
+.rb-status-mark[data-status='error'] .rb-status-mark__glyph {
+  color: var(--danger);
+}
+
+.rb-status-mark[data-status='warning'] .rb-status-mark__glyph {
+  color: var(--warning);
+}
+
+.rb-status-mark[data-status='cancelled'] .rb-status-mark__glyph {
+  color: var(--text-3);
+}
+
+.rb-status-mark__track {
+  fill: currentColor;
+  stroke: currentColor;
+  stroke-width: var(--rb-sm-stroke);
+  fill-opacity: 0;
+  stroke-opacity: 0;
+  transition:
+    fill-opacity var(--dur-fast, 120ms) var(--ease-out),
+    stroke-opacity var(--dur-fast, 120ms) var(--ease-out);
+}
+
+.rb-status-mark[data-status='idle'] .rb-status-mark__track {
+  fill-opacity: 0.25;
+}
+
+.rb-status-mark[data-status='running'] .rb-status-mark__track {
+  stroke-opacity: 0.22;
+}
+
+.rb-status-mark[data-status='success'] .rb-status-mark__track,
+.rb-status-mark[data-status='error'] .rb-status-mark__track,
+.rb-status-mark[data-status='warning'] .rb-status-mark__track {
+  fill-opacity: 0.14;
+}
+
+.rb-status-mark__ring {
+  fill: none;
+  stroke: currentColor;
+  stroke-width: var(--rb-sm-stroke);
+  stroke-linecap: round;
+  opacity: 0.65;
+  transition: opacity var(--dur-fast, 120ms) var(--ease-out);
+}
+
+.rb-status-mark[data-status='running'] .rb-status-mark__ring,
+.rb-status-mark[data-status='success'] .rb-status-mark__ring,
+.rb-status-mark[data-status='error'] .rb-status-mark__ring,
+.rb-status-mark[data-status='warning'] .rb-status-mark__ring {
+  opacity: 1;
+}
+
+.rb-status-mark__symbol {
+  fill: none;
+  stroke: currentColor;
+  stroke-width: var(--rb-sm-stroke);
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  stroke-dasharray: 1 2;
+  stroke-dashoffset: 1.05;
+  opacity: 0;
+  transition:
+    stroke-dashoffset 180ms var(--ease-out),
+    opacity 1ms linear 140ms;
+}
+
+.rb-status-mark[data-status='success'] .rb-status-mark__symbol--check,
+.rb-status-mark[data-status='error'] .rb-status-mark__symbol--cross,
+.rb-status-mark[data-status='cancelled'] .rb-status-mark__symbol--cross,
+.rb-status-mark[data-status='warning'] .rb-status-mark__symbol--warn {
+  stroke-dashoffset: 0;
+  opacity: 1;
+  transition:
+    stroke-dashoffset 220ms var(--ease-out) 60ms,
+    opacity 1ms linear 40ms;
+}
+
+.rb-status-mark__dot {
+  fill: currentColor;
+  opacity: 0;
+  transition: opacity 140ms var(--ease-out);
+}
+
+.rb-status-mark[data-status='warning'] .rb-status-mark__dot {
+  opacity: 1;
+}
+
+.rb-status-mark__label {
+  font-size: var(--fs-ctrl, 12px);
+  font-weight: 500;
+  color: var(--text-2);
+  white-space: nowrap;
+}
+
+.rb-status-mark__sr {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+/* ---------- 4. RbCodeSlots：动态 4-8 位分格验证码一键复制槽 ---------- */
+.rb-code-slots {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 100%;
+  padding: 4px;
+  margin: 0;
+  border: 1px solid var(--line);
+  border-radius: var(--r-control, 8px);
+  background: var(--well-bg, var(--glass-chip-bg));
+  color: var(--text);
+  font-family: var(--font-mono);
+  cursor: pointer;
+  box-sizing: border-box;
+  overflow: hidden;
+  transition:
+    border-color var(--dur-fast, 120ms) var(--ease-out),
+    background-color var(--dur-fast, 120ms) var(--ease-out),
+    transform var(--dur-fast, 120ms) var(--ease-out);
+}
+
+.rb-code-slots:hover:not(:disabled) {
+  border-color: var(--line-strong);
+  background: color-mix(in srgb, var(--glass-chip-bg) 88%, var(--hover));
+}
+
+.rb-code-slots:active:not(:disabled) {
+  transform: scale(var(--btn-press-scale, 0.97));
+}
+
+.rb-code-slots:focus-visible {
+  outline: var(--focus-ring-w, 1.5px) solid var(--focus-ring, var(--accent-ring));
+  outline-offset: var(--focus-ring-offset, 1px);
+  box-shadow: var(--glass-focus-ring);
+}
+
+.rb-code-slots:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.rb-code-slots__cells {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.rb-code-slots__cell {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 26px;
+  border-radius: var(--r-inner, 6px);
+  background: var(--glass-surface-bg, var(--surface-2));
+  border: 1px solid var(--line);
+  color: var(--text);
+  font-family: var(--font-mono);
+  font-size: var(--fs-body, 13px);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  line-height: 1;
+}
+
+.rb-code-slots__action {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+  padding-inline: 4px;
+  font-family: var(--font-sans);
+  font-size: var(--fs-meta, 11px);
+  font-weight: 500;
+  color: var(--text-2);
+  white-space: nowrap;
+}
+
+.rb-code-slots.is-copied {
+  border-color: color-mix(in srgb, var(--success) 45%, var(--line));
+}
+
+.rb-code-slots__wash {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  border-radius: inherit;
+  background: color-mix(in srgb, var(--success) 16%, var(--surface-2));
+  color: var(--success);
+  font-family: var(--font-sans);
+  font-size: var(--fs-ctrl, 12px);
+  font-weight: 600;
+  pointer-events: none;
+}
+
+/* ---------- 5. RbBellToggle：阻尼摇摆铃铛开关 ---------- */
+.rb-bell-toggle {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  flex: none;
+  box-sizing: border-box;
+  font-family: inherit;
+  font-size: var(--fs-ctrl, 12px);
+  font-weight: 500;
+  line-height: 1;
+  white-space: nowrap;
+  cursor: pointer;
+  user-select: none;
+  transition:
+    background-color var(--dur-fast, 120ms) var(--ease-out),
+    color var(--dur-fast, 120ms) var(--ease-out),
+    box-shadow var(--dur-fast, 120ms) var(--ease-out),
+    transform var(--dur-fast, 120ms) var(--ease-out);
+}
+
+.rb-bell-toggle__icon-wrap {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  width: 14px;
+  height: 14px;
+}
+
+.rb-bell-toggle__glyph {
+  display: inline-flex;
+  width: 14px;
+  height: 14px;
+  transform-origin: 50% 18%;
+}
+
+.rb-bell-toggle__wave {
+  position: absolute;
+  top: -2px;
+  width: 8px;
+  height: 8px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.rb-bell-toggle__wave--left {
+  right: calc(100% - 2px);
+  transform-origin: 100% 100%;
+}
+
+.rb-bell-toggle__wave--right {
+  left: calc(100% - 2px);
+  transform-origin: 0% 100%;
+}
+
+.rb-bell-toggle__badge {
+  position: absolute;
+  top: -4px;
+  right: -5px;
+  min-width: 12px;
+  height: 12px;
+  padding: 0 3px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: var(--r-pill, 9999px);
+  background: var(--danger);
+  color: var(--danger-solid-text);
+  font-family: var(--font-mono);
+  font-size: 9px;
+  font-weight: 600;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+  pointer-events: none;
+}
+
+.rb-bell-toggle__dot {
+  width: 6px;
+  height: 6px;
+  flex: none;
+  border-radius: var(--r-pill, 9999px);
+  border: 1px solid color-mix(in srgb, var(--text-3) 70%, transparent);
+  background: transparent;
+  transition:
+    background-color var(--dur-fast, 120ms) var(--ease-out),
+    border-color var(--dur-fast, 120ms) var(--ease-out);
+}
+
+.rb-bell-toggle[data-pressed='true'] .rb-bell-toggle__dot {
+  background: var(--success);
+  border-color: var(--success);
+}
+
+/* ---------- 6. RbFolder：纯 CSS/SVG 弹纸交互文件夹（零 matter-js / 零 WebGL） ---------- */
+.rb-folder {
+  --rb-folder-w: 30px;
+  --rb-folder-h: 24px;
+  --rb-folder-tilt: 0deg;
+  --rb-folder-accent: var(--accent);
+  position: relative;
+  display: inline-flex;
+  align-items: flex-end;
+  justify-content: center;
+  flex: none;
+  width: var(--rb-folder-w);
+  height: var(--rb-folder-h);
+  padding: 0;
+  border: 0;
+  background: transparent;
+  cursor: pointer;
+  overflow: visible;
+  perspective: 260px;
+  transform: rotate(var(--rb-folder-tilt));
+  transition: transform 180ms var(--ease-out);
+}
+
+.rb-folder.is-md {
+  --rb-folder-w: 54px;
+  --rb-folder-h: 42px;
+}
+
+.rb-folder:focus-visible {
+  outline: var(--focus-ring-w, 1.5px) solid var(--focus-ring, var(--accent-ring));
+  outline-offset: 2px;
+  border-radius: var(--r-inner, 6px);
+}
+
+.rb-folder__back {
+  position: absolute;
+  inset: 0;
+  border-radius: 5px;
+  background: color-mix(in srgb, var(--rb-folder-accent) 26%, var(--surface-3));
+  border: 1px solid color-mix(in srgb, var(--rb-folder-accent) 34%, var(--line));
+}
+
+.rb-folder__tab {
+  position: absolute;
+  top: -3px;
+  left: 0;
+  width: 42%;
+  height: 5px;
+  border-radius: 3px 3px 0 0;
+  background: color-mix(in srgb, var(--rb-folder-accent) 34%, var(--surface-3));
+  border: 1px solid color-mix(in srgb, var(--rb-folder-accent) 36%, var(--line));
+  border-bottom: 0;
+}
+
+.rb-folder.is-md .rb-folder__tab {
+  top: -4px;
+  height: 7px;
+  border-radius: 4px 4px 0 0;
+}
+
+.rb-folder__papers {
+  position: absolute;
+  left: 4px;
+  right: 4px;
+  bottom: 4px;
+  top: 4px;
+  pointer-events: none;
+}
+
+.rb-folder__paper {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: flex-start;
+  padding-top: 2px;
+  border-radius: 3px;
+  background: var(--surface-2);
+  border: 1px solid var(--line-strong);
+  box-shadow: 0 1px 3px color-mix(in srgb, var(--page-bg) 35%, transparent);
+  color: var(--text-2);
+  font-family: var(--font-mono);
+  font-size: 7px;
+  font-weight: 600;
+  line-height: 1;
+  overflow: hidden;
+  transform-origin: bottom center;
+  transition: transform 220ms var(--ease-out), opacity 180ms var(--ease-out);
+}
+
+.rb-folder.is-md .rb-folder__paper {
+  padding-top: 4px;
+  font-size: 8px;
+  border-radius: 4px;
+}
+
+.rb-folder__paper:nth-child(1) {
+  transform: translate3d(-2px, -1px, 0) rotate(-4deg) scale(0.92);
+}
+
+.rb-folder__paper:nth-child(2) {
+  transform: translate3d(2px, -1px, 0) rotate(4deg) scale(0.94);
+}
+
+.rb-folder__paper:nth-child(3) {
+  transform: translate3d(0, -2px, 0) rotate(0deg) scale(0.96);
+}
+
+.rb-folder:is(:hover, .is-open) .rb-folder__paper:nth-child(1) {
+  transform: translate3d(-10px, -10px, 0) rotate(-14deg) scale(1);
+}
+
+.rb-folder:is(:hover, .is-open) .rb-folder__paper:nth-child(2) {
+  transform: translate3d(10px, -9px, 0) rotate(13deg) scale(1);
+}
+
+.rb-folder:is(:hover, .is-open) .rb-folder__paper:nth-child(3) {
+  transform: translate3d(0, -12px, 0) rotate(-1deg) scale(1.02);
+}
+
+.rb-folder.is-md:is(:hover, .is-open) .rb-folder__paper:nth-child(1) {
+  transform: translate3d(-16px, -16px, 0) rotate(-15deg) scale(1);
+}
+
+.rb-folder.is-md:is(:hover, .is-open) .rb-folder__paper:nth-child(2) {
+  transform: translate3d(16px, -14px, 0) rotate(14deg) scale(1);
+}
+
+.rb-folder.is-md:is(:hover, .is-open) .rb-folder__paper:nth-child(3) {
+  transform: translate3d(0, -19px, 0) rotate(-1deg) scale(1.03);
+}
+
+.rb-folder__paper-line {
+  width: 65%;
+  height: 1.5px;
+  margin-top: 2px;
+  border-radius: 1px;
+  background: var(--line-strong);
+}
+
+.rb-folder__front {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 76%;
+  border-radius: 4px 4px 5px 5px;
+  background: linear-gradient(
+    to bottom,
+    color-mix(in srgb, var(--rb-folder-accent) 42%, var(--surface-3)),
+    color-mix(in srgb, var(--rb-folder-accent) 28%, var(--surface-2))
+  );
+  border: 1px solid color-mix(in srgb, var(--rb-folder-accent) 48%, var(--line));
+  transform-origin: bottom center;
+  transition: transform 220ms var(--ease-out);
+  pointer-events: none;
+}
+
+.rb-folder:is(:hover, .is-open) .rb-folder__front {
+  transform: rotateX(-24deg) scaleY(0.92);
+}
+
+/* ---------- 7. RbThoughtLine：AI 思考呼吸细线 ---------- */
+.rb-thought-line {
+  display: inline-flex;
+  flex-direction: column;
+  align-items: flex-start;
+  min-width: 0;
+  color: var(--text-2);
+  font-size: var(--fs-ctrl, 12px);
+  font-weight: 500;
+  line-height: 1.25;
+}
+
+.rb-thought-line__head {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 0;
+  margin: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  white-space: nowrap;
+}
+
+.rb-thought-line__head[data-toggle='true'] {
+  cursor: pointer;
+}
+
+.rb-thought-line__glyph {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  width: 13px;
+  height: 13px;
+  color: var(--accent);
+}
+
+.rb-thought-line__text {
+  display: inline-block;
+  color: var(--text-2);
+}
+
+.rb-thought-line[data-working='true'] .rb-thought-line__text {
+  background: linear-gradient(
+    100deg,
+    color-mix(in srgb, var(--text-2) 62%, transparent) 28%,
+    var(--text) 50%,
+    color-mix(in srgb, var(--text-2) 62%, transparent) 72%
+  );
+  background-size: 240% 100%;
+  background-position: 120% 0;
+  -webkit-background-clip: text;
+  background-clip: text;
+  -webkit-text-fill-color: transparent;
+  animation: rb-thought-shimmer 1.6s linear infinite;
+}
+
+@keyframes rb-thought-shimmer {
+  to {
+    background-position: -120% 0;
+  }
+}
+
+.rb-thought-line__timer {
+  padding: 0 5px;
+  border-radius: var(--r-badge, 4px);
+  background: var(--glass-chip-bg);
+  color: var(--text-3);
+  font-family: var(--font-mono);
+  font-size: var(--fs-meta, 11px);
+  font-variant-numeric: tabular-nums;
+  line-height: 1.5;
+}
+
+.rb-thought-line__steps {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin-top: 4px;
+  padding-left: 16px;
+  font-size: var(--fs-meta, 11px);
+  color: var(--text-3);
+}
+
+/* ---------- 8. RbSpringCheck：弹簧绘制对勾复选框 ---------- */
+.rb-spring-check {
+  --rb-sc-size: 16px;
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  flex: none;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  cursor: pointer;
+  user-select: none;
+  outline: none;
+}
+
+.rb-spring-check:disabled {
+  opacity: 0.48;
+  cursor: not-allowed;
+}
+
+.rb-spring-check:focus-visible .rb-spring-check__box {
+  outline: var(--focus-ring-w, 1.5px) solid var(--focus-ring, var(--accent-ring));
+  outline-offset: 2px;
+}
+
+.rb-spring-check__box {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  width: var(--rb-sc-size);
+  height: var(--rb-sc-size);
+  border-radius: var(--r-badge, 4px);
+  overflow: hidden;
+  transition: transform var(--dur-fast, 120ms) var(--ease-out);
+}
+
+.rb-spring-check:active:not(:disabled) .rb-spring-check__box {
+  transform: scale(0.9);
+}
+
+.rb-spring-check__ring {
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  border: 1.5px solid var(--line-strong);
+  background: var(--glass-chip-bg);
+  box-sizing: border-box;
+  transition: border-color var(--dur-fast, 120ms) var(--ease-out);
+}
+
+.rb-spring-check:hover:not(:disabled) .rb-spring-check__ring {
+  border-color: var(--text-2);
+}
+
+.rb-spring-check__fill {
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background: var(--accent);
+  transform-origin: center;
+}
+
+.rb-spring-check__tick {
+  position: relative;
+  z-index: 1;
+  width: 72%;
+  height: 72%;
+  fill: none;
+  stroke: var(--accent-text);
+  stroke-width: 2.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.rb-spring-check__label {
+  position: relative;
+  display: inline-block;
+  min-width: 0;
+}
+
+.rb-spring-check__strike {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 50%;
+  height: 1.5px;
+  border-radius: 1px;
+  background: currentColor;
+  transform-origin: left center;
+  pointer-events: none;
+}
+
+/* ---------- 9. RbHoldButton：长按蓄力防误触按钮 ---------- */
+.rb-hold-btn {
+  --rb-hb-p: 0;
+  --rb-hb-fill: var(--danger-solid);
+  --rb-hb-fill-fg: var(--danger-solid-text);
+  position: relative;
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  overflow: hidden;
+  border-radius: var(--r-control, 8px);
+  box-sizing: border-box;
+  user-select: none;
+  -webkit-user-select: none;
+  touch-action: manipulation;
+  isolation: isolate;
+  transition:
+    background-color var(--dur-fast, 120ms) var(--ease-out),
+    color var(--dur-fast, 120ms) var(--ease-out),
+    transform var(--dur-fast, 120ms) var(--ease-out);
+}
+
+.rb-hold-btn[data-phase='holding'] {
+  transform: scale(0.97);
+}
+
+.rb-hold-btn__label {
+  position: relative;
+  z-index: 1;
+  display: inline-grid;
+  place-items: center;
+  white-space: nowrap;
+}
+
+.rb-hold-btn__text {
+  grid-area: 1 / 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  transition: opacity 140ms var(--ease-out);
+}
+
+.rb-hold-btn__done {
+  opacity: 0;
+}
+
+.rb-hold-btn[data-phase='done'] .rb-hold-btn__idle {
+  opacity: 0;
+}
+
+.rb-hold-btn[data-phase='done'] .rb-hold-btn__done {
+  opacity: 1;
+}
+
+.rb-hold-btn__fill {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  display: inline-grid;
+  place-items: center;
+  border-radius: inherit;
+  background: var(--rb-hb-fill);
+  color: var(--rb-hb-fill-fg);
+  pointer-events: none;
+  clip-path: inset(0 calc((1 - var(--rb-hb-p, 0)) * 100%) 0 0);
+}
+
+.rb-hold-btn__fill-label {
+  white-space: nowrap;
+  display: inline-grid;
+  place-items: center;
+}
+
+.rb-hold-btn__fill-label .rb-hold-btn__text {
+  color: var(--rb-hb-fill-fg);
+}
+
+.rb-hold-btn__sr {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+/* ---------- 10. RbSquishSwitch：果冻横向挤压开关（兼容既有 .switch.motion-switch 尺寸） ---------- */
+.rb-squish-switch .switch-knob {
+  transform-origin: center;
+  will-change: auto;
+}
+
+/* ---------- 11. RbRubberSegment：橡皮筋可拖拽分段滑块 ---------- */
+.rb-rubber-segment {
+  position: relative;
+  display: inline-grid;
+  grid-auto-flow: column;
+  grid-auto-columns: auto;
+  align-items: center;
+  flex: none;
+  max-width: 100%;
+  padding: 2px;
+  border-radius: var(--r-control, 8px);
+  background: var(--seg-track, var(--well-bg));
+  box-shadow: inset 0 0 0 1px var(--line), var(--well-shadow);
+  box-sizing: border-box;
+  touch-action: pan-y;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.rb-rubber-segment.dhl-seg-sm {
+  height: 24px;
+  min-height: 24px;
+}
+
+.rb-rubber-segment.dhl-seg-md {
+  height: 28px;
+  min-height: 28px;
+}
+
+.rb-rubber-segment[aria-disabled='true'] {
+  opacity: 0.5;
+  pointer-events: none;
+}
+
+.rb-rubber-segment__item {
+  position: relative;
+  z-index: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  margin: 0;
+  border: 0;
+  border-radius: var(--r-inner, 6px);
+  background: transparent;
+  color: var(--text-2);
+  font-family: inherit;
+  font-weight: 500;
+  line-height: 1;
+  white-space: nowrap;
+  cursor: pointer;
+  outline: none;
+  transition: color var(--dur-fast, 120ms) var(--ease-out);
+}
+
+.rb-rubber-segment.dhl-seg-sm .rb-rubber-segment__item,
+.rb-rubber-segment.dhl-seg-sm .rb-rubber-segment__copy {
+  height: 20px;
+  min-height: 20px;
+  padding: 0 var(--sp-2, 8px);
+  font-size: var(--fs-meta, 11px);
+}
+
+.rb-rubber-segment.dhl-seg-md .rb-rubber-segment__item,
+.rb-rubber-segment.dhl-seg-md .rb-rubber-segment__copy {
+  height: 24px;
+  min-height: 24px;
+  padding: 0 10px;
+  font-size: var(--fs-ctrl, 12px);
+}
+
+.rb-rubber-segment__item:hover:not([aria-checked='true']) {
+  color: var(--text);
+}
+
+.rb-rubber-segment__item[aria-checked='true'] {
+  cursor: grab;
+  color: var(--seg-thumb-fg, var(--text));
+}
+
+.rb-rubber-segment[data-held='true'] .rb-rubber-segment__item {
+  cursor: grabbing;
+}
+
+.rb-rubber-segment__item:focus-visible {
+  outline: var(--focus-ring-w, 1.5px) solid var(--focus-ring, var(--accent-ring));
+  outline-offset: 2px;
+}
+
+.rb-rubber-segment__thumb {
+  position: absolute;
+  inset: 2px;
+  z-index: 2;
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: auto;
+  align-items: center;
+  background: var(--seg-thumb, var(--glass-selected-bg));
+  color: var(--seg-thumb-fg, var(--text));
+  box-shadow: var(--seg-thumb-shadow, var(--glass-selected-shadow));
+  pointer-events: none;
+}
+
+.rb-rubber-segment__copy {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  color: inherit;
+  font-weight: 500;
+  white-space: nowrap;
+  pointer-events: none;
+}
+
+/* ---------- 12. RbGlideSelect：磁吸滑行高亮背景块 ---------- */
+.rb-glide-pill {
+  position: absolute;
+  top: 0;
+  left: 4px;
+  right: 4px;
+  z-index: 0;
+  border-radius: var(--r-control, 8px);
+  background: var(--hover);
+  box-shadow: inset 0 0 0 1px var(--line);
+  pointer-events: none;
+  opacity: 0;
+  transition:
+    transform 180ms var(--ease-out),
+    opacity 120ms var(--ease-out);
+}
+
+/* ---------- 13. RbSpecularButton：精工镜面微光主按钮（叶节点高光，零全局监听） ---------- */
+.rb-specular-btn {
+  overflow: hidden;
+  isolation: isolate;
+}
+
+.rb-specular-btn__content {
+  position: relative;
+  z-index: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: inherit;
+}
+
+.rb-specular-sheen {
+  --rb-sx: 50%;
+  --rb-sy: 50%;
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  border-radius: inherit;
+  pointer-events: none;
+  opacity: 0;
+  background:
+    radial-gradient(
+      96px circle at var(--rb-sx) var(--rb-sy),
+      color-mix(in srgb, var(--custom-highlight-color, var(--btn-primary-rest-fg, var(--accent-text))) 28%, transparent),
+      transparent 68%
+    ),
+    radial-gradient(
+      44px circle at var(--rb-sx) var(--rb-sy),
+      color-mix(in srgb, var(--custom-highlight-color, var(--btn-primary-rest-fg, var(--accent-text))) 18%, transparent),
+      transparent 72%
+    );
+  transition: opacity 180ms var(--ease-out);
+}
+
+.rb-specular-btn[data-hot='1'] .rb-specular-sheen {
+  opacity: 1;
+}
+
+/* ---------- 14. RbGradualBlur：零 GPU 税底缘渐进柔雾羽化 ---------- */
+[data-rb-fade-bottom] {
+  --rb-blur-fade: 0px;
+  mask-image: linear-gradient(
+    to bottom,
+    black 0%,
+    black calc(100% - var(--rb-blur-fade, 0px)),
+    transparent 100%
+  );
+  -webkit-mask-image: linear-gradient(
+    to bottom,
+    black 0%,
+    black calc(100% - var(--rb-blur-fade, 0px)),
+    transparent 100%
+  );
+  transition: --rb-blur-fade 180ms var(--ease-out);
+}
+
+[data-rb-fade-bottom='1'] {
+  --rb-blur-fade: var(--rb-blur-height, 24px);
+}
+
+/* ---------- 15. RbAgentGateAction：审批弹性操作行 ---------- */
+.rb-agent-gate-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+/* 减弱动效统一降级 */
+@media (prefers-reduced-motion: reduce) {
+  .rb-thought-line[data-working='true'] .rb-thought-line__text {
+    animation: none;
+    background: none;
+    -webkit-text-fill-color: currentColor;
+  }
+  .rb-folder__paper,
+  .rb-folder__front,
+  .rb-folder,
+  .rb-glide-pill,
+  .rb-specular-sheen {
+    transition: none;
+  }
+  [data-rb-fade-bottom] {
+    transition: none;
+  }
+}
+
+:root[data-reduced-motion='1'] .rb-thought-line[data-working='true'] .rb-thought-line__text {
+  animation: none;
+  background: none;
+  -webkit-text-fill-color: currentColor;
+}
+:root[data-reduced-motion='1'] .rb-folder__paper,
+:root[data-reduced-motion='1'] .rb-folder__front,
+:root[data-reduced-motion='1'] .rb-folder,
+:root[data-reduced-motion='1'] .rb-glide-pill,
+:root[data-reduced-motion='1'] .rb-specular-sheen,
+:root[data-reduced-motion='1'] [data-rb-fade-bottom] {
+  transition: none;
+}

@@ -6,6 +6,7 @@
  */
 import { useRef } from 'react'
 import { useDirectionalStagger, useDirectionalTabDir } from '@/components/DirectionalPane'
+import { RbGradualBlur } from '@/components/rb'
 import { OutletCascadeSheet } from './OutletCascadePicker'
 import { ProxyPoolsTab } from './ProxyPoolsTab'
 import { QuickRoutingTab } from './QuickRoutingTab'
@@ -226,6 +227,7 @@ export function FlClashRoutingPanel({ active = true }: FlClashRoutingPanelProps)
           />
         )}
       </div>
+      {vm.topTab !== 'traffic' ? <RbGradualBlur scrollRef={vm.scrollRef} /> : null}
 
       {/* 面板内底部轻量反馈条（不弹出独立 Toast 遮挡灵动岛） */}
       {vm.feedback ? (

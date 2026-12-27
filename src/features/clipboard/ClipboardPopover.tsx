@@ -25,6 +25,12 @@ import SlidingTabs from '@/components/SlidingTabs'
 import ThemedSelect from '@/components/ThemedSelect'
 import UiButton from '@/components/UiButton'
 import {
+  RbGradualBlur,
+  RbHoldButton,
+  RbSpecularButton,
+  RbSpringCheck
+} from '@/components/rb'
+import {
   captureFlipSnapshot,
   Flip,
   gsap,
@@ -44,6 +50,7 @@ import { formatJson } from './format-json'
 import { useErrorExplanation } from './error-explanation'
 import {
   assignClipGroup,
+  clearClips,
   closeDetail,
   closePanel,
   copyClip,
@@ -227,6 +234,8 @@ export function ClipboardPopover({ onReadingExplanation }: ClipboardPopoverProps
   const snippetTitleRef = useRef<HTMLInputElement | null>(null)
   const snippetAccountRef = useRef<HTMLInputElement | null>(null)
   const snippetBodyRef = useRef<HTMLTextAreaElement | null>(null)
+  const clipDetailScrollRef = useRef<HTMLDivElement | null>(null)
+  const snippetEditScrollRef = useRef<HTMLDivElement | null>(null)
   const explanationHeadingRef = useRef<HTMLHeadingElement | null>(null)
   const explanationButtonRef = useRef<HTMLButtonElement | null>(null)
   const followUpHeadingRef = useRef<HTMLHeadingElement | null>(null)
@@ -1553,7 +1562,7 @@ export function ClipboardPopover({ onReadingExplanation }: ClipboardPopoverProps
           </div>
 
           {!isHistoryView && (
-            <UiButton
+            <RbSpecularButton
               variant="primary"
               size="md"
               aria-label="新建常用短语"
@@ -1561,7 +1570,7 @@ export function ClipboardPopover({ onReadingExplanation }: ClipboardPopoverProps
               onClick={openCreateSnippet}
             >
               <span>新建</span>
-            </UiButton>
+            </RbSpecularButton>
           )}
         </div>
       )}
@@ -1600,6 +1609,17 @@ export function ClipboardPopover({ onReadingExplanation }: ClipboardPopoverProps
                     >
                       批量
                     </button>
+                    {clips.length > 0 && (
+                      <RbHoldButton
+                        holdDurationMs={700}
+                        variant="verb-danger"
+                        size="sm"
+                        ariaLabel="长按清空全部剪贴板历史"
+                        onHold={() => void clearClips()}
+                      >
+                        清空
+                      </RbHoldButton>
+                    )}
                   </div>
                 }
               />
@@ -1861,6 +1881,7 @@ export function ClipboardPopover({ onReadingExplanation }: ClipboardPopoverProps
               )}
 
               <div
+                ref={clipDetailScrollRef}
                 className={[
                   'scroll-y flex-1 min-h-[140px] max-h-[260px] rounded-card bg-[var(--glass-chip-bg)] border border-line shadow-[var(--well-shadow)] outline-none',
                   detailClip.kind === 'text'
@@ -2090,11 +2111,12 @@ export function ClipboardPopover({ onReadingExplanation }: ClipboardPopoverProps
                           onMouseEnter={() => setActive(globalIdx)}
                         >
                           {selecting && (
-                            <input
-                              className="shrink-0 accent-[var(--accent)]"
-                              type="checkbox"
+                            <RbSpringCheck
+                              boxOnly
+                              size={15}
                               checked={selectedIds.has(clip.id)}
-                              aria-label={`选择：${summary}`}
+                              ariaLabel={`选择：${summary}`}
+                              className="shrink-0"
                               onChange={() => toggleSelected(clip.id)}
                             />
                           )}
@@ -2273,7 +2295,10 @@ export function ClipboardPopover({ onReadingExplanation }: ClipboardPopoverProps
             </span>
           </div>
 
-          <div className="scroll-y flex-1 min-h-0 max-h-[380px] overflow-y-auto pr-1 flex flex-col gap-2.5">
+          <div
+            ref={snippetEditScrollRef}
+            className="scroll-y flex-1 min-h-0 max-h-[380px] overflow-y-auto pr-1 flex flex-col gap-2.5"
+          >
             <div className="flex items-center justify-between gap-2">
               <span className="text-xs font-medium text-ink-2">类型</span>
               <div
@@ -2550,6 +2575,7 @@ export function ClipboardPopover({ onReadingExplanation }: ClipboardPopoverProps
               </>
             )}
           </div>
+          <RbGradualBlur scrollRef={snippetEditScrollRef} />
 
           <div className="flex flex-wrap items-center gap-1.5 pt-2 border-t border-line">
             {editingOriginal && (
@@ -2916,6 +2942,7 @@ export function ClipboardPopover({ onReadingExplanation }: ClipboardPopoverProps
         </>
       )}
       </div>
+      {detailClip && !explanation ? <RbGradualBlur scrollRef={clipDetailScrollRef} /> : null}
     </div>
   )
 }

@@ -776,10 +776,18 @@
 }
 :root[data-theme='custom'][data-theme-custom='1'] :is(.seg, .dhl-seg) > .glass-lens-host,
 :root[data-theme='custom'][data-theme-custom='1'] :is(.seg, .dhl-seg) .seg-thumb,
+:root[data-theme='custom'][data-theme-custom='1'] :is(.seg, .dhl-seg) > .rb-rubber-segment__thumb,
 :root[data-theme='custom'][data-theme-custom='1'] :is(.seg, .dhl-seg):not(.has-thumb) :is(.seg-item, .dhl-seg-item).is-on {
   background: var(--seg-thumb, var(--glass-selected-bg)) !important;
   box-shadow: var(--seg-thumb-shadow, var(--glass-selected-shadow)) !important;
   color: var(--seg-thumb-fg, var(--text)) !important;
+}
+:root[data-theme='custom'][data-theme-custom='1'] .rb-elastic-slider {
+  --rb-es-track: var(--slider-track, var(--well-bg));
+  --rb-es-fill: var(--slider-fill, var(--accent));
+  --rb-es-knob: var(--slider-knob-bg, var(--text));
+  --rb-es-knob-bd: var(--slider-knob-border, var(--custom-accent));
+  --rb-es-knob-sh: var(--slider-glow, var(--switch-knob-shadow));
 }
 :root[data-theme='custom'][data-theme-custom='1'] :is(.seg, .dhl-seg) :is(.seg-item, .dhl-seg-item).is-on {
   color: var(--seg-thumb-fg, var(--text)) !important;

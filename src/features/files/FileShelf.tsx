@@ -16,6 +16,7 @@ import Icon from '@/components/Icon'
 import { PagedStrip, useContainerPageSize, usePagedItems } from '@/components/PagedStrip'
 import SlidingTabs from '@/components/SlidingTabs'
 import UiButton from '@/components/UiButton'
+import { RbFolder, RbHoldButton, RbSpecularButton, RbSpringCheck } from '@/components/rb'
 import { LiquidSurface } from '@/components/liquid-glass'
 import { INSTANT_TRANSITION } from '@/lib/motionPresets'
 import { invokeHost } from '@/lib/desktop/desktop'
@@ -533,10 +534,22 @@ export const FileShelf = forwardRef<FileShelfHandle, FileShelfProps>(function Fi
                 移出所选
               </button>
             )}
+            {entries.length > 0 && (
+              <RbHoldButton
+                holdDurationMs={700}
+                variant="verb-danger"
+                size="md"
+                disabled={busy}
+                ariaLabel="长按清空文件中转"
+                onHold={() => void remove(entries.map((e) => e.id))}
+              >
+                清空
+              </RbHoldButton>
+            )}
           </div>
         </div>
       </header>
-      ) : (missingIds.length > 0 || selected.length > 0 || (busy && activity)) ? (
+      ) : (missingIds.length > 0 || selected.length > 0 || entries.length > 0 || (busy && activity)) ? (
         <div
           data-fx-fixed="true"
           className="shelf-context-bar flex items-center justify-between gap-2 min-w-0 px-0.5 text-xs"
@@ -578,6 +591,18 @@ export const FileShelf = forwardRef<FileShelfHandle, FileShelfProps>(function Fi
               >
                 移出所选
               </button>
+            )}
+            {entries.length > 0 && (
+              <RbHoldButton
+                holdDurationMs={700}
+                variant="verb-danger"
+                size="sm"
+                disabled={busy}
+                ariaLabel="长按清空文件中转"
+                onHold={() => void remove(entries.map((e) => e.id))}
+              >
+                清空
+              </RbHoldButton>
             )}
           </div>
         </div>
@@ -633,16 +658,17 @@ export const FileShelf = forwardRef<FileShelfHandle, FileShelfProps>(function Fi
           className="shelf-empty flex flex-1 flex-col items-center justify-center text-center min-h-[128px] px-4 py-3.5 gap-2 rounded-card"
           role="status"
         >
-          <span
-            className="empty-guide-icon lg-glass-chip inline-flex items-center justify-center w-8 h-8 rounded-control text-ink-3"
-            aria-hidden="true"
-          >
-            <Icon name="folder" size={20} />
-          </span>
+          <RbFolder
+            size="md"
+            items={[]}
+            open={dragOver}
+            onClick={() => void pick()}
+            ariaLabel="选择文件放入中转"
+          />
           <strong className="empty-guide-title text-base font-semibold text-ink">
             {dragOver ? '松开即可暂存' : '文件中转架为空'}
           </strong>
-          <UiButton
+          <RbSpecularButton
             variant="primary"
             size="md"
             className="empty-guide-cta mt-1"
@@ -651,7 +677,7 @@ export const FileShelf = forwardRef<FileShelfHandle, FileShelfProps>(function Fi
             onClick={() => void pick()}
           >
             <span>{busy && activity === '选择文件中' ? '选择文件中…' : '选择文件暂存'}</span>
-          </UiButton>
+          </RbSpecularButton>
         </LiquidSurface>
       ) : viewMode === 'stack' ? (
         <div
@@ -673,17 +699,17 @@ export const FileShelf = forwardRef<FileShelfHandle, FileShelfProps>(function Fi
               }}
             >
               <div className="flex min-w-0 items-center gap-2.5">
-                <span
-                  className="inline-flex h-6 w-6 flex-none items-center justify-center rounded-full"
-                  style={{
-                    color: 'var(--text-2)',
-                    background: 'var(--glass-chip-bg)',
-                    border: '1px solid var(--line)'
-                  }}
-                  aria-hidden="true"
-                >
-                  <Icon name="folder" size={13} />
-                </span>
+                <RbFolder
+                  size="sm"
+                  open={dragOver}
+                  items={entries.slice(0, 3).map((e) => ({
+                    id: e.id,
+                    name: e.name,
+                    badge: formatBadgeFor(e)
+                  }))}
+                  onClick={() => void pick()}
+                  ariaLabel="点击添加更多文件"
+                />
                 <strong className="truncate text-ctrl font-medium text-ink">拖入文件暂存</strong>
                 <span className="truncate text-meta text-ink-3">支持多文件拖拽</span>
               </div>
@@ -766,24 +792,15 @@ export const FileShelf = forwardRef<FileShelfHandle, FileShelfProps>(function Fi
                           </div>
                         )}
                       </button>
-                      <button
-                        type="button"
-                        className="stack-select-chip relative inline-flex h-5 w-5 flex-none items-center justify-center p-0 border-0 bg-transparent rounded-full transition-colors disabled:opacity-50"
-                        aria-label={isSelected ? `取消选择 ${item.name}` : `选择 ${item.name}`}
-                        aria-pressed={isSelected}
+                      <RbSpringCheck
+                        boxOnly
+                        size={16}
+                        checked={isSelected}
                         disabled={busy}
-                        onClick={(e) => {
-                          e.stopPropagation()
-                          toggleSelectCard(item.id)
-                        }}
-                      >
-                        <span
-                          className="inline-flex items-center justify-center w-4 h-4 rounded-full border transition-colors"
-                          style={isSelected ? { background: 'var(--accent)', borderColor: 'var(--accent)', color: 'var(--accent-text)' } : { background: 'var(--glass-chip-bg)', borderColor: 'var(--line-strong)', color: 'transparent' }}
-                        >
-                          {isSelected && <Icon name="check" size={10} />}
-                        </span>
-                      </button>
+                        ariaLabel={isSelected ? `取消选择 ${item.name}` : `选择 ${item.name}`}
+                        className="stack-select-chip flex-none"
+                        onChange={() => toggleSelectCard(item.id)}
+                      />
                     </div>
 
                     <div className="min-w-0">
@@ -878,25 +895,15 @@ export const FileShelf = forwardRef<FileShelfHandle, FileShelfProps>(function Fi
                     : ''
                 }${!item.available ? ' missing opacity-65' : ''}`}
               >
-                <button
-                  type="button"
-                  role="checkbox"
-                  aria-checked={isSelected}
-                  aria-label={isSelected ? `取消选择 ${item.name}` : `选择 ${item.name}`}
+                <RbSpringCheck
+                  boxOnly
+                  size={16}
+                  checked={isSelected}
                   disabled={busy}
-                  className="shelf-checkbox relative inline-flex flex-none items-center justify-center w-6 h-6 p-0 border-0 bg-transparent rounded-full transition-colors disabled:opacity-50"
-                  onClick={() => toggleSelectCard(item.id)}
-                >
-                  <span
-                    className={`inline-flex items-center justify-center w-4 h-4 rounded-full border transition-colors ${
-                      isSelected
-                        ? 'is-checked bg-accent border-accent text-accent-text'
-                        : 'bg-[var(--glass-chip-bg)] border-line-strong text-transparent'
-                    }`}
-                  >
-                    {isSelected && <Icon name="check" size={10} />}
-                  </span>
-                </button>
+                  ariaLabel={isSelected ? `取消选择 ${item.name}` : `选择 ${item.name}`}
+                  className="shelf-checkbox flex-none"
+                  onChange={() => toggleSelectCard(item.id)}
+                />
                 <button
                   className="file-main flex-1 min-w-0 flex items-center gap-3 p-0 bg-transparent border-0 text-left cursor-pointer rounded-chip disabled:cursor-not-allowed"
                   type="button"

@@ -7,6 +7,7 @@ import Icon from '@/components/Icon'
 import MotionSwitch from '@/components/MotionSwitch'
 import ThemedSelect, { type SelectOption } from '@/components/ThemedSelect'
 import { UiButton } from '@/components/UiButton'
+import { RbSpecularButton } from '@/components/rb'
 import { OutletTriggerButton } from './OutletCascadePicker'
 import {
   outletToTargetMirror,
@@ -205,7 +206,7 @@ export function RulesManagementTab({
                 aria-label="关联域名列表"
               />
               <div className="flex items-center gap-1.5">
-                <UiButton
+                <RbSpecularButton
                   type="submit"
                   variant="primary"
                   size="sm"
@@ -213,7 +214,7 @@ export function RulesManagementTab({
                   disabled={hasBusyPrefix('save-dom:')}
                 >
                   {hasBusyPrefix('save-dom:') ? '保存中…' : '保存'}
-                </UiButton>
+                </RbSpecularButton>
                 <UiButton
                   variant="secondary"
                   size="sm"
@@ -494,7 +495,7 @@ export function RulesManagementTab({
                 aria-label="应用备注"
               />
               <div className="flex items-center gap-1.5">
-                <UiButton
+                <RbSpecularButton
                   type="submit"
                   variant="primary"
                   size="sm"
@@ -502,7 +503,7 @@ export function RulesManagementTab({
                   disabled={hasBusyPrefix('save-app:')}
                 >
                   {hasBusyPrefix('save-app:') ? '保存中…' : '保存'}
-                </UiButton>
+                </RbSpecularButton>
                 <UiButton
                   variant="secondary"
                   size="sm"

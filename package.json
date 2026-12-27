@@ -11,7 +11,7 @@
     "preview": "vite preview",
     "verify:build": "node scripts/verify-build-artifacts.mjs --require-dist --check-freshness",
     "test:themes": "node scripts/verify-themes.mjs",
-    "test:unit": "node scripts/verify-state.mjs && node --test scripts/verify-protocol.mjs && node --test scripts/verify-island-interactions.mjs && node --test scripts/verify-settings-workbench.mjs && node scripts/verify-build-artifacts.mjs && node --test scripts/verify-behavior.mjs && node --test scripts/verify-nano-particles.mjs && node --test scripts/verify-island-fsm.mjs && node --test scripts/verify-quicklook-sticky-connectivity.mjs && node --test scripts/verify-theme-custom.mjs && node --test scripts/verify-ui-pixel-spec.mjs && node --test scripts/verify-expenses.mjs && node --test scripts/verify-full-backup.mjs && node --test scripts/verify-mail-oauth.mjs && node --test scripts/verify-directional-motion.mjs",
+    "test:unit": "node scripts/verify-state.mjs && node --test scripts/verify-protocol.mjs && node --test scripts/verify-island-interactions.mjs && node --test scripts/verify-settings-workbench.mjs && node scripts/verify-build-artifacts.mjs && node --test scripts/verify-behavior.mjs && node --test scripts/verify-nano-particles.mjs && node --test scripts/verify-island-fsm.mjs && node --test scripts/verify-quicklook-sticky-connectivity.mjs && node --test scripts/verify-theme-custom.mjs && node --test scripts/verify-ui-pixel-spec.mjs && node --test scripts/verify-expenses.mjs && node --test scripts/verify-full-backup.mjs && node --test scripts/verify-mail-oauth.mjs && node --test scripts/verify-directional-motion.mjs && node --test scripts/verify-reactbits-primitives.mjs",
     "qa:desktop": "pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/qa-desktop.ps1",
     "qa:desktop:fast": "pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/qa-desktop.ps1 -SkipBuild",
     "qa:desktop:synthetic": "pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/qa-desktop.ps1 -SkipBuild -DataMode synthetic"
@@ -20,6 +20,7 @@
     "@tauri-apps/api": "^2.12.4",
     "gsap": "^3.15.1",
     "mammoth": "^1.13.1",
+    "motion": "^15.0.3",
     "react": "^19.0.0",
     "react-dom": "^19.0.0",
     "zustand": "^5.0.3"

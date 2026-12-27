@@ -14,6 +14,7 @@ import {
 } from '@/components/IslandPopover'
 import SlidingTabs from '@/components/SlidingTabs'
 import ThemedSelect, { type SelectOption } from '@/components/ThemedSelect'
+import { RbCounter, RbSpecularButton, RbStatusMark } from '@/components/rb'
 import { UiButton } from '@/components/UiButton'
 import {
   formatErrorClock,
@@ -194,6 +195,16 @@ export function RoutingHeaderAndModals(props: RoutingHeaderAndModalsProps) {
       ? 'bg-success'
       : 'bg-ink-3'
 
+  const heroStatusKind = refreshing
+    ? 'running'
+    : statusPill
+      ? statusPill.severity === 'error'
+        ? 'error'
+        : 'warning'
+      : snapshot.connected
+        ? 'success'
+        : 'idle'
+
   return (
     <>
       {/* 无框三行顶栏：Row 1 纯字4页签 + Row 2 大数字抬头 + Row 3 活体控制流 */}
@@ -345,11 +356,11 @@ export function RoutingHeaderAndModals(props: RoutingHeaderAndModalsProps) {
                   aria-label="点击切换主出口"
                   onClick={openDefaultPicker}
                 >
-                  <span className={`h-2 w-2 flex-none rounded-full ${healthDotColor}`} aria-hidden="true" />
+                  <RbStatusMark status={heroStatusKind} size={12} />
                   <span className="dhl-hero-num dhl-hero-num-lg truncate">{heroOutletLabel}</span>
                   {heroOutletDelayMs !== null ? (
                     <span className={`min-w-[52px] text-right font-mono text-[14px] font-semibold tabular-nums flex-none ${delayToneClass}`}>
-                      {heroOutletDelayMs}ms
+                      <RbCounter value={heroOutletDelayMs} suffix="ms" throttleMs={350} />
                     </span>
                   ) : null}
                   <Icon name="chevron-down" size={13} className="flex-none text-ink-3" />
@@ -388,12 +399,14 @@ export function RoutingHeaderAndModals(props: RoutingHeaderAndModalsProps) {
           ) : topTab === 'rules' ? (
             <>
               <div className="flex items-baseline gap-2 min-w-0">
-                <span className="dhl-hero-num dhl-hero-num-lg">{totalRulesCount}</span>
+                <span className="dhl-hero-num dhl-hero-num-lg">
+                  <RbCounter value={totalRulesCount} throttleMs={200} />
+                </span>
                 <span className="dhl-hero-sub">
                   条规则 · {snapshot.config.domainRules.length} 域名 · {snapshot.config.appRules.length} 应用
                 </span>
               </div>
-              <UiButton
+              <RbSpecularButton
                 variant="primary"
                 size="sm"
                 pill
@@ -401,15 +414,17 @@ export function RoutingHeaderAndModals(props: RoutingHeaderAndModalsProps) {
                 onClick={rulesKind === 'domains' ? props.onOpenNewDomainForm : props.onOpenNewAppForm}
               >
                 添加
-              </UiButton>
+              </RbSpecularButton>
             </>
           ) : topTab === 'pools' ? (
             <>
               <div className="flex items-baseline gap-2 min-w-0">
                 <span className="dhl-hero-num dhl-hero-num-lg">
-                  {slotAssignments.length > 0
-                    ? `${healthySlotCount}/${slotCapacity}`
-                    : `${healthyProfileCount}/${profiles.length}`}
+                  <RbCounter
+                    value={slotAssignments.length > 0 ? healthySlotCount : healthyProfileCount}
+                    suffix={`/${slotAssignments.length > 0 ? slotCapacity : profiles.length}`}
+                    throttleMs={250}
+                  />
                 </span>
                 <span className="dhl-hero-sub">
                   {slotAssignments.length > 0 ? '槽位健康' : '订阅健康'}

@@ -2,6 +2,7 @@
  * FlClash 分流面板「订阅」视图（无框发丝线极简订阅行：点击直呼级联节点面板 + 设默认/免打扰 + 16 槽位健康明细）。
  */
 import Icon from '@/components/Icon'
+import { RbBellToggle, RbStatusMark } from '@/components/rb'
 import {
   formatExpiryBadge,
   formatOutletShortLabel,
@@ -66,11 +67,11 @@ export function ProxyPoolsTab({
                 title="并发测试全部订阅节点延迟"
                 onClick={() => void onTestProfileDelay(null)}
               >
-                <Icon
-                  name="swap"
-                  size={12}
-                  className={batchDelayBusy ? 'animate-pulse text-accent' : ''}
-                />
+                {batchDelayBusy ? (
+                  <RbStatusMark status="running" size={12} />
+                ) : (
+                  <Icon name="swap" size={12} />
+                )}
                 <span>{batchDelayBusy ? '测速中…' : '全部测速'}</span>
               </button>
               <button
@@ -80,11 +81,11 @@ export function ProxyPoolsTab({
                 title="拉取全部远程订阅最新节点与余量"
                 onClick={() => void onUpdateProfileSubscription(null)}
               >
-                <Icon
-                  name="refresh"
-                  size={12}
-                  className={batchUpdateBusy ? 'animate-spin text-accent' : ''}
-                />
+                {batchUpdateBusy ? (
+                  <RbStatusMark status="running" size={12} />
+                ) : (
+                  <Icon name="refresh" size={12} />
+                )}
                 <span>{batchUpdateBusy ? '更新中…' : '全部更新'}</span>
               </button>
             </div>
@@ -97,13 +98,20 @@ export function ProxyPoolsTab({
                   defaultOutletSpec.kind === 'profile_node') &&
                 defaultOutletSpec.profileId === prof.profileId
               const isMuted = Boolean(prof.muted)
-              const dotCls = isMuted
-                ? 'bg-ink-3'
-                : prof.severity === 'error'
-                  ? 'bg-danger'
-                  : prof.severity === 'warning'
-                    ? 'bg-warning'
-                    : 'bg-success'
+              const profBusy =
+                busyKeys.has(`delay:${prof.profileId}`) ||
+                busyKeys.has(`update:${prof.profileId}`) ||
+                batchDelayBusy ||
+                batchUpdateBusy
+              const statusKind = profBusy
+                ? 'running'
+                : isMuted
+                  ? 'idle'
+                  : prof.severity === 'error'
+                    ? 'error'
+                    : prof.severity === 'warning'
+                      ? 'warning'
+                      : 'success'
               const expText = formatExpiryBadge(prof.expireTimestamp)
               const muteBusy = busyKeys.has(`mute:${prof.profileId}`)
               const nodesText = `${prof.aliveNodes}/${prof.totalNodes} 节点`
@@ -127,7 +135,7 @@ export function ProxyPoolsTab({
                     onClick={() => onOpenProfilePicker(prof)}
                   >
                     <div className="flex items-center gap-1.5 min-w-0">
-                      <span className={`h-1.5 w-1.5 flex-none rounded-full ${dotCls}`} aria-hidden="true" />
+                      <RbStatusMark status={statusKind} size={12} />
                       <strong className="min-w-0 truncate text-body font-medium text-ink">
                         {prof.label || prof.prefix}
                       </strong>
@@ -171,24 +179,21 @@ export function ProxyPoolsTab({
                     >
                       {isDef ? '默认' : '设默认'}
                     </button>
-                    <button
-                      type="button"
-                      className={`dhl-btn-verb dhl-btn-verb-sm w-6 px-0${isMuted ? ' is-active' : ''}`}
+                    <RbBellToggle
+                      compact
+                      pressed={isMuted}
                       disabled={muteBusy}
-                      aria-pressed={isMuted}
+                      className="dhl-btn-verb-sm w-6 px-0"
                       title={isMuted ? '恢复告警提醒' : '设为免打扰'}
-                      aria-label={isMuted ? `恢复 ${prof.label || prof.prefix} 提醒` : `${prof.label || prof.prefix} 免打扰`}
-                      onClick={(e) => {
-                        e.stopPropagation()
+                      ariaLabel={isMuted ? `恢复 ${prof.label || prof.prefix} 提醒` : `${prof.label || prof.prefix} 免打扰`}
+                      onChange={() =>
                         void onToggleProfileMuted({
                           profileId: prof.profileId,
                           targetName: prof.label,
                           muted: !isMuted
                         })
-                      }}
-                    >
-                      <Icon name={isMuted ? 'bell' : 'bell-dnd'} size={12} />
-                    </button>
+                      }
+                    />
                     <button
                       type="button"
                       className="inline-flex h-6 w-5 flex-none items-center justify-center rounded-inner border-0 bg-transparent p-0 text-ink-3 transition-colors group-hover:text-ink cursor-pointer"

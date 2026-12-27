@@ -17,6 +17,7 @@ import {
 } from 'react'
 import { createPortal } from 'react-dom'
 import Icon from '@/components/Icon'
+import { useGlideHighlight } from '@/components/rb/useGlideHighlight'
 import { gsap } from '@/lib/gsapMotion'
 
 export interface SelectOption {
@@ -85,6 +86,13 @@ export function ThemedSelect({
   const [menuStyle, setMenuStyle] = useState<CSSProperties>({})
   const [placement, setPlacement] = useState<'bottom' | 'top'>('bottom')
   const listboxId = `themed-listbox-${useId().replace(/:/g, '-')}`
+  const glidePillRef = useGlideHighlight(
+    menuRef,
+    highlightedIndex,
+    `[data-option-index="${highlightedIndex}"]`,
+    open,
+    isReducedMotion()
+  )
 
   const openRef = useRef(open)
   openRef.current = open
@@ -530,6 +538,7 @@ export function ThemedSelect({
             onPointerDown={(e) => e.stopPropagation()}
             onKeyDown={onMenuKeydown}
           >
+            <span ref={glidePillRef} className="rb-glide-pill" aria-hidden="true" />
             {options.map((option, index) => {
               const isSelected = option.value === value
               const isHighlighted = index === highlightedIndex
@@ -549,8 +558,8 @@ export function ThemedSelect({
                         ? 'is-selected lg-glass-selected is-highlighted text-ink font-medium ring-1 ring-inset ring-[var(--accent-ring)]'
                         : 'is-selected lg-glass-selected text-ink font-medium'
                       : isHighlighted && !option.disabled
-                        ? 'is-highlighted bg-[var(--hover)] text-ink'
-                        : `bg-transparent text-ink-2${option.disabled ? '' : ' hover:bg-[var(--hover)] hover:text-ink'}`,
+                        ? 'is-highlighted bg-transparent text-ink'
+                        : `bg-transparent text-ink-2${option.disabled ? '' : ' hover:text-ink'}`,
                     option.disabled ? 'is-disabled' : ''
                   ]
                     .filter(Boolean)

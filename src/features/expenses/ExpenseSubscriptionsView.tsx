@@ -3,6 +3,7 @@
  */
 import { useMemo, useState } from 'react'
 import Icon from '@/components/Icon'
+import { RbCounter, RbThoughtLine } from '@/components/rb'
 import { UiButton } from '@/components/UiButton'
 import {
   computeSubscriptionStats,
@@ -70,7 +71,11 @@ export default function ExpenseSubscriptionsView({
       <div data-fx-row="item" className="flex flex-none items-baseline justify-between gap-2 border-b border-line pb-2">
         <div className="flex min-w-0 items-baseline gap-2 whitespace-nowrap">
           <span className="dhl-hero-num dhl-hero-num-lg">
-            {formatCny(stats.monthlyTotalCents)}
+            <RbCounter
+              prefix={stats.monthlyTotalCents < 0 ? '-¥' : '¥'}
+              value={Math.abs(stats.monthlyTotalCents) / 100}
+              decimals={2}
+            />
           </span>
           <span className="dhl-hero-sub">
             每月固定 · {stats.activeCount} 项
@@ -97,13 +102,15 @@ export default function ExpenseSubscriptionsView({
       {/* 活跃订阅清单 */}
       {activeItems.length === 0 ? (
         <div data-fx-row="item" className="flex flex-1 min-h-[128px] flex-col items-center justify-center gap-2 py-6">
-          <span className="text-xs text-ink-2">
-            {scanning
-              ? '正在扫描重复扣款…'
-              : subscriptions.lastScannedAtMs > 0
+          {scanning ? (
+            <RbThoughtLine working label="AI 复核重复扣款…" showTimer />
+          ) : (
+            <span className="text-xs text-ink-2">
+              {subscriptions.lastScannedAtMs > 0
                 ? '暂未发现活跃周期订阅'
                 : '点击「扫描订阅」识别周期扣款'}
-          </span>
+            </span>
+          )}
           {!scanning && subscriptions.lastScannedAtMs === 0 && (
             <UiButton variant="primary" size="sm" pill onClick={() => void onScan()}>
               立即扫描

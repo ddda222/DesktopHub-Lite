@@ -13,6 +13,7 @@ import Icon from '@/components/Icon'
 import { PagedStrip, useContainerPageSize, usePagedItems } from '@/components/PagedStrip'
 import { ThemedSelect } from '@/components/ThemedSelect'
 import { UiButton } from '@/components/UiButton'
+import { RbElasticSlider, RbSpecularButton } from '@/components/rb'
 import { LiquidSurface } from '@/components/liquid-glass'
 import MotionSwitch from '@/components/MotionSwitch'
 import { useEscapeLayer } from '@/lib/escapeLayers'
@@ -160,17 +161,6 @@ interface SlimVolumeSliderProps {
   onCommit?: (next: number) => void
 }
 
-const EMBED_COMMIT_KEYS = new Set([
-  'ArrowLeft',
-  'ArrowRight',
-  'ArrowUp',
-  'ArrowDown',
-  'Home',
-  'End',
-  'PageUp',
-  'PageDown'
-])
-
 /**
  * 纤细精工横向音量滑轨：
  * - 主音量采用 6px 圆角细轨 + 常显 12px 精致圆点拇指；
@@ -191,67 +181,22 @@ function SlimVolumeSlider({
   onChange,
   onCommit
 }: SlimVolumeSliderProps) {
-  const [dragging, setDragging] = useState(false)
-  const clamped = Math.max(min, Math.min(max, value))
-  const span = Math.max(1, max - min)
-  const ratio = (clamped - min) / span
-
   return (
-    <div
-      className={`audio-slim-slider is-${variant}${muted ? ' is-muted' : ''}${
-        dragging ? ' is-dragging' : ''
-      }${disabled ? ' is-disabled' : ''} ${className}`}
-      onWheel={(e) => {
-        if (disabled) return
-        // 在细滑轨上滚动微调音量，避免误翻页
-        e.stopPropagation()
-        e.preventDefault()
-        const delta = e.deltaY < 0 ? 4 : -4
-        const next = Math.max(min, Math.min(max, clamped + delta))
-        if (next !== clamped) {
-          onChange(next)
-          onCommit?.(next)
-        }
-      }}
-    >
-      <div className="audio-slim-rail" aria-hidden="true">
-        <div
-          className="audio-slim-fill"
-          style={{ transform: `scaleX(${ratio.toFixed(4)})` }}
-        />
-      </div>
-      <span
-        className="audio-slim-knob"
-        style={{ left: `${(ratio * 100).toFixed(2)}%` }}
-        aria-hidden="true"
-      />
-      <input
-        type="range"
-        min={min}
-        max={max}
-        step={step}
-        value={clamped}
-        disabled={disabled}
-        aria-label={ariaLabel}
-        aria-valuetext={ariaValuetext}
-        className="audio-slim-input"
-        onPointerDown={() => {
-          if (!disabled) setDragging(true)
-        }}
-        onPointerUp={(e) => {
-          setDragging(false)
-          onCommit?.(Number((e.target as HTMLInputElement).value))
-        }}
-        onPointerCancel={() => setDragging(false)}
-        onBlur={() => setDragging(false)}
-        onChange={(e) => onChange(Number(e.target.value))}
-        onKeyUp={(e) => {
-          if (EMBED_COMMIT_KEYS.has(e.key)) {
-            onCommit?.(Number((e.target as HTMLInputElement).value))
-          }
-        }}
-      />
-    </div>
+    <RbElasticSlider
+      value={value}
+      min={min}
+      max={max}
+      step={step}
+      disabled={disabled}
+      muted={muted}
+      variant={variant}
+      maxStretch={variant === 'master' ? 10 : 8}
+      ariaLabel={ariaLabel}
+      ariaValuetext={ariaValuetext}
+      className={className}
+      onChange={onChange}
+      onCommit={onCommit}
+    />
   )
 }
 
@@ -1395,7 +1340,7 @@ export function AudioMixer({ active = true }: AudioMixerProps) {
                   {connectivity.wifi.available ? 'Wi-Fi 已关闭' : connectivity.wifi.statusText}
                 </span>
                 {connectivity.wifi.available && (
-                  <UiButton
+                  <RbSpecularButton
                     variant="primary"
                     size="md"
                     className="conn-action-btn"
@@ -1403,7 +1348,7 @@ export function AudioMixer({ active = true }: AudioMixerProps) {
                     onClick={() => void handleEnableWifiFromDrawer()}
                   >
                     {togglingWifi ? '开启中…' : '开启 Wi-Fi'}
-                  </UiButton>
+                  </RbSpecularButton>
                 )}
               </div>
             ) : wifiScanning && !wifiNetworks.length ? (
@@ -1523,7 +1468,7 @@ export function AudioMixer({ active = true }: AudioMixerProps) {
                 {connectivity.bluetooth.available ? '蓝牙已关闭' : connectivity.bluetooth.statusText}
               </span>
               {connectivity.bluetooth.available && (
-                <UiButton
+                <RbSpecularButton
                   variant="primary"
                   size="md"
                   className="conn-action-btn"
@@ -1531,7 +1476,7 @@ export function AudioMixer({ active = true }: AudioMixerProps) {
                   onClick={() => void handleEnableBtFromDrawer()}
                 >
                   {togglingBt ? '开启中…' : '开启蓝牙'}
-                </UiButton>
+                </RbSpecularButton>
               )}
             </div>
           ) : btScanning && !btDevices.length ? (
@@ -1819,7 +1764,7 @@ export function AudioMixer({ active = true }: AudioMixerProps) {
             <strong className="empty-guide-title text-body font-semibold text-ink">
               {readError ? '暂时无法读取音频会话' : '暂无音频会话'}
             </strong>
-            <UiButton
+            <RbSpecularButton
               variant="primary"
               size="md"
               className="empty-guide-cta mt-1"
@@ -1828,7 +1773,7 @@ export function AudioMixer({ active = true }: AudioMixerProps) {
               onClick={() => void refresh()}
             >
               <span>刷新音频会话</span>
-            </UiButton>
+            </RbSpecularButton>
           </LiquidSurface>
         ) : !visibleSessionEntries.length ? (
           <LiquidSurface
@@ -1847,14 +1792,14 @@ export function AudioMixer({ active = true }: AudioMixerProps) {
             <strong className="empty-guide-title text-body font-semibold text-ink">
               当前音频条目均已隐藏
             </strong>
-            <UiButton
+            <RbSpecularButton
               variant="primary"
               size="md"
               className="empty-guide-cta mt-1"
               onClick={() => setVisibilityDrawerOpen(true)}
             >
               <span>打开管理显示项</span>
-            </UiButton>
+            </RbSpecularButton>
           </LiquidSurface>
         ) : (
           <div

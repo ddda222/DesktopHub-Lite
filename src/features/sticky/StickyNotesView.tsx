@@ -29,6 +29,7 @@ import {
 import SlidingTabs from '@/components/SlidingTabs'
 import { ThemedSelect } from '@/components/ThemedSelect'
 import { UiButton } from '@/components/UiButton'
+import { RbGradualBlur, RbSpringCheck } from '@/components/rb'
 import { GlassLens } from '@/components/liquid-glass'
 import { invokeHost } from '@/lib/desktop/desktop'
 import { useReducedMotion } from '@/store'
@@ -183,6 +184,8 @@ const StickyNotesView = forwardRef<StickyNotesViewHandle, StickyNotesViewProps>(
     // 根容器与列表 DOM 引用
     const workspaceRef = useRef<HTMLElement | null>(null)
     const numberedListRef = useRef<HTMLOListElement | null>(null)
+    const itemsScrollRef = useRef<HTMLDivElement | null>(null)
+    const archiveScrollRef = useRef<HTMLUListElement | null>(null)
     const catMenuBtnRef = useRef<HTMLButtonElement | null>(null)
     const rowMenuAnchorRef = useRef<HTMLElement | null>(null)
     const addCategoryInputRef = useRef<HTMLInputElement | null>(null)
@@ -2049,6 +2052,7 @@ const StickyNotesView = forwardRef<StickyNotesViewHandle, StickyNotesViewProps>(
               ) : activeCategory && viewTab === 'current' ? (
                 <div className="items-stage flex-1 min-h-0 flex flex-col gap-1.5 overflow-hidden">
                   <div
+                    ref={itemsScrollRef}
                     className="items-card scroll-y flex flex-1 min-h-0 flex-col overflow-y-auto overflow-x-hidden [scrollbar-gutter:stable] pr-0.5"
                     onScroll={closeRowMenu}
                   >
@@ -2104,28 +2108,14 @@ const StickyNotesView = forwardRef<StickyNotesViewHandle, StickyNotesViewProps>(
                                 >
                                   {idx + 1}.
                                 </span>
-                                <button
-                                  type="button"
-                                  role="checkbox"
-                                  aria-checked={item.done}
-                                  aria-label={`标记第 ${idx + 1} 条完成`}
-                                  className="item-check flex-none inline-flex h-4 w-4 items-center justify-center rounded-badge border transition-colors cursor-pointer"
-                                  style={
-                                    item.done
-                                      ? {
-                                          background: 'var(--accent)',
-                                          borderColor: 'var(--accent)',
-                                          color: 'var(--accent-text)'
-                                        }
-                                      : {
-                                          background: 'transparent',
-                                          borderColor: 'var(--line-strong)'
-                                        }
-                                  }
-                                  onClick={() => toggleItemDone(item.id)}
-                                >
-                                  {item.done && <Icon name="check" size={10} stroke={2.6} />}
-                                </button>
+                                <RbSpringCheck
+                                  boxOnly
+                                  size={16}
+                                  checked={item.done}
+                                  ariaLabel={`标记第 ${idx + 1} 条完成`}
+                                  className="item-check flex-none"
+                                  onChange={() => toggleItemDone(item.id)}
+                                />
                                 <textarea
                                   ref={(el) => bindItemRef(item.id, el)}
                                   value={item.text}
@@ -2202,6 +2192,7 @@ const StickyNotesView = forwardRef<StickyNotesViewHandle, StickyNotesViewProps>(
                       </ol>
                     )}
                   </div>
+                  <RbGradualBlur scrollRef={itemsScrollRef} />
                   <form
                     data-fx-row="item"
                     className="addrow lg-glass-input flex-none flex items-center gap-2 px-3 py-1.5 rounded-control text-ink-2"
@@ -2241,7 +2232,10 @@ const StickyNotesView = forwardRef<StickyNotesViewHandle, StickyNotesViewProps>(
                     <p data-fx-row="item" className="empty-msg flex-1 grid place-items-center m-0 p-0 text-center text-xs text-ink-2">无匹配归档</p>
                   ) : (
                     <div className="flex flex-1 min-h-0 flex-col gap-1 overflow-hidden">
-                    <ul className="archive-list scroll-y list-none m-0 p-0 flex-1 min-h-0 overflow-y-auto overflow-x-hidden [scrollbar-gutter:stable] flex flex-col border-t border-line pr-0.5 pb-1">
+                    <ul
+                      ref={archiveScrollRef}
+                      className="archive-list scroll-y list-none m-0 p-0 flex-1 min-h-0 overflow-y-auto overflow-x-hidden [scrollbar-gutter:stable] flex flex-col border-t border-line pr-0.5 pb-1"
+                    >
                       {displayedArchives.map((arc) => (
                         <li
                           key={arc.id}
@@ -2391,6 +2385,7 @@ const StickyNotesView = forwardRef<StickyNotesViewHandle, StickyNotesViewProps>(
                         </li>
                       ))}
                     </ul>
+                    <RbGradualBlur scrollRef={archiveScrollRef} />
                     </div>
                   )}
                 </div>

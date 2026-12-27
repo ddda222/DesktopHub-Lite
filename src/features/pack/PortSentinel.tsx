@@ -13,6 +13,7 @@ import {
 import Icon from '@/components/Icon'
 import { PagedStrip, useContainerPageSize, usePagedItems } from '@/components/PagedStrip'
 import { UiButton } from '@/components/UiButton'
+import { RbStatusMark } from '@/components/rb'
 import { invokeHost } from '@/lib/desktop/desktop'
 import { useReducedMotion } from '@/store'
 import {
@@ -336,13 +337,15 @@ export const PortSentinel = forwardRef<PortSentinelHandle, PortSentinelProps>(
                 title={item.commandLine ? `${item.processName} (${address})
 ${item.commandLine}` : `${item.processName} (${address})`}
               >
-                <span
-                  className="w-1.5 h-1.5 rounded-full flex-none"
-                  style={{
-                    background: item.protected ? 'var(--warning)' : 'var(--success)',
-                    boxShadow: item.protected ? 'none' : '0 0 5px color-mix(in srgb, var(--success) 55%, transparent)'
-                  }}
-                  aria-hidden="true"
+                <RbStatusMark
+                  status={
+                    killingPid === item.pid
+                      ? 'running'
+                      : item.protected
+                        ? 'warning'
+                        : 'success'
+                  }
+                  size={12}
                 />
                 <span
                   className="port-badge tnum flex-none inline-flex items-center justify-center min-w-[52px] h-5 px-1.5 rounded-badge font-mono text-ctrl font-medium tabular-nums text-ink bg-[var(--glass-chip-bg)] border border-[var(--line)]"

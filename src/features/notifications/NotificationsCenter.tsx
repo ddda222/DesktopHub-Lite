@@ -9,6 +9,13 @@ import { useDirectionalStagger, useDirectionalTabDir } from '@/components/Direct
 import Icon from '@/components/Icon'
 import SlidingTabs from '@/components/SlidingTabs'
 import UiButton from '@/components/UiButton'
+import {
+  RbBellToggle,
+  RbCodeSlots,
+  RbGradualBlur,
+  RbHoldButton,
+  RbSpecularButton
+} from '@/components/rb'
 import ApprovalPrompt, { type ApprovalAnswerMeta } from '@/features/island/ApprovalPrompt'
 import OrcaAccountCard from '@/features/island/components/OrcaAccountCard'
 import type { ApprovalAnswer, ApprovalCard } from '@/features/island/useApprovals'
@@ -16,6 +23,7 @@ import { type MailNotice } from '@/features/mail/mail'
 import { formatMailAccountBadge, resolveMailWebUrl } from '@/features/mail/mailFormat'
 import { resolveDisplayedOrcaAccounts } from '@/features/settings/orcaAccountSelection'
 import {
+  copyIslandText,
   fetchOrcaAccountsSnapshot,
   focusAgentWindow,
   invokeHost,
@@ -86,6 +94,17 @@ function formatOrcaCompactLine(acc: OrcaAccountItem): string {
   return `G ${g5 !== null ? `${g5}%` : '--'} · 3p ${p5 !== null ? `${p5}%` : '--'}`
 }
 
+const SYS_CODE_CONTEXT_RE = /(验证码|校验码|动态码|安全码|口令|verification\s*code|one-time\s*code|\botp\b|passcode)/i
+const SYS_CODE_DIGITS_RE = /(?<!\d)(\d{4,8})(?!\d)/
+
+/** 仅在系统通知具备明确验证码语境词时提取 4–8 位数字验证码，避免误伤普通通知。 */
+function extractSystemNoticeCode(title: string, body: string): string | null {
+  const combined = `${title} ${body}`
+  if (!SYS_CODE_CONTEXT_RE.test(combined)) return null
+  const match = SYS_CODE_DIGITS_RE.exec(combined)
+  return match ? match[1]! : null
+}
+
 const NOTIF_TAB_ORDER: readonly NotificationsTab[] = ['system', 'agent', 'messages']
 
 export default function NotificationsCenter({
@@ -122,8 +141,13 @@ export default function NotificationsCenter({
   const [tickNow, setTickNow] = useState(() => Date.now())
   const [mailBusy, setMailBusy] = useState(false)
   const [copiedMailId, setCopiedMailId] = useState<string | null>(null)
+  const [copiedSysId, setCopiedSysId] = useState<number | null>(null)
   const copiedMailTimerRef = useRef<number | null>(null)
+  const copiedSysTimerRef = useRef<number | null>(null)
   const bodyRef = useRef<HTMLDivElement | null>(null)
+  const sysScrollRef = useRef<HTMLDivElement | null>(null)
+  const agentScrollRef = useRef<HTMLDivElement | null>(null)
+  const msgScrollRef = useRef<HTMLDivElement | null>(null)
   const onMarkMailSeenRef = useRef(onMarkMailSeen)
   onMarkMailSeenRef.current = onMarkMailSeen
   const tabDir = useDirectionalTabDir(tab, NOTIF_TAB_ORDER)
@@ -139,6 +163,10 @@ export default function NotificationsCenter({
       if (copiedMailTimerRef.current !== null) {
         window.clearTimeout(copiedMailTimerRef.current)
         copiedMailTimerRef.current = null
+      }
+      if (copiedSysTimerRef.current !== null) {
+        window.clearTimeout(copiedSysTimerRef.current)
+        copiedSysTimerRef.current = null
       }
     }
   }, [])
@@ -322,6 +350,20 @@ export default function NotificationsCenter({
     }
   }, [wechatEnabled])
 
+  const handleCopySysCode = useCallback(async (id: number, code: string) => {
+    try {
+      await copyIslandText(code)
+      setCopiedSysId(id)
+      if (copiedSysTimerRef.current !== null) window.clearTimeout(copiedSysTimerRef.current)
+      copiedSysTimerRef.current = window.setTimeout(() => {
+        setCopiedSysId(null)
+        copiedSysTimerRef.current = null
+      }, 2200)
+    } catch (err) {
+      pushToast(String(err), 'error')
+    }
+  }, [])
+
   const handleOpenMailInBrowser = useCallback(async (item: MailNotice) => {
     const url = resolveMailWebUrl(item)
     try {
@@ -409,24 +451,25 @@ export default function NotificationsCenter({
         <div className="flex flex-none items-center gap-0.5">
           {tab === 'system' ? (
             <>
-              <button
-                type="button"
-                className={`notif-dnd-btn dhl-btn-verb dhl-btn-verb-md w-7 px-0${notifications.dnd ? ' is-active' : ''}`}
-                aria-label={notifications.dnd ? '系统勿扰已开启，打开勿扰设置' : '打开系统勿扰设置'}
-                aria-pressed={notifications.dnd}
-                onClick={() => openSysDndSettings()}
-              >
-                <Icon name="bell-dnd" size={14} stroke={1.75} />
-              </button>
-              <button
-                type="button"
-                className="dhl-btn-verb dhl-btn-verb-md px-1.5"
+              <RbBellToggle
+                compact
+                pressed={notifications.dnd}
+                className="notif-dnd-btn dhl-btn-verb-md w-7 px-0"
+                title={notifications.dnd ? '系统勿扰已开启，打开勿扰设置' : '打开系统勿扰设置'}
+                ariaLabel={notifications.dnd ? '系统勿扰已开启，打开勿扰设置' : '打开系统勿扰设置'}
+                onChange={() => openSysDndSettings()}
+              />
+              <RbHoldButton
+                holdDurationMs={700}
+                variant="verb-danger"
+                size="md"
+                stopPropagation
                 disabled={!enableSystemNotifications || notifications.items.length === 0}
-                onPointerDown={(e) => e.stopPropagation()}
-                onClick={() => void clearAllNotifyItems()}
+                ariaLabel="长按清空系统通知"
+                onHold={() => void clearAllNotifyItems()}
               >
                 清空
-              </button>
+              </RbHoldButton>
             </>
           ) : tab === 'agent' ? (
             <>
@@ -438,47 +481,42 @@ export default function NotificationsCenter({
               >
                 全部已读
               </button>
-              <button
-                type="button"
-                className="dhl-btn-verb dhl-btn-verb-md px-1.5"
+              <RbHoldButton
+                holdDurationMs={700}
+                variant="verb-danger"
+                size="md"
+                stopPropagation
                 disabled={feedItems.length === 0}
-                onClick={() => void clearAllFeed()}
+                ariaLabel="长按清空智能体通知"
+                onHold={() => void clearAllFeed()}
               >
                 清空
-              </button>
+              </RbHoldButton>
             </>
           ) : (
             <div className="flex items-center gap-0.5">
-              <button
-                type="button"
-                className={`notif-wechat-btn dhl-btn-verb dhl-btn-verb-md px-1.5${
+              <RbBellToggle
+                compact={false}
+                pressed={wechatEnabled}
+                offLabel="微信已关"
+                onLabel="微信已开"
+                className={`notif-wechat-btn dhl-btn-verb-md px-1.5${
                   wechatEnabled ? ' is-on text-ink' : ' text-ink-2'
                 }`}
-                aria-label={wechatEnabled ? '微信提醒已开启，点击关闭' : '微信提醒已关闭，点击开启'}
-                aria-pressed={wechatEnabled}
-                onClick={() => void handleToggleWechat()}
-              >
-                <span
-                  className={`h-1.5 w-1.5 flex-none rounded-full ${
-                    wechatEnabled
-                      ? 'bg-success'
-                      : 'border border-ink-3/70 bg-transparent'
-                  }`}
-                  aria-hidden="true"
-                />
-                <Icon name="wechat" size={14} stroke={1.75} />
-                <span className={wechatEnabled ? 'font-medium text-ink' : 'text-ink-2'}>
-                  {wechatEnabled ? '微信已开' : '微信已关'}
-                </span>
-              </button>
-              <button
-                type="button"
-                className="dhl-btn-verb dhl-btn-verb-md px-1.5"
+                ariaLabel={wechatEnabled ? '微信提醒已开启，点击关闭' : '微信提醒已关闭，点击开启'}
+                onChange={() => void handleToggleWechat()}
+              />
+              <RbHoldButton
+                holdDurationMs={700}
+                variant="verb-danger"
+                size="md"
+                stopPropagation
                 disabled={mailBusy || (!wechatAttention && mailNotices.length === 0)}
-                onClick={() => void handleClearMessages()}
+                ariaLabel="长按清空微信与邮件提醒"
+                onHold={() => void handleClearMessages()}
               >
                 清空
-              </button>
+              </RbHoldButton>
             </div>
           )}
         </div>
@@ -491,13 +529,13 @@ export default function NotificationsCenter({
           {!enableSystemNotifications ? (
             <div data-fx-row="item" className="flex flex-1 flex-col items-center justify-center gap-2 text-ink-3" role="status">
               <span className="text-body font-medium text-ink-2">系统通知已关闭</span>
-              <UiButton
+              <RbSpecularButton
                 variant="primary"
                 size="md"
                 onClick={() => void setEnableSystemNotifications(true)}
               >
                 开启
-              </UiButton>
+              </RbSpecularButton>
             </div>
           ) : (
             <>
@@ -523,6 +561,7 @@ export default function NotificationsCenter({
                 </div>
               ) : (
                 <div
+                  ref={sysScrollRef}
                   className="scroll-y flex min-h-0 flex-1 flex-col gap-0 overflow-x-hidden overflow-y-auto [scrollbar-gutter:stable] pr-0.5"
                   role="list"
                   aria-label="Windows 系统通知列表"
@@ -530,6 +569,7 @@ export default function NotificationsCenter({
                   {notifications.items.map((item) => {
                     const view = resolveNoticeView(item)
                     const timeLabel = formatRelativeTime(item.createdAt, tickNow)
+                    const sysCode = extractSystemNoticeCode(view.title, view.body)
                     return (
                       <div
                         key={`${item.id}-${item.createdAt}`}
@@ -556,6 +596,15 @@ export default function NotificationsCenter({
                             {view.body}
                           </div>
                         )}
+                        {sysCode && (
+                          <div className="mt-1">
+                            <RbCodeSlots
+                              code={sysCode}
+                              copied={copiedSysId === item.id}
+                              onCopy={() => void handleCopySysCode(item.id, sysCode)}
+                            />
+                          </div>
+                        )}
                         <div className="dhl-row-hover-actions absolute right-1 top-1.5 z-10">
                           <UiButton
                             variant="ghost"
@@ -580,7 +629,7 @@ export default function NotificationsCenter({
           )}
         </div>
       ) : tab === 'agent' ? (
-        <div className="scroll-y flex min-h-0 flex-1 flex-col gap-2 overflow-x-hidden overflow-y-auto [scrollbar-gutter:stable] pr-0.5">
+        <div ref={agentScrollRef} className="scroll-y flex min-h-0 flex-1 flex-col gap-2 overflow-x-hidden overflow-y-auto [scrollbar-gutter:stable] pr-0.5">
           {showOrcaAccounts && (
             <div data-fx-row="item" className="flex-none">
             <OrcaAccountCard
@@ -688,7 +737,7 @@ export default function NotificationsCenter({
           ) : null}
         </div>
       ) : (
-        <div className="scroll-y flex min-h-0 flex-1 flex-col gap-1.5 overflow-x-hidden overflow-y-auto [scrollbar-gutter:stable] pr-0.5">
+        <div ref={msgScrollRef} className="scroll-y flex min-h-0 flex-1 flex-col gap-1.5 overflow-x-hidden overflow-y-auto [scrollbar-gutter:stable] pr-0.5">
           {/* 仅在微信有新提醒时展示极简来信卡片；平时开关状态由顶栏亮标 icon 表达 */}
           {wechatAttention ? (
             <div
@@ -793,23 +842,14 @@ export default function NotificationsCenter({
                       </span>
                     </div>
                     {item.code && (
-                      <UiButton
-                        variant="secondary"
-                        size="md"
-                        active={codeCopied}
-                        disabled={mailBusy}
-                        className="mt-0.5 self-start"
-                        onClick={(e) => {
-                          e.stopPropagation()
-                          void handleMailAction(item.id, 'copy-code')
-                        }}
-                      >
-                        <strong className="font-mono text-body font-semibold tracking-[0.08em] tabular-nums text-ink">
-                          {item.code}
-                        </strong>
-                        <Icon name={codeCopied ? 'check' : 'copy'} size={12} />
-                        <span>{codeCopied ? '已复制' : '复制验证码'}</span>
-                      </UiButton>
+                      <div className="mt-0.5 self-start">
+                        <RbCodeSlots
+                          code={item.code}
+                          copied={codeCopied}
+                          disabled={mailBusy}
+                          onCopy={() => void handleMailAction(item.id, 'copy-code')}
+                        />
+                      </div>
                     )}
                     <div className={hasCode ? 'absolute right-1.5 top-1.5 z-10' : 'dhl-row-hover-actions absolute right-1 top-1.5 z-10'}>
                       <UiButton
@@ -834,6 +874,15 @@ export default function NotificationsCenter({
           )}
         </div>
       )}
+      <RbGradualBlur
+        scrollRef={
+          tab === 'system'
+            ? sysScrollRef
+            : tab === 'agent'
+              ? agentScrollRef
+              : msgScrollRef
+        }
+      />
       </div>
     </section>
   )

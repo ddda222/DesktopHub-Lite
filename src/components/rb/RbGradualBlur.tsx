@@ -1,0 +1,79 @@
+import { useEffect, useRef, type RefObject } from 'react'
+
+export interface RbGradualBlurProps {
+  /** 目标滚动容器 Ref（未传时自动探测父级或前一个可滚动兄弟容器） */
+  scrollRef?: RefObject<HTMLElement | null>
+  /** 底缘羽化高度（px），默认 24 */
+  height?: number
+  /** 仅用于语义标记，保持与调用方兼容 */
+  className?: string
+}
+
+function findScrollContainer(anchor: HTMLElement | null): HTMLElement | null {
+  if (!anchor) return null
+  const parent = anchor.parentElement
+  if (!parent) return null
+  const isScrollable = (el: HTMLElement) => {
+    const st = getComputedStyle(el)
+    return /(auto|scroll|overlay)/.test(st.overflowY)
+  }
+  const sibling = Array.from(parent.children).find(
+    (node): node is HTMLElement => node !== anchor && node instanceof HTMLElement && isScrollable(node)
+  )
+  return sibling ?? (isScrollable(parent) ? parent : null)
+}
+
+/**
+ * 零 GPU 税底缘渐进柔雾羽化器（无 backdrop-filter，纯 CSS mask-image 平滑羽化）：
+ * - 在深色 / 亚克力 / 流光极光 / 玄焰青烬壁纸主题下均 100% 透明自然融合；
+ * - 仅在滚动容器仍有未显内容（剩余距离 > 4px）时渐显，滚到底或内容未满一屏自动归零无遮挡。
+ */
+export function RbGradualBlur({ scrollRef, height = 24, className = '' }: RbGradualBlurProps) {
+  const anchorRef = useRef<HTMLSpanElement | null>(null)
+
+  useEffect(() => {
+    const target = scrollRef?.current ?? findScrollContainer(anchorRef.current)
+    if (!target) return undefined
+
+    target.style.setProperty('--rb-blur-height', `${Math.max(8, Math.round(height))}px`)
+    if (!target.hasAttribute('data-rb-fade-bottom')) {
+      target.setAttribute('data-rb-fade-bottom', '0')
+    }
+
+    const update = () => {
+      const remaining = target.scrollHeight - target.clientHeight - target.scrollTop
+      const shouldFade = target.scrollHeight > target.clientHeight + 4 && remaining > 4
+      const nextAttr = shouldFade ? '1' : '0'
+      if (target.getAttribute('data-rb-fade-bottom') !== nextAttr) {
+        target.setAttribute('data-rb-fade-bottom', nextAttr)
+      }
+    }
+
+    update()
+    target.addEventListener('scroll', update, { passive: true })
+    window.addEventListener('resize', update)
+    const ro = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(update) : null
+    if (ro) {
+      ro.observe(target)
+      if (target.firstElementChild) ro.observe(target.firstElementChild)
+    }
+    return () => {
+      target.removeEventListener('scroll', update)
+      window.removeEventListener('resize', update)
+      ro?.disconnect()
+      target.removeAttribute('data-rb-fade-bottom')
+      target.style.removeProperty('--rb-blur-height')
+    }
+  }, [scrollRef, height])
+
+  return (
+    <span
+      ref={anchorRef}
+      className={`rb-gradual-blur-anchor ${className}`.trim()}
+      hidden
+      aria-hidden="true"
+    />
+  )
+}
+
+export default RbGradualBlur

@@ -27,6 +27,12 @@ import { IslandPopover, IslandPopoverItem } from '@/components/IslandPopover'
 import { PagedStrip, useContainerPageSize, usePagedItems } from '@/components/PagedStrip'
 import SlidingTabs from '@/components/SlidingTabs'
 import UiButton from '@/components/UiButton'
+import {
+  RbGradualBlur,
+  RbHoldButton,
+  RbSpecularButton,
+  RbThoughtLine
+} from '@/components/rb'
 import { useGsapPulse, type GsapPulseConfig } from '@/lib/gsapMotion'
 import { INSTANT_TRANSITION } from '@/lib/motionPresets'
 import { invokeHost } from '@/lib/desktop/desktop'
@@ -145,6 +151,8 @@ export function TranslationPanel({ standalone = false }: TranslationPanelProps) 
   const motionPreset = useActiveMotionPreset()
 
   const askThreadRef = useRef<HTMLDivElement | null>(null)
+  const translateResultRef = useRef<HTMLDivElement | null>(null)
+  const historyScrollRef = useRef<HTMLDivElement | null>(null)
   const bodyStageRef = useRef<HTMLDivElement | null>(null)
   const historyStageRef = useRef<HTMLDivElement | null>(null)
   const langBtnRef = useRef<HTMLButtonElement | null>(null)
@@ -681,6 +689,7 @@ export function TranslationPanel({ standalone = false }: TranslationPanelProps) 
         {historyOpen ? (
           <div
             key="history-view"
+            ref={historyScrollRef}
             className="content history-content flex-1 flex flex-col gap-2 min-h-0 overflow-y-auto overflow-x-hidden [scrollbar-gutter:stable] overscroll-contain pt-2 pb-1"
           >
             {detailHistoryItem ? (
@@ -775,7 +784,7 @@ export function TranslationPanel({ standalone = false }: TranslationPanelProps) 
                   >
                     <span>回填原文重译</span>
                   </UiButton>
-                  <UiButton
+                  <RbSpecularButton
                     variant="primary"
                     size="sm"
                     pill
@@ -783,7 +792,7 @@ export function TranslationPanel({ standalone = false }: TranslationPanelProps) 
                     onClick={() => onAskFollowUpFromDetail(detailHistoryItem)}
                   >
                     <span>转快问追问</span>
-                  </UiButton>
+                  </RbSpecularButton>
                 </div>
               </>
             ) : (
@@ -810,13 +819,19 @@ export function TranslationPanel({ standalone = false }: TranslationPanelProps) 
                   </SlidingTabs>
 
                   {historyItems.length > 0 && (
-                    <button
-                      type="button"
-                      className={`dhl-btn-verb px-1.5${confirmClearHistory ? ' is-active is-danger text-danger' : ' is-danger'}`}
-                      onClick={() => void onClearAllHistory()}
+                    <RbHoldButton
+                      holdDurationMs={700}
+                      variant="verb-danger"
+                      size="sm"
+                      ariaLabel="长按清空翻译与快问历史"
+                      onHold={() => {
+                        resetClearHistoryConfirm()
+                        setDetailHistoryId(null)
+                        void clearTranslationHistory()
+                      }}
                     >
-                      {confirmClearHistory ? '确认清空？' : '清空历史'}
-                    </button>
+                      清空历史
+                    </RbHoldButton>
                   )}
                 </div>
 
@@ -984,27 +999,13 @@ export function TranslationPanel({ standalone = false }: TranslationPanelProps) 
                     data-fx-row="item"
                     className="result w-full flex-1 flex flex-col gap-1.5 min-w-0 min-h-0 pt-1"
                   >
-                    <div className="result-body flex flex-col flex-1 min-h-0 overflow-y-auto overflow-x-hidden [scrollbar-gutter:stable] scroll-y overscroll-contain">
+                    <div
+                      ref={translateResultRef}
+                      className="result-body flex flex-col flex-1 min-h-0 overflow-y-auto overflow-x-hidden [scrollbar-gutter:stable] scroll-y overscroll-contain"
+                    >
                       {status === 'loading' ? (
-                        <div className="flex flex-1 items-center gap-2 text-ink-3 text-sm">
-                          <span className="pulse inline-flex items-center gap-1" aria-hidden="true">
-                            {[0, 1, 2].map((idx) => (
-                              <PulseDot
-                                key={idx}
-                                config={
-                                  reducedMotion
-                                    ? null
-                                    : {
-                                        opacity: [0.3, 1],
-                                        scale: [0.9, 1.15],
-                                        duration: 1.05,
-                                        delay: idx * 0.14
-                                      }
-                                }
-                              />
-                            ))}
-                          </span>
-                          <span>正在翻译…</span>
+                        <div className="flex flex-1 items-center">
+                          <RbThoughtLine working label="正在翻译…" showTimer />
                         </div>
                       ) : status === 'error' ? (
                         <div className="error flex flex-col items-start justify-center gap-2 min-h-7">
@@ -1058,7 +1059,7 @@ export function TranslationPanel({ standalone = false }: TranslationPanelProps) 
                               回填原文
                             </button>
                           )}
-                          <UiButton
+                          <RbSpecularButton
                             variant="primary"
                             size="sm"
                             pill
@@ -1067,7 +1068,7 @@ export function TranslationPanel({ standalone = false }: TranslationPanelProps) 
                             onClick={onCopy}
                           >
                             <span>复制译文</span>
-                          </UiButton>
+                          </RbSpecularButton>
                         </div>
                       )}
                     </footer>
@@ -1144,7 +1145,7 @@ export function TranslationPanel({ standalone = false }: TranslationPanelProps) 
                         查看译文
                       </button>
                     )}
-                    <UiButton
+                    <RbSpecularButton
                       variant="primary"
                       size="md"
                       pill
@@ -1152,7 +1153,7 @@ export function TranslationPanel({ standalone = false }: TranslationPanelProps) 
                       onClick={onSubmit}
                     >
                       {isLoading ? '翻译中…' : '翻译'}
-                    </UiButton>
+                    </RbSpecularButton>
                   </div>
                 </div>
               </>
@@ -1235,9 +1236,9 @@ export function TranslationPanel({ standalone = false }: TranslationPanelProps) 
                 ))}
 
                 {askStatus === 'loading' ? (
-                  <p className="placeholder flex items-center min-h-[22px] m-0 py-1 text-ink-3 text-body">
-                    思考中…
-                  </p>
+                  <div className="py-1">
+                    <RbThoughtLine working label="思考中…" showTimer />
+                  </div>
                 ) : askStatus === 'error' ? (
                   <div className="error flex flex-col items-start justify-center gap-2 py-1">
                     <p className="error-text m-0 text-danger text-body leading-[1.6]">{askError}</p>
@@ -1291,7 +1292,7 @@ export function TranslationPanel({ standalone = false }: TranslationPanelProps) 
                 </span>
               </div>
               <div className="actions flex items-center justify-end gap-2 min-w-0">
-                <UiButton
+                <RbSpecularButton
                   variant="primary"
                   size="md"
                   pill
@@ -1299,12 +1300,21 @@ export function TranslationPanel({ standalone = false }: TranslationPanelProps) 
                   onClick={onSubmit}
                 >
                   {askLoading ? '思考中…' : askHistory.length ? '追问' : '提问'}
-                </UiButton>
+                </RbSpecularButton>
               </div>
             </div>
           </div>
         )}
       </div>
+      <RbGradualBlur
+        scrollRef={
+          historyOpen
+            ? historyScrollRef
+            : isAskMode
+              ? askThreadRef
+              : translateResultRef
+        }
+      />
 
       <p className="sr-only" aria-live="polite">
         {liveStatus}

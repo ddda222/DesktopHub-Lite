@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { ButtonHTMLAttributes } from 'react'
 import Icon from '@/components/Icon'
+import { RbAgentGateAction } from '@/components/rb'
 import { copyIslandText, focusAgentWindow } from '@/lib/desktop/desktop'
 import { gsap, useGsapPress } from '@/lib/gsapMotion'
 import type { GsapPose } from '@/lib/motionPresets'
@@ -322,63 +323,24 @@ export default function ApprovalPrompt({
       )}
 
       {activeCard.kind === 'notice' ? (
-        <footer>
-          <span className="context text-xs text-ink-2">
-            {activeCard.source === 'Orca'
-              ? '可在 Orca 窗口中继续处理'
-              : `可在 ${activeCard.source} 对话中回答`}
-          </span>
-          <PressButton
-            pressPose={pressPose}
-            type="button"
-            disabled={busy || !accepting}
-            onClick={() => submit('delegate')}
-          >
-            知道了
-          </PressButton>
-          <PressButton
-            pressPose={pressPose}
-            type="button"
-            className="allow inline-flex h-8 items-center justify-center gap-1.5 rounded-tile bg-accent px-3.5 text-xs font-semibold text-accent-text transition-colors hover:bg-accent-hover disabled:opacity-45"
-            disabled={busy || !accepting}
-            onClick={() => void openAgentAndDismiss()}
-          >
-            <Icon name="external" size={14} />
-            唤出 {activeCard.source}
-          </PressButton>
-        </footer>
+        <RbAgentGateAction
+          mode="notice"
+          sourceLabel={activeCard.source}
+          disabled={busy || !accepting}
+          busy={busy}
+          onDelegate={() => submit('delegate')}
+          onFocusSource={() => void openAgentAndDismiss()}
+        />
       ) : activeCard.kind === 'approval' ? (
-        <footer>
-          <PressButton
-            pressPose={pressPose}
-            type="button"
-            className="delegate inline-flex h-8 items-center justify-center gap-1.5 rounded-tile border border-line bg-surface-2 px-3 text-xs font-medium text-ink transition-colors hover:bg-surface-3 disabled:opacity-45"
-            disabled={busy || !accepting}
-            onClick={() => submit('delegate')}
-          >
-            回原应用审批
-          </PressButton>
-          <PressButton
-            pressPose={pressPose}
-            type="button"
-            className="deny inline-flex h-8 items-center justify-center gap-1.5 rounded-tile border border-danger/35 bg-danger-weak px-3 text-xs font-medium text-danger transition-colors hover:bg-danger/15 disabled:opacity-45"
-            disabled={busy || !accepting}
-            onClick={() => submit('deny')}
-          >
-            <Icon name="close" size={15} />
-            拒绝本次
-          </PressButton>
-          <PressButton
-            pressPose={pressPose}
-            type="button"
-            className="allow inline-flex h-8 items-center justify-center gap-1.5 rounded-tile bg-accent px-3.5 text-xs font-semibold text-accent-text transition-colors hover:bg-accent-hover disabled:opacity-45"
-            disabled={busy || !accepting}
-            onClick={() => submit('allow')}
-          >
-            <Icon name="check" size={15} />
-            允许本次
-          </PressButton>
-        </footer>
+        <RbAgentGateAction
+          mode="approval"
+          sourceLabel={activeCard.source}
+          disabled={busy || !accepting}
+          busy={busy}
+          onAllow={() => submit('allow')}
+          onDeny={() => submit('deny')}
+          onDelegate={() => submit('delegate')}
+        />
       ) : null}
     </section>
   )

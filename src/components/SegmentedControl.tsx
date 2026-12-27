@@ -1,9 +1,6 @@
-import {
-  Fragment,
-  useRef,
-  type ReactNode
-} from 'react'
+import { Fragment, useRef, type ReactNode } from 'react'
 import { GlassLens } from '@/components/liquid-glass'
+import { RbRubberSegment } from '@/components/rb/RbRubberSegment'
 import { useReducedMotion } from '@/store'
 
 /** 分段单选按钮项：支持可选视觉分隔线与微徽标。 */
@@ -30,8 +27,10 @@ export interface SegmentedControlProps<T extends string = string> {
 }
 
 /**
- * 分段单选滑块：统一由纯 CSS GlassLens 驱动滑动选中胶囊，避免双套动画竞争。
- * 支持 value 为 null / undefined，便于跨行互斥时非激活行完全无高亮态。
+ * 分段单选滑块：
+ * - 单行模式（!wrap）统一升级为可点击可拖拽的橡皮筋分段器 RbRubberSegment；
+ * - 多行折行模式（wrap）保留纯 CSS GlassLens，避免折行裁切；
+ * - 绝不替代展开页无框细底线 SlidingTabs。
  */
 export function SegmentedControl<T extends string = string>({
   options,
@@ -47,12 +46,27 @@ export function SegmentedControl<T extends string = string>({
   const reduced = useReducedMotion()
   const groupRef = useRef<HTMLSpanElement | null>(null)
 
+  if (!wrap) {
+    return (
+      <RbRubberSegment
+        options={options}
+        value={value}
+        onChange={onChange}
+        name={name}
+        label={label}
+        size={size}
+        renderPreview={renderPreview}
+        className={className}
+      />
+    )
+  }
+
   function handleSelect(nextValue: T): void {
     if (nextValue === value) return
     onChange(nextValue)
   }
 
-  const rootClass = ['seg', 'dhl-seg', `dhl-seg-${size}`, 'has-thumb', wrap ? 'seg-wrap' : '', className ?? '']
+  const rootClass = ['seg', 'dhl-seg', `dhl-seg-${size}`, 'has-thumb', 'seg-wrap', className ?? '']
     .filter(Boolean)
     .join(' ')
 
