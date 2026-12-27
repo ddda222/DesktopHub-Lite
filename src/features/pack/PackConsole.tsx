@@ -137,6 +137,12 @@ export function PackConsole() {
     `${showRunCard}:${scripts.length > 0}:${Boolean(editing)}`
   )
   const scriptPager = usePagedItems(scripts, scriptPageSize, showRunCard)
+  useDirectionalStagger(scriptListRef, {
+    activeKey: scriptPager.pageTurnSeq,
+    dir: scriptPager.pageTurnDir,
+    reducedMotion: reduced,
+    enabled: subTab === 'scripts' && scripts.length > 0
+  })
 
   const handlePortCountsChange = useCallback(
     (info: { devCount: number; totalCount: number; loading: boolean }) => {
@@ -1256,9 +1262,9 @@ export function PackConsole() {
             ) : null}
 
             {loading && !scripts.length ? (
-              <p className="empty-hint m-0 py-5 text-center text-xs text-ink-2">读取中…</p>
+              <p data-fx-row="item" className="empty-hint m-0 py-5 text-center text-xs text-ink-2">读取中…</p>
             ) : !scripts.length ? (
-              <p className="empty-hint m-0 py-5 text-center text-xs text-ink-2">暂无脚本</p>
+              <p data-fx-row="item" className="empty-hint m-0 py-5 text-center text-xs text-ink-2">暂无脚本</p>
             ) : (
               <div className="flex flex-1 min-h-0 flex-col gap-1 overflow-hidden">
                 <ul ref={scriptListRef} className="script-list list-none m-0 p-0 flex flex-1 min-h-0 flex-col overflow-hidden">

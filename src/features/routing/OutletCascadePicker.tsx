@@ -7,7 +7,8 @@
  * - 100% 复用全局主题 CSS 变量（适配全部 4 套互斥主题），直连保留语义绿、拒绝保留语义红；
  * - 无长篇说明文案、无多余 hover tooltip，列表保持单一内部滚动区。
  */
-import { useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { DirectionalPane, useDirectionalTabDir } from '@/components/DirectionalPane'
 import Icon from '@/components/Icon'
 import { UiButton } from '@/components/UiButton'
 import { useEscapeLayer } from '@/lib/escapeLayers'
@@ -20,6 +21,7 @@ import {
   outletToneKind,
   resolveOutletStatus
 } from './routingHealth'
+import type { RoutingFeedback } from './routingPanelTypes'
 import type { FlClashProfileCatalogItem, RouteOutletSpec } from './types'
 
 export interface OutletTriggerButtonProps {
@@ -92,50 +94,103 @@ export interface OutletCascadeSheetProps {
   open: boolean
   title: string
   current: RouteOutletSpec | null | undefined
+  initialProfileId?: string | null
   profiles: readonly FlClashProfileCatalogItem[]
+  busyKeys?: ReadonlySet<string>
+  motionReduced?: boolean
   allowDefault?: boolean
   allowDirect?: boolean
   allowReject?: boolean
+  onTestProfileDelay?: (profileId: string) => Promise<RoutingFeedback | void> | void
+  onUpdateProfileSubscription?: (profileId: string) => Promise<RoutingFeedback | void> | void
   onSelect: (outlet: RouteOutletSpec) => void
   onClose: () => void
 }
 
-/** 面板内两级级联选择器浮层：顶排快捷出口 + 左栏配置列表 + 右栏自动选优与节点列表。 */
+/** 面板内两级级联选择器浮层：顶排快捷出口 + 左栏配置列表 + 右栏自动选优、测速/更新与节点列表。 */
 export function OutletCascadeSheet({
   open,
   title,
   current,
+  initialProfileId = null,
   profiles,
+  busyKeys,
+  motionReduced = false,
   allowDefault = true,
   allowDirect = true,
   allowReject = true,
+  onTestProfileDelay,
+  onUpdateProfileSubscription,
   onSelect,
   onClose
 }: OutletCascadeSheetProps) {
-  const [selectedProfileId, setSelectedProfileId] = useState<string>('')
+  const [pickedProfileId, setPickedProfileId] = useState<string | null>(null)
   const [nodeQuery, setNodeQuery] = useState('')
+  const [sheetFeedback, setSheetFeedback] = useState<RoutingFeedback | null>(null)
+  const feedbackTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
 
   useEscapeLayer(open, onClose)
 
+  const clearFeedbackTimer = useCallback(() => {
+    if (feedbackTimerRef.current) {
+      clearTimeout(feedbackTimerRef.current)
+      feedbackTimerRef.current = null
+    }
+  }, [])
+
+  const showSheetFeedback = useCallback(
+    (next: RoutingFeedback) => {
+      clearFeedbackTimer()
+      setSheetFeedback(next)
+      feedbackTimerRef.current = setTimeout(() => {
+        setSheetFeedback(null)
+        feedbackTimerRef.current = null
+      }, 3600)
+    },
+    [clearFeedbackTimer]
+  )
+
+  // 仅在浮层关闭时重置选择态与搜索词，确保测速/更新刷新 profiles 期间不丢失上下文
   useEffect(() => {
-    if (!open) return
-    setNodeQuery('')
+    if (!open) {
+      setPickedProfileId(null)
+      setNodeQuery('')
+      clearFeedbackTimer()
+      setSheetFeedback(null)
+    }
+  }, [open, clearFeedbackTimer])
+
+  useEffect(() => clearFeedbackTimer, [clearFeedbackTimer])
+
+  const defaultProfileId = useMemo(() => {
+    if (initialProfileId && profiles.some((p) => p.profileId === initialProfileId)) {
+      return initialProfileId
+    }
     if (
       current &&
       (current.kind === 'profile_auto' || current.kind === 'profile_node') &&
       profiles.some((p) => p.profileId === current.profileId)
     ) {
-      setSelectedProfileId(current.profileId)
-      return
+      return current.profileId
     }
     const active = profiles.find((p) => p.isActive)
-    setSelectedProfileId(active?.profileId ?? profiles[0]?.profileId ?? '')
-  }, [open, current, profiles])
+    return active?.profileId ?? profiles[0]?.profileId ?? ''
+  }, [initialProfileId, current, profiles])
+
+  const selectedProfileId = useMemo(() => {
+    if (pickedProfileId && profiles.some((p) => p.profileId === pickedProfileId)) {
+      return pickedProfileId
+    }
+    return defaultProfileId
+  }, [pickedProfileId, profiles, defaultProfileId])
 
   const selectedProfile = useMemo(
-    () => profiles.find((p) => p.profileId === selectedProfileId) ?? profiles[0] ?? null,
+    () => (selectedProfileId ? profiles.find((p) => p.profileId === selectedProfileId) ?? null : null),
     [profiles, selectedProfileId]
   )
+
+  const profileOrder = useMemo(() => profiles.map((p) => p.profileId), [profiles])
+  const profileDir = useDirectionalTabDir(selectedProfile?.profileId ?? '', profileOrder)
 
   const filteredNodes = useMemo(
     () => (selectedProfile ? filterProfileNodes(selectedProfile.nodes, nodeQuery) : []),
@@ -143,6 +198,43 @@ export function OutletCascadeSheet({
   )
 
   if (!open) return null
+
+  const batchDelayBusy = Boolean(busyKeys?.has('delay:all'))
+  const batchUpdateBusy = Boolean(busyKeys?.has('update:all'))
+  const delayBusy = Boolean(
+    selectedProfile && (batchDelayBusy || busyKeys?.has(`delay:${selectedProfile.profileId}`))
+  )
+  const updateBusy = Boolean(
+    selectedProfile && (batchUpdateBusy || busyKeys?.has(`update:${selectedProfile.profileId}`))
+  )
+  const profileActionBusy = delayBusy || updateBusy
+
+  const handleTestDelay = async () => {
+    if (!selectedProfile || !onTestProfileDelay || profileActionBusy) return
+    clearFeedbackTimer()
+    setSheetFeedback(null)
+    const res = await onTestProfileDelay(selectedProfile.profileId)
+    if (res && typeof res === 'object' && 'text' in res) {
+      showSheetFeedback(res)
+    }
+  }
+
+  const handleUpdateSubscription = async () => {
+    if (!selectedProfile || !onUpdateProfileSubscription || profileActionBusy) return
+    clearFeedbackTimer()
+    setSheetFeedback(null)
+    const res = await onUpdateProfileSubscription(selectedProfile.profileId)
+    if (res && typeof res === 'object' && 'text' in res) {
+      showSheetFeedback(res)
+    }
+  }
+
+  const statusToneCls =
+    sheetFeedback?.tone === 'err'
+      ? 'bg-danger-weak text-danger'
+      : sheetFeedback?.tone === 'warn'
+        ? 'bg-warning-weak text-warning'
+        : 'bg-success-weak text-success'
 
   const quickBtnBase =
     'inline-flex h-6 items-center justify-center gap-1 rounded-control border px-2.5 text-ctrl font-medium whitespace-nowrap transition-colors cursor-pointer'
@@ -155,17 +247,33 @@ export function OutletCascadeSheet({
       aria-modal="true"
       aria-label={title}
     >
-      <div className="flex flex-none items-center justify-between gap-2">
-        <span className="min-w-0 truncate text-xs font-semibold text-ink">{title}</span>
-        <UiButton
-          variant="ghost"
-          size="sm"
-          iconOnly
-          aria-label="关闭出口选择器"
-          onClick={onClose}
-        >
-          <Icon name="close" size={12} />
-        </UiButton>
+      <div className="flex flex-none items-center justify-between gap-2 min-w-0">
+        <span className="min-w-0 flex-1 truncate text-xs font-semibold text-ink">{title}</span>
+        <div className="flex flex-none items-center gap-1.5 min-w-0">
+          {delayBusy || updateBusy || sheetFeedback ? (
+            <span
+              role="status"
+              aria-live="polite"
+              className={`max-w-[232px] truncate rounded-badge px-1.5 py-0.5 text-meta font-medium ${
+                delayBusy || updateBusy
+                  ? 'bg-[var(--glass-chip-bg)] text-ink-2'
+                  : statusToneCls
+              }`}
+              title={sheetFeedback?.text}
+            >
+              {delayBusy ? '测速中…' : updateBusy ? '更新中…' : sheetFeedback?.text}
+            </span>
+          ) : null}
+          <UiButton
+            variant="ghost"
+            size="sm"
+            iconOnly
+            aria-label="关闭出口选择器"
+            onClick={onClose}
+          >
+            <Icon name="close" size={12} />
+          </UiButton>
+        </div>
       </div>
 
       {allowDirect || allowDefault || allowReject ? (
@@ -238,6 +346,8 @@ export function OutletCascadeSheet({
                   : prof.severity === 'warning'
                     ? 'bg-warning'
                     : 'bg-success'
+              const nodesText = `${prof.aliveNodes}/${prof.totalNodes} 节点`
+              const remainingText = formatProfileRemaining(prof)
               return (
                 <button
                   key={prof.profileId}
@@ -248,8 +358,10 @@ export function OutletCascadeSheet({
                       : 'border-transparent bg-transparent text-ink-2 hover:bg-[var(--hover)] hover:text-ink'
                   }`}
                   onClick={() => {
-                    setSelectedProfileId(prof.profileId)
+                    setPickedProfileId(prof.profileId)
                     setNodeQuery('')
+                    clearFeedbackTimer()
+                    setSheetFeedback(null)
                   }}
                 >
                   <div className="flex items-center gap-1.5 min-w-0">
@@ -267,8 +379,10 @@ export function OutletCascadeSheet({
                     ) : null}
                   </div>
                   <div className="flex items-center justify-between gap-1 text-meta text-ink-3 font-mono tabular-nums pl-3">
-                    <span>{prof.totalNodes} 节点</span>
-                    <span className="truncate">{formatProfileRemaining(prof)}</span>
+                    <span className="flex-none">{nodesText}</span>
+                    {remainingText && remainingText !== nodesText ? (
+                      <span className="min-w-0 truncate">{remainingText}</span>
+                    ) : null}
                   </div>
                 </button>
               )
@@ -278,31 +392,76 @@ export function OutletCascadeSheet({
           <div className="flex flex-col gap-1.5 min-h-0 overflow-hidden">
             {selectedProfile ? (
               <>
-                <button
-                  type="button"
-                  className={`flex flex-none items-center justify-between gap-2 rounded-control border px-3 py-1.5 text-left transition-colors cursor-pointer ${
-                    isSameOutlet(current, {
-                      kind: 'profile_auto',
-                      profileId: selectedProfile.profileId,
-                      profileLabel: selectedProfile.label
-                    })
-                      ? 'lg-chip-active font-semibold'
-                      : 'lg-glass-card text-ink hover:bg-[var(--hover)]'
-                  }`}
-                  onClick={() => {
-                    onSelect({
-                      kind: 'profile_auto',
-                      profileId: selectedProfile.profileId,
-                      profileLabel: selectedProfile.label
-                    })
-                    onClose()
-                  }}
-                >
-                  <span className="min-w-0 truncate text-ctrl font-medium">自动选优</span>
-                  <span className="flex-none max-w-[140px] truncate text-meta text-ink-3">
-                    {selectedProfile.selectedNode || `${selectedProfile.aliveNodes} 可用`}
-                  </span>
-                </button>
+                <div className="flex flex-none items-center gap-1 min-w-0">
+                  <button
+                    type="button"
+                    className={`flex flex-1 min-w-0 h-7 items-center justify-between gap-1.5 rounded-control border px-2.5 text-left transition-colors cursor-pointer ${
+                      isSameOutlet(current, {
+                        kind: 'profile_auto',
+                        profileId: selectedProfile.profileId,
+                        profileLabel: selectedProfile.label
+                      })
+                        ? 'lg-chip-active font-semibold'
+                        : 'lg-glass-card text-ink hover:bg-[var(--hover)]'
+                    }`}
+                    onClick={() => {
+                      onSelect({
+                        kind: 'profile_auto',
+                        profileId: selectedProfile.profileId,
+                        profileLabel: selectedProfile.label
+                      })
+                      onClose()
+                    }}
+                  >
+                    <span className="flex-none text-ctrl font-medium whitespace-nowrap">自动选优</span>
+                    <span className="min-w-0 flex-1 truncate text-right text-meta text-ink-3">
+                      {selectedProfile.selectedNode || `${selectedProfile.aliveNodes} 可用`}
+                    </span>
+                  </button>
+
+                  {onTestProfileDelay || onUpdateProfileSubscription ? (
+                    <div className="flex flex-none items-center gap-0.5">
+                      {onTestProfileDelay ? (
+                        <button
+                          type="button"
+                          className="dhl-btn-verb dhl-btn-verb-sm h-7 min-h-7 px-1.5 whitespace-nowrap"
+                          disabled={profileActionBusy}
+                          title="并发测速当前订阅全部节点"
+                          aria-label={`测速 ${selectedProfile.label || selectedProfile.prefix}`}
+                          onClick={() => void handleTestDelay()}
+                        >
+                          <Icon
+                            name={delayBusy ? 'refresh' : 'swap'}
+                            size={12}
+                            className={delayBusy && !motionReduced ? 'routing-spin text-accent' : delayBusy ? 'text-accent' : ''}
+                          />
+                          <span>测速</span>
+                        </button>
+                      ) : null}
+                      {onUpdateProfileSubscription ? (
+                        <button
+                          type="button"
+                          className="dhl-btn-verb dhl-btn-verb-sm h-7 min-h-7 px-1.5 whitespace-nowrap"
+                          disabled={profileActionBusy}
+                          title={
+                            selectedProfile.hasRemoteUrl === false
+                              ? '本地配置（无远程地址），点击重新扫描文件'
+                              : '拉取最新订阅配置、节点与余量'
+                          }
+                          aria-label={`更新 ${selectedProfile.label || selectedProfile.prefix}`}
+                          onClick={() => void handleUpdateSubscription()}
+                        >
+                          <Icon
+                            name="refresh"
+                            size={12}
+                            className={updateBusy && !motionReduced ? 'routing-spin text-accent' : updateBusy ? 'text-accent' : ''}
+                          />
+                          <span>更新</span>
+                        </button>
+                      ) : null}
+                    </div>
+                  ) : null}
+                </div>
 
                 {selectedProfile.nodes.length > 8 ? (
                   <div className="lg-glass-input flex h-7 flex-none items-center gap-1.5 rounded-control px-2 text-ink-2">
@@ -318,7 +477,12 @@ export function OutletCascadeSheet({
                   </div>
                 ) : null}
 
-                <div className="flex flex-1 min-h-0 flex-col gap-0.5 overflow-x-hidden overflow-y-auto scroll-y [scrollbar-gutter:stable] pr-0.5">
+                <DirectionalPane
+                  activeKey={selectedProfile.profileId}
+                  dir={profileDir}
+                  reducedMotion={motionReduced}
+                  className="flex flex-1 min-h-0 flex-col gap-0.5 overflow-x-hidden overflow-y-auto scroll-y [scrollbar-gutter:stable] pr-0.5"
+                >
                   {filteredNodes.length > 0 ? (
                     filteredNodes.map((node) => {
                       const spec: RouteOutletSpec = {
@@ -339,6 +503,7 @@ export function OutletCascadeSheet({
                         <button
                           key={node.kernelName}
                           type="button"
+                          data-fx-row="item"
                           className={`flex items-center justify-between gap-2 rounded-inner border px-2.5 py-1 text-left transition-colors cursor-pointer ${
                             activeNode
                               ? 'lg-glass-selected text-ink font-semibold'
@@ -383,9 +548,9 @@ export function OutletCascadeSheet({
                       )
                     })
                   ) : (
-                    <p className="m-0 py-4 text-center text-ctrl text-ink-3">无匹配节点</p>
+                    <p data-fx-row="item" className="m-0 py-4 text-center text-ctrl text-ink-3">无匹配节点</p>
                   )}
-                </div>
+                </DirectionalPane>
               </>
             ) : (
               <p className="m-0 py-6 text-center text-xs text-ink-3">暂无可选节点</p>

@@ -16,7 +16,11 @@ import {
   type PointerEvent as ReactPointerEvent
 } from 'react'
 import { getCurrentWindow } from '@tauri-apps/api/window'
-import { useDirectionalStagger, useDirectionalTabDir } from '@/components/DirectionalPane'
+import {
+  useDirectionalStagger,
+  useDirectionalTabDir,
+  useListDirectionalSignal
+} from '@/components/DirectionalPane'
 import GsapPresence from '@/components/GsapPresence'
 import Icon from '@/components/Icon'
 import { IslandPopover, IslandPopoverItem } from '@/components/IslandPopover'
@@ -58,7 +62,7 @@ export interface TranslationPanelProps {
 
 const MAX_CHARS = 5000
 const NEAR_LIMIT = 4500
-const TRANS_VIEW_ORDER = ['translate', 'ask', 'history'] as const
+const TRANS_VIEW_ORDER = ['translate', 'ask', 'history', 'history-detail'] as const
 const TRANS_HISTORY_FILTER_ORDER = ['all', 'translate', 'ask'] as const
 
 const TARGET_OVERRIDES: ReadonlyArray<{ value: TranslateDirection; label: string; short: string }> = [
@@ -508,9 +512,19 @@ export function TranslationPanel({ standalone = false }: TranslationPanelProps) 
   const presenceExit = { opacity: 0 }
   const presenceTransition = reducedMotion ? INSTANT_TRANSITION : motionPreset.popTransition
 
-  const activeViewKey = historyOpen ? 'history' : mode
+  const activeViewKey = historyOpen
+    ? detailHistoryId
+      ? 'history-detail'
+      : 'history'
+    : mode
   const viewDir = useDirectionalTabDir(activeViewKey, TRANS_VIEW_ORDER)
   const historyFilterDir = useDirectionalTabDir(historyFilter, TRANS_HISTORY_FILTER_ORDER)
+  const historyMotion = useListDirectionalSignal(
+    historyFilter,
+    historyFilterDir,
+    historyPager.pageTurnSeq,
+    historyPager.pageTurnDir
+  )
 
   useDirectionalStagger(bodyStageRef, {
     activeKey: activeViewKey,
@@ -518,8 +532,8 @@ export function TranslationPanel({ standalone = false }: TranslationPanelProps) 
     reducedMotion
   })
   useDirectionalStagger(historyStageRef, {
-    activeKey: historyFilter,
-    dir: historyFilterDir,
+    activeKey: historyMotion.activeKey,
+    dir: historyMotion.dir,
     reducedMotion,
     enabled: historyOpen && !detailHistoryItem
   })

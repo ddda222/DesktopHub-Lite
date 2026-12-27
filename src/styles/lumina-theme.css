@@ -515,7 +515,7 @@
 }
 
 :root[data-theme='lumina'] .island .categories.overflow-chip-bar button.selected {
-  background: color-mix(in srgb, var(--text) 7%, transparent);
+  background: transparent;
   border: 0;
   box-shadow: none;
   color: var(--text);
@@ -523,7 +523,7 @@
 }
 
 :root[data-theme='lumina'] .island .categories.overflow-chip-bar button.selected:hover {
-  background: color-mix(in srgb, var(--text) 10%, transparent);
+  background: var(--hover);
   border: 0;
   box-shadow: none;
   color: var(--text);

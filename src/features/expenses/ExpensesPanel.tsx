@@ -12,7 +12,12 @@ import {
   useState,
   type FormEvent
 } from 'react'
-import { useDirectionalStagger, useDirectionalTabDir } from '@/components/DirectionalPane'
+import {
+  useDirectionalStagger,
+  useDirectionalTabDir,
+  useListDirectionalSignal
+} from '@/components/DirectionalPane'
+import { resolveDirectionalNavDir, type DirectionalNavDir } from '@/lib/directionalDeepList'
 import Icon from '@/components/Icon'
 import {
   IslandPopover,
@@ -164,15 +169,31 @@ export default function ExpensesPanel({ active = true }: ExpensesPanelProps) {
   const catAnchorRef = useRef<HTMLButtonElement | null>(null)
   const fxInputRef = useRef<HTMLInputElement | null>(null)
   const viewBodyRef = useRef<HTMLDivElement | null>(null)
+  const listStageRef = useRef<HTMLDivElement | null>(null)
   const feedbackTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
   const autoSyncedRef = useRef(false)
   const reducedMotion = useReducedMotion()
+  const [periodTurn, setPeriodTurn] = useState<{ seq: number; dir: DirectionalNavDir }>({
+    seq: 0,
+    dir: 1
+  })
+  const [filterTurn, setFilterTurn] = useState<{ seq: number; dir: DirectionalNavDir }>({
+    seq: 0,
+    dir: 1
+  })
   const viewDir = useDirectionalTabDir(viewMode, EXPENSE_VIEW_ORDER)
+  const viewMotion = useListDirectionalSignal(viewMode, viewDir, periodTurn.seq, periodTurn.dir)
 
   useDirectionalStagger(viewBodyRef, {
-    activeKey: viewMode,
-    dir: viewDir,
+    activeKey: viewMotion.activeKey,
+    dir: viewMotion.dir,
     reducedMotion
+  })
+  useDirectionalStagger(listStageRef, {
+    activeKey: filterTurn.seq,
+    dir: filterTurn.dir,
+    reducedMotion,
+    enabled: viewMode !== 'subscriptions'
   })
 
   const todayKey = useMemo(() => getTodayDateKey(), [])
@@ -621,15 +642,38 @@ export default function ExpensesPanel({ active = true }: ExpensesPanelProps) {
   }, [hoveredBarDate, summary.bars])
 
   const toggleCategoryFilter = (cat: string) => {
+    const isClearing = filterCategory === cat
+    const sliceOrder = summary.donut.slices.map((s) => s.category)
+    const nextDir: DirectionalNavDir = isClearing
+      ? -1
+      : filterCategory
+        ? resolveDirectionalNavDir(sliceOrder, filterCategory, cat, 1)
+        : 1
+    setFilterTurn((p) => ({ seq: p.seq + 1, dir: nextDir }))
     setFilterCategory((prev) => (prev === cat ? null : cat))
   }
 
   const onBarClick = (dateKey: string) => {
     if (periodMode === 'day') {
+      if (dateKey !== anchorDate) {
+        setPeriodTurn((p) => ({
+          seq: p.seq + 1,
+          dir: dateKey.localeCompare(anchorDate) >= 0 ? 1 : -1
+        }))
+      }
       setAnchorDate(dateKey)
       setFilterDate(null)
       return
     }
+    const isClearing = filterDate === dateKey
+    const nextDir: DirectionalNavDir = isClearing
+      ? -1
+      : filterDate
+        ? dateKey.localeCompare(filterDate) >= 0
+          ? 1
+          : -1
+        : 1
+    setFilterTurn((p) => ({ seq: p.seq + 1, dir: nextDir }))
     setFilterDate((prev) => (prev === dateKey ? null : dateKey))
   }
 
@@ -645,7 +689,14 @@ export default function ExpensesPanel({ active = true }: ExpensesPanelProps) {
   }
 
   const onJumpLatest = () => {
-    setAnchorDate(resolveDefaultAnchor(snapshot.records, todayKey))
+    const nextAnchor = resolveDefaultAnchor(snapshot.records, todayKey)
+    if (nextAnchor !== anchorDate) {
+      setPeriodTurn((p) => ({
+        seq: p.seq + 1,
+        dir: nextAnchor.localeCompare(anchorDate) >= 0 ? 1 : -1
+      }))
+    }
+    setAnchorDate(nextAnchor)
     setFilterDate(null)
     setFilterCategory(null)
   }
@@ -796,6 +847,7 @@ export default function ExpensesPanel({ active = true }: ExpensesPanelProps) {
                   iconOnly
                   aria-label="上一周期"
                   onClick={() => {
+                    setPeriodTurn((p) => ({ seq: p.seq + 1, dir: -1 }))
                     setAnchorDate((prev) => stepAnchorDate(periodMode, prev, -1))
                     setFilterDate(null)
                   }}
@@ -815,6 +867,7 @@ export default function ExpensesPanel({ active = true }: ExpensesPanelProps) {
                   iconOnly
                   aria-label="下一周期"
                   onClick={() => {
+                    setPeriodTurn((p) => ({ seq: p.seq + 1, dir: 1 }))
                     setAnchorDate((prev) => stepAnchorDate(periodMode, prev, 1))
                     setFilterDate(null)
                   }}
@@ -831,7 +884,10 @@ export default function ExpensesPanel({ active = true }: ExpensesPanelProps) {
                     pill
                     active
                     trailingIcon={<Icon name="close" size={10} stroke={2} />}
-                    onClick={() => setFilterCategory(null)}
+                    onClick={() => {
+                      setFilterTurn((p) => ({ seq: p.seq + 1, dir: -1 }))
+                      setFilterCategory(null)
+                    }}
                   >
                     <span>{filterCategory}</span>
                   </UiButton>
@@ -844,7 +900,10 @@ export default function ExpensesPanel({ active = true }: ExpensesPanelProps) {
                     active
                     className="font-mono tabular-nums"
                     trailingIcon={<Icon name="close" size={10} stroke={2} />}
-                    onClick={() => setFilterDate(null)}
+                    onClick={() => {
+                      setFilterTurn((p) => ({ seq: p.seq + 1, dir: -1 }))
+                      setFilterDate(null)
+                    }}
                   >
                     <span>{formatCompactDateTag(filterDate)}</span>
                   </UiButton>
@@ -1149,6 +1208,7 @@ export default function ExpensesPanel({ active = true }: ExpensesPanelProps) {
             </div>
 
             {/* 每日无框消费流水（日抬头细线 + 无框发丝线行） */}
+            <div ref={listStageRef} className="flex flex-1 min-h-0 flex-col overflow-x-hidden">
             {dayGroups.length === 0 ? (
               <div data-fx-row="item" className="flex flex-1 min-h-[116px] flex-col items-center justify-center gap-2 py-6">
                 <span className="text-xs text-ink-2">
@@ -1163,6 +1223,7 @@ export default function ExpensesPanel({ active = true }: ExpensesPanelProps) {
                     variant="secondary"
                     size="sm"
                     onClick={() => {
+                      setFilterTurn((p) => ({ seq: p.seq + 1, dir: -1 }))
                       setFilterCategory(null)
                       setFilterDate(null)
                     }}
@@ -1175,7 +1236,7 @@ export default function ExpensesPanel({ active = true }: ExpensesPanelProps) {
               <div className="flex flex-col gap-2">
                 {visibleDayGroups.map((group) => (
                   <div key={group.date} className="expenses-day-group flex flex-col">
-                    <div className="flex h-[22px] items-center justify-between gap-2 border-b border-line px-1 text-ctrl">
+                    <div data-fx-row="item" className="flex h-[22px] items-center justify-between gap-2 border-b border-line px-1 text-ctrl">
                       <div className="flex items-center gap-1.5">
                         <span className="font-medium text-ink-2">{group.dateLabel}</span>
                         <span className="text-meta text-ink-3 tabular-nums">{group.count}笔</span>
@@ -1429,6 +1490,7 @@ export default function ExpensesPanel({ active = true }: ExpensesPanelProps) {
                 ))}
               </div>
             )}
+            </div>
           </>
         )}
       </div>

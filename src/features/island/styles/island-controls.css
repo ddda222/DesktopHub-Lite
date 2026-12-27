@@ -241,14 +241,14 @@
   box-shadow: none;
 }
 .island .categories.overflow-chip-bar button.selected {
-  background: color-mix(in srgb, var(--text) 6%, transparent);
+  background: transparent;
   border: 0;
   box-shadow: none;
   color: var(--text);
   font-weight: 500;
 }
 .island .categories.overflow-chip-bar button.selected:hover {
-  background: color-mix(in srgb, var(--text) 9%, transparent);
+  background: color-mix(in srgb, var(--text) 7%, transparent);
   border: 0;
   box-shadow: none;
   color: var(--text);

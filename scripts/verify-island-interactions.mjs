@@ -1175,6 +1175,31 @@ test('本轮 7 项回归守卫：无框 textarea 零聚焦白线、调音台细�
       poolTabSrc.includes('onUpdateProfileSubscription') &&
       poolTabSrc.includes('全部测速') &&
       poolTabSrc.includes('全部更新'),
-    'ProxyPoolsTab 必须提供单条与批量的测速和更新订阅直达操作'
+    'ProxyPoolsTab 必须保留顶部批量的全部测速与全部更新操作'
+  )
+  assert.ok(
+    poolTabSrc.includes('onOpenProfilePicker') &&
+      poolTabSrc.includes('stopPropagation()') &&
+      !poolTabSrc.includes('测速 ${prof.label') &&
+      !poolTabSrc.includes('更新 ${prof.label'),
+    'ProxyPoolsTab 必须移除行内测速/更新按钮，改为点击订阅行直呼级联面板且行内动作 stopPropagation'
+  )
+  const cascadeSrc = fs.readFileSync(path.join(root, 'src', 'features', 'routing', 'OutletCascadePicker.tsx'), 'utf8')
+  assert.ok(
+    cascadeSrc.includes('initialProfileId') &&
+      cascadeSrc.includes('onTestProfileDelay') &&
+      cascadeSrc.includes('onUpdateProfileSubscription') &&
+      cascadeSrc.includes('aria-live="polite"') &&
+      cascadeSrc.includes('routing-spin') &&
+      cascadeSrc.includes('if (!open)') &&
+      cascadeSrc.includes('pickedProfileId'),
+    'OutletCascadePicker 必须支持 initialProfileId 预选、面板内测速/更新带加载与内联反馈，且刷新时不重置选中态'
+  )
+  const routingPanelSrc = fs.readFileSync(path.join(root, 'src', 'features', 'routing', 'FlClashRoutingPanel.tsx'), 'utf8')
+  assert.ok(
+    routingPanelSrc.includes('initialProfileId: prof.profileId') &&
+      routingPanelSrc.includes('onTestProfileDelay={vm.testProfileDelay}') &&
+      routingPanelSrc.includes('onUpdateProfileSubscription={vm.updateProfileSubscription}'),
+    'FlClashRoutingPanel 必须打通订阅行预选与级联面板内测速/更新回调'
   )
 })

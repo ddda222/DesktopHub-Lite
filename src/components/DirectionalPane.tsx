@@ -33,6 +33,43 @@ export function useDirectionalTabDir<T>(
   return ref.current.dir
 }
 
+export interface DirectionalMotionSignal {
+  activeKey: string
+  dir: DirectionalNavDir
+}
+
+/**
+ * 合并「分类/筛选/周期/视图切换」与「PagedStrip 翻页或次级切换」双信号（StrictMode 安全）：
+ * - scopeKey 变更优先采用 scopeDir；
+ * - 仅 secondarySeq 变更时采用 secondaryDir；
+ * - 搜索输入与 1Hz 后台轮询均不改变二者，保证零误触发。
+ */
+export function useListDirectionalSignal(
+  scopeKey: string | number,
+  scopeDir: DirectionalNavDir,
+  secondarySeq = 0,
+  secondaryDir: DirectionalNavDir = 1
+): DirectionalMotionSignal {
+  const ref = useRef<{
+    scopeKey: string | number
+    secondarySeq: number
+    dir: DirectionalNavDir
+  }>({
+    scopeKey,
+    secondarySeq,
+    dir: scopeDir
+  })
+  if (ref.current.scopeKey !== scopeKey) {
+    ref.current = { scopeKey, secondarySeq, dir: scopeDir }
+  } else if (ref.current.secondarySeq !== secondarySeq) {
+    ref.current = { scopeKey, secondarySeq, dir: secondaryDir }
+  }
+  return {
+    activeKey: `${scopeKey}#s${secondarySeq}`,
+    dir: ref.current.dir
+  }
+}
+
 export interface UseDirectionalStaggerOptions {
   activeKey: string | number
   dir: DirectionalNavDir

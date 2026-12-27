@@ -5,7 +5,11 @@
  * - 每行提供浏览器打开、复制地址、安全结束进程（行内轻确认，绝不弹阻塞弹窗或独立 Toast）。
  */
 import { forwardRef, useCallback, useEffect, useImperativeHandle, useMemo, useRef, useState } from 'react'
-import { useDirectionalStagger, useDirectionalTabDir } from '@/components/DirectionalPane'
+import {
+  useDirectionalStagger,
+  useDirectionalTabDir,
+  useListDirectionalSignal
+} from '@/components/DirectionalPane'
 import Icon from '@/components/Icon'
 import { PagedStrip, useContainerPageSize, usePagedItems } from '@/components/PagedStrip'
 import { UiButton } from '@/components/UiButton'
@@ -46,11 +50,6 @@ export const PortSentinel = forwardRef<PortSentinelHandle, PortSentinelProps>(
     const portListRef = useRef<HTMLUListElement | null>(null)
     const scopeKey = devOnly ? 'dev' : 'all'
     const scopeDir = useDirectionalTabDir(scopeKey, PORT_SCOPE_ORDER)
-    useDirectionalStagger(portBodyRef, {
-      activeKey: scopeKey,
-      dir: scopeDir,
-      reducedMotion
-    })
     const [entries, setEntries] = useState<ListeningPortEntry[]>([])
     const [loading, setLoading] = useState(false)
     const [confirmKillPid, setConfirmKillPid] = useState<number | null>(null)
@@ -90,6 +89,17 @@ export const PortSentinel = forwardRef<PortSentinelHandle, PortSentinelProps>(
       `${devOnly}:${query}:${filteredPorts.length > 0}`
     )
     const portPager = usePagedItems(filteredPorts, portPageSize, `${devOnly}::${query}`)
+    const portMotion = useListDirectionalSignal(
+      scopeKey,
+      scopeDir,
+      portPager.pageTurnSeq,
+      portPager.pageTurnDir
+    )
+    useDirectionalStagger(portBodyRef, {
+      activeKey: portMotion.activeKey,
+      dir: portMotion.dir,
+      reducedMotion
+    })
 
     useEffect(() => {
       onCountsChangeRef.current?.({

@@ -781,17 +781,24 @@ export function useFlClashRouting(active = true) {
   }, [addBusyKey, removeBusyKey, effectivePrimaryGroup, setFeedback])
 
   const testProfileDelay = useCallback(
-    async (profileId?: string | null) => {
+    async (profileId?: string | null): Promise<RoutingFeedback> => {
       const key = profileId ? `delay:${profileId}` : 'delay:all'
       addBusyKey(key)
       try {
         const res = await invokeHost<ProfileDelayTestResult>('flclash_test_profile_delay', {
           profileId: profileId ?? null
         })
-        setFeedback(res.message, res.aliveCount > 0 ? 'ok' : 'warn')
+        const nextFeedback: RoutingFeedback = {
+          text: res.message,
+          tone: res.aliveCount > 0 ? 'ok' : 'warn'
+        }
+        setFeedback(nextFeedback.text, nextFeedback.tone)
         await refreshSnapshot(true)
+        return nextFeedback
       } catch (err) {
-        setFeedback(String(err), 'warn')
+        const nextFeedback: RoutingFeedback = { text: String(err), tone: 'warn' }
+        setFeedback(nextFeedback.text, nextFeedback.tone)
+        return nextFeedback
       } finally {
         removeBusyKey(key)
       }
@@ -800,7 +807,7 @@ export function useFlClashRouting(active = true) {
   )
 
   const updateProfileSubscription = useCallback(
-    async (profileId?: string | null) => {
+    async (profileId?: string | null): Promise<RoutingFeedback> => {
       const key = profileId ? `update:${profileId}` : 'update:all'
       addBusyKey(key)
       try {
@@ -808,11 +815,16 @@ export function useFlClashRouting(active = true) {
           'flclash_update_profile_subscription',
           { profileId: profileId ?? null }
         )
-        const tone = res.failedCount > 0 ? (res.updatedCount > 0 ? 'warn' : 'err') : 'ok'
-        setFeedback(res.message, tone)
+        const tone: RoutingFeedback['tone'] =
+          res.failedCount > 0 ? (res.updatedCount > 0 ? 'warn' : 'err') : 'ok'
+        const nextFeedback: RoutingFeedback = { text: res.message, tone }
+        setFeedback(nextFeedback.text, nextFeedback.tone)
         await refreshSnapshot(true)
+        return nextFeedback
       } catch (err) {
-        setFeedback(String(err), 'err')
+        const nextFeedback: RoutingFeedback = { text: String(err), tone: 'err' }
+        setFeedback(nextFeedback.text, nextFeedback.tone)
+        return nextFeedback
       } finally {
         removeBusyKey(key)
       }

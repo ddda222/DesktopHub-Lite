@@ -12,7 +12,11 @@ import {
 } from 'react'
 import type { FocusEvent as ReactFocusEvent, MouseEvent as ReactMouseEvent, PointerEvent as ReactPointerEvent, SyntheticEvent, WheelEvent as ReactWheelEvent } from 'react'
 import { createPortal } from 'react-dom'
-import { useDirectionalStagger, useDirectionalTabDir } from '@/components/DirectionalPane'
+import {
+  useDirectionalStagger,
+  useDirectionalTabDir,
+  useListDirectionalSignal
+} from '@/components/DirectionalPane'
 import Icon from '@/components/Icon'
 import OverflowChipBar from '@/components/OverflowChipBar'
 import { PagedStrip, useContainerPageSize, usePagedItems } from '@/components/PagedStrip'
@@ -332,6 +336,7 @@ const IslandAppLauncher = forwardRef<IslandAppLauncherHandle, IslandAppLauncherP
     const fileShelfRef = useRef<FileShelfHandle | null>(null)
     const bodyRef = useRef<HTMLDivElement | null>(null)
     const appGridRef = useRef<HTMLDivElement | null>(null)
+    const appStageRef = useRef<HTMLDivElement | null>(null)
     const tabDir = useDirectionalTabDir(activeTab, LAUNCHER_TAB_ORDER)
 
     useEffect(() => {
@@ -414,6 +419,20 @@ const IslandAppLauncher = forwardRef<IslandAppLauncherHandle, IslandAppLauncherP
       appRowsPerPage * gridCols,
       `${activeCategoryId}::${modelValue}::${showAppNames ? 'names' : 'icons'}::${narrow ? 'narrow' : 'wide'}`
     )
+    const categoryIds = useMemo(() => categories.map((c) => c.id), [categories])
+    const categoryDir = useDirectionalTabDir(activeCategoryId, categoryIds)
+    const appMotion = useListDirectionalSignal(
+      activeCategoryId,
+      categoryDir,
+      appPager.pageTurnSeq,
+      appPager.pageTurnDir
+    )
+    useDirectionalStagger(appStageRef, {
+      activeKey: appMotion.activeKey,
+      dir: appMotion.dir,
+      reducedMotion,
+      enabled: activeTab === 'apps'
+    })
 
     const isSearchActive = searchActive !== undefined ? searchActive : Boolean(modelValue.trim())
 
@@ -719,6 +738,7 @@ const IslandAppLauncher = forwardRef<IslandAppLauncherHandle, IslandAppLauncherP
                 />
               </div>
 
+              <div ref={appStageRef} className="flex min-h-0 flex-1 flex-col overflow-hidden">
               {!filteredApps.length ? (
                 <LiquidSurface flat variant="card" data-fx-row="item" className="empty-guide-card flex flex-col items-center justify-center gap-2 rounded-card px-4 py-8 text-center" role="status">
                   <span className="empty-guide-icon" aria-hidden="true">
@@ -774,6 +794,7 @@ const IslandAppLauncher = forwardRef<IslandAppLauncherHandle, IslandAppLauncherP
                   />
                 </div>
               )}
+              </div>
             </>
           ) : activeTab === 'files' ? (
             <Suspense fallback={<div className="empty-guide-card df-empty lg-glass-card text-ctrl text-ink-2">正在加载桌面文件…</div>}>

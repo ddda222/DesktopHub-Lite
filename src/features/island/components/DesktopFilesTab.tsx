@@ -8,7 +8,11 @@ import {
   useState
 } from 'react'
 import type { KeyboardEvent as ReactKeyboardEvent } from 'react'
-import { useDirectionalStagger, useDirectionalTabDir } from '@/components/DirectionalPane'
+import {
+  useDirectionalStagger,
+  useDirectionalTabDir,
+  useListDirectionalSignal
+} from '@/components/DirectionalPane'
 import Icon from '@/components/Icon'
 import { PagedStrip, useContainerPageSize, usePagedItems } from '@/components/PagedStrip'
 import UiButton from '@/components/UiButton'
@@ -139,12 +143,6 @@ const DesktopFilesTab = forwardRef<DesktopFilesTabHandle, DesktopFilesTabProps>(
     const listRef = useRef<HTMLUListElement | null>(null)
     const gridRef = useRef<HTMLUListElement | null>(null)
     const viewDir = useDirectionalTabDir(viewMode, DESKTOP_VIEW_ORDER)
-
-    useDirectionalStagger(dfBodyRef, {
-      activeKey: viewMode,
-      dir: viewDir,
-      reducedMotion: effectiveReduced
-    })
     const listReqSeqRef = useRef(0)
     const noticeTimerRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
     const dragItemPointerRef = useRef<{ item: DesktopFileItem; x: number; y: number } | undefined>(
@@ -210,6 +208,17 @@ const DesktopFilesTab = forwardRef<DesktopFilesTabHandle, DesktopFilesTabProps>(
       viewMode === 'grid' ? gridRowsPerPage * 2 : listPageSize,
       `${viewMode}::${searchQuery.trim()}`
     )
+    const dfMotion = useListDirectionalSignal(
+      viewMode,
+      viewDir,
+      filesPager.pageTurnSeq,
+      filesPager.pageTurnDir
+    )
+    useDirectionalStagger(dfBodyRef, {
+      activeKey: dfMotion.activeKey,
+      dir: dfMotion.dir,
+      reducedMotion: effectiveReduced
+    })
 
     useEffect(() => {
       onCountsChange?.({

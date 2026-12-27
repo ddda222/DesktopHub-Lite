@@ -333,3 +333,134 @@ test('横向抖动 P0/P1 回归守卫：零字重挤跳、SlidingTabs 防打断�
   assert.ok(!living.includes('hasMainMotion,'))
   assert.ok(living.includes('el.style.transform = `translate3d(${sx.toFixed(2)}px, 0, 0)`'))
 })
+
+test('PagedStrip 翻页方向状态机：正反翻页递增 turnSeq，原地/边界/搜索重置/缩容绝不误触发', async () => {
+  const pagedSrc = read('src/components/PagedStrip.tsx')
+  const fnMatch = pagedSrc.match(
+    /export function computePagedNavTransition\([\s\S]*?\n\}/
+  )
+  assert.ok(fnMatch, 'PagedStrip.tsx 必须导出纯函数 computePagedNavTransition')
+  const { outputText } = ts.transpileModule(
+    `export type DirectionalNavDir = 1 | -1\nexport interface PagedNavState { rawPage: number; turnSeq: number; turnDir: DirectionalNavDir }\n${fnMatch[0]}`,
+    {
+      compilerOptions: {
+        module: ts.ModuleKind.ESNext,
+        target: ts.ScriptTarget.ES2022
+      }
+    }
+  )
+  const { computePagedNavTransition } = await import(
+    `data:text/javascript;base64,${Buffer.from(outputText, 'utf8').toString('base64')}`
+  )
+  const start = { rawPage: 0, turnSeq: 0, turnDir: 1 }
+
+  const p1 = computePagedNavTransition(start, 1, 4)
+  assert.deepEqual(p1, { rawPage: 1, turnSeq: 1, turnDir: 1 })
+
+  const p3 = computePagedNavTransition(p1, 3, 4)
+  assert.deepEqual(p3, { rawPage: 3, turnSeq: 2, turnDir: 1 })
+
+  // 边界原地点击不递增 turnSeq
+  const sameTop = computePagedNavTransition(p3, 99, 4)
+  assert.equal(sameTop.rawPage, 3)
+  assert.equal(sameTop.turnSeq, 2)
+
+  // 向左翻页 direction = -1
+  const back = computePagedNavTransition(p3, 2, 4)
+  assert.deepEqual(back, { rawPage: 2, turnSeq: 3, turnDir: -1 })
+
+  // 左侧边界夹紧到 0 不递增
+  const atZero = computePagedNavTransition({ rawPage: 0, turnSeq: 3, turnDir: -1 }, -5, 4)
+  assert.equal(atZero.rawPage, 0)
+  assert.equal(atZero.turnSeq, 3)
+
+  // 列表缩容超出总页数时夹紧，不递增 turnSeq
+  const shrunk = computePagedNavTransition({ rawPage: 3, turnSeq: 5, turnDir: 1 }, 1, 2)
+  assert.equal(shrunk.rawPage, 1)
+  assert.equal(shrunk.turnSeq, 5)
+
+  // resetKey 重置与缩容 effect 仅改 rawPage 不递增 turnSeq
+  assert.ok(pagedSrc.includes('prev.rawPage === 0 ? prev : { ...prev, rawPage: 0 }'))
+  assert.ok(pagedSrc.includes('prev.rawPage === page ? prev : { ...prev, rawPage: page }'))
+})
+
+test('OverflowChipBar 无框选中态统一与全仓九大页逐行错峰查缺补漏守卫', () => {
+  const chipStyleFiles = [
+    ['src/features/island/styles/island-controls.css', /overflow-chip-bar button\.selected\s*\{[^}]*background:\s*transparent;/s],
+    ['src/styles/acrylic-theme.css', /overflow-chip-bar button\.selected\s*\{[^}]*background:\s*transparent;/s],
+    ['src/styles/lumina-theme.css', /overflow-chip-bar button\.selected\s*\{[^}]*background:\s*transparent;/s],
+    ['src/styles/theme-custom.css', /overflow-chip-bar button\.selected\s*\{[^}]*background:\s*transparent\s*!important;/s]
+  ]
+  for (const [rel, pattern] of chipStyleFiles) {
+    assert.match(read(rel), pattern, `${rel} 的 OverflowChipBar 选中态必须为无框透明底`)
+  }
+
+  // 剪贴板：历史分组/收藏 + 短语分组/置顶 + 翻页错峰，且不含搜索词 query / snippetQuery
+  const clipSrc = read('src/features/clipboard/ClipboardPopover.tsx')
+  assert.ok(
+    clipSrc.includes('clipStageRef') &&
+      clipSrc.includes('snippetStageRef') &&
+      clipSrc.includes('clipPager.pageTurnSeq') &&
+      clipSrc.includes('snippetPager.pageTurnSeq') &&
+      clipSrc.includes('prevClipFavRef') &&
+      clipSrc.includes('prevSnippetPinRef')
+  )
+  assert.ok(!/useDirectionalStagger\([^)]*(query|snippetQuery)/s.test(clipSrc))
+
+  // 应用页与桌面文件与文件中转
+  const appSrc = read('src/features/island/components/IslandAppLauncher.tsx')
+  assert.ok(appSrc.includes('appStageRef') && appSrc.includes('appPager.pageTurnSeq') && appSrc.includes('categoryDir'))
+  const dfSrc = read('src/features/island/components/DesktopFilesTab.tsx')
+  assert.ok(dfSrc.includes('filesPager.pageTurnSeq') && dfSrc.includes('useListDirectionalSignal'))
+  const shelfSrc = read('src/features/files/FileShelf.tsx')
+  assert.ok(
+    shelfSrc.includes('stackDeckRef') &&
+      shelfSrc.includes('shelfPager.pageTurnSeq') &&
+      shelfSrc.includes('data-fx-row="grid-cell"')
+  )
+
+  // 分流级联节点面板：左侧切订阅右侧逐行错峰
+  const cascadeSrc = read('src/features/routing/OutletCascadePicker.tsx')
+  assert.ok(
+    cascadeSrc.includes('<DirectionalPane') &&
+      cascadeSrc.includes('activeKey={selectedProfile.profileId}') &&
+      cascadeSrc.includes('profileDir') &&
+      cascadeSrc.includes('data-fx-row="item"')
+  )
+
+  // 消费页：周期翻页 + 环图/柱图筛选 + 日抬头 data-fx-row
+  const expSrc = read('src/features/expenses/ExpensesPanel.tsx')
+  assert.ok(
+    expSrc.includes('periodTurn') &&
+      expSrc.includes('filterTurn') &&
+      expSrc.includes('listStageRef') &&
+      expSrc.includes('<div data-fx-row="item" className="flex h-[22px] items-center justify-between')
+  )
+
+  // 翻译页：历史详情与历史翻页
+  const transSrc = read('src/features/translation/TranslationPanel.tsx')
+  assert.ok(transSrc.includes("'history-detail'") && transSrc.includes('historyPager.pageTurnSeq'))
+
+  // 便签页：切换类别触发错峰
+  const stickySrc = read('src/features/sticky/StickyNotesView.tsx')
+  assert.ok(stickySrc.includes('categoryTurn') && stickySrc.includes('useListDirectionalSignal'))
+
+  // 控制台：脚本翻页 + 空态标注 + 端口哨兵翻页
+  const packSrc = read('src/features/pack/PackConsole.tsx')
+  assert.ok(
+    packSrc.includes('scriptPager.pageTurnSeq') &&
+      packSrc.includes('<p data-fx-row="item" className="empty-hint m-0 py-5 text-center text-xs text-ink-2">暂无脚本</p>')
+  )
+  const portSrc = read('src/features/pack/PortSentinel.tsx')
+  assert.ok(portSrc.includes('portPager.pageTurnSeq') && portSrc.includes('useListDirectionalSignal'))
+
+  // 音频页：单应用混音翻页 + 3 抽屉 DirectionalPane 列表进场
+  const audioSrc = read('src/features/audio/AudioMixer.tsx')
+  assert.ok(
+    audioSrc.includes('sessionPager.pageTurnSeq') &&
+      audioSrc.includes('activeKey="visibility-list"') &&
+      audioSrc.includes('activeKey={connStageKey}') &&
+      audioSrc.includes('data-fx-row="item"')
+  )
+  assert.ok(!audioSrc.includes('opacity: 0, y: 8'), 'AudioMixer 抽屉进场应改为纯透明度过渡配合横向错峰')
+})

@@ -20,6 +20,7 @@ export interface RoutingFeedback {
 export interface CascadePickerState {
   title: string
   current: RouteOutletSpec
+  initialProfileId?: string | null
   allowDefault: boolean
   allowDirect: boolean
   allowReject: boolean

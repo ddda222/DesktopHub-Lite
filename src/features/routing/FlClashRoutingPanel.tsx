@@ -201,6 +201,17 @@ export function FlClashRoutingPanel({ active = true }: FlClashRoutingPanelProps)
             busyKeys={vm.busyKeys}
             onToggleProfileMuted={vm.toggleProfileMuted}
             onSetDefaultOutlet={vm.setDefaultOutlet}
+            onOpenProfilePicker={(prof) =>
+              vm.openOutletPicker({
+                title: vm.routingMode === 'single' ? '选择当前主出口节点' : '选择全局默认出口',
+                current: vm.defaultOutletSpec,
+                initialProfileId: prof.profileId,
+                allowDefault: false,
+                allowDirect: true,
+                allowReject: false,
+                onSelect: (chosen) => void vm.setDefaultOutlet(chosen)
+              })
+            }
             onTestProfileDelay={vm.testProfileDelay}
             onUpdateProfileSubscription={vm.updateProfileSubscription}
           />
@@ -231,10 +242,15 @@ export function FlClashRoutingPanel({ active = true }: FlClashRoutingPanelProps)
         open={Boolean(vm.pickerState)}
         title={vm.pickerState?.title ?? '选择出口'}
         current={vm.pickerState?.current ?? null}
+        initialProfileId={vm.pickerState?.initialProfileId ?? null}
         profiles={vm.profiles}
+        busyKeys={vm.busyKeys}
+        motionReduced={vm.motionReduced}
         allowDefault={vm.pickerState?.allowDefault ?? true}
         allowDirect={vm.pickerState?.allowDirect ?? true}
         allowReject={vm.pickerState?.allowReject ?? true}
+        onTestProfileDelay={vm.testProfileDelay}
+        onUpdateProfileSubscription={vm.updateProfileSubscription}
         onSelect={(chosen) => vm.pickerState?.onSelect(chosen)}
         onClose={() => vm.setPickerState(null)}
       />

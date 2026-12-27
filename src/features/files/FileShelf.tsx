@@ -103,6 +103,7 @@ export const FileShelf = forwardRef<FileShelfHandle, FileShelfProps>(function Fi
 
   const rootRef = useRef<HTMLElement | null>(null)
   const bodyRef = useRef<HTMLDivElement | null>(null)
+  const stackDeckRef = useRef<HTMLDivElement | null>(null)
   const addButtonRef = useRef<HTMLButtonElement | null>(null)
   const listRef = useRef<HTMLUListElement | null>(null)
   const viewDir = useDirectionalTabDir(viewMode, SHELF_VIEW_ORDER)
@@ -157,6 +158,18 @@ export const FileShelf = forwardRef<FileShelfHandle, FileShelfProps>(function Fi
     `${viewMode}:${entries.length > 0}`
   )
   const shelfPager = usePagedItems(entries, viewMode === 'list' ? listPageSize : 4, viewMode)
+  useDirectionalStagger(stackDeckRef, {
+    activeKey: shelfPager.pageTurnSeq,
+    dir: shelfPager.pageTurnDir,
+    reducedMotion,
+    enabled: viewMode === 'stack' && entries.length > 0
+  })
+  useDirectionalStagger(listRef, {
+    activeKey: shelfPager.pageTurnSeq,
+    dir: shelfPager.pageTurnDir,
+    reducedMotion,
+    enabled: viewMode === 'list' && entries.length > 0
+  })
   const entriesRef = useRef<ShelfItem[]>(entries)
   entriesRef.current = entries
 
@@ -687,7 +700,8 @@ export const FileShelf = forwardRef<FileShelfHandle, FileShelfProps>(function Fi
 
             {/* 下方全宽自适应卡片网格 */}
             <div
-              className={`shelf-stack-deck grid min-h-0 flex-1 gap-2 ${
+              ref={stackDeckRef}
+              className={`shelf-stack-deck grid min-h-0 flex-1 gap-2 overflow-x-hidden ${
                 shelfPager.pageItems.length <= 3 && shelfPager.pageItems.length > 0
                   ? shelfPager.pageItems.length === 1
                     ? 'grid-cols-1 grid-rows-1'
@@ -704,7 +718,7 @@ export const FileShelf = forwardRef<FileShelfHandle, FileShelfProps>(function Fi
                 return (
                   <article
                     key={item.id}
-                    data-fx-row="item"
+                    data-fx-row="grid-cell"
                     role="listitem"
                     className={`shelf-stack-card group flex h-full min-h-0 flex-col justify-between px-3 py-2.5 rounded-card text-ink transition-[box-shadow,background-color,border-color,opacity] duration-150 hover:shadow-[var(--tile-hover-shadow)] ${
                       isSelected ? 'is-selected lg-glass-selected' : 'lg-glass-card'

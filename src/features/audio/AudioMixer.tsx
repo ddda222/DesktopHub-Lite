@@ -7,6 +7,7 @@ import {
   type ButtonHTMLAttributes
 } from 'react'
 import { setIslandPageStatus } from '../island/pageStatus'
+import { DirectionalPane, useDirectionalStagger } from '@/components/DirectionalPane'
 import GsapPresence from '@/components/GsapPresence'
 import Icon from '@/components/Icon'
 import { PagedStrip, useContainerPageSize, usePagedItems } from '@/components/PagedStrip'
@@ -437,6 +438,12 @@ export function AudioMixer({ active = true }: AudioMixerProps) {
     true
   )
   const sessionPager = usePagedItems(visibleSessionEntries, sessionPageSize)
+  useDirectionalStagger(soundListRef, {
+    activeKey: sessionPager.pageTurnSeq,
+    dir: sessionPager.pageTurnDir,
+    reducedMotion,
+    enabled: visibleSessionEntries.length > 0
+  })
 
   const visibilitySummary = useMemo(
     () => buildMixerVisibilitySummary({ devices, sessions, warnings }, mixerVisibility),
@@ -1169,6 +1176,22 @@ export function AudioMixer({ active = true }: AudioMixerProps) {
   const feedbackText = error || readError || accessNotice?.message || notice || warnings[0] || ''
   const isFeedbackError = Boolean(error || readError)
   const showOpenRadiosAction = Boolean(!error && !readError && accessNotice?.canOpenPrivacySettings)
+  const connStageKey =
+    connDrawer === 'wifi'
+      ? wifiNetworks.length > 0
+        ? 'wifi:list'
+        : !connectivity.wifi.enabled
+          ? 'wifi:off'
+          : wifiScanning
+            ? 'wifi:loading'
+            : 'wifi:empty'
+      : btDevices.length > 0
+        ? 'bt:list'
+        : !connectivity.bluetooth.enabled
+          ? 'bt:off'
+          : btScanning
+            ? 'bt:loading'
+            : 'bt:empty'
 
   return (
     <section
@@ -1180,14 +1203,14 @@ export function AudioMixer({ active = true }: AudioMixerProps) {
         show={visibilityDrawerOpen}
         className="absolute inset-0 z-20"
         style={{ transformOrigin: 'top center' }}
-        initial={reducedMotion ? false : { opacity: 0, y: 8, scale: 0.985 }}
-        animate={{ opacity: 1, y: 0, scale: 1 }}
-        exit={reducedMotion ? { opacity: 0 } : { opacity: 0, y: 6, scale: 0.985 }}
+        initial={reducedMotion ? false : { opacity: 0 }}
+        animate={{ opacity: 1 }}
+        exit={{ opacity: 0 }}
         transition={reducedMotion ? INSTANT_TRANSITION : { duration: 0.17, ease: 'power3.out' }}
       >
         <div
           data-fx-ignore="true"
-          className="visibility-drawer lg-glass-panel scroll-y h-full w-full overflow-y-auto overscroll-contain px-3 pt-2 pb-5 rounded-card flex flex-col gap-2"
+          className="visibility-drawer lg-glass-panel scroll-y h-full w-full overflow-x-hidden overflow-y-auto overscroll-contain px-3 pt-2 pb-5 rounded-card flex flex-col gap-2"
           role="region"
           aria-label="管理调音台显示项"
         >
@@ -1210,13 +1233,21 @@ export function AudioMixer({ active = true }: AudioMixerProps) {
               {visibilityError}
             </p>
           )}
+          <DirectionalPane
+            animateOnMount
+            activeKey="visibility-list"
+            dir={1}
+            reducedMotion={reducedMotion}
+            className="flex flex-col gap-2"
+          >
           <div className="drawer-group flex flex-col gap-0.5 pt-1">
-            <div className="drawer-group-title text-ctrl font-medium text-ink-2 pb-1">
+            <div data-fx-row="item" className="drawer-group-title text-ctrl font-medium text-ink-2 pb-1">
               输出设备
             </div>
             {visibilitySummary.devices.map((row) => (
               <div
                 key={`dev-${row.id}`}
+                data-fx-row="item"
                 className="drawer-row dhl-row-flat flex items-center justify-between gap-2 px-1 py-2"
               >
                 <span className="drawer-row-text flex-1 min-w-0 flex flex-col gap-0.5">
@@ -1243,16 +1274,17 @@ export function AudioMixer({ active = true }: AudioMixerProps) {
               </div>
             ))}
             {!visibilitySummary.devices.length && (
-              <p className="drawer-empty mt-1 mb-0 text-ctrl text-ink-2">暂无可用的输出设备。</p>
+              <p data-fx-row="item" className="drawer-empty mt-1 mb-0 text-ctrl text-ink-2">暂无可用的输出设备。</p>
             )}
           </div>
           <div className="drawer-group flex flex-col gap-0.5 pt-2">
-            <div className="drawer-group-title text-ctrl font-medium text-ink-2 pb-1">
+            <div data-fx-row="item" className="drawer-group-title text-ctrl font-medium text-ink-2 pb-1">
               应用会话
             </div>
             {visibilitySummary.apps.map((row) => (
               <div
                 key={`app-${row.id}`}
+                data-fx-row="item"
                 className="drawer-row dhl-row-flat flex items-center justify-between gap-2 px-1 py-2"
               >
                 <span className="drawer-row-text flex-1 min-w-0 flex flex-col gap-0.5">
@@ -1279,9 +1311,10 @@ export function AudioMixer({ active = true }: AudioMixerProps) {
               </div>
             ))}
             {!visibilitySummary.apps.length && (
-              <p className="drawer-empty mt-1 mb-0 text-ctrl text-ink-2">暂无可识别的应用。</p>
+              <p data-fx-row="item" className="drawer-empty mt-1 mb-0 text-ctrl text-ink-2">暂无可识别的应用。</p>
             )}
           </div>
+          </DirectionalPane>
         </div>
       </GsapPresence>
 
@@ -1290,9 +1323,9 @@ export function AudioMixer({ active = true }: AudioMixerProps) {
         show={connDrawer !== null}
         className="absolute inset-0 z-20"
         style={{ transformOrigin: 'top center' }}
-        initial={reducedMotion ? false : { opacity: 0, y: 8, scale: 0.985 }}
-        animate={{ opacity: 1, y: 0, scale: 1 }}
-        exit={reducedMotion ? { opacity: 0 } : { opacity: 0, y: 6, scale: 0.985 }}
+        initial={reducedMotion ? false : { opacity: 0 }}
+        animate={{ opacity: 1 }}
+        exit={{ opacity: 0 }}
         transition={reducedMotion ? INSTANT_TRANSITION : { duration: 0.17, ease: 'power3.out' }}
       >
         <div
@@ -1347,9 +1380,16 @@ export function AudioMixer({ active = true }: AudioMixerProps) {
             </p>
           )}
 
+          <DirectionalPane
+            animateOnMount
+            activeKey={connStageKey}
+            dir={1}
+            reducedMotion={reducedMotion}
+            className="flex flex-1 min-h-0 flex-col overflow-hidden"
+          >
           {connDrawer === 'wifi' ? (
             !connectivity.wifi.enabled ? (
-              <div className="flex-1 min-h-0 flex flex-col items-center justify-center gap-2.5 text-center">
+              <div data-fx-row="item" className="flex-1 min-h-0 flex flex-col items-center justify-center gap-2.5 text-center">
                 <Icon name="wifi-off" size={20} className="text-ink-3" />
                 <span className="text-ctrl text-ink-2">
                   {connectivity.wifi.available ? 'Wi-Fi 已关闭' : connectivity.wifi.statusText}
@@ -1367,11 +1407,11 @@ export function AudioMixer({ active = true }: AudioMixerProps) {
                 )}
               </div>
             ) : wifiScanning && !wifiNetworks.length ? (
-              <div className="flex-1 min-h-0 flex items-center justify-center text-ctrl text-ink-2" role="status">
+              <div data-fx-row="item" className="flex-1 min-h-0 flex items-center justify-center text-ctrl text-ink-2" role="status">
                 扫描中…
               </div>
             ) : !wifiNetworks.length ? (
-              <div className="flex-1 min-h-0 flex items-center justify-center text-ctrl text-ink-2" role="status">
+              <div data-fx-row="item" className="flex-1 min-h-0 flex items-center justify-center text-ctrl text-ink-2" role="status">
                 暂无可用网络
               </div>
             ) : (
@@ -1388,6 +1428,7 @@ export function AudioMixer({ active = true }: AudioMixerProps) {
                   return (
                     <li
                       key={net.ssid}
+                      data-fx-row="item"
                       className={`conn-list-row dhl-row-flat flex flex-col px-2 py-2${
                         net.connected ? ' is-connected' : ''
                       }`}
@@ -1476,7 +1517,7 @@ export function AudioMixer({ active = true }: AudioMixerProps) {
               </ul>
             )
           ) : !connectivity.bluetooth.enabled ? (
-            <div className="flex-1 min-h-0 flex flex-col items-center justify-center gap-2.5 text-center">
+            <div data-fx-row="item" className="flex-1 min-h-0 flex flex-col items-center justify-center gap-2.5 text-center">
               <Icon name="bluetooth-off" size={20} className="text-ink-3" />
               <span className="text-ctrl text-ink-2">
                 {connectivity.bluetooth.available ? '蓝牙已关闭' : connectivity.bluetooth.statusText}
@@ -1494,11 +1535,11 @@ export function AudioMixer({ active = true }: AudioMixerProps) {
               )}
             </div>
           ) : btScanning && !btDevices.length ? (
-            <div className="flex-1 min-h-0 flex items-center justify-center text-ctrl text-ink-2" role="status">
+            <div data-fx-row="item" className="flex-1 min-h-0 flex items-center justify-center text-ctrl text-ink-2" role="status">
               读取中…
             </div>
           ) : !btDevices.length ? (
-            <div className="flex-1 min-h-0 flex items-center justify-center text-ctrl text-ink-2" role="status">
+            <div data-fx-row="item" className="flex-1 min-h-0 flex items-center justify-center text-ctrl text-ink-2" role="status">
               暂无已配对设备
             </div>
           ) : (
@@ -1508,6 +1549,7 @@ export function AudioMixer({ active = true }: AudioMixerProps) {
                 return (
                   <li
                     key={dev.id}
+                    data-fx-row="item"
                     className={`conn-list-row dhl-row-flat flex items-center gap-2 px-2 py-2${
                       dev.connected ? ' is-connected' : ''
                     }`}
@@ -1551,6 +1593,7 @@ export function AudioMixer({ active = true }: AudioMixerProps) {
               })}
             </ul>
           )}
+          </DirectionalPane>
         </div>
       </GsapPresence>
 

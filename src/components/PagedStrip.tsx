@@ -8,6 +8,7 @@ import {
   type RefObject,
   type WheelEvent
 } from 'react'
+import type { DirectionalNavDir } from '@/lib/directionalDeepList'
 
 /**
  * 容器高度自适应分页容量 Hook：
@@ -238,11 +239,38 @@ export function useContainerPageSize(
   return size
 }
 
+export interface PagedNavState {
+  rawPage: number
+  turnSeq: number
+  turnDir: DirectionalNavDir
+}
+
+/** 计算分页切换后的下一状态：原地点击、边界夹紧与重置均不递增 turnSeq。 */
+export function computePagedNavTransition(
+  prev: PagedNavState,
+  targetPage: number,
+  totalPages: number
+): PagedNavState {
+  const safeTotal = Math.max(1, Math.floor(totalPages))
+  const current = Math.max(0, Math.min(safeTotal - 1, Math.floor(prev.rawPage)))
+  const clamped = Math.max(0, Math.min(safeTotal - 1, Math.floor(targetPage)))
+  if (clamped === current) {
+    return prev.rawPage === clamped ? prev : { ...prev, rawPage: clamped }
+  }
+  return {
+    rawPage: clamped,
+    turnSeq: prev.turnSeq + 1,
+    turnDir: clamped > current ? 1 : -1
+  }
+}
+
 export interface UsePagedItemsResult<T> {
   page: number
   totalPages: number
   pageStartIndex: number
   pageItems: T[]
+  pageTurnSeq: number
+  pageTurnDir: DirectionalNavDir
   setPage: (next: number) => void
   prevPage: () => void
   nextPage: () => void
@@ -263,42 +291,47 @@ export function usePagedItems<T>(
 ): UsePagedItemsResult<T> {
   const safeSize = Math.max(1, Math.floor(pageSize))
   const totalPages = Math.max(1, Math.ceil(items.length / safeSize))
-  const [rawPage, setRawPage] = useState(0)
+  const [nav, setNav] = useState<PagedNavState>({ rawPage: 0, turnSeq: 0, turnDir: 1 })
   const lastWheelAtRef = useRef(0)
 
   useEffect(() => {
-    setRawPage(0)
+    setNav((prev) => (prev.rawPage === 0 ? prev : { ...prev, rawPage: 0 }))
   }, [resetKey])
 
-  const page = Math.min(rawPage, totalPages - 1)
+  const page = Math.min(nav.rawPage, totalPages - 1)
 
   useEffect(() => {
-    if (rawPage !== page) {
-      setRawPage(page)
+    if (nav.rawPage !== page) {
+      setNav((prev) => (prev.rawPage === page ? prev : { ...prev, rawPage: page }))
     }
-  }, [rawPage, page])
+  }, [nav.rawPage, page])
 
   const setPage = useCallback(
     (next: number) => {
-      const clamped = Math.max(0, Math.min(totalPages - 1, Math.floor(next)))
-      setRawPage(clamped)
+      setNav((prev) => computePagedNavTransition(prev, next, totalPages))
     },
     [totalPages]
   )
 
   const prevPage = useCallback(() => {
-    setRawPage((prev) => Math.max(0, Math.min(totalPages - 1, prev) - 1))
+    setNav((prev) => {
+      const current = Math.max(0, Math.min(totalPages - 1, prev.rawPage))
+      return computePagedNavTransition(prev, current - 1, totalPages)
+    })
   }, [totalPages])
 
   const nextPage = useCallback(() => {
-    setRawPage((prev) => Math.min(totalPages - 1, Math.min(totalPages - 1, prev) + 1))
+    setNav((prev) => {
+      const current = Math.max(0, Math.min(totalPages - 1, prev.rawPage))
+      return computePagedNavTransition(prev, current + 1, totalPages)
+    })
   }, [totalPages])
 
   const ensureIndexVisible = useCallback(
     (globalIndex: number) => {
       if (globalIndex < 0 || items.length === 0) return
       const targetPage = Math.max(0, Math.min(totalPages - 1, Math.floor(globalIndex / safeSize)))
-      setRawPage(targetPage)
+      setNav((prev) => computePagedNavTransition(prev, targetPage, totalPages))
     },
     [items.length, safeSize, totalPages]
   )
@@ -312,9 +345,15 @@ export function usePagedItems<T>(
       if (now - lastWheelAtRef.current < 180) return
       lastWheelAtRef.current = now
       if (e.deltaY > 0) {
-        setRawPage((prev) => Math.min(totalPages - 1, Math.min(totalPages - 1, prev) + 1))
+        setNav((prev) => {
+          const current = Math.max(0, Math.min(totalPages - 1, prev.rawPage))
+          return computePagedNavTransition(prev, current + 1, totalPages)
+        })
       } else {
-        setRawPage((prev) => Math.max(0, Math.min(totalPages - 1, prev) - 1))
+        setNav((prev) => {
+          const current = Math.max(0, Math.min(totalPages - 1, prev.rawPage))
+          return computePagedNavTransition(prev, current - 1, totalPages)
+        })
       }
     },
     [totalPages]
@@ -331,6 +370,8 @@ export function usePagedItems<T>(
     totalPages,
     pageStartIndex,
     pageItems,
+    pageTurnSeq: nav.turnSeq,
+    pageTurnDir: nav.turnDir,
     setPage,
     prevPage,
     nextPage,

@@ -14,7 +14,12 @@ import type {
   MouseEvent as ReactMouseEvent,
   PointerEvent as ReactPointerEvent
 } from 'react'
-import { useDirectionalStagger, useDirectionalTabDir } from '@/components/DirectionalPane'
+import {
+  useDirectionalStagger,
+  useDirectionalTabDir,
+  useListDirectionalSignal
+} from '@/components/DirectionalPane'
+import { resolveDirectionalNavDir, type DirectionalNavDir } from '@/lib/directionalDeepList'
 import Icon from '@/components/Icon'
 import {
   IslandPopover,
@@ -145,13 +150,23 @@ const StickyNotesView = forwardRef<StickyNotesViewHandle, StickyNotesViewProps>(
     const [selectedCategoryId, setSelectedCategoryId] = useState<string>(initialCategoryId || '')
     const [lockedArchiveId, setLockedArchiveId] = useState<string | null>(initialArchiveId || null)
     const [viewTab, setViewTab] = useState<'current' | 'history'>('current')
+    const [categoryTurn, setCategoryTurn] = useState<{ seq: number; dir: DirectionalNavDir }>({
+      seq: 0,
+      dir: 1
+    })
     const reducedMotion = useReducedMotion()
     const bodyStageRef = useRef<HTMLDivElement | null>(null)
     const viewSegRef = useRef<HTMLDivElement | null>(null)
     const viewTabDir = useDirectionalTabDir(viewTab, ['current', 'history'] as const)
+    const bodyMotion = useListDirectionalSignal(
+      viewTab,
+      viewTabDir,
+      categoryTurn.seq,
+      categoryTurn.dir
+    )
     useDirectionalStagger(bodyStageRef, {
-      activeKey: viewTab,
-      dir: viewTabDir,
+      activeKey: bodyMotion.activeKey,
+      dir: bodyMotion.dir,
       reducedMotion
     })
     const [showCycleEditor, setShowCycleEditor] = useState(false)
@@ -369,6 +384,12 @@ const StickyNotesView = forwardRef<StickyNotesViewHandle, StickyNotesViewProps>(
 
     const selectCategory = useCallback(
       (id: string): void => {
+        const currentId = activeCategoryRef.current?.id
+        if (currentId && currentId !== id) {
+          const order = store.categories.map((c) => c.id)
+          const dir = resolveDirectionalNavDir(order, currentId, id, 1)
+          setCategoryTurn((p) => ({ seq: p.seq + 1, dir }))
+        }
         setSelectedCategoryId(id)
         setLockedArchiveId(null)
         setShowArchiveBar(false)
@@ -386,7 +407,7 @@ const StickyNotesView = forwardRef<StickyNotesViewHandle, StickyNotesViewProps>(
           )
         }
       },
-      [standalone, store.activeCategoryId, mutateStore]
+      [standalone, store.activeCategoryId, store.categories, mutateStore]
     )
 
     const switchViewTab = useCallback((tab: 'current' | 'history'): void => {

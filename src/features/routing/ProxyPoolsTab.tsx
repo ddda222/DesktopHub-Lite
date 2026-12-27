@@ -1,5 +1,5 @@
 /**
- * FlClash 分流面板「订阅」视图（无框发丝线列表行 + 直达测速/更新按钮 + 16 槽位健康明细）。
+ * FlClash 分流面板「订阅」视图（无框发丝线极简订阅行：点击直呼级联节点面板 + 设默认/免打扰 + 16 槽位健康明细）。
  */
 import Icon from '@/components/Icon'
 import {
@@ -21,6 +21,7 @@ export interface ProxyPoolsTabProps {
     muted: boolean
   }) => void | Promise<unknown>
   onSetDefaultOutlet: (outlet: RouteOutletSpec) => void | Promise<unknown>
+  onOpenProfilePicker: (profile: FlClashProfileCatalogItem) => void
   onTestProfileDelay: (profileId?: string | null) => void | Promise<unknown>
   onUpdateProfileSubscription: (profileId?: string | null) => void | Promise<unknown>
 }
@@ -39,6 +40,7 @@ export function ProxyPoolsTab({
   busyKeys,
   onToggleProfileMuted,
   onSetDefaultOutlet,
+  onOpenProfilePicker,
   onTestProfileDelay,
   onUpdateProfileSubscription
 }: ProxyPoolsTabProps) {
@@ -104,8 +106,6 @@ export function ProxyPoolsTab({
                     : 'bg-success'
               const expText = formatExpiryBadge(prof.expireTimestamp)
               const muteBusy = busyKeys.has(`mute:${prof.profileId}`)
-              const delayBusy = batchDelayBusy || busyKeys.has(`delay:${prof.profileId}`)
-              const updateBusy = batchUpdateBusy || busyKeys.has(`update:${prof.profileId}`)
               const nodesText = `${prof.aliveNodes}/${prof.totalNodes} 节点`
               const remainingText = formatProfileRemaining(prof)
               const minDelay =
@@ -116,11 +116,16 @@ export function ProxyPoolsTab({
                 <div
                   key={prof.profileId}
                   data-fx-row="item"
-                  className={`dhl-row-flat flex min-h-[46px] items-center justify-between gap-2 px-1.5 py-1.5${
+                  className={`dhl-row-flat group flex min-h-[46px] items-center justify-between gap-2 px-1.5 py-1.5${
                     isMuted ? ' opacity-70' : ''
                   }`}
                 >
-                  <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+                  <button
+                    type="button"
+                    className="flex min-w-0 flex-1 flex-col gap-0.5 rounded-inner border-0 bg-transparent p-0 text-left cursor-pointer focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[var(--focus-ring)]"
+                    aria-label={`查看 ${prof.label || prof.prefix} 节点与测速`}
+                    onClick={() => onOpenProfilePicker(prof)}
+                  >
                     <div className="flex items-center gap-1.5 min-w-0">
                       <span className={`h-1.5 w-1.5 flex-none rounded-full ${dotCls}`} aria-hidden="true" />
                       <strong className="min-w-0 truncate text-body font-medium text-ink">
@@ -145,54 +150,24 @@ export function ProxyPoolsTab({
                       {remainingText && remainingText !== nodesText ? <span>{remainingText}</span> : null}
                       {expText ? <span>{expText}</span> : null}
                     </div>
-                  </div>
+                  </button>
 
-                  <div className="flex flex-none items-center gap-0.5">
+                  <div
+                    className="flex flex-none items-center gap-1"
+                    onClick={(e) => e.stopPropagation()}
+                  >
                     <button
                       type="button"
-                      className="dhl-btn-verb dhl-btn-verb-sm px-1"
-                      disabled={delayBusy}
-                      title="刷新延迟（并发测速该订阅节点）"
-                      aria-label={`测速 ${prof.label || prof.prefix}`}
-                      onClick={() => void onTestProfileDelay(prof.profileId)}
-                    >
-                      <Icon
-                        name="swap"
-                        size={12}
-                        className={delayBusy ? 'animate-pulse text-accent' : ''}
-                      />
-                      <span>测速</span>
-                    </button>
-                    <button
-                      type="button"
-                      className="dhl-btn-verb dhl-btn-verb-sm px-1"
-                      disabled={updateBusy}
-                      title={
-                        prof.hasRemoteUrl === false
-                          ? '本地配置（无远程地址），点击重新扫描文件'
-                          : '拉取最新订阅配置、节点与余量'
-                      }
-                      aria-label={`更新 ${prof.label || prof.prefix}`}
-                      onClick={() => void onUpdateProfileSubscription(prof.profileId)}
-                    >
-                      <Icon
-                        name="refresh"
-                        size={12}
-                        className={updateBusy ? 'animate-spin text-accent' : ''}
-                      />
-                      <span>更新</span>
-                    </button>
-                    <button
-                      type="button"
-                      className={`dhl-btn-verb dhl-btn-verb-sm px-1${isDef ? ' is-active' : ''}`}
+                      className={`dhl-btn-verb dhl-btn-verb-sm px-1.5${isDef ? ' is-active' : ''}`}
                       disabled={busyKeys.has('mode-switch') || isDef}
-                      onClick={() =>
+                      onClick={(e) => {
+                        e.stopPropagation()
                         void onSetDefaultOutlet({
                           kind: 'profile_auto',
                           profileId: prof.profileId,
                           profileLabel: prof.label
                         })
-                      }
+                      }}
                     >
                       {isDef ? '默认' : '设默认'}
                     </button>
@@ -203,15 +178,27 @@ export function ProxyPoolsTab({
                       aria-pressed={isMuted}
                       title={isMuted ? '恢复告警提醒' : '设为免打扰'}
                       aria-label={isMuted ? `恢复 ${prof.label || prof.prefix} 提醒` : `${prof.label || prof.prefix} 免打扰`}
-                      onClick={() =>
+                      onClick={(e) => {
+                        e.stopPropagation()
                         void onToggleProfileMuted({
                           profileId: prof.profileId,
                           targetName: prof.label,
                           muted: !isMuted
                         })
-                      }
+                      }}
                     >
                       <Icon name={isMuted ? 'bell' : 'bell-dnd'} size={12} />
+                    </button>
+                    <button
+                      type="button"
+                      className="inline-flex h-6 w-5 flex-none items-center justify-center rounded-inner border-0 bg-transparent p-0 text-ink-3 transition-colors group-hover:text-ink cursor-pointer"
+                      aria-label={`展开 ${prof.label || prof.prefix} 节点列表`}
+                      onClick={(e) => {
+                        e.stopPropagation()
+                        onOpenProfilePicker(prof)
+                      }}
+                    >
+                      <Icon name="chevron-right" size={13} />
                     </button>
                   </div>
                 </div>

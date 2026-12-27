@@ -554,14 +554,14 @@
   color: var(--text) !important;
 }
 :root[data-theme='custom'][data-theme-custom='1'] .island .categories.overflow-chip-bar button.selected {
-  background: color-mix(in srgb, var(--accent) 12%, transparent) !important;
+  background: transparent !important;
   border: 0 !important;
   box-shadow: none !important;
   color: var(--text) !important;
   font-weight: 500;
 }
 :root[data-theme='custom'][data-theme-custom='1'] .island .categories.overflow-chip-bar button.selected:hover {
-  background: color-mix(in srgb, var(--accent) 16%, transparent) !important;
+  background: color-mix(in srgb, var(--text) 7%, transparent) !important;
   border: 0 !important;
   box-shadow: none !important;
   color: var(--text) !important;

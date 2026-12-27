@@ -264,14 +264,14 @@
   box-shadow: none;
 }
 :root[data-theme='acrylic'] .island .categories.overflow-chip-bar button.selected {
-  background: color-mix(in srgb, var(--accent) 12%, transparent);
+  background: transparent;
   border: 0;
   box-shadow: none;
   color: var(--text);
   font-weight: 500;
 }
 :root[data-theme='acrylic'] .island .categories.overflow-chip-bar button.selected:hover {
-  background: color-mix(in srgb, var(--accent) 16%, transparent);
+  background: var(--hover);
   border: 0;
   box-shadow: none;
   color: var(--text);

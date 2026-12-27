@@ -11,7 +11,12 @@ import {
   type MouseEvent as ReactMouseEvent
 } from 'react'
 import { setIslandPageStatus } from '../island/pageStatus'
-import { useDirectionalStagger, useDirectionalTabDir } from '@/components/DirectionalPane'
+import {
+  useDirectionalStagger,
+  useDirectionalTabDir,
+  useListDirectionalSignal
+} from '@/components/DirectionalPane'
+import type { DirectionalNavDir } from '@/lib/directionalDeepList'
 import GsapPresence from '@/components/GsapPresence'
 import Icon from '@/components/Icon'
 import OverflowChipBar from '@/components/OverflowChipBar'
@@ -317,6 +322,68 @@ export function ClipboardPopover({ onReadingExplanation }: ClipboardPopoverProps
     snippetPageSize,
     `${snippetQuery}::${snippetGroup}::${snippetPinnedOnly}`
   )
+
+  const clipStageRef = useRef<HTMLDivElement | null>(null)
+  const snippetStageRef = useRef<HTMLDivElement | null>(null)
+  const clipGroupDir = useDirectionalTabDir(group, groupFilters)
+  const snippetGroupDir = useDirectionalTabDir(snippetGroup, snippetGroupFilters)
+
+  const prevClipFavRef = useRef<{ value: boolean; seq: number; dir: DirectionalNavDir }>({
+    value: favoritesOnly,
+    seq: 0,
+    dir: 1
+  })
+  if (prevClipFavRef.current.value !== favoritesOnly) {
+    prevClipFavRef.current = {
+      value: favoritesOnly,
+      seq: prevClipFavRef.current.seq + 1,
+      dir: favoritesOnly ? 1 : -1
+    }
+  }
+  const clipScopeSignal = useListDirectionalSignal(
+    group,
+    clipGroupDir,
+    prevClipFavRef.current.seq,
+    prevClipFavRef.current.dir
+  )
+  const clipMotion = useListDirectionalSignal(
+    clipScopeSignal.activeKey,
+    clipScopeSignal.dir,
+    clipPager.pageTurnSeq,
+    clipPager.pageTurnDir
+  )
+
+  const prevSnippetPinRef = useRef<{ value: boolean; seq: number; dir: DirectionalNavDir }>({
+    value: snippetPinnedOnly,
+    seq: 0,
+    dir: 1
+  })
+  if (prevSnippetPinRef.current.value !== snippetPinnedOnly) {
+    prevSnippetPinRef.current = {
+      value: snippetPinnedOnly,
+      seq: prevSnippetPinRef.current.seq + 1,
+      dir: snippetPinnedOnly ? 1 : -1
+    }
+  }
+  const snippetScopeSignal = useListDirectionalSignal(
+    snippetGroup,
+    snippetGroupDir,
+    prevSnippetPinRef.current.seq,
+    prevSnippetPinRef.current.dir
+  )
+  const snippetMotion = useListDirectionalSignal(
+    snippetScopeSignal.activeKey,
+    snippetScopeSignal.dir,
+    snippetPager.pageTurnSeq,
+    snippetPager.pageTurnDir
+  )
+
+  useDirectionalStagger(clipStageRef, {
+    activeKey: clipMotion.activeKey,
+    dir: clipMotion.dir,
+    reducedMotion,
+    enabled: isHistoryView && !detailClip
+  })
 
   const prevActiveIndexRef = useRef(activeIndex)
 
@@ -678,6 +745,12 @@ export function ClipboardPopover({ onReadingExplanation }: ClipboardPopoverProps
 
   /* ---------- 常用短语列表、动态变量与内联编辑 ---------- */
   const [editingSnippet, setEditingSnippet] = useState<SnippetDraft | null>(null)
+  useDirectionalStagger(snippetStageRef, {
+    activeKey: snippetMotion.activeKey,
+    dir: snippetMotion.dir,
+    reducedMotion,
+    enabled: !isHistoryView && !editingSnippet
+  })
   const [customGroupMode, setCustomGroupMode] = useState(false)
   const [customGroupName, setCustomGroupName] = useState('')
   const lastTextGroupRef = useRef('未分组')
@@ -1981,6 +2054,7 @@ export function ClipboardPopover({ onReadingExplanation }: ClipboardPopoverProps
                 </div>
               )}
 
+              <div ref={clipStageRef} className="flex min-h-0 flex-1 flex-col overflow-hidden">
               {filteredClips.length > 0 ? (
                 <div
                   className="flex min-h-0 flex-1 flex-col gap-1 overflow-hidden"
@@ -2172,6 +2246,7 @@ export function ClipboardPopover({ onReadingExplanation }: ClipboardPopoverProps
                   </p>
                 </div>
               )}
+              </div>
             </>
           )}
         </>
@@ -2592,6 +2667,7 @@ export function ClipboardPopover({ onReadingExplanation }: ClipboardPopoverProps
             </div>
           )}
 
+          <div ref={snippetStageRef} className="flex min-h-0 flex-1 flex-col overflow-hidden">
           {filteredSnippets.length > 0 ? (
             <div
               className="flex min-h-0 flex-1 flex-col gap-1 overflow-hidden"
@@ -2836,6 +2912,7 @@ export function ClipboardPopover({ onReadingExplanation }: ClipboardPopoverProps
               )}
             </div>
           )}
+          </div>
         </>
       )}
       </div>
