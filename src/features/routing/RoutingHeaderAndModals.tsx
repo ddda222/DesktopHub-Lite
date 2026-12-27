@@ -5,12 +5,14 @@
  * .routing-status-popover 继续作为 .routing-panel 的直接子元素，不破坏 gap 与绝对定位。
  */
 import { useRef, useState } from 'react'
+import { useDirectionalStagger } from '@/components/DirectionalPane'
 import Icon from '@/components/Icon'
 import {
   IslandPopover,
   IslandPopoverItem,
   IslandPopoverSeparator
 } from '@/components/IslandPopover'
+import SlidingTabs from '@/components/SlidingTabs'
 import ThemedSelect, { type SelectOption } from '@/components/ThemedSelect'
 import { UiButton } from '@/components/UiButton'
 import {
@@ -71,6 +73,7 @@ export interface RoutingHeaderAndModalsProps {
   scriptBusy: boolean
   busyKeys: Set<string>
   statusPopoverOpen: boolean
+  topTabDir?: 1 | -1
   onSelectTopTab: (tab: RoutingTopTab) => void
   onSelectQuickSection: (section: QuickSection) => void
   onSelectRulesKind: (kind: RulesKind) => void
@@ -142,12 +145,20 @@ export function RoutingHeaderAndModals(props: RoutingHeaderAndModalsProps) {
     refreshing,
     scriptBusy,
     busyKeys,
-    statusPopoverOpen
+    statusPopoverOpen,
+    topTabDir = 1
   } = props
 
+  const heroRef = useRef<HTMLDivElement | null>(null)
   const moreBtnRef = useRef<HTMLButtonElement | null>(null)
   const [moreMenuOpen, setMoreMenuOpen] = useState(false)
   const [expandedErrorsInPopover, setExpandedErrorsInPopover] = useState(true)
+
+  useDirectionalStagger(heroRef, {
+    activeKey: topTab,
+    dir: topTabDir,
+    reducedMotion: motionReduced
+  })
 
   const openDefaultPicker = () => {
     props.onOpenOutletPicker({
@@ -188,11 +199,12 @@ export function RoutingHeaderAndModals(props: RoutingHeaderAndModalsProps) {
       {/* 无框三行顶栏：Row 1 纯字4页签 + Row 2 大数字抬头 + Row 3 活体控制流 */}
       <div className="routing-sticky-header flex-none flex flex-col gap-1">
         {/* Row 1：28px 纯字页签 + 上下文轻切 + 刷新 + 更多菜单 */}
-        <div className="routing-tabs-row dhl-page-toolbar justify-between min-w-0">
-          <nav
-            className="routing-tabs dhl-tabs-text"
-            role="tablist"
-            aria-label="分流视图"
+        <div data-fx-fixed="true" className="routing-tabs-row dhl-page-toolbar justify-between min-w-0">
+          <SlidingTabs
+            activeKey={topTab}
+            ariaLabel="分流视图"
+            className="routing-tabs"
+            measureKey={topTabs.map((t) => `${t.value}:${t.count}`).join('|')}
           >
             {topTabs.map((tab) => {
               const selected = topTab === tab.value
@@ -211,51 +223,67 @@ export function RoutingHeaderAndModals(props: RoutingHeaderAndModalsProps) {
                 </button>
               )
             })}
-          </nav>
+          </SlidingTabs>
 
           <div className="flex flex-none items-center gap-0.5">
             {topTab === 'quick' ? (
-              <div className="inline-flex items-center gap-0.5 mr-1" role="tablist" aria-label="快捷分类">
+              <SlidingTabs
+                compact
+                activeKey={quickSection}
+                ariaLabel="快捷分类"
+                className="mr-1"
+                measureKey={`${browserSitesCount}:${otherAppsCount}`}
+              >
                 <button
                   type="button"
                   role="tab"
                   aria-selected={quickSection === 'sites'}
-                  className={`dhl-btn-verb px-1.5${quickSection === 'sites' ? ' is-active' : ''}`}
+                  className={`dhl-tab-text px-1${quickSection === 'sites' ? ' is-active is-on' : ''}`}
                   onClick={() => props.onSelectQuickSection('sites')}
                 >
-                  网站 <span className="dhl-tab-count">{browserSitesCount}</span>
+                  <span>网站</span>
+                  <span className="dhl-tab-count">{browserSitesCount}</span>
                 </button>
                 <button
                   type="button"
                   role="tab"
                   aria-selected={quickSection === 'apps'}
-                  className={`dhl-btn-verb px-1.5${quickSection === 'apps' ? ' is-active' : ''}`}
+                  className={`dhl-tab-text px-1${quickSection === 'apps' ? ' is-active is-on' : ''}`}
                   onClick={() => props.onSelectQuickSection('apps')}
                 >
-                  应用 <span className="dhl-tab-count">{otherAppsCount}</span>
+                  <span>应用</span>
+                  <span className="dhl-tab-count">{otherAppsCount}</span>
                 </button>
-              </div>
+              </SlidingTabs>
             ) : topTab === 'rules' ? (
-              <div className="inline-flex items-center gap-0.5 mr-1" role="tablist" aria-label="规则分类">
+              <SlidingTabs
+                compact
+                activeKey={rulesKind}
+                ariaLabel="规则分类"
+                className="mr-1"
+                measureKey={`${snapshot.config.domainRules.length}:${snapshot.config.appRules.length}`}
+              >
                 <button
                   type="button"
                   role="tab"
                   aria-selected={rulesKind === 'domains'}
-                  className={`dhl-btn-verb px-1.5${rulesKind === 'domains' ? ' is-active' : ''}`}
+                  className={`dhl-tab-text px-1${rulesKind === 'domains' ? ' is-active is-on' : ''}`}
                   onClick={() => props.onSelectRulesKind('domains')}
                 >
-                  域名 <span className="dhl-tab-count">{snapshot.config.domainRules.length}</span>
+                  <span>域名</span>
+                  <span className="dhl-tab-count">{snapshot.config.domainRules.length}</span>
                 </button>
                 <button
                   type="button"
                   role="tab"
                   aria-selected={rulesKind === 'apps'}
-                  className={`dhl-btn-verb px-1.5${rulesKind === 'apps' ? ' is-active' : ''}`}
+                  className={`dhl-tab-text px-1${rulesKind === 'apps' ? ' is-active is-on' : ''}`}
                   onClick={() => props.onSelectRulesKind('apps')}
                 >
-                  应用 <span className="dhl-tab-count">{snapshot.config.appRules.length}</span>
+                  <span>应用</span>
+                  <span className="dhl-tab-count">{snapshot.config.appRules.length}</span>
                 </button>
-              </div>
+              </SlidingTabs>
             ) : topTab === 'traffic' ? (
               <UiButton
                 variant={traffic.recording ? 'secondary' : 'primary'}
@@ -305,7 +333,8 @@ export function RoutingHeaderAndModals(props: RoutingHeaderAndModalsProps) {
         </div>
 
         {/* Row 2：26–28px tabular-nums 大数字抬头 */}
-        <div className="dhl-hero-head min-h-[34px] py-0.5">
+        <div ref={heroRef} className="overflow-x-hidden">
+        <div data-fx-row="item" className="dhl-hero-head min-h-[34px] py-0.5">
           {topTab === 'quick' ? (
             <>
               {profiles.length > 0 ? (
@@ -426,9 +455,10 @@ export function RoutingHeaderAndModals(props: RoutingHeaderAndModalsProps) {
             </>
           )}
         </div>
+        </div>
 
         {/* Row 3：24–26px 活体控制流（单出口/多配置 + 默认出口 + 状态报错健康入口） */}
-        <div className="routing-mode-bar dhl-live-strip">
+        <div data-fx-fixed="true" className="routing-mode-bar dhl-live-strip">
           <div className="flex min-w-0 flex-1 items-center gap-1.5">
             <button
               type="button"
@@ -648,6 +678,7 @@ export function RoutingHeaderAndModals(props: RoutingHeaderAndModalsProps) {
       {statusPopoverOpen ? (
         <div
           data-island-keep-open="true"
+          data-fx-ignore="true"
           className="routing-status-popover absolute inset-x-0 top-[68px] z-30 flex max-h-[304px] flex-col gap-2 overflow-y-auto scroll-y rounded-card p-3"
           role="dialog"
           aria-label="分流状态与总控配置"

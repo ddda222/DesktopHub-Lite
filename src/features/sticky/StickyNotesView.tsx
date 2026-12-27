@@ -14,15 +14,19 @@ import type {
   MouseEvent as ReactMouseEvent,
   PointerEvent as ReactPointerEvent
 } from 'react'
+import { useDirectionalStagger, useDirectionalTabDir } from '@/components/DirectionalPane'
 import Icon from '@/components/Icon'
 import {
   IslandPopover,
   IslandPopoverItem,
   IslandPopoverSeparator
 } from '@/components/IslandPopover'
+import SlidingTabs from '@/components/SlidingTabs'
 import { ThemedSelect } from '@/components/ThemedSelect'
 import { UiButton } from '@/components/UiButton'
+import { GlassLens } from '@/components/liquid-glass'
 import { invokeHost } from '@/lib/desktop/desktop'
+import { useReducedMotion } from '@/store'
 import { setIslandPageStatus } from '../island/pageStatus'
 import {
   computeCycleStatus,
@@ -141,6 +145,15 @@ const StickyNotesView = forwardRef<StickyNotesViewHandle, StickyNotesViewProps>(
     const [selectedCategoryId, setSelectedCategoryId] = useState<string>(initialCategoryId || '')
     const [lockedArchiveId, setLockedArchiveId] = useState<string | null>(initialArchiveId || null)
     const [viewTab, setViewTab] = useState<'current' | 'history'>('current')
+    const reducedMotion = useReducedMotion()
+    const bodyStageRef = useRef<HTMLDivElement | null>(null)
+    const viewSegRef = useRef<HTMLDivElement | null>(null)
+    const viewTabDir = useDirectionalTabDir(viewTab, ['current', 'history'] as const)
+    useDirectionalStagger(bodyStageRef, {
+      activeKey: viewTab,
+      dir: viewTabDir,
+      reducedMotion
+    })
     const [showCycleEditor, setShowCycleEditor] = useState(false)
     const [showArchiveBar, setShowArchiveBar] = useState(false)
     const [archiveTitleDraft, setArchiveTitleDraft] = useState('')
@@ -1286,7 +1299,7 @@ const StickyNotesView = forwardRef<StickyNotesViewHandle, StickyNotesViewProps>(
           >
             {/* 灵动岛内嵌视图：撤销 152px 左侧栏，改全宽 472px 单栏（Row1 类别下拉+纯字页签+静默动作 / Row2 极轻周期与超期提醒条） */}
             {embedded && (
-              <header className="sticky-embedded-header flex-none flex flex-col gap-1">
+              <header data-fx-fixed="true" className="sticky-embedded-header flex-none flex flex-col gap-1">
                 <div className="dhl-page-toolbar justify-between gap-2 min-w-0">
                   <div className="flex min-w-0 flex-1 items-center gap-3">
                     <button
@@ -1308,7 +1321,11 @@ const StickyNotesView = forwardRef<StickyNotesViewHandle, StickyNotesViewProps>(
                     </button>
 
                     {activeCategory && (
-                      <nav className="dhl-tabs-text" role="tablist" aria-label="便签视图">
+                      <SlidingTabs
+                        activeKey={viewTab}
+                        ariaLabel="便签视图"
+                        measureKey={activeCategory.archives.length}
+                      >
                         <button
                           type="button"
                           role="tab"
@@ -1330,7 +1347,7 @@ const StickyNotesView = forwardRef<StickyNotesViewHandle, StickyNotesViewProps>(
                             <span className="dhl-tab-count">{activeCategory.archives.length}</span>
                           )}
                         </button>
-                      </nav>
+                      </SlidingTabs>
                     )}
                   </div>
 
@@ -1532,7 +1549,7 @@ const StickyNotesView = forwardRef<StickyNotesViewHandle, StickyNotesViewProps>(
 
             {/* 非内嵌视图：精简两行低噪头部 */}
             {!embedded && (
-              <header className="sticky-header relative flex-none flex flex-col gap-1.5 px-0.5 py-0.5 mb-1">
+              <header data-fx-fixed="true" className="sticky-header relative flex-none flex flex-col gap-1.5 px-0.5 py-0.5 mb-1">
                 <div className="head-primary flex items-center justify-between gap-2 min-w-0">
                   <div
                     className="cat-tabs flex items-center gap-1 overflow-x-auto min-w-0 flex-1"
@@ -1610,15 +1627,23 @@ const StickyNotesView = forwardRef<StickyNotesViewHandle, StickyNotesViewProps>(
                   <div className="head-controls flex-none inline-flex items-center gap-1.5">
                     {activeCategory && (
                       <div
-                        className="view-seg seg dhl-seg dhl-seg-sm inline-flex items-center"
+                        ref={viewSegRef}
+                        className="view-seg seg dhl-seg dhl-seg-sm has-thumb relative inline-flex items-center"
                         role="tablist"
                         aria-label="便签视图"
                       >
+                        <GlassLens
+                          containerRef={viewSegRef}
+                          activeKey={viewTab}
+                          activeSelector=".seg-tab.is-on"
+                          radius="var(--r-inner, 6px)"
+                          disabled={reducedMotion}
+                        />
                         <button
                           type="button"
                           role="tab"
                           className={`seg-tab seg-item${
-                            viewTab === 'current' ? ' is-on is-active lg-glass-selected' : ''
+                            viewTab === 'current' ? ' is-on is-active' : ''
                           }`}
                           aria-selected={viewTab === 'current'}
                           onClick={() => switchViewTab('current')}
@@ -1629,7 +1654,7 @@ const StickyNotesView = forwardRef<StickyNotesViewHandle, StickyNotesViewProps>(
                           type="button"
                           role="tab"
                           className={`seg-tab seg-item gap-1${
-                            viewTab === 'history' ? ' is-on is-active lg-glass-selected' : ''
+                            viewTab === 'history' ? ' is-on is-active' : ''
                           }`}
                           aria-selected={viewTab === 'history'}
                           onClick={() => switchViewTab('history')}
@@ -1996,9 +2021,10 @@ const StickyNotesView = forwardRef<StickyNotesViewHandle, StickyNotesViewProps>(
                 </div>
               )}
 
-              {/* 主体 */}
+              {/* 主体（翻页视角逐行 85ms 错峰滑入） */}
+              <div ref={bodyStageRef} className="flex flex-1 min-h-0 flex-col overflow-hidden">
               {!activeCategory && loading ? (
-                <p className="empty-msg m-0 py-8 text-center text-xs text-ink-2">读取中…</p>
+                <p data-fx-row="item" className="empty-msg m-0 py-8 text-center text-xs text-ink-2">读取中…</p>
               ) : activeCategory && viewTab === 'current' ? (
                 <div className="items-stage flex-1 min-h-0 flex flex-col gap-1.5 overflow-hidden">
                   <div
@@ -2006,7 +2032,7 @@ const StickyNotesView = forwardRef<StickyNotesViewHandle, StickyNotesViewProps>(
                     onScroll={closeRowMenu}
                   >
                     {loading && !activeCategory.items.length ? (
-                      <p className="empty-msg m-0 py-6 text-center text-xs text-ink-2">读取中…</p>
+                      <p data-fx-row="item" className="empty-msg m-0 py-6 text-center text-xs text-ink-2">读取中…</p>
                     ) : (
                       <ol
                         ref={numberedListRef}
@@ -2033,6 +2059,7 @@ const StickyNotesView = forwardRef<StickyNotesViewHandle, StickyNotesViewProps>(
                           return (
                             <li
                               key={item.id}
+                              data-fx-row="item"
                               className={rowClass}
                               onContextMenu={(e) => openRowContextMenu(e, idx, item)}
                             >
@@ -2155,6 +2182,7 @@ const StickyNotesView = forwardRef<StickyNotesViewHandle, StickyNotesViewProps>(
                     )}
                   </div>
                   <form
+                    data-fx-row="item"
                     className="addrow lg-glass-input flex-none flex items-center gap-2 px-3 py-1.5 rounded-control text-ink-2"
                     onSubmit={commitQuickAdd}
                   >
@@ -2174,7 +2202,7 @@ const StickyNotesView = forwardRef<StickyNotesViewHandle, StickyNotesViewProps>(
               ) : activeCategory && viewTab === 'history' ? (
                 <div className="history-stage flex-1 min-h-0 flex flex-col gap-2 overflow-hidden">
                   {activeCategory.archives.length > 0 && (
-                    <label className="history-search lg-glass-input flex-none inline-flex items-center gap-1.5 h-7 px-3 rounded-control text-ink-2 transition-shadow">
+                    <label data-fx-row="item" className="history-search lg-glass-input flex-none inline-flex items-center gap-1.5 h-7 px-3 rounded-control text-ink-2 transition-shadow">
                       <Icon name="search" size={12} />
                       <input
                         value={historyQuery}
@@ -2187,15 +2215,16 @@ const StickyNotesView = forwardRef<StickyNotesViewHandle, StickyNotesViewProps>(
                   )}
 
                   {!activeCategory.archives.length ? (
-                    <p className="empty-msg flex-1 grid place-items-center m-0 p-0 text-center text-xs text-ink-2">暂无归档</p>
+                    <p data-fx-row="item" className="empty-msg flex-1 grid place-items-center m-0 p-0 text-center text-xs text-ink-2">暂无归档</p>
                   ) : !filteredArchives.length ? (
-                    <p className="empty-msg flex-1 grid place-items-center m-0 p-0 text-center text-xs text-ink-2">无匹配归档</p>
+                    <p data-fx-row="item" className="empty-msg flex-1 grid place-items-center m-0 p-0 text-center text-xs text-ink-2">无匹配归档</p>
                   ) : (
                     <div className="flex flex-1 min-h-0 flex-col gap-1 overflow-hidden">
                     <ul className="archive-list scroll-y list-none m-0 p-0 flex-1 min-h-0 overflow-y-auto overflow-x-hidden flex flex-col border-t border-line pr-0.5 pb-1">
                       {displayedArchives.map((arc) => (
                         <li
                           key={arc.id}
+                          data-fx-row="item"
                           className="archive-card flex flex-col border-b border-line"
                         >
                           <div className="archive-head flex flex-wrap items-start justify-between gap-x-2 gap-y-1 py-2 px-1.5 transition-colors hover:bg-[var(--hover)]">
@@ -2345,6 +2374,7 @@ const StickyNotesView = forwardRef<StickyNotesViewHandle, StickyNotesViewProps>(
                   )}
                 </div>
               ) : null}
+              </div>
 
               {/* 共享防裁切行浮层菜单（按钮触发与右键触发统一走 IslandPopover） */}
               <IslandPopover

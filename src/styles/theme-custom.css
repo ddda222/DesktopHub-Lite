@@ -788,10 +788,20 @@
   background: transparent !important;
   box-shadow: none !important;
 }
+:root[data-theme='custom'][data-theme-custom='1'] {
+  --tab-slide-dur: var(--seg-dur, 220ms);
+}
 :root[data-theme='custom'][data-theme-custom='1'] .dhl-tabs-text .dhl-tab-text:is(.is-active, .is-on, [aria-selected='true']) {
   color: var(--seg-thumb-fg, var(--text)) !important;
   border-bottom-color: var(--accent) !important;
   transition-duration: var(--seg-dur, 200ms) !important;
+}
+:root[data-theme='custom'][data-theme-custom='1'] .dhl-tabs-text.has-sliding-indicator .dhl-tab-text:is(.is-active, .is-on, [aria-selected='true']) {
+  color: var(--seg-thumb-fg, var(--text)) !important;
+  border-bottom-color: transparent !important;
+}
+:root[data-theme='custom'][data-theme-custom='1'] .dhl-tabs-text.has-sliding-indicator > .dhl-tab-indicator {
+  background: var(--accent) !important;
 }
 :root[data-theme='custom'][data-theme-custom='1'] :is(.dhl-btn-verb, .dhl-live-trigger, .dhl-hero-trigger):not(:disabled):hover {
   background: var(--btn-ghost-hover-bg, var(--hover)) !important;

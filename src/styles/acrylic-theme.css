@@ -347,6 +347,9 @@
   color: var(--text);
   border-bottom-color: var(--accent);
 }
+:root[data-theme='acrylic'] .dhl-tabs-text.has-sliding-indicator .dhl-tab-text:is(.is-active, .is-on, [aria-selected='true']) {
+  border-bottom-color: transparent;
+}
 :root[data-theme='acrylic'] .dhl-island-popover {
   background: linear-gradient(145deg, rgba(36, 46, 64, 0.92) 0%, rgba(24, 32, 46, 0.9) 100%);
   border-color: rgba(186, 206, 232, 0.34);

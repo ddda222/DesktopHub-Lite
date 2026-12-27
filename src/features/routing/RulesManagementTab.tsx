@@ -102,6 +102,7 @@ export function RulesManagementTab({
         <>
           {domainFormOpen ? (
             <form
+              data-fx-row="item"
               className="flex flex-col gap-1.5 border-b border-line pb-2.5 pt-1"
               onSubmit={(e) => void onSubmitDomainForm(e)}
             >
@@ -241,6 +242,7 @@ export function RulesManagementTab({
                 return (
                   <div
                     key={rule.id}
+                    data-fx-row="item"
                     className={`routing-rule-item dhl-row-flat${
                       !rule.enabled ? ' opacity-50' : ''
                     }`}
@@ -402,7 +404,7 @@ export function RulesManagementTab({
               })}
             </div>
           ) : (
-            <p className="m-0 py-8 text-center text-xs text-ink-3">
+            <p data-fx-row="item" className="m-0 py-8 text-center text-xs text-ink-3">
               {ruleQuery.trim() ? '无匹配域名规则' : '暂无域名规则'}
             </p>
           )}
@@ -411,6 +413,7 @@ export function RulesManagementTab({
         <>
           {appFormOpen ? (
             <form
+              data-fx-row="item"
               className="flex flex-col gap-1.5 border-b border-line pb-2.5 pt-1"
               onSubmit={(e) => void onSubmitAppForm(e)}
             >
@@ -521,6 +524,7 @@ export function RulesManagementTab({
                 return (
                   <div
                     key={rule.id}
+                    data-fx-row="item"
                     className={`routing-rule-item dhl-row-flat flex h-[36px] items-center justify-between gap-1.5 px-1.5${
                       !rule.enabled ? ' opacity-50' : ''
                     }`}
@@ -617,7 +621,7 @@ export function RulesManagementTab({
               })}
             </div>
           ) : (
-            <p className="m-0 py-8 text-center text-xs text-ink-3">
+            <p data-fx-row="item" className="m-0 py-8 text-center text-xs text-ink-3">
               {ruleQuery.trim() ? '无匹配应用规则' : '暂无应用规则'}
             </p>
           )}

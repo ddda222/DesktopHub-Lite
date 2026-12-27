@@ -16,10 +16,12 @@ import {
   type PointerEvent as ReactPointerEvent
 } from 'react'
 import { getCurrentWindow } from '@tauri-apps/api/window'
+import { useDirectionalStagger, useDirectionalTabDir } from '@/components/DirectionalPane'
 import GsapPresence from '@/components/GsapPresence'
 import Icon from '@/components/Icon'
 import { IslandPopover, IslandPopoverItem } from '@/components/IslandPopover'
 import { PagedStrip, useContainerPageSize, usePagedItems } from '@/components/PagedStrip'
+import SlidingTabs from '@/components/SlidingTabs'
 import UiButton from '@/components/UiButton'
 import { useGsapPulse, type GsapPulseConfig } from '@/lib/gsapMotion'
 import { INSTANT_TRANSITION } from '@/lib/motionPresets'
@@ -56,6 +58,8 @@ export interface TranslationPanelProps {
 
 const MAX_CHARS = 5000
 const NEAR_LIMIT = 4500
+const TRANS_VIEW_ORDER = ['translate', 'ask', 'history'] as const
+const TRANS_HISTORY_FILTER_ORDER = ['all', 'translate', 'ask'] as const
 
 const TARGET_OVERRIDES: ReadonlyArray<{ value: TranslateDirection; label: string; short: string }> = [
   { value: 'auto', label: '自动', short: '自动' },
@@ -137,6 +141,8 @@ export function TranslationPanel({ standalone = false }: TranslationPanelProps) 
   const motionPreset = useActiveMotionPreset()
 
   const askThreadRef = useRef<HTMLDivElement | null>(null)
+  const bodyStageRef = useRef<HTMLDivElement | null>(null)
+  const historyStageRef = useRef<HTMLDivElement | null>(null)
   const langBtnRef = useRef<HTMLButtonElement | null>(null)
   const sourceTextareaRef = useRef<HTMLTextAreaElement | null>(null)
   const askTextareaRef = useRef<HTMLTextAreaElement | null>(null)
@@ -497,10 +503,26 @@ export function TranslationPanel({ standalone = false }: TranslationPanelProps) 
     [historyOpen, detailHistoryId, resetClearHistoryConfirm, dismiss, onSubmit]
   )
 
-  const presenceInitial = reducedMotion ? false : { opacity: 0, y: 6 }
-  const presenceAnimate = { opacity: 1, y: 0 }
-  const presenceExit = reducedMotion ? { opacity: 0 } : { opacity: 0, y: -4 }
+  const presenceInitial = reducedMotion ? false : { opacity: 0 }
+  const presenceAnimate = { opacity: 1 }
+  const presenceExit = { opacity: 0 }
   const presenceTransition = reducedMotion ? INSTANT_TRANSITION : motionPreset.popTransition
+
+  const activeViewKey = historyOpen ? 'history' : mode
+  const viewDir = useDirectionalTabDir(activeViewKey, TRANS_VIEW_ORDER)
+  const historyFilterDir = useDirectionalTabDir(historyFilter, TRANS_HISTORY_FILTER_ORDER)
+
+  useDirectionalStagger(bodyStageRef, {
+    activeKey: activeViewKey,
+    dir: viewDir,
+    reducedMotion
+  })
+  useDirectionalStagger(historyStageRef, {
+    activeKey: historyFilter,
+    dir: historyFilterDir,
+    reducedMotion,
+    enabled: historyOpen && !detailHistoryItem
+  })
 
   return (
     <section
@@ -512,11 +534,15 @@ export function TranslationPanel({ standalone = false }: TranslationPanelProps) 
     >
       {/* 合并为 1 行 28–30px 顶栏：纯字翻译/快问 + 活体语种下拉 + 历史/独立窗/关闭 */}
       <header
+        data-fx-fixed="true"
         className={`head dhl-page-toolbar relative flex-none justify-between h-[30px] border-b border-line pb-0.5 ${standalone ? 'select-none' : ''}`}
         onPointerDown={onHeaderPointerDown}
       >
         <div className="head-left flex-1 flex items-center gap-3 min-w-0">
-          <nav className="dhl-tabs-text" role="tablist" aria-label="翻译与快问模式切换">
+          <SlidingTabs
+            activeKey={!historyOpen ? mode : null}
+            ariaLabel="翻译与快问模式切换"
+          >
             <button
               type="button"
               role="tab"
@@ -546,7 +572,7 @@ export function TranslationPanel({ standalone = false }: TranslationPanelProps) 
             >
               <span>快问</span>
             </button>
-          </nav>
+          </SlidingTabs>
 
           {!historyOpen && !isAskMode && (
             <button
@@ -633,13 +659,10 @@ export function TranslationPanel({ standalone = false }: TranslationPanelProps) 
         ))}
       </IslandPopover>
 
-      {/* ===================== 历史记录 / 翻译 / 快问视图 ===================== */}
-      <GsapPresence
-        className="flex flex-1 min-h-0 flex-col"
-        initial={presenceInitial}
-        animate={presenceAnimate}
-        exit={presenceExit}
-        transition={presenceTransition}
+      {/* ===================== 历史记录 / 翻译 / 快问视图（翻页视角纯横向错峰） ===================== */}
+      <div
+        ref={bodyStageRef}
+        className="flex flex-1 min-h-0 flex-col overflow-hidden"
       >
         {historyOpen ? (
           <div
@@ -648,7 +671,7 @@ export function TranslationPanel({ standalone = false }: TranslationPanelProps) 
           >
             {detailHistoryItem ? (
               <>
-                <div className="history-detail-bar flex items-center gap-2 min-w-0 border-b border-line pb-1.5">
+                <div data-fx-row="item" className="history-detail-bar flex items-center gap-2 min-w-0 border-b border-line pb-1.5">
                   <button
                     type="button"
                     className="history-back-btn dhl-btn-verb flex-none px-1.5"
@@ -683,7 +706,7 @@ export function TranslationPanel({ standalone = false }: TranslationPanelProps) 
                   </UiButton>
                 </div>
 
-                <div className="result history-detail-card flex flex-col gap-1.5 border-b border-line pb-2.5 pt-1">
+                <div data-fx-row="item" className="result history-detail-card flex flex-col gap-1.5 border-b border-line pb-2.5 pt-1">
                   <div className="result-head flex items-center gap-1.5">
                     <span className="label flex-none text-meta font-medium text-ink-2">原文</span>
                     <span className="flex-1" />
@@ -706,7 +729,7 @@ export function TranslationPanel({ standalone = false }: TranslationPanelProps) 
                   </p>
                 </div>
 
-                <div className="result history-detail-card flex flex-col gap-1.5 border-b border-line pb-2.5 pt-1">
+                <div data-fx-row="item" className="result history-detail-card flex flex-col gap-1.5 border-b border-line pb-2.5 pt-1">
                   <div className="result-head flex items-center gap-1.5">
                     <span className="label flex-none text-meta font-medium text-ink-2">译文</span>
                     <span className="flex-1" />
@@ -729,7 +752,7 @@ export function TranslationPanel({ standalone = false }: TranslationPanelProps) 
                   </p>
                 </div>
 
-                <div className="history-detail-actions flex items-center justify-end gap-2 pt-0.5">
+                <div data-fx-row="item" className="history-detail-actions flex items-center justify-end gap-2 pt-0.5">
                   <UiButton
                     variant="secondary"
                     size="sm"
@@ -751,8 +774,8 @@ export function TranslationPanel({ standalone = false }: TranslationPanelProps) 
               </>
             ) : (
               <>
-                <div className="top-bar history-top-bar flex items-center justify-between gap-2 min-w-0">
-                  <nav className="dhl-tabs-text" role="tablist" aria-label="筛选历史类型">
+                <div data-fx-fixed="true" className="top-bar history-top-bar flex items-center justify-between gap-2 min-w-0">
+                  <SlidingTabs compact activeKey={historyFilter} ariaLabel="筛选历史类型">
                     {(['all', 'translate', 'ask'] as const).map((filterKey) => {
                       const label =
                         filterKey === 'all' ? '全部' : filterKey === 'translate' ? '翻译' : '快问'
@@ -770,7 +793,7 @@ export function TranslationPanel({ standalone = false }: TranslationPanelProps) 
                         </button>
                       )
                     })}
-                  </nav>
+                  </SlidingTabs>
 
                   {historyItems.length > 0 && (
                     <button
@@ -783,7 +806,7 @@ export function TranslationPanel({ standalone = false }: TranslationPanelProps) 
                   )}
                 </div>
 
-                <div className="history-search flex items-center gap-1.5 h-7 border-b border-line px-0.5 text-ink-2 focus-within:text-ink">
+                <div data-fx-row="item" className="history-search flex items-center gap-1.5 h-7 border-b border-line px-0.5 text-ink-2 focus-within:text-ink">
                   <Icon name="search" size={13} />
                   <input
                     className="flex-1 min-w-0 border-0 bg-transparent text-ink text-body outline-none placeholder:text-ink-3"
@@ -809,8 +832,9 @@ export function TranslationPanel({ standalone = false }: TranslationPanelProps) 
                   )}
                 </div>
 
+                <div ref={historyStageRef} className="flex min-h-0 flex-1 flex-col overflow-hidden">
                 {filteredHistoryItems.length === 0 ? (
-                  <div className="history-empty flex flex-col items-center justify-center gap-2 px-4 py-10 text-center">
+                  <div data-fx-row="item" className="history-empty flex flex-col items-center justify-center gap-2 px-4 py-10 text-center">
                     <span className="history-empty-title text-sm font-medium text-ink-2">
                       {historyItems.length === 0 ? '暂无翻译或快问历史' : '没有匹配的记录'}
                     </span>
@@ -839,6 +863,7 @@ export function TranslationPanel({ standalone = false }: TranslationPanelProps) 
                       {historyPager.pageItems.map((item) => (
                         <article
                           key={item.id}
+                          data-fx-row="item"
                           className="row history-item dhl-row-flat flex flex-none flex-col gap-0.5 py-2 px-1.5 cursor-pointer"
                           role="button"
                           tabIndex={0}
@@ -902,6 +927,7 @@ export function TranslationPanel({ standalone = false }: TranslationPanelProps) 
                     />
                   </div>
                 )}
+                </div>
               </>
             )}
           </div>
@@ -915,6 +941,7 @@ export function TranslationPanel({ standalone = false }: TranslationPanelProps) 
                 {/* 折叠态原文条：点击展开编辑，把垂直空间让给全宽译文阅读 */}
                 <button
                   type="button"
+                  data-fx-row="item"
                   className="source-collapsed-bar flex-none flex items-center gap-2 border-b border-line bg-transparent px-1 py-1.5 text-left transition-colors hover:bg-[var(--hover)] cursor-pointer rounded-control"
                   onClick={() => {
                     setSourceExpanded(true)
@@ -935,11 +962,12 @@ export function TranslationPanel({ standalone = false }: TranslationPanelProps) 
                   className="flex min-h-0 flex-1"
                   initial={presenceInitial}
                   animate={presenceAnimate}
-                  exit={reducedMotion ? { opacity: 0 } : { opacity: 0, y: 4 }}
+                  exit={presenceExit}
                   transition={presenceTransition}
                 >
                   <div
                     key="translation-result"
+                    data-fx-row="item"
                     className="result w-full flex-1 flex flex-col gap-1.5 min-w-0 min-h-0 pt-1"
                   >
                     <div className="result-body flex flex-col flex-1 min-h-0 overflow-y-auto overflow-x-hidden scroll-y overscroll-contain">
@@ -1035,7 +1063,7 @@ export function TranslationPanel({ standalone = false }: TranslationPanelProps) 
             ) : (
               <>
                 {/* 原文无框编辑画布 */}
-                <div className="source relative flex flex-1 flex-col gap-1 min-w-0 min-h-0 overflow-hidden border-b border-line pb-2">
+                <div data-fx-row="item" className="source relative flex flex-1 flex-col gap-1 min-w-0 min-h-0 overflow-hidden border-b border-line pb-2">
                   <div className="flex h-5 flex-none items-center justify-between gap-2">
                     <span className="tr-label text-meta font-medium text-ink-2">
                       {filledFromClip && hasSource ? '来自剪贴板' : directionLabel(direction)}
@@ -1083,7 +1111,7 @@ export function TranslationPanel({ standalone = false }: TranslationPanelProps) 
                 </div>
 
                 {/* 底部简洁提交栏 */}
-                <div className="actions flex-none flex items-center justify-between gap-2 min-w-0">
+                <div data-fx-row="item" className="actions flex-none flex items-center justify-between gap-2 min-w-0">
                   <div className="flex items-center gap-2 font-mono text-meta tabular-nums">
                     <span className={nearLimit ? 'text-danger' : 'text-ink-3'}>
                       {count} / {MAX_CHARS}
@@ -1122,7 +1150,7 @@ export function TranslationPanel({ standalone = false }: TranslationPanelProps) 
             className="content ask-content flex-1 flex flex-col gap-2 min-h-0 overflow-hidden pt-1.5 pb-1"
           >
             {(askHistory.length > 0 || askInput) && (
-              <div className="top-bar flex h-5 flex-none items-center justify-between gap-2 min-w-0">
+              <div data-fx-row="item" className="top-bar flex h-5 flex-none items-center justify-between gap-2 min-w-0">
                 <span className="label text-meta font-medium text-ink-2 tabular-nums">
                   {askHistory.length ? `已连续对话 ${askHistory.length} 轮` : '快问'}
                 </span>
@@ -1145,6 +1173,7 @@ export function TranslationPanel({ standalone = false }: TranslationPanelProps) 
                 {askHistory.map((turn) => (
                   <article
                     key={turn.id}
+                    data-fx-row="item"
                     className="result ask-turn flex flex-col gap-1.5 border-b border-line pb-2.5"
                   >
                     <div className="ask-question flex items-start gap-2 rounded-control bg-[var(--well-bg)] px-2.5 py-1.5">
@@ -1205,7 +1234,7 @@ export function TranslationPanel({ standalone = false }: TranslationPanelProps) 
                 ) : null}
               </div>
             ) : (
-              <div className="flex flex-1 min-h-0 flex-col items-center justify-center gap-2 text-ink-2">
+              <div data-fx-row="item" className="flex flex-1 min-h-0 flex-col items-center justify-center gap-2 text-ink-2">
                 <span className="text-body">输入问题，支持多轮追问与 Markdown 输出</span>
                 {latestClipText && !askInput && (
                   <button
@@ -1221,7 +1250,7 @@ export function TranslationPanel({ standalone = false }: TranslationPanelProps) 
             )}
 
             {/* 底部快问输入框与主钮 */}
-            <div className="source flex-none flex flex-col gap-1.5 border-t border-line pt-2">
+            <div data-fx-row="item" className="source flex-none flex flex-col gap-1.5 border-t border-line pt-2">
               <div className="field relative rounded-control bg-[var(--well-bg)]">
                 <textarea
                   ref={askTextareaRef}
@@ -1261,7 +1290,7 @@ export function TranslationPanel({ standalone = false }: TranslationPanelProps) 
             </div>
           </div>
         )}
-      </GsapPresence>
+      </div>
 
       <p className="sr-only" aria-live="polite">
         {liveStatus}

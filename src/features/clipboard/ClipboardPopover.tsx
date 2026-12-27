@@ -11,10 +11,12 @@ import {
   type MouseEvent as ReactMouseEvent
 } from 'react'
 import { setIslandPageStatus } from '../island/pageStatus'
+import { useDirectionalStagger, useDirectionalTabDir } from '@/components/DirectionalPane'
 import GsapPresence from '@/components/GsapPresence'
 import Icon from '@/components/Icon'
 import OverflowChipBar from '@/components/OverflowChipBar'
 import { PagedStrip, useContainerPageSize, usePagedItems } from '@/components/PagedStrip'
+import SlidingTabs from '@/components/SlidingTabs'
 import ThemedSelect from '@/components/ThemedSelect'
 import UiButton from '@/components/UiButton'
 import {
@@ -73,6 +75,8 @@ import './clipboard.css'
 export interface ClipboardPopoverProps {
   onReadingExplanation?: (active: boolean) => void
 }
+
+const CLIPBOARD_VIEW_ORDER = ['history', 'snippets'] as const
 
 const variablePresets = [
   { token: '{{date}}', label: '日期', title: '插入当前日期（YYYY-MM-DD）' },
@@ -205,7 +209,15 @@ export function ClipboardPopover({ onReadingExplanation }: ClipboardPopoverProps
   const isHistoryView = clipboardView === 'history'
 
   const searchRef = useRef<HTMLInputElement | null>(null)
+  const viewBodyRef = useRef<HTMLDivElement | null>(null)
   const listRef = useRef<HTMLDivElement | null>(null)
+  const viewDir = useDirectionalTabDir(clipboardView, CLIPBOARD_VIEW_ORDER)
+
+  useDirectionalStagger(viewBodyRef, {
+    activeKey: clipboardView,
+    dir: viewDir,
+    reducedMotion
+  })
   const snippetListRef = useRef<HTMLDivElement | null>(null)
   const snippetTitleRef = useRef<HTMLInputElement | null>(null)
   const snippetAccountRef = useRef<HTMLInputElement | null>(null)
@@ -1391,11 +1403,12 @@ export function ClipboardPopover({ onReadingExplanation }: ClipboardPopoverProps
     >
       {/* 顶部纯字页签 + 轻单层焦点环搜索框 + 主动作单行工具栏（统一 28px 高） */}
       {showingList && (
-        <div className="dhl-page-toolbar flex flex-none items-center gap-2 min-w-0">
-          <nav
-            className="dhl-tabs-text gap-2.5"
-            role="tablist"
-            aria-label="剪贴板功能切换"
+        <div data-fx-fixed="true" className="dhl-page-toolbar flex flex-none items-center gap-2 min-w-0">
+          <SlidingTabs
+            activeKey={clipboardView}
+            ariaLabel="剪贴板功能切换"
+            className="gap-2.5"
+            measureKey={`${clips.length}:${snippets.length}`}
           >
             <button
               className={`mode-tab dhl-tab-text${isHistoryView ? ' is-active is-on' : ''}`}
@@ -1417,7 +1430,7 @@ export function ClipboardPopover({ onReadingExplanation }: ClipboardPopoverProps
               <span>短语</span>
               <span className="dhl-tab-count">{snippets.length}</span>
             </button>
-          </nav>
+          </SlidingTabs>
           <div className="clip-search-box min-w-0 flex-1 lg-glass-input flex items-center gap-1.5 h-7 pl-2.5 pr-1 rounded-control">
             <Icon className="shrink-0 text-ink-3" name="search" size={13} />
             <input
@@ -1475,11 +1488,12 @@ export function ClipboardPopover({ onReadingExplanation }: ClipboardPopoverProps
         </div>
       )}
 
-      {/* ==================== 分支一：历史记录模式 ==================== */}
+      {/* ==================== 分支一/二：历史记录与常用短语（翻页视角逐行错峰） ==================== */}
+      <div ref={viewBodyRef} className="flex flex-1 min-h-0 flex-col gap-2 overflow-hidden">
       {isHistoryView ? (
         <>
           {!detailClip && (
-            <div className="flex flex-none min-w-0 items-center gap-1.5">
+            <div data-fx-row="item" className="flex flex-none min-w-0 items-center gap-1.5">
               <OverflowChipBar
                 ariaLabel="筛选记录"
                 activeId={group}
@@ -1985,6 +1999,7 @@ export function ClipboardPopover({ onReadingExplanation }: ClipboardPopoverProps
                       return (
                         <div
                           key={clip.id}
+                          data-fx-row="item"
                           className={[
                             'row dhl-row-flat shrink-0 group relative flex w-full items-center gap-2 h-[42px] py-1 px-1.5',
                             !selecting ? 'dhl-row-swap-on-hover' : '',
@@ -2145,7 +2160,7 @@ export function ClipboardPopover({ onReadingExplanation }: ClipboardPopoverProps
                   />
                 </div>
               ) : (
-                <div className="col-span-full flex flex-col items-center justify-center gap-1.5 py-10 px-4 text-center text-ink-3">
+                <div data-fx-row="item" className="col-span-full flex flex-col items-center justify-center gap-1.5 py-10 px-4 text-center text-ink-3">
                   <Icon name={clips.length ? 'search' : 'clipboard'} size={26} />
                   <p className="m-0 text-sm font-medium text-ink-2">
                     {clips.length ? '没有匹配的记录' : '还没有剪贴板记录'}
@@ -2515,7 +2530,7 @@ export function ClipboardPopover({ onReadingExplanation }: ClipboardPopoverProps
       ) : (
         /* ==================== 分支二：常用短语列表视图 ==================== */
         <>
-          <div className="flex flex-none min-w-0 items-center gap-1.5">
+          <div data-fx-row="item" className="flex flex-none min-w-0 items-center gap-1.5">
             <OverflowChipBar
               ariaLabel="按短语分组筛选"
               activeId={snippetGroup}
@@ -2602,6 +2617,7 @@ export function ClipboardPopover({ onReadingExplanation }: ClipboardPopoverProps
                 return (
                   <div
                     key={snippet.id}
+                    data-fx-row="item"
                     className={[
                       'snippet-row dhl-row-flat group relative shrink-0 flex items-center gap-2 min-h-[42px] py-1.5 px-1.5',
                       isActive ? 'is-active bg-[var(--hover)]' : ''
@@ -2785,7 +2801,7 @@ export function ClipboardPopover({ onReadingExplanation }: ClipboardPopoverProps
               />
             </div>
           ) : (
-            <div className="col-span-full flex flex-col items-center justify-center gap-1.5 py-10 px-4 text-center text-ink-3">
+            <div data-fx-row="item" className="col-span-full flex flex-col items-center justify-center gap-1.5 py-10 px-4 text-center text-ink-3">
               <Icon
                 name={
                   snippets.length
@@ -2817,6 +2833,7 @@ export function ClipboardPopover({ onReadingExplanation }: ClipboardPopoverProps
           )}
         </>
       )}
+      </div>
     </div>
   )
 }

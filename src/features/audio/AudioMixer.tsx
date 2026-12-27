@@ -151,6 +151,7 @@ interface EmbeddedVolumeBarProps {
   ariaValuetext: string
   className?: string
   testKind: 'master' | 'app'
+  fxRow?: 'item'
   leading: React.ReactNode
   trailing: React.ReactNode
   onChange: (next: number) => void
@@ -185,6 +186,7 @@ function EmbeddedVolumeBar({
   ariaValuetext,
   className = '',
   testKind,
+  fxRow,
   leading,
   trailing,
   onChange,
@@ -197,6 +199,7 @@ function EmbeddedVolumeBar({
 
   return (
     <div
+      data-fx-row={fxRow}
       className={`audio-embed-track is-${testKind}${muted ? ' is-muted' : ''}${
         dragging ? ' is-dragging' : ''
       }${disabled ? ' is-disabled' : ''} ${className}`}
@@ -1177,6 +1180,7 @@ export function AudioMixer({ active = true }: AudioMixerProps) {
         transition={reducedMotion ? INSTANT_TRANSITION : { duration: 0.17, ease: 'power3.out' }}
       >
         <div
+          data-fx-ignore="true"
           className="visibility-drawer lg-glass-panel scroll-y h-full w-full overflow-y-auto overscroll-contain px-3 pt-2 pb-5 rounded-card flex flex-col gap-2"
           role="region"
           aria-label="管理调音台显示项"
@@ -1287,6 +1291,7 @@ export function AudioMixer({ active = true }: AudioMixerProps) {
       >
         <div
           data-island-keep-open="true"
+          data-fx-ignore="true"
           className="conn-drawer lg-glass-panel flex h-full w-full flex-col overflow-hidden rounded-card px-3 py-2"
           role="region"
           aria-label={connDrawer === 'wifi' ? 'Wi-Fi 网络选择' : '蓝牙设备选择'}
@@ -1545,6 +1550,7 @@ export function AudioMixer({ active = true }: AudioMixerProps) {
 
       {/* 第一段：macOS Control Center 风格无线连接双磁贴（Wi-Fi / 蓝牙） */}
       <div
+        data-fx-row="item"
         className="conn-tiles grid grid-cols-2 gap-2 shrink-0 h-[56px]"
         role="group"
         aria-label="无线连接快捷开关"
@@ -1648,6 +1654,7 @@ export function AudioMixer({ active = true }: AudioMixerProps) {
 
       {/* 第二段：系统主声音控区（输出设备选择 + 静默管理/刷新 + 36px 嵌入式横向主音量轨道） */}
       <div
+        data-fx-row="item"
         className="master-audio-strip shrink-0 flex flex-col gap-2"
         role="group"
         aria-label="系统声音主控"
@@ -1752,6 +1759,7 @@ export function AudioMixer({ active = true }: AudioMixerProps) {
           <LiquidSurface
             flat
             variant="card"
+            data-fx-row="item"
             className="mixer-empty-card flex-1 min-h-0 flex flex-col items-center justify-center gap-1.5 px-3 py-3 rounded-card text-center"
             role="status"
           >
@@ -1779,6 +1787,7 @@ export function AudioMixer({ active = true }: AudioMixerProps) {
           <LiquidSurface
             flat
             variant="card"
+            data-fx-row="item"
             className="mixer-empty-card flex-1 min-h-0 flex flex-col items-center justify-center gap-1.5 px-3 py-3 rounded-card text-center"
             role="status"
           >
@@ -1820,6 +1829,7 @@ export function AudioMixer({ active = true }: AudioMixerProps) {
                   <EmbeddedVolumeBar
                     key={session.id}
                     testKind="app"
+                    fxRow="item"
                     className={`sound-channel shrink-0${session.muted ? ' muted' : ''}`}
                     value={vol}
                     disabled={exclusive}

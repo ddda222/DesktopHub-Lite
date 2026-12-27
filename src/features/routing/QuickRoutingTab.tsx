@@ -152,6 +152,7 @@ export function QuickRoutingTab({
               return (
                 <div
                   key={item.domain}
+                  data-fx-row="item"
                   className={`dhl-row-flat dhl-row-swap-on-hover flex min-h-[38px] items-center justify-between gap-2 px-2 py-1${
                     isBusy ? ' opacity-55 pointer-events-none' : ''
                   }`}
@@ -208,7 +209,7 @@ export function QuickRoutingTab({
             })}
           </div>
         ) : (
-          <p className="m-0 py-8 text-center text-xs text-ink-3">暂无活跃网站</p>
+          <p data-fx-row="item" className="m-0 py-8 text-center text-xs text-ink-3">暂无活跃网站</p>
         )
       ) : otherApps.length ? (
         <div className="flex flex-col" data-group="other-apps">
@@ -222,6 +223,7 @@ export function QuickRoutingTab({
             return (
               <div
                 key={item.processName}
+                data-fx-row="item"
                 className={`dhl-row-flat flex flex-col${
                   isBusy ? ' opacity-55 pointer-events-none' : ''
                 }`}
@@ -398,7 +400,7 @@ export function QuickRoutingTab({
           })}
         </div>
       ) : (
-        <p className="m-0 py-8 text-center text-xs text-ink-3">暂无活跃应用</p>
+        <p data-fx-row="item" className="m-0 py-8 text-center text-xs text-ink-3">暂无活跃应用</p>
       )}
     </div>
   )

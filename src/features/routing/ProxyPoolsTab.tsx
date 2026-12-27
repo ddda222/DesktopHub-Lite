@@ -55,6 +55,7 @@ export function ProxyPoolsTab({
             return (
               <div
                 key={prof.profileId}
+                data-fx-row="item"
                 className={`dhl-row-flat dhl-row-swap-on-hover flex min-h-[42px] items-center justify-between gap-2 px-1.5 py-1.5${
                   isMuted ? ' opacity-70' : ''
                 }`}
@@ -129,14 +130,14 @@ export function ProxyPoolsTab({
           })}
         </div>
       ) : (
-        <p className="m-0 py-8 text-center text-xs text-ink-3">
+        <p data-fx-row="item" className="m-0 py-8 text-center text-xs text-ink-3">
           未发现 FlClash 已导入配置
         </p>
       )}
 
       {slotAssignments.length > 0 ? (
         <div className="flex flex-col gap-1 pt-1">
-          <div className="flex items-center justify-between px-1.5 pb-1 border-b border-line text-ctrl font-medium text-ink-2">
+          <div data-fx-row="item" className="flex items-center justify-between px-1.5 pb-1 border-b border-line text-ctrl font-medium text-ink-2">
             <span>活跃出口槽位</span>
             <span className="font-mono text-meta tabular-nums text-ink-3">
               {slotAssignments.length}/{slotCapacity}
@@ -146,6 +147,7 @@ export function ProxyPoolsTab({
             {slotAssignments.map((slot) => (
               <div
                 key={slot.slotName}
+                data-fx-row="item"
                 className="dhl-row-flat flex h-7 items-center justify-between gap-2 px-1.5 text-meta min-w-0"
               >
                 <span className="flex-none font-mono text-ink-3">{slot.slotName}</span>

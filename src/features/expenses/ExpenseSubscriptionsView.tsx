@@ -56,7 +56,7 @@ export default function ExpenseSubscriptionsView({
   return (
     <div className="flex flex-1 min-h-0 flex-col gap-1.5">
       {/* 无框大数字摘要抬头 */}
-      <div className="flex flex-none items-baseline justify-between gap-2 border-b border-line pb-2">
+      <div data-fx-row="item" className="flex flex-none items-baseline justify-between gap-2 border-b border-line pb-2">
         <div className="flex min-w-0 items-baseline gap-2 whitespace-nowrap">
           <span className="dhl-hero-num dhl-hero-num-lg">
             {formatCny(stats.monthlyTotalCents)}
@@ -85,7 +85,7 @@ export default function ExpenseSubscriptionsView({
 
       {/* 活跃订阅清单 */}
       {activeItems.length === 0 ? (
-        <div className="flex flex-1 min-h-[128px] flex-col items-center justify-center gap-2 py-6">
+        <div data-fx-row="item" className="flex flex-1 min-h-[128px] flex-col items-center justify-center gap-2 py-6">
           <span className="text-xs text-ink-2">
             {scanning
               ? '正在扫描重复扣款…'
@@ -107,6 +107,7 @@ export default function ExpenseSubscriptionsView({
             return (
               <div
                 key={sub.id}
+                data-fx-row="item"
                 className="dhl-row-flat dhl-row-swap-on-hover flex min-h-[44px] items-center justify-between gap-2 px-1 py-1.5"
               >
                 <div className="flex min-w-0 flex-1 flex-col gap-0.5">
@@ -170,7 +171,7 @@ export default function ExpenseSubscriptionsView({
 
       {/* 已忽略折叠区 */}
       {dismissedItems.length > 0 && (
-        <div className="pt-1">
+        <div data-fx-row="item" className="pt-1">
           <button
             type="button"
             className="flex h-6 w-full items-center justify-between border-0 bg-transparent px-1 text-left text-meta text-ink-2 cursor-pointer hover:text-ink focus-visible:outline-none focus-visible:shadow-[var(--glass-focus-ring)]"

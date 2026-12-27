@@ -5,7 +5,9 @@
  * - 分段 3「微信与邮件」：微信消息待关注提醒卡片（打开微信/清除/开启监听）+ 邮件与验证码提醒列表（一键复制验证码/移除/清空）。
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useDirectionalStagger, useDirectionalTabDir } from '@/components/DirectionalPane'
 import Icon from '@/components/Icon'
+import SlidingTabs from '@/components/SlidingTabs'
 import UiButton from '@/components/UiButton'
 import ApprovalPrompt, { type ApprovalAnswerMeta } from '@/features/island/ApprovalPrompt'
 import OrcaAccountCard from '@/features/island/components/OrcaAccountCard'
@@ -84,6 +86,8 @@ function formatOrcaCompactLine(acc: OrcaAccountItem): string {
   return `G ${g5 !== null ? `${g5}%` : '--'} · 3p ${p5 !== null ? `${p5}%` : '--'}`
 }
 
+const NOTIF_TAB_ORDER: readonly NotificationsTab[] = ['system', 'agent', 'messages']
+
 export default function NotificationsCenter({
   active,
   requestedTab,
@@ -119,8 +123,16 @@ export default function NotificationsCenter({
   const [mailBusy, setMailBusy] = useState(false)
   const [copiedMailId, setCopiedMailId] = useState<string | null>(null)
   const copiedMailTimerRef = useRef<number | null>(null)
+  const bodyRef = useRef<HTMLDivElement | null>(null)
   const onMarkMailSeenRef = useRef(onMarkMailSeen)
   onMarkMailSeenRef.current = onMarkMailSeen
+  const tabDir = useDirectionalTabDir(tab, NOTIF_TAB_ORDER)
+
+  useDirectionalStagger(bodyRef, {
+    activeKey: tab,
+    dir: tabDir,
+    reducedMotion
+  })
 
   useEffect(() => {
     return () => {
@@ -331,11 +343,12 @@ export default function NotificationsCenter({
       aria-label="通知中心"
     >
       {/* 顶部栏：左侧无框纯字页签 + 右侧静默动词动作（统一 28px 高） */}
-      <header className="dhl-page-toolbar flex-none justify-between gap-2 min-w-0">
-        <nav
-          className="notif-tabs dhl-tabs-text gap-2.5"
-          role="tablist"
-          aria-label="通知来源切换"
+      <header data-fx-fixed="true" className="dhl-page-toolbar flex-none justify-between gap-2 min-w-0">
+        <SlidingTabs
+          activeKey={tab}
+          ariaLabel="通知来源切换"
+          className="notif-tabs gap-2.5"
+          measureKey={`${sysBadgeCount}:${agentBadgeCount}:${messagesBadgeCount}`}
         >
           <button
             type="button"
@@ -391,7 +404,7 @@ export default function NotificationsCenter({
               </span>
             )}
           </button>
-        </nav>
+        </SlidingTabs>
 
         <div className="flex flex-none items-center gap-0.5">
           {tab === 'system' ? (
@@ -466,11 +479,12 @@ export default function NotificationsCenter({
         </div>
       </header>
 
-      {/* 主体内容区 */}
+      {/* 主体内容区（翻页视角逐行 85ms 错峰滑入） */}
+      <div ref={bodyRef} className="flex min-h-0 flex-1 flex-col overflow-hidden">
       {tab === 'system' ? (
         <div className="flex min-h-0 flex-1 flex-col gap-1.5 overflow-hidden">
           {!enableSystemNotifications ? (
-            <div className="flex flex-1 flex-col items-center justify-center gap-2 text-ink-3" role="status">
+            <div data-fx-row="item" className="flex flex-1 flex-col items-center justify-center gap-2 text-ink-3" role="status">
               <span className="text-body font-medium text-ink-2">系统通知已关闭</span>
               <UiButton
                 variant="primary"
@@ -485,6 +499,7 @@ export default function NotificationsCenter({
               {showAuthBar && (
                 <button
                   type="button"
+                  data-fx-row="item"
                   className="dhl-live-strip w-full cursor-pointer border-x-0 border-t-0 bg-transparent px-1 text-left text-ctrl text-ink-2 transition-colors hover:text-ink"
                   onClick={() => openNotifySettings()}
                 >
@@ -498,7 +513,7 @@ export default function NotificationsCenter({
               )}
 
               {notifications.items.length === 0 ? (
-                <div className="flex flex-1 items-center justify-center" role="status">
+                <div data-fx-row="item" className="flex flex-1 items-center justify-center" role="status">
                   <span className="text-body font-medium text-ink-2">没有新通知</span>
                 </div>
               ) : (
@@ -513,6 +528,7 @@ export default function NotificationsCenter({
                     return (
                       <div
                         key={`${item.id}-${item.createdAt}`}
+                        data-fx-row="item"
                         role="listitem"
                         className="notif-row dhl-row-flat group relative flex cursor-pointer flex-col gap-0.5 px-2 py-2 pr-8"
                         onClick={() => void openNotifyItem(item.id)}
@@ -561,6 +577,7 @@ export default function NotificationsCenter({
       ) : tab === 'agent' ? (
         <div className="scroll-y flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto pr-0.5">
           {showOrcaAccounts && (
+            <div data-fx-row="item" className="flex-none">
             <OrcaAccountCard
               open
               embedded
@@ -577,9 +594,11 @@ export default function NotificationsCenter({
               onRefresh={() => void handleRefreshOrca()}
               onSwitchAccount={(acc) => void handleManualSwitchAccount(acc)}
             />
+            </div>
           )}
 
           {pendingPrompts.length > 0 && (
+            <div data-fx-row="item" className="flex-none">
             <ApprovalPrompt
               embedded
               items={pendingPrompts}
@@ -589,6 +608,7 @@ export default function NotificationsCenter({
               onAnswer={onAnswerApproval}
               onFocusAgent={handleFocusPromptCard}
             />
+            </div>
           )}
 
           {feedItems.length > 0 ? (
@@ -599,6 +619,7 @@ export default function NotificationsCenter({
                 return (
                   <div
                     key={item.id}
+                    data-fx-row="item"
                     role="listitem"
                     className={`notif-row dhl-row-flat dhl-row-swap-on-hover group relative flex cursor-pointer flex-col gap-1 px-2 py-2${item.unread ? ' is-unread' : ''}`}
                     onClick={() => void handleFocusFeed(item)}
@@ -656,7 +677,7 @@ export default function NotificationsCenter({
               })}
             </div>
           ) : pendingPrompts.length === 0 ? (
-            <div className="flex min-h-[120px] flex-1 items-center justify-center" role="status">
+            <div data-fx-row="item" className="flex min-h-[120px] flex-1 items-center justify-center" role="status">
               <span className="text-sm font-medium text-ink-2">暂无智能体通知</span>
             </div>
           ) : null}
@@ -666,6 +687,7 @@ export default function NotificationsCenter({
           {/* 仅在微信有新提醒时展示极简来信卡片；平时开关状态由顶栏亮标 icon 表达 */}
           {wechatAttention ? (
             <div
+              data-fx-row="item"
               className="notif-card is-unread flex flex-none items-center justify-between gap-2 rounded-card px-3 py-2"
               role="status"
             >
@@ -704,7 +726,7 @@ export default function NotificationsCenter({
 
           {/* 邮件与验证码提醒列表：点击卡片在默认浏览器直达对应账号邮箱 */}
           {mailNotices.length === 0 ? (
-            <div className="flex min-h-[140px] flex-1 flex-col items-center justify-center gap-1.5 text-ink-3" role="status">
+            <div data-fx-row="item" className="flex min-h-[140px] flex-1 flex-col items-center justify-center gap-1.5 text-ink-3" role="status">
               <Icon name="mail" size={18} className="opacity-65" />
               <span className="text-body font-medium text-ink-2">暂无邮件提醒</span>
             </div>
@@ -717,6 +739,7 @@ export default function NotificationsCenter({
                 return (
                   <article
                     key={item.id}
+                    data-fx-row="item"
                     role="listitem"
                     tabIndex={0}
                     aria-label={`${item.subject || '无主题邮件'}，来源 ${badge.accountLabel}，点击用默认浏览器查看`}
@@ -806,6 +829,7 @@ export default function NotificationsCenter({
           )}
         </div>
       )}
+      </div>
     </section>
   )
 }

@@ -8,9 +8,11 @@
  * P3 底部配置页脚（自动装机开关 + 摘要直达「设置 → 打包与联调」）
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useDirectionalStagger, useDirectionalTabDir } from '@/components/DirectionalPane'
 import GsapPresence from '@/components/GsapPresence'
 import Icon from '@/components/Icon'
 import { PagedStrip, useContainerPageSize, usePagedItems } from '@/components/PagedStrip'
+import SlidingTabs from '@/components/SlidingTabs'
 import { GlassSearch, LiquidSurface } from '@/components/liquid-glass'
 import MotionSwitch from '@/components/MotionSwitch'
 import ThemedSelect from '@/components/ThemedSelect'
@@ -54,6 +56,7 @@ const SCRIPT_KIND_OPTIONS = [
   { value: 'command', label: '短命令' },
   { value: 'pack', label: '云打包长任务' }
 ] as const
+const PACK_SUBTAB_ORDER = ['scripts', 'ports'] as const
 
 function estimateText(script: PackScript): string {
   const seconds = estimateSeconds(script)
@@ -104,8 +107,16 @@ export function PackConsole() {
   const [portCounts, setPortCounts] = useState({ devCount: 0, totalCount: 0, loading: false })
 
   const progressFillRef = useRef<HTMLSpanElement | null>(null)
+  const bodyRef = useRef<HTMLDivElement | null>(null)
   const portSentinelRef = useRef<PortSentinelHandle | null>(null)
   const scriptListRef = useRef<HTMLUListElement | null>(null)
+  const subTabDir = useDirectionalTabDir(subTab, PACK_SUBTAB_ORDER)
+
+  useDirectionalStagger(bodyRef, {
+    activeKey: subTab,
+    dir: subTabDir,
+    reducedMotion: reduced
+  })
   const runDotRef = useRef<HTMLSpanElement | null>(null)
   const logRef = useRef<HTMLPreElement | null>(null)
   const logFollowRef = useRef(true)
@@ -629,11 +640,11 @@ export function PackConsole() {
 
   return (
     <div className="pack-console flex flex-1 h-full min-h-0 flex-col gap-2 min-w-0 overflow-hidden text-ink">
-      <div className="dhl-page-toolbar justify-between gap-2 min-w-0">
-        <nav
-          className="console-subtabs dhl-tabs-text gap-2.5"
-          role="tablist"
-          aria-label="控制台视图"
+      <div data-fx-fixed="true" className="dhl-page-toolbar justify-between gap-2 min-w-0">
+        <SlidingTabs
+          activeKey={subTab}
+          ariaLabel="控制台视图"
+          className="console-subtabs gap-2.5"
         >
           <button
             type="button"
@@ -653,7 +664,7 @@ export function PackConsole() {
           >
             端口哨兵
           </button>
-        </nav>
+        </SlidingTabs>
 
         {subTab === 'scripts' ? (
           <button
@@ -668,11 +679,18 @@ export function PackConsole() {
           </button>
         ) : (
           <div className="flex min-w-0 flex-1 items-center justify-end gap-1">
-            <div className="filter-pills inline-flex flex-none items-center gap-0.5" role="group" aria-label="端口范围">
+            <SlidingTabs
+              compact
+              role="group"
+              activeKey={portDevOnly ? 'dev' : 'all'}
+              ariaLabel="端口范围"
+              className="filter-pills"
+              measureKey={`${portCounts.devCount}:${portCounts.totalCount}`}
+            >
               <button
                 type="button"
                 aria-pressed={portDevOnly}
-                className={`pill-btn dhl-btn-verb px-1.5${portDevOnly ? ' is-active' : ''}`}
+                className={`pill-btn dhl-tab-text px-1${portDevOnly ? ' is-active is-on' : ''}`}
                 onClick={() => setPortDevOnly(true)}
               >
                 <span>仅开发</span>
@@ -681,13 +699,13 @@ export function PackConsole() {
               <button
                 type="button"
                 aria-pressed={!portDevOnly}
-                className={`pill-btn dhl-btn-verb px-1.5${!portDevOnly ? ' is-active' : ''}`}
+                className={`pill-btn dhl-tab-text px-1${!portDevOnly ? ' is-active is-on' : ''}`}
                 onClick={() => setPortDevOnly(false)}
               >
                 <span>全部</span>
                 <span className="dhl-tab-count">{portCounts.totalCount}</span>
               </button>
-            </div>
+            </SlidingTabs>
 
             <GlassSearch
               className="search-box min-w-[80px] flex-1 max-w-[152px]"
@@ -712,6 +730,7 @@ export function PackConsole() {
         )}
       </div>
 
+      <div ref={bodyRef} className="flex flex-1 min-h-0 flex-col gap-2 overflow-hidden">
       {subTab === 'ports' ? (
         <div className="pack-scroll flex flex-1 min-h-0 flex-col overflow-hidden">
           <PortSentinel
@@ -736,6 +755,7 @@ export function PackConsole() {
             <LiquidSurface
               flat
               variant="card"
+              data-fx-row="item"
               className={`run-focus is-${task.stage} flex flex-col gap-2 p-2.5 rounded-card`}
               aria-label="当前任务状态"
             >
@@ -950,6 +970,7 @@ export function PackConsole() {
           ) : null}
 
           <div
+            data-fx-row="item"
             className={`adb-strip dhl-live-strip${adbReady ? ' is-ok' : ''}`}
             aria-label="设备连接状态"
           >
@@ -1246,6 +1267,7 @@ export function PackConsole() {
                     return (
                   <li
                     key={script.id}
+                    data-fx-row="item"
                     className={`script-row dhl-row-flat group flex flex-col flex-none${
                       script.env === 'remote' ? ' is-remote' : ''
                     }${isPromptOpen ? ' is-menu-open' : ''}`}
@@ -1437,6 +1459,7 @@ export function PackConsole() {
           </div>
 
           <footer
+            data-fx-row="item"
             className="pack-footer shrink-0 flex items-center justify-between gap-2 pr-2 pt-1.5 pb-1 border-t border-line text-ctrl text-ink-2"
             aria-label="打包配置摘要"
           >
@@ -1475,6 +1498,7 @@ export function PackConsole() {
           </footer>
         </>
       )}
+      </div>
     </div>
   )
 }

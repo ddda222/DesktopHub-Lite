@@ -489,9 +489,11 @@ test('分流流量统计环形图、高速下载阈值展示与收起态 0px 锁
   assert.ok(bar.includes('living-download-chip') && bar.includes('openRoutingTrafficPanel'), '胶囊栏应渲染高速下载芯片并支持点击跳转流量统计')
   assert.ok(/living-download-chip[\s\S]*?onQuickActionHoverEnter/.test(bar), '高速下载芯片必须接入悬停防误弹保护')
   const chartView = fs.readFileSync(path.join(root, 'src', 'features', 'routing', 'TrafficChartView.tsx'), 'utf8')
+  const slidingTabsSrc = fs.readFileSync(path.join(root, 'src', 'components', 'SlidingTabs.tsx'), 'utf8')
   assert.ok(
-    chartView.includes('dhl-tabs-text') && chartView.includes('dhl-tab-text'),
-    'TrafficChartView 维度切换应采用无框纯字页签（.dhl-tabs-text / .dhl-tab-text）'
+    (chartView.includes('dhl-tabs-text') || (chartView.includes('SlidingTabs') && slidingTabsSrc.includes('dhl-tabs-text'))) &&
+      chartView.includes('dhl-tab-text'),
+    'TrafficChartView 维度切换应采用无框纯字页签（SlidingTabs / .dhl-tabs-text / .dhl-tab-text）'
   )
   assert.ok(!chartView.includes('::after'), 'TrafficChartView 不应包含 CSS ::after Tooltip 气泡')
 })
@@ -1104,8 +1106,8 @@ test('切页零空壳直出缓存、2D 无 force3D 切页动画与消费页快�
     'useIslandGeometry 切页动画禁止使用 force3D: true'
   )
   assert.ok(
-    geom.includes('force3D: false'),
-    'useIslandGeometry 切页动画应使用 2D 非 force3D 平滑过渡'
+    geom.includes('runDirectionalStagger') && geom.includes('cancelDirectionalStagger'),
+    'useIslandGeometry 切页动画必须走单一翻页视角错峰引擎且支持即时取消'
   )
 
   const interaction = readIsland('composables/useIslandInteraction.ts')

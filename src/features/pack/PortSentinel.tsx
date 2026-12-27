@@ -5,10 +5,12 @@
  * - 每行提供浏览器打开、复制地址、安全结束进程（行内轻确认，绝不弹阻塞弹窗或独立 Toast）。
  */
 import { forwardRef, useCallback, useEffect, useImperativeHandle, useMemo, useRef, useState } from 'react'
+import { useDirectionalStagger, useDirectionalTabDir } from '@/components/DirectionalPane'
 import Icon from '@/components/Icon'
 import { PagedStrip, useContainerPageSize, usePagedItems } from '@/components/PagedStrip'
 import { UiButton } from '@/components/UiButton'
 import { invokeHost } from '@/lib/desktop/desktop'
+import { useReducedMotion } from '@/store'
 import {
   buildLocalPortUrl,
   filterListeningPorts,
@@ -17,6 +19,8 @@ import {
   type ListeningPortEntry
 } from './portSentinelLogic'
 import './pack.css'
+
+const PORT_SCOPE_ORDER = ['dev', 'all'] as const
 
 export interface PortSentinelProps {
   devOnly: boolean
@@ -37,7 +41,16 @@ export const PortSentinel = forwardRef<PortSentinelHandle, PortSentinelProps>(
     { devOnly, query, onDevOnlyChange, onCountsChange, onSummary },
     ref
   ) {
+    const reducedMotion = useReducedMotion()
+    const portBodyRef = useRef<HTMLDivElement | null>(null)
     const portListRef = useRef<HTMLUListElement | null>(null)
+    const scopeKey = devOnly ? 'dev' : 'all'
+    const scopeDir = useDirectionalTabDir(scopeKey, PORT_SCOPE_ORDER)
+    useDirectionalStagger(portBodyRef, {
+      activeKey: scopeKey,
+      dir: scopeDir,
+      reducedMotion
+    })
     const [entries, setEntries] = useState<ListeningPortEntry[]>([])
     const [loading, setLoading] = useState(false)
     const [confirmKillPid, setConfirmKillPid] = useState<number | null>(null)
@@ -270,10 +283,11 @@ export const PortSentinel = forwardRef<PortSentinelHandle, PortSentinelProps>(
         </div>
       ) : null}
 
+      <div ref={portBodyRef} className="flex flex-1 min-h-0 flex-col overflow-hidden">
       {loading && !entries.length ? (
-        <p className="empty-hint m-0 py-6 text-center text-xs text-ink-2">正在扫描…</p>
+        <p data-fx-row="item" className="empty-hint m-0 py-6 text-center text-xs text-ink-2">正在扫描…</p>
       ) : !filteredPorts.length ? (
-        <div className="empty-box lg-glass-card flex flex-col items-center justify-center gap-2 py-6 px-4 rounded-card text-center">
+        <div data-fx-row="item" className="empty-box lg-glass-card flex flex-col items-center justify-center gap-2 py-6 px-4 rounded-card text-center">
           <p className="empty-hint m-0 text-xs text-ink-2">
             {query.trim()
               ? '无匹配端口'
@@ -300,6 +314,7 @@ export const PortSentinel = forwardRef<PortSentinelHandle, PortSentinelProps>(
             return (
             <li
               key={`${item.addr}-${item.port}-${item.pid}`}
+              data-fx-row="item"
               className={`port-row dhl-row-flat${isConfirming ? '' : ' dhl-row-swap-on-hover'} group relative flex flex-none items-center justify-between gap-2 px-1.5 h-[36px]${
                 item.isDevLikely ? ' is-dev' : ''
               }${item.protected ? ' is-protected opacity-80' : ''}${
@@ -426,6 +441,7 @@ ${item.commandLine}` : `${item.processName} (${address})`}
           />
         </div>
       )}
+      </div>
     </section>
   )
 })

@@ -84,6 +84,7 @@
   --stretch: 0.45;
   --worm-lag: 45ms;
   --seg-dur: 260ms;
+  --tab-slide-dur: 220ms;
   --seg-ease: var(--ease-spring-soft);
   --btn-bw: 1px;
   --btn-press-scale: 0.97;

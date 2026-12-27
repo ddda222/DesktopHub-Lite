@@ -336,19 +336,52 @@
   .dhl-btn-spinner {
     animation: none;
   }
+  .dhl-tab-indicator {
+    transition: none !important;
+  }
 }
 
 :root[data-reduced-motion='1'] .dhl-btn-spinner {
   animation: none;
 }
 
+:root[data-reduced-motion='1'] .dhl-tab-indicator {
+  transition: none !important;
+}
+
 /* ---------- 5. 无框排版、静默动词、大数字抬头、活体触发条与防裁切浮层（v3 联动） ---------- */
 .dhl-tabs-text {
+  position: relative;
   display: inline-flex;
   align-items: center;
   gap: var(--sp-3, 12px);
   min-width: 0;
   flex-shrink: 0;
+}
+
+.dhl-tabs-text.is-compact {
+  gap: var(--sp-2, 8px);
+}
+
+.dhl-tabs-text.is-compact .dhl-tab-text {
+  height: 24px;
+  min-height: 24px;
+  font-size: var(--fs-ctrl, 12px);
+}
+
+.dhl-tab-indicator {
+  position: absolute;
+  left: 0;
+  bottom: 0;
+  height: 2px;
+  border-radius: var(--r-pill, 9999px);
+  background: var(--accent);
+  pointer-events: none;
+}
+
+.dhl-tabs-text.has-sliding-indicator .dhl-tab-text:is(.is-active, .is-on, [aria-selected='true']) {
+  color: var(--seg-thumb-fg, var(--text));
+  border-bottom-color: transparent;
 }
 
 .dhl-tab-text {

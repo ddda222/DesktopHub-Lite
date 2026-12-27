@@ -8,9 +8,11 @@ import {
   type KeyboardEvent,
   type PointerEvent as ReactPointerEvent
 } from 'react'
+import { useDirectionalStagger, useDirectionalTabDir } from '@/components/DirectionalPane'
 import GsapPresence from '@/components/GsapPresence'
 import Icon from '@/components/Icon'
 import { PagedStrip, useContainerPageSize, usePagedItems } from '@/components/PagedStrip'
+import SlidingTabs from '@/components/SlidingTabs'
 import UiButton from '@/components/UiButton'
 import { LiquidSurface } from '@/components/liquid-glass'
 import { INSTANT_TRANSITION } from '@/lib/motionPresets'
@@ -31,6 +33,7 @@ import {
 import './files.css'
 
 const ARCHIVE_EXTS = new Set(['zip', 'rar', '7z', 'tar', 'gz', 'tgz', 'bz2', 'xz', 'iso'])
+const SHELF_VIEW_ORDER = ['stack', 'list'] as const
 
 export interface FileShelfProps {
   dragOver: boolean
@@ -71,8 +74,15 @@ export function FileShelf({ dragOver }: FileShelfProps) {
   const [cardMetaCache, setCardMetaCache] = useState<Record<string, CardMeta>>({})
 
   const rootRef = useRef<HTMLElement | null>(null)
+  const bodyRef = useRef<HTMLDivElement | null>(null)
   const addButtonRef = useRef<HTMLButtonElement | null>(null)
   const listRef = useRef<HTMLUListElement | null>(null)
+  const viewDir = useDirectionalTabDir(viewMode, SHELF_VIEW_ORDER)
+  useDirectionalStagger(bodyRef, {
+    activeKey: viewMode,
+    dir: viewDir,
+    reducedMotion
+  })
   const draggedRef = useRef(false)
   const pointerRef = useRef<{ id: string; x: number; y: number } | undefined>(undefined)
   const prefetchedIdsRef = useRef<Set<string>>(new Set())
@@ -391,7 +401,7 @@ export function FileShelf({ dragOver }: FileShelfProps) {
         </p>
       )}
 
-      <header className="shelf-tools dhl-page-toolbar justify-between gap-2 min-w-0 text-sm">
+      <header data-fx-fixed="true" className="shelf-tools dhl-page-toolbar justify-between gap-2 min-w-0 text-sm">
         <div className="shelf-count-wrap inline-flex items-center gap-1.5 min-w-0">
           <span
             className={`shelf-count inline-flex items-center gap-1 whitespace-nowrap leading-none h-7 text-sm ${
@@ -423,14 +433,16 @@ export function FileShelf({ dragOver }: FileShelfProps) {
           )}
         </div>
         <div className="shelf-tools-right inline-flex items-center gap-1.5 flex-none">
-          <div
-            className="shelf-view-toggle inline-flex items-center gap-0.5"
+          <SlidingTabs
+            compact
             role="group"
-            aria-label="中转视图切换"
+            activeKey={viewMode}
+            ariaLabel="中转视图切换"
+            className="shelf-view-toggle"
           >
             <button
               type="button"
-              className={`shelf-view-btn dhl-btn-verb px-1.5${viewMode === 'stack' ? ' is-active' : ''}`}
+              className={`shelf-view-btn dhl-tab-text px-1${viewMode === 'stack' ? ' is-active is-on' : ''}`}
               aria-pressed={viewMode === 'stack'}
               onClick={() => setViewMode('stack')}
             >
@@ -438,13 +450,13 @@ export function FileShelf({ dragOver }: FileShelfProps) {
             </button>
             <button
               type="button"
-              className={`shelf-view-btn dhl-btn-verb px-1.5${viewMode === 'list' ? ' is-active' : ''}`}
+              className={`shelf-view-btn dhl-tab-text px-1${viewMode === 'list' ? ' is-active is-on' : ''}`}
               aria-pressed={viewMode === 'list'}
               onClick={() => setViewMode('list')}
             >
               列表
             </button>
-          </div>
+          </SlidingTabs>
           <span className="h-3.5 w-px bg-line flex-none" aria-hidden="true" />
           <div className="shelf-tool-btns inline-flex items-center gap-0.5" role="group" aria-label="文件暂存操作">
             <button
@@ -522,10 +534,12 @@ export function FileShelf({ dragOver }: FileShelfProps) {
         </p>
       )}
 
+      <div ref={bodyRef} className="flex flex-1 min-h-0 flex-col overflow-hidden">
       {!entries.length ? (
         <LiquidSurface
           flat
           variant="card"
+          data-fx-row="item"
           className="shelf-empty flex flex-1 flex-col items-center justify-center text-center min-h-[128px] px-4 py-3.5 gap-2 rounded-card"
           role="status"
         >
@@ -561,6 +575,7 @@ export function FileShelf({ dragOver }: FileShelfProps) {
           >
             {/* 顶部横向虚线拖入暂存栏（避免左侧竖栏导致右侧少量文件时右下角空洞失衡） */}
             <div
+              data-fx-row="item"
               className="flex h-[42px] w-full flex-none items-center justify-between gap-2.5 rounded-card border border-dashed px-3 transition-colors"
               style={{
                 borderColor: dragOver ? 'var(--accent)' : 'var(--capsule-drop-border)',
@@ -612,6 +627,7 @@ export function FileShelf({ dragOver }: FileShelfProps) {
                 return (
                   <article
                     key={item.id}
+                    data-fx-row="item"
                     role="listitem"
                     className={`shelf-stack-card group flex h-full min-h-0 flex-col justify-between px-3 py-2.5 rounded-card text-ink transition-[box-shadow,background-color,border-color,opacity] duration-150 hover:shadow-[var(--tile-hover-shadow)] ${
                       isSelected ? 'is-selected lg-glass-selected' : 'lg-glass-card'
@@ -764,6 +780,7 @@ export function FileShelf({ dragOver }: FileShelfProps) {
             return (
               <li
                 key={item.id}
+                data-fx-row="item"
                 className={`shelf-row dhl-row-flat group flex flex-none items-center gap-2 py-2 px-1.5 ${
                   isSelected
                     ? 'is-selected is-menu-open bg-[var(--glass-selected-bg)]'
@@ -886,6 +903,7 @@ export function FileShelf({ dragOver }: FileShelfProps) {
           />
         </div>
       )}
+      </div>
     </section>
   )
 }

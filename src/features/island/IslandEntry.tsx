@@ -2606,7 +2606,7 @@ export default function IslandEntry() {
 
                     <div
                       ref={ordinaryPaneElRef}
-                      className="ordinary-pane flex min-h-0 flex-col"
+                      className="ordinary-pane flex min-h-0 flex-col overflow-x-hidden"
                       style={
                         {
                           '--pane-dir': paneDir,

@@ -149,6 +149,7 @@ export function OutletCascadeSheet({
 
   return (
     <div
+      data-fx-ignore="true"
       className="routing-outlet-sheet absolute inset-0 z-40 flex flex-col gap-2 rounded-card p-3 overflow-hidden"
       role="dialog"
       aria-modal="true"

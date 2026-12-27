@@ -7,13 +7,16 @@ import {
   useImperativeHandle,
   useMemo,
   useRef,
-  useState
+  useState,
+  type ComponentType
 } from 'react'
 import type { FocusEvent as ReactFocusEvent, MouseEvent as ReactMouseEvent, PointerEvent as ReactPointerEvent, SyntheticEvent, WheelEvent as ReactWheelEvent } from 'react'
 import { createPortal } from 'react-dom'
+import { useDirectionalStagger, useDirectionalTabDir } from '@/components/DirectionalPane'
 import Icon from '@/components/Icon'
 import OverflowChipBar from '@/components/OverflowChipBar'
 import { PagedStrip, useContainerPageSize, usePagedItems } from '@/components/PagedStrip'
+import SlidingTabs from '@/components/SlidingTabs'
 import UiButton from '@/components/UiButton'
 import { GlassSearch, LiquidSurface } from '@/components/liquid-glass'
 import {
@@ -26,10 +29,36 @@ import { useGsapHover, useGsapPress } from '@/lib/gsapMotion'
 import type { GsapPose } from '@/lib/motionPresets'
 import { ensureAppIconsHydrated, iconFor, useHubStore } from '@/store'
 import type { AppDragState } from '../composables/useAppDragReorder'
-import type { DesktopFilesTabHandle } from './DesktopFilesTab'
+import type { DesktopFilesTabHandle, DesktopFilesTabProps } from './DesktopFilesTab'
 import '../styles/island-subcomponents.css'
 
-const DesktopFilesTab = lazy(() => import('./DesktopFilesTab'))
+const LAUNCHER_TAB_ORDER = ['apps', 'files'] as const
+
+// 桌面文件子页同步解析直出缓存：预热完成后切入零 Suspense 空壳闪烁。
+let resolvedDesktopFilesTab: ComponentType<DesktopFilesTabProps & { ref?: React.Ref<DesktopFilesTabHandle> }> | null = null
+let desktopFilesTabPromise: Promise<{ default: ComponentType<DesktopFilesTabProps & { ref?: React.Ref<DesktopFilesTabHandle> }> }> | null = null
+
+function loadDesktopFilesTab() {
+  if (desktopFilesTabPromise) return desktopFilesTabPromise
+  const next = import('./DesktopFilesTab')
+    .then((mod) => {
+      resolvedDesktopFilesTab = mod.default
+      return mod
+    })
+    .catch((err) => {
+      desktopFilesTabPromise = null
+      throw err
+    })
+  desktopFilesTabPromise = next
+  return next
+}
+
+function warmDesktopFilesTab(): void {
+  if (resolvedDesktopFilesTab) return
+  void loadDesktopFilesTab().catch(() => {})
+}
+
+const LazyDesktopFilesTab = lazy(loadDesktopFilesTab)
 
 function readDesktopFilesViewMode(): DesktopFilesViewMode {
   try {
@@ -173,6 +202,7 @@ function AppTileButton({
     <button
       ref={mergedRef}
       data-app-id={app.id}
+      data-fx-row="grid-cell"
       draggable={false}
       className={classes.join(' ')}
       type="button"
@@ -247,6 +277,7 @@ const IslandAppLauncher = forwardRef<IslandAppLauncherHandle, IslandAppLauncherP
     }, [expanded, appsCount])
 
     const [activeTab, setActiveTab] = useState<'apps' | 'files'>('apps')
+    const [, setDesktopReadyTick] = useState(0)
     const [desktopQuery, setDesktopQuery] = useState('')
     const [desktopViewMode, setDesktopViewModeState] = useState<DesktopFilesViewMode>(() =>
       readDesktopFilesViewMode()
@@ -258,7 +289,26 @@ const IslandAppLauncher = forwardRef<IslandAppLauncherHandle, IslandAppLauncherP
     }>({ total: 0, filtered: 0, loading: false })
     const [appNameTip, setAppNameTip] = useState<{ text: string; x: number; y: number } | null>(null)
     const desktopFilesRef = useRef<DesktopFilesTabHandle | null>(null)
+    const bodyRef = useRef<HTMLDivElement | null>(null)
     const appGridRef = useRef<HTMLDivElement | null>(null)
+    const tabDir = useDirectionalTabDir(activeTab, LAUNCHER_TAB_ORDER)
+
+    useDirectionalStagger(bodyRef, {
+      activeKey: activeTab,
+      dir: tabDir,
+      reducedMotion
+    })
+
+    // 展开后闲时静默预热桌面文件子页，确保首次切入零空壳直出
+    useEffect(() => {
+      if (!expanded || resolvedDesktopFilesTab) return
+      const timer = window.setTimeout(() => {
+        void loadDesktopFilesTab()
+          .then(() => setDesktopReadyTick((v) => v + 1))
+          .catch(() => {})
+      }, 150)
+      return () => window.clearTimeout(timer)
+    }, [expanded])
     const mergedAppGridRef = useCallback(
       (el: HTMLDivElement | null) => {
         appGridRef.current = el
@@ -438,15 +488,17 @@ const IslandAppLauncher = forwardRef<IslandAppLauncherHandle, IslandAppLauncherP
     const dfCountTitle = desktopQuery.trim()
       ? `桌面条目：${desktopMeta.filtered} / ${desktopMeta.total} 项`
       : `桌面条目：共 ${desktopMeta.total} 项`
+    const ResolvedDesktopFilesTab = resolvedDesktopFilesTab ?? LazyDesktopFilesTab
 
     return (
       <>
         <div className="applications flex min-h-0 flex-1 flex-col gap-2 text-ink">
-          <div className="app-toolbar dhl-page-toolbar flex items-center justify-between gap-2 min-w-0">
-            <nav
-              className="launcher-mode-tabs dhl-tabs-text"
-              role="tablist"
-              aria-label="应用面板视图切换"
+          <div data-fx-fixed="true" className="app-toolbar dhl-page-toolbar flex items-center justify-between gap-2 min-w-0">
+            <SlidingTabs
+              activeKey={activeTab}
+              ariaLabel="应用面板视图切换"
+              className="launcher-mode-tabs"
+              measureKey={dfCountBadge}
             >
               <button
                 type="button"
@@ -462,6 +514,8 @@ const IslandAppLauncher = forwardRef<IslandAppLauncherHandle, IslandAppLauncherP
                 role="tab"
                 className={`launcher-mode-btn dhl-tab-text${activeTab === 'files' ? ' is-active is-on' : ''}`}
                 aria-selected={activeTab === 'files'}
+                onMouseEnter={warmDesktopFilesTab}
+                onFocus={warmDesktopFilesTab}
                 onClick={() => setActiveTab('files')}
               >
                 <span>桌面文件</span>
@@ -471,7 +525,7 @@ const IslandAppLauncher = forwardRef<IslandAppLauncherHandle, IslandAppLauncherP
                   </span>
                 )}
               </button>
-            </nav>
+            </SlidingTabs>
 
             {activeTab === 'apps' ? (
               <GlassSearch
@@ -499,10 +553,15 @@ const IslandAppLauncher = forwardRef<IslandAppLauncherHandle, IslandAppLauncherP
                   clearAriaLabel="清空桌面文件搜索"
                   onChange={setDesktopQuery}
                 />
-                <div className="inline-flex flex-none items-center gap-0.5" role="group" aria-label="桌面文件视图切换">
+                <SlidingTabs
+                  compact
+                  role="group"
+                  activeKey={desktopViewMode}
+                  ariaLabel="桌面文件视图切换"
+                >
                   <button
                     type="button"
-                    className={`df-view-btn dhl-btn-verb px-1.5${desktopViewMode === 'list' ? ' is-active' : ''}`}
+                    className={`df-view-btn dhl-tab-text px-1${desktopViewMode === 'list' ? ' is-active is-on' : ''}`}
                     aria-pressed={desktopViewMode === 'list'}
                     onClick={() => setDesktopViewMode('list')}
                   >
@@ -510,13 +569,13 @@ const IslandAppLauncher = forwardRef<IslandAppLauncherHandle, IslandAppLauncherP
                   </button>
                   <button
                     type="button"
-                    className={`df-view-btn dhl-btn-verb px-1.5${desktopViewMode === 'grid' ? ' is-active' : ''}`}
+                    className={`df-view-btn dhl-tab-text px-1${desktopViewMode === 'grid' ? ' is-active is-on' : ''}`}
                     aria-pressed={desktopViewMode === 'grid'}
                     onClick={() => setDesktopViewMode('grid')}
                   >
                     网格
                   </button>
-                </div>
+                </SlidingTabs>
                 <button
                   type="button"
                   className={`df-refresh-btn dhl-btn-verb dhl-btn-verb-md w-7 px-0${desktopMeta.loading && !reducedMotion ? ' is-loading' : ''}`}
@@ -531,9 +590,10 @@ const IslandAppLauncher = forwardRef<IslandAppLauncherHandle, IslandAppLauncherP
             )}
           </div>
 
+          <div ref={bodyRef} className="flex min-h-0 flex-1 flex-col gap-2 overflow-hidden">
           {activeTab === 'apps' ? (
             <>
-              <div className="app-filter-row flex min-w-0 items-center gap-2">
+              <div data-fx-row="item" className="app-filter-row flex min-w-0 items-center gap-2">
                 <OverflowChipBar
                   ariaLabel="应用分类"
                   activeId={activeCategoryId}
@@ -548,7 +608,7 @@ const IslandAppLauncher = forwardRef<IslandAppLauncherHandle, IslandAppLauncherP
               </div>
 
               {!filteredApps.length ? (
-                <LiquidSurface flat variant="card" className="empty-guide-card flex flex-col items-center justify-center gap-2 rounded-card px-4 py-8 text-center" role="status">
+                <LiquidSurface flat variant="card" data-fx-row="item" className="empty-guide-card flex flex-col items-center justify-center gap-2 rounded-card px-4 py-8 text-center" role="status">
                   <span className="empty-guide-icon" aria-hidden="true">
                     <Icon name={modelValue ? 'search' : 'grid'} size={20} />
                   </span>
@@ -605,7 +665,7 @@ const IslandAppLauncher = forwardRef<IslandAppLauncherHandle, IslandAppLauncherP
             </>
           ) : (
             <Suspense fallback={<div className="empty-guide-card df-empty lg-glass-card text-ctrl text-ink-2">正在加载桌面文件…</div>}>
-              <DesktopFilesTab
+              <ResolvedDesktopFilesTab
                 ref={desktopFilesRef}
                 actionTapPose={actionTapPose}
                 reducedMotion={reducedMotion}
@@ -616,6 +676,7 @@ const IslandAppLauncher = forwardRef<IslandAppLauncherHandle, IslandAppLauncherP
               />
             </Suspense>
           )}
+          </div>
         </div>
 
         {ghostTarget &&

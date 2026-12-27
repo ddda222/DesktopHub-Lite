@@ -8,6 +8,7 @@ import {
   useState
 } from 'react'
 import type { KeyboardEvent as ReactKeyboardEvent } from 'react'
+import { useDirectionalStagger, useDirectionalTabDir } from '@/components/DirectionalPane'
 import Icon from '@/components/Icon'
 import { PagedStrip, useContainerPageSize, usePagedItems } from '@/components/PagedStrip'
 import UiButton from '@/components/UiButton'
@@ -22,7 +23,10 @@ import {
 import { invokeHost } from '@/lib/desktop/desktop'
 import type { GsapPose } from '@/lib/motionPresets'
 import { matchTextQuery } from '@/lib/pinyinMatch'
+import { useReducedMotion } from '@/store'
 import '../styles/island-subcomponents.css'
+
+const DESKTOP_VIEW_ORDER = ['list', 'grid'] as const
 
 export type DesktopFilePreviewKind = 'image' | 'text' | 'pdf' | 'dir' | 'other'
 
@@ -115,7 +119,7 @@ const DesktopFilesTab = forwardRef<DesktopFilesTabHandle, DesktopFilesTabProps>(
   function DesktopFilesTab(
     {
       actionTapPose: _actionTapPose,
-      reducedMotion: _reducedMotion = false,
+      reducedMotion = false,
       searchQuery = '',
       onSearchQueryChange,
       viewMode = 'list',
@@ -123,14 +127,24 @@ const DesktopFilesTab = forwardRef<DesktopFilesTabHandle, DesktopFilesTabProps>(
     },
     ref
   ) {
+    const storeReduced = useReducedMotion()
+    const effectiveReduced = Boolean(reducedMotion || storeReduced)
     const [files, setFiles] = useState<DesktopFileItem[]>([])
     const [loading, setLoading] = useState(false)
     const [loadError, setLoadError] = useState('')
     const [inlineNotice, setInlineNotice] = useState('')
     const [selectedPath, setSelectedPath] = useState<string | null>(null)
 
+    const dfBodyRef = useRef<HTMLDivElement | null>(null)
     const listRef = useRef<HTMLUListElement | null>(null)
     const gridRef = useRef<HTMLUListElement | null>(null)
+    const viewDir = useDirectionalTabDir(viewMode, DESKTOP_VIEW_ORDER)
+
+    useDirectionalStagger(dfBodyRef, {
+      activeKey: viewMode,
+      dir: viewDir,
+      reducedMotion: effectiveReduced
+    })
     const listReqSeqRef = useRef(0)
     const noticeTimerRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
     const dragItemPointerRef = useRef<{ item: DesktopFileItem; x: number; y: number } | undefined>(
@@ -329,14 +343,14 @@ const DesktopFilesTab = forwardRef<DesktopFilesTabHandle, DesktopFilesTabProps>(
         )}
 
         {loading && !files.length ? (
-          <LiquidSurface flat variant="card" className="empty-guide-card df-empty flex flex-col items-center justify-center gap-2 rounded-card px-4 py-8 text-center" role="status">
+          <LiquidSurface flat variant="card" data-fx-row="item" className="empty-guide-card df-empty flex flex-col items-center justify-center gap-2 rounded-card px-4 py-8 text-center" role="status">
             <span className="empty-guide-icon" aria-hidden="true">
               <Icon name="refresh" size={18} />
             </span>
             <strong className="empty-guide-title">正在读取桌面文件…</strong>
           </LiquidSurface>
         ) : loadError ? (
-          <div className="empty-guide-card df-empty flex flex-col items-center justify-center gap-2 rounded-card border border-dashed border-danger/35 bg-danger-weak/40 px-4 py-8 text-center" role="alert">
+          <div data-fx-row="item" className="empty-guide-card df-empty flex flex-col items-center justify-center gap-2 rounded-card border border-dashed border-danger/35 bg-danger-weak/40 px-4 py-8 text-center" role="alert">
             <span className="empty-guide-icon" aria-hidden="true">
               <Icon name="info" size={18} />
             </span>
@@ -353,7 +367,7 @@ const DesktopFilesTab = forwardRef<DesktopFilesTabHandle, DesktopFilesTabProps>(
             </UiButton>
           </div>
         ) : !filteredFiles.length ? (
-          <LiquidSurface flat variant="card" className="empty-guide-card df-empty flex flex-col items-center justify-center gap-2 rounded-card px-4 py-8 text-center" role="status">
+          <LiquidSurface flat variant="card" data-fx-row="item" className="empty-guide-card df-empty flex flex-col items-center justify-center gap-2 rounded-card px-4 py-8 text-center" role="status">
             <span className="empty-guide-icon" aria-hidden="true">
               <Icon name={searchQuery ? 'search' : 'folder'} size={19} />
             </span>
@@ -374,6 +388,7 @@ const DesktopFilesTab = forwardRef<DesktopFilesTabHandle, DesktopFilesTabProps>(
           </LiquidSurface>
         ) : (
           <div
+            ref={dfBodyRef}
             className="flex min-h-0 flex-1 flex-col gap-1 overflow-hidden"
             onWheel={filesPager.onWheel}
           >
@@ -389,6 +404,7 @@ const DesktopFilesTab = forwardRef<DesktopFilesTabHandle, DesktopFilesTabProps>(
                   return (
                     <li
                       key={item.path}
+                      data-fx-row="grid-cell"
                       className={`df-item lg-glass-card is-grid-card group relative flex h-[72px] cursor-pointer flex-col justify-between rounded-card px-3 py-2 text-ink transition-colors${item.isDir ? ' is-dir' : ''}${htmlFile ? ' is-html' : ''}`}
                       tabIndex={0}
                       role="button"
@@ -495,6 +511,7 @@ const DesktopFilesTab = forwardRef<DesktopFilesTabHandle, DesktopFilesTabProps>(
                     return (
                       <li
                         key={item.path}
+                        data-fx-row="item"
                         className={`df-item dhl-row-flat group relative flex h-[40px] flex-none cursor-pointer items-center gap-2 px-2 py-1 text-ink${isSelected ? ' is-active bg-[var(--glass-selected-bg)]' : ''}${item.isDir ? ' is-dir' : ''}${htmlFile ? ' is-html' : ''}`}
                         tabIndex={0}
                         role="button"
@@ -547,6 +564,7 @@ const DesktopFilesTab = forwardRef<DesktopFilesTabHandle, DesktopFilesTabProps>(
 
                 {selectedItem && (
                   <aside
+                    data-fx-row="item"
                     className="df-preview-pane lg-glass-card flex min-w-0 flex-1 flex-col justify-between rounded-card p-3"
                     aria-label="当前选中文件快速预览"
                   >

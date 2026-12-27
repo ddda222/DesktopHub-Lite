@@ -4,6 +4,8 @@
  * 状态与 IPC 已抽离至 useFlClashRouting.ts，视图区块拆分为独立子组件，
  * 本文件保持原有导出名称、Props 签名与 100% 向后兼容行为。
  */
+import { useRef } from 'react'
+import { useDirectionalStagger, useDirectionalTabDir } from '@/components/DirectionalPane'
 import { OutletCascadeSheet } from './OutletCascadePicker'
 import { ProxyPoolsTab } from './ProxyPoolsTab'
 import { QuickRoutingTab } from './QuickRoutingTab'
@@ -14,12 +16,42 @@ import { TrafficChartView } from './TrafficChartView'
 import { useFlClashRouting } from './useFlClashRouting'
 import './routing.css'
 
+const ROUTING_TOP_TAB_ORDER = ['quick', 'rules', 'pools', 'traffic'] as const
+const ROUTING_QUICK_SECTION_ORDER = ['sites', 'apps'] as const
+const ROUTING_RULES_KIND_ORDER = ['domains', 'apps'] as const
+
 export interface FlClashRoutingPanelProps {
   active?: boolean
 }
 
 export function FlClashRoutingPanel({ active = true }: FlClashRoutingPanelProps) {
   const vm = useFlClashRouting(active)
+  const topTabDir = useDirectionalTabDir(vm.topTab, ROUTING_TOP_TAB_ORDER)
+  const quickSectionDir = useDirectionalTabDir(vm.quickSection, ROUTING_QUICK_SECTION_ORDER)
+  const rulesKindDir = useDirectionalTabDir(vm.rulesKind, ROUTING_RULES_KIND_ORDER)
+  const prevTopTabRef = useRef(vm.topTab)
+  const topTabChanged = prevTopTabRef.current !== vm.topTab
+  prevTopTabRef.current = vm.topTab
+  const scrollStageKey =
+    vm.topTab === 'quick'
+      ? `quick:${vm.quickSection}`
+      : vm.topTab === 'rules'
+        ? `rules:${vm.rulesKind}`
+        : vm.topTab
+  const scrollStageDir = topTabChanged
+    ? topTabDir
+    : vm.topTab === 'quick'
+      ? quickSectionDir
+      : vm.topTab === 'rules'
+        ? rulesKindDir
+        : topTabDir
+
+  useDirectionalStagger(vm.scrollRef, {
+    activeKey: scrollStageKey,
+    dir: scrollStageDir,
+    reducedMotion: vm.motionReduced,
+    startWave: topTabChanged ? 1 : 0
+  })
 
   return (
     <section
@@ -59,6 +91,7 @@ export function FlClashRoutingPanel({ active = true }: FlClashRoutingPanelProps)
         scriptBusy={vm.scriptBusy}
         busyKeys={vm.busyKeys}
         statusPopoverOpen={vm.statusPopoverOpen}
+        topTabDir={topTabDir}
         onSelectTopTab={vm.setTopTab}
         onSelectQuickSection={vm.setQuickSection}
         onSelectRulesKind={vm.setRulesKind}
@@ -107,10 +140,10 @@ export function FlClashRoutingPanel({ active = true }: FlClashRoutingPanelProps)
       {/* 唯一滚动内容区：所有列表与展开子域名统一在此顺滑滚动，绝无双滚动条或截断 */}
       <div
         ref={vm.scrollRef}
-        className={`routing-scroll-area flex flex-1 min-h-0 flex-col ${
+        className={`routing-scroll-area flex flex-1 min-h-0 flex-col overflow-x-hidden ${
           vm.topTab === 'traffic'
             ? 'is-traffic-view overflow-hidden'
-            : 'overflow-y-auto overflow-x-hidden scroll-y pr-0.5'
+            : 'overflow-y-auto scroll-y pr-0.5'
         }`}
       >
         {vm.topTab === 'quick' ? (
@@ -184,6 +217,7 @@ export function FlClashRoutingPanel({ active = true }: FlClashRoutingPanelProps)
       {/* 面板内底部轻量反馈条（不弹出独立 Toast 遮挡灵动岛） */}
       {vm.feedback ? (
         <div
+          data-fx-ignore="true"
           className={`routing-feedback is-${vm.feedback.tone} pointer-events-none absolute left-2 right-2 bottom-2 z-30 flex items-center px-3 py-1.5 rounded-control text-ctrl font-medium shadow-[var(--pop-shadow)]`}
           role="status"
         >

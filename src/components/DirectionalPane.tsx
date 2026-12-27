@@ -1,0 +1,129 @@
+import {
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  type CSSProperties,
+  type ReactNode,
+  type RefObject
+} from 'react'
+import {
+  cancelDirectionalStagger,
+  resolveDirectionalNavDir,
+  runDirectionalStagger,
+  type DirectionalNavDir
+} from '@/lib/directionalDeepList'
+import { useReducedMotion } from '@/store'
+
+/**
+ * 幂等追踪页签切换方向（StrictMode 安全、零多余重渲染）：
+ * 从左切向右返回 +1，从右切向左返回 -1。
+ */
+export function useDirectionalTabDir<T>(
+  activeKey: T,
+  order: readonly T[],
+  initialDir: DirectionalNavDir = 1
+): DirectionalNavDir {
+  const ref = useRef<{ key: T; dir: DirectionalNavDir }>({ key: activeKey, dir: initialDir })
+  if (ref.current.key !== activeKey) {
+    ref.current = {
+      key: activeKey,
+      dir: resolveDirectionalNavDir(order, ref.current.key, activeKey, ref.current.dir)
+    }
+  }
+  return ref.current.dir
+}
+
+export interface UseDirectionalStaggerOptions {
+  activeKey: string | number
+  dir: DirectionalNavDir
+  reducedMotion?: boolean
+  enabled?: boolean
+  startWave?: number
+  /** 默认 false：避免页内首次挂载时与一级分类切换动画双重抢写。 */
+  animateOnMount?: boolean
+}
+
+/**
+ * 翻页视角逐行 85ms 错峰横向滑入 Hook：
+ * - activeKey 变化时触发纯 GPU 合成层错峰动画，连点随时打断；
+ * - 卸载或禁用时立即清理在途动画与内联样式。
+ */
+export function useDirectionalStagger(
+  containerRef: RefObject<HTMLElement | null>,
+  options: UseDirectionalStaggerOptions
+): void {
+  const {
+    activeKey,
+    dir,
+    reducedMotion,
+    enabled = true,
+    startWave = 0,
+    animateOnMount = false
+  } = options
+  const storeReduced = useReducedMotion()
+  const effectiveReduced = Boolean(reducedMotion || storeReduced)
+  const prevKeyRef = useRef<string | number | null>(animateOnMount ? null : activeKey)
+
+  useLayoutEffect(() => {
+    const el = containerRef.current
+    if (!enabled) {
+      cancelDirectionalStagger(el)
+      prevKeyRef.current = activeKey
+      return
+    }
+    if (prevKeyRef.current === activeKey) return
+    prevKeyRef.current = activeKey
+    runDirectionalStagger(el, {
+      dir,
+      reducedMotion: effectiveReduced,
+      startWave
+    })
+  }, [containerRef, activeKey, dir, effectiveReduced, enabled, startWave])
+
+  useEffect(() => {
+    const el = containerRef.current
+    return () => {
+      cancelDirectionalStagger(el)
+    }
+  }, [containerRef])
+}
+
+export interface DirectionalPaneProps extends UseDirectionalStaggerOptions {
+  className?: string
+  style?: CSSProperties
+  children: ReactNode
+}
+
+/** 翻页视角内容舞台容器（默认 overflow-x-hidden，防止 ±52px 滑入撑出横向滚动条）。 */
+export function DirectionalPane({
+  activeKey,
+  dir,
+  reducedMotion,
+  enabled = true,
+  startWave = 0,
+  animateOnMount = false,
+  className,
+  style,
+  children
+}: DirectionalPaneProps) {
+  const ref = useRef<HTMLDivElement | null>(null)
+  useDirectionalStagger(ref, {
+    activeKey,
+    dir,
+    reducedMotion,
+    enabled,
+    startWave,
+    animateOnMount
+  })
+  return (
+    <div
+      ref={ref}
+      className={['overflow-x-hidden', className ?? ''].filter(Boolean).join(' ')}
+      style={style}
+    >
+      {children}
+    </div>
+  )
+}
+
+export default DirectionalPane

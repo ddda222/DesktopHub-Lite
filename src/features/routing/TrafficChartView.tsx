@@ -1,7 +1,9 @@
 /**
  * 分流流量统计双栏交互式图表视图（无框纯字维度切换 + 高速下载条 + 原生 SVG 环形图 + 发丝线图例排行）。
  */
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
+import { useDirectionalStagger, useDirectionalTabDir } from '@/components/DirectionalPane'
+import SlidingTabs from '@/components/SlidingTabs'
 import {
   buildTrafficDonutModel,
   type TrafficChartDimension
@@ -30,6 +32,8 @@ const DIM_TABS: ReadonlyArray<readonly [TrafficChartDimension, string]> = [
   ['apps', '按应用']
 ]
 
+const TRAFFIC_DIM_ORDER = ['outlets', 'domains', 'apps'] as const
+
 export function TrafficChartView({
   traffic,
   trafficDim,
@@ -39,6 +43,14 @@ export function TrafficChartView({
   motionReduced
 }: TrafficChartViewProps) {
   const [hoveredKey, setHoveredKey] = useState<string | null>(null)
+  const chartStageRef = useRef<HTMLDivElement | null>(null)
+  const dimDir = useDirectionalTabDir(trafficDim, TRAFFIC_DIM_ORDER)
+
+  useDirectionalStagger(chartStageRef, {
+    activeKey: trafficDim,
+    dir: dimDir,
+    reducedMotion: motionReduced
+  })
 
   useEffect(() => {
     setHoveredKey(null)
@@ -129,8 +141,8 @@ export function TrafficChartView({
       )}
 
       {/* 无框三维纯字切换栏 */}
-      <div className="flex h-7 flex-none items-center justify-between gap-2 border-b border-line px-0.5">
-        <div className="dhl-tabs-text" role="tablist" aria-label="流量统计维度">
+      <div data-fx-fixed="true" className="flex h-7 flex-none items-center justify-between gap-2 border-b border-line px-0.5">
+        <SlidingTabs compact activeKey={trafficDim} ariaLabel="流量统计维度">
           {DIM_TABS.map(([dim, label]) => {
             const selected = trafficDim === dim
             return (
@@ -148,7 +160,7 @@ export function TrafficChartView({
               </button>
             )
           })}
-        </div>
+        </SlidingTabs>
 
         <div className="flex flex-none items-center gap-1.5 font-mono text-meta text-ink-2 tabular-nums">
           <span
@@ -166,8 +178,9 @@ export function TrafficChartView({
       </div>
 
       {/* 主体双栏交互式统计图表 */}
+      <div ref={chartStageRef} className="flex flex-1 min-h-0 flex-col overflow-hidden">
       {model.slices.length === 0 ? (
-        <div className="flex flex-1 min-h-0 flex-col items-center justify-center gap-2 py-4">
+        <div data-fx-row="item" className="flex flex-1 min-h-0 flex-col items-center justify-center gap-2 py-4">
           <svg
             width="64"
             height="64"
@@ -193,7 +206,7 @@ export function TrafficChartView({
           onMouseLeave={() => setHoveredKey(null)}
         >
           {/* 左栏：纯原生 SVG 环形占比图 */}
-          <div className="relative flex w-[136px] flex-none items-center justify-center">
+          <div data-fx-row="item" className="relative flex w-[136px] flex-none items-center justify-center">
             <svg
               viewBox="0 0 132 132"
               className="traffic-donut-svg h-[128px] w-[128px] max-h-full max-w-full"
@@ -279,6 +292,7 @@ export function TrafficChartView({
               return (
                 <div
                   key={item.key}
+                  data-fx-row="item"
                   className={`traffic-legend-row dhl-row-flat relative flex h-[34px] flex-none items-center justify-between gap-2 overflow-hidden px-2${
                     isActive ? ' bg-[var(--hover)]' : ''
                   }`}
@@ -346,6 +360,7 @@ export function TrafficChartView({
           </div>
         </div>
       )}
+      </div>
     </div>
   )
 }

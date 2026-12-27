@@ -12,13 +12,16 @@ import {
   useState,
   type FormEvent
 } from 'react'
+import { useDirectionalStagger, useDirectionalTabDir } from '@/components/DirectionalPane'
 import Icon from '@/components/Icon'
 import {
   IslandPopover,
   IslandPopoverItem,
   IslandPopoverSeparator
 } from '@/components/IslandPopover'
+import SlidingTabs from '@/components/SlidingTabs'
 import { UiButton } from '@/components/UiButton'
+import { useReducedMotion } from '@/store'
 import {
   expenseAddManual,
   expenseCalibrateFx,
@@ -81,6 +84,7 @@ const VIEW_TABS: ReadonlyArray<readonly [ExpenseViewMode, string]> = [
   ['month', '月'],
   ['subscriptions', '订阅']
 ]
+const EXPENSE_VIEW_ORDER = ['day', 'week', 'month', 'subscriptions'] as const
 
 const AUTO_SYNC_COOLDOWN_MS = 30 * 60 * 1000
 const INITIAL_EXPENSE_GROUPS = 4
@@ -156,8 +160,17 @@ export default function ExpensesPanel({ active = true }: ExpensesPanelProps) {
   const moreBtnRef = useRef<HTMLButtonElement | null>(null)
   const catAnchorRef = useRef<HTMLButtonElement | null>(null)
   const fxInputRef = useRef<HTMLInputElement | null>(null)
+  const viewBodyRef = useRef<HTMLDivElement | null>(null)
   const feedbackTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
   const autoSyncedRef = useRef(false)
+  const reducedMotion = useReducedMotion()
+  const viewDir = useDirectionalTabDir(viewMode, EXPENSE_VIEW_ORDER)
+
+  useDirectionalStagger(viewBodyRef, {
+    activeKey: viewMode,
+    dir: viewDir,
+    reducedMotion
+  })
 
   const todayKey = useMemo(() => getTodayDateKey(), [])
   const periodMode: ExpensePeriodMode = viewMode === 'subscriptions' ? 'month' : viewMode
@@ -618,8 +631,12 @@ export default function ExpensesPanel({ active = true }: ExpensesPanelProps) {
   return (
     <div className="expenses-panel relative flex flex-1 min-h-0 flex-col gap-1.5 overflow-hidden text-ink">
       {/* Row 1：28px 纯字周期页签 + 条件显露静默 AI 分类 + 同步 + 唯一主钮补记 + 更多菜单 */}
-      <header className="dhl-page-toolbar justify-between gap-2 min-w-0">
-        <nav className="dhl-tabs-text" role="tablist" aria-label="消费视图切换">
+      <header data-fx-fixed="true" className="dhl-page-toolbar justify-between gap-2 min-w-0">
+        <SlidingTabs
+          activeKey={viewMode}
+          ariaLabel="消费视图切换"
+          measureKey={subStats.activeCount}
+        >
           {VIEW_TABS.map(([tab, label]) => {
             const selected = viewMode === tab
             return (
@@ -638,7 +655,7 @@ export default function ExpensesPanel({ active = true }: ExpensesPanelProps) {
               </button>
             )
           })}
-        </nav>
+        </SlidingTabs>
 
         <div className="flex flex-none items-center gap-1">
           {(uncategorizedCount > 0 || classifying) && (
@@ -705,6 +722,8 @@ export default function ExpensesPanel({ active = true }: ExpensesPanelProps) {
         />
       )}
 
+      {/* Row 2 + Row 3：翻页视角逐行 85ms 错峰横向滑入容器 */}
+      <div ref={viewBodyRef} className="flex flex-1 min-h-0 flex-col gap-1.5 overflow-hidden">
       {/* Row 2：去外框 KPI 大数字抬头 + 翻月 + 副指标 + 底部 3px 活体可点预算条 */}
       {viewMode === 'subscriptions' ? (
         feedback && (
@@ -719,7 +738,7 @@ export default function ExpensesPanel({ active = true }: ExpensesPanelProps) {
           </div>
         )
       ) : (
-        <div className="flex flex-none flex-col gap-1 border-b border-line pb-2">
+        <div data-fx-row="item" className="flex flex-none flex-col gap-1 border-b border-line pb-2">
           {/* 轻翻月与筛选撤销行 */}
           <div className="flex h-[22px] items-center justify-between gap-2 min-w-0">
             <div className="flex min-w-0 flex-1 items-center gap-1">
@@ -865,7 +884,7 @@ export default function ExpensesPanel({ active = true }: ExpensesPanelProps) {
         ) : (
           <>
             {/* 双图联动筛选区（无外框，底部发丝线分隔，保留绝对定位不截断 X 轴刻度层） */}
-            <div className="flex h-[120px] flex-none items-stretch gap-2.5 border-b border-line pb-2 pt-0.5">
+            <div data-fx-row="item" className="flex h-[120px] flex-none items-stretch gap-2.5 border-b border-line pb-2 pt-0.5">
               {/* 左栏：分类占比环形图 + 紧凑联动图例 */}
               <div
                 className="flex w-[224px] flex-none items-center gap-2 border-r border-line pr-2"
@@ -1082,7 +1101,7 @@ export default function ExpensesPanel({ active = true }: ExpensesPanelProps) {
 
             {/* 每日无框消费流水（日抬头细线 + 无框发丝线行） */}
             {dayGroups.length === 0 ? (
-              <div className="flex flex-1 min-h-[116px] flex-col items-center justify-center gap-2 py-6">
+              <div data-fx-row="item" className="flex flex-1 min-h-[116px] flex-col items-center justify-center gap-2 py-6">
                 <span className="text-xs text-ink-2">
                   {!loaded
                     ? '加载账单中…'
@@ -1134,7 +1153,7 @@ export default function ExpensesPanel({ active = true }: ExpensesPanelProps) {
                         const isEditingFx = fxEditingId === item.id
 
                         return (
-                          <div key={item.id} className="dhl-row-flat flex flex-col">
+                          <div key={item.id} data-fx-row="item" className="dhl-row-flat flex flex-col">
                             <div className="flex min-h-[36px] items-center justify-between gap-2 px-1 py-1 text-body">
                               <div className="flex min-w-0 flex-1 items-center gap-1.5">
                                 <span className="w-[38px] flex-none font-mono text-meta text-ink-3 tabular-nums">
@@ -1356,6 +1375,7 @@ export default function ExpensesPanel({ active = true }: ExpensesPanelProps) {
             )}
           </>
         )}
+      </div>
       </div>
 
       {/* 共享防裁切「更多」菜单（CSV 导出 / 预算 / AI 分类） */}

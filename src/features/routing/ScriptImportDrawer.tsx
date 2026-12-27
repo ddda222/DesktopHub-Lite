@@ -36,6 +36,7 @@ export function ScriptImportDrawer({
   return (
     <div
       data-island-keep-open="true"
+      data-fx-ignore="true"
       className="routing-script-drawer absolute inset-x-0 top-[34px] bottom-0 z-30 flex flex-col gap-2 overflow-y-auto scroll-y rounded-card p-3"
     >
       <div className="flex items-center justify-between gap-2">

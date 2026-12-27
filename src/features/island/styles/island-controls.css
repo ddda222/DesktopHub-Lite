@@ -16,10 +16,6 @@
   0%, 100% { opacity: 1; transform: scale(1); }
   50% { opacity: 0.45; transform: scale(0.84); }
 }
-@keyframes island-pane-settle {
-  from { opacity: 0.92; transform: translateY(3px); }
-  to { opacity: 1; transform: none; }
-}
 
 /* 胶囊栏基础结构、安全裁切框与焦点环（先在安全内壁内裁切，再按逻辑宽排版整体缩放，杜绝按钮被挤出右耳翼） */
 .island .capsule-bar {

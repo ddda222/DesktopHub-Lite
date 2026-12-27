@@ -715,7 +715,7 @@ export function useIslandLayout(options: UseIslandLayoutOptions) {
     options.isDodgeVisualActive
   ])
 
-  const pageSwitchDuration = useCallback(() => 150, [])
+  const pageSwitchDuration = useCallback(() => 190, [])
 
   const syncSelectedIndicator = useCallback(() => {
     requestAnimationFrame(() => {

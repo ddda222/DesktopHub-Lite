@@ -11,10 +11,14 @@ import type { MailNotice } from '@/features/mail/mail'
 import { resizeBar, type BarRegion } from '@/lib/desktop/desktop'
 import type { HubApp } from '@/lib/desktop/types'
 import {
+  cancelDirectionalStagger,
+  resolveDirectionalNavDir,
+  runDirectionalStagger
+} from '@/lib/directionalDeepList'
+import {
   animateFlipFromState,
   animateScrambleText,
   captureFlipSnapshot,
-  CustomEase,
   Flip,
   gsap,
   playFlipSnapshot
@@ -51,7 +55,7 @@ export interface DismissDragSession {
   lastOffsetY: number
 }
 
-const PANE_SWITCH_EASE = CustomEase.create('hubPaneGlide', 'M0,0 C0.23,1 0.32,1 1,1')
+const ISLAND_SECTION_VALUES = ISLAND_SECTIONS.map((item) => item.value)
 
 /** 展开稳态清除合成层与滤镜内联属性，防止高 DPI WebView2 锁死离屏光栅化层导致文字与图片发虚。 */
 export function clearRestingLayerProps(el: HTMLElement | null | undefined, opacity?: number): void {
@@ -274,7 +278,6 @@ export function useIslandGeometry(options: UseIslandGeometryOptions) {
     capsuleTween: null as gsap.core.Tween | null,
     chromeTween: null as gsap.core.Tween | null,
     contentTween: null as gsap.core.Tween | null,
-    paneTween: null as gsap.core.Tween | null,
     navFlipTween: null as gsap.core.Timeline | null,
     lastShellExpanded: options.expanded,
     geometryTimer: undefined as ReturnType<typeof setTimeout> | undefined,
@@ -1402,13 +1405,13 @@ export function useIslandGeometry(options: UseIslandGeometryOptions) {
     })
   }, [options.ocrPanelOpen, ocrStatus, ocrText, wechatAttention, showAppNames, measureContent, queueGeometry])
 
-  // Page switch morph & pane enter animation (single-source GPU compositor glide, interruptible)
+  // 分类切页：单一事实源翻页视角逐行 85ms 错峰横向滑入（纯 GPU 合成层 WAAPI，零强制 3D 层锁死，随时可中断）
   useLayoutEffect(() => {
     const prevPage = rtRef.current.prevPage
     rtRef.current.prevPage = options.page
     if (prevPage === options.page) return
     const o = optRef.current
-    const rt = rtRef.current
+    cancelDirectionalStagger(o.ordinaryPaneElRef.current)
     if (!o.useUniformExpandedFrame) {
       if (o.expanded && !o.blockingApproval && !o.viewingOrcaActivity && !o.ocrPanelOpen) {
         beginPageMorph()
@@ -1416,38 +1419,13 @@ export function useIslandGeometry(options: UseIslandGeometryOptions) {
         measureContent()
       }
     }
-    rt.paneTween?.kill()
-    rt.paneTween = null
     if (!o.expanded || o.blockingApproval || o.viewingOrcaActivity || o.ocrPanelOpen) return
-    const target = o.ordinaryPaneElRef.current?.firstElementChild as HTMLElement | null
-    if (!target) return
-    gsap.killTweensOf(target)
-    if (!prevPage || o.motionReduced || !o.paneInitial) {
-      gsap.set(target, { clearProps: 'transform,opacity,willChange' })
-      return
-    }
-    const prevIdx = ISLAND_SECTIONS.findIndex((item) => item.value === prevPage)
-    const nextIdx = ISLAND_SECTIONS.findIndex((item) => item.value === options.page)
-    const dir = prevIdx >= 0 && nextIdx >= 0 ? (nextIdx >= prevIdx ? 1 : -1) : 1
-    const fromVars: gsap.TweenVars = {
-      opacity: o.paneInitial.opacity,
-      x: dir * Math.abs(o.paneInitial.x || 10),
-      y: 0
-    }
-    const toVars: gsap.TweenVars = {
-      opacity: 1,
-      x: 0,
-      y: 0,
-      duration: 0.15,
-      ease: PANE_SWITCH_EASE,
-      force3D: false,
-      clearProps: 'transform,opacity',
-      onComplete: () => {
-        rt.paneTween = null
-        if (!optRef.current.useUniformExpandedFrame) measureContent()
-      }
-    }
-    rt.paneTween = gsap.fromTo(target, fromVars, toVars)
+    if (!prevPage || o.motionReduced) return
+    const dir = resolveDirectionalNavDir(ISLAND_SECTION_VALUES, prevPage, options.page, 1)
+    runDirectionalStagger(o.ordinaryPaneElRef.current, {
+      dir,
+      reducedMotion: o.motionReduced
+    })
   }, [options.page, beginPageMorph, measureContent])
 
   // Shell dimensions / expanded -> runShellResize
@@ -1507,6 +1485,7 @@ export function useIslandGeometry(options: UseIslandGeometryOptions) {
     rt.contentTween = null
     clearContentTileProps(co)
     if (open) clearExpandedContentInline()
+    else cancelDirectionalStagger(o.ordinaryPaneElRef.current)
     const spec = o.contentRevealTransition
     const hidden = o.contentHiddenPose
 
@@ -1727,7 +1706,7 @@ export function useIslandGeometry(options: UseIslandGeometryOptions) {
       rt.capsuleTween?.kill()
       rt.chromeTween?.kill()
       rt.contentTween?.kill()
-      rt.paneTween?.kill()
+      cancelDirectionalStagger(o.ordinaryPaneElRef.current)
       rt.navFlipTween?.kill()
       rt.observer?.disconnect()
       rt.contentObserver?.disconnect()
