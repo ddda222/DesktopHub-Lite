@@ -173,7 +173,6 @@ export type ThemeFontSansId =
   | 'system'
   | 'segoe'
   | 'noto-sans'
-  | 'misans'
   | 'inter'
   | 'noto-serif'
   | 'custom'
@@ -412,7 +411,7 @@ export const FONT_SANS_OPTIONS: ReadonlyArray<{
     id: 'system',
     label: '系统默认',
     stack:
-      "'Inter', 'Segoe UI Variable Text', 'HarmonyOS Sans SC', 'MiSans', 'PingFang SC', 'Microsoft YaHei UI', system-ui, sans-serif",
+      '"Neue Haas Grotesk Text Pro", "Segoe UI Variable Text", "Noto Sans SC", "Microsoft YaHei UI", system-ui, sans-serif',
   },
   {
     id: 'segoe',
@@ -423,11 +422,6 @@ export const FONT_SANS_OPTIONS: ReadonlyArray<{
     id: 'noto-sans',
     label: 'Noto Sans SC',
     stack: "'Noto Sans SC', 'Microsoft YaHei UI', system-ui, sans-serif",
-  },
-  {
-    id: 'misans',
-    label: 'MiSans',
-    stack: "'MiSans', 'Noto Sans SC', 'Microsoft YaHei UI', system-ui, sans-serif",
   },
   {
     id: 'inter',
@@ -443,7 +437,7 @@ export const FONT_SANS_OPTIONS: ReadonlyArray<{
     id: 'custom',
     label: '自定义字体',
     stack:
-      "'Inter', 'Segoe UI Variable Text', 'HarmonyOS Sans SC', 'MiSans', 'PingFang SC', 'Microsoft YaHei UI', system-ui, sans-serif",
+      '"Neue Haas Grotesk Text Pro", "Segoe UI Variable Text", "Noto Sans SC", "Microsoft YaHei UI", system-ui, sans-serif',
   },
 ] as const
 

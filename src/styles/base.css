@@ -18,8 +18,8 @@ body {
   line-height: 1.5;
   color: var(--text);
   background: var(--page-bg);
-  -webkit-font-smoothing: antialiased;
-  text-rendering: optimizeLegibility;
+  -webkit-font-smoothing: subpixel-antialiased;
+  text-rendering: auto;
   overflow: hidden;
 }
 

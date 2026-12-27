@@ -23,9 +23,9 @@
   --tile-rest-bg: rgba(255, 255, 255, 0.03);
   --tile-surface: rgba(255, 255, 255, 0.105);
 
-  --text: #f7f7fb;
-  --text-2: rgba(242, 243, 250, 0.84);
-  --text-3: rgba(232, 234, 244, 0.68);
+  --text: rgba(242, 240, 236, 0.91);
+  --text-2: rgba(235, 233, 228, 0.74);
+  --text-3: rgba(226, 224, 219, 0.58);
   --glass-text-1: var(--text);
   --glass-text-2: var(--text-2);
   --glass-text-3: var(--text-3);
@@ -117,9 +117,9 @@
   --tile-rest-bg: rgba(20, 20, 40, 0.032);
   --tile-surface: rgba(255, 255, 255, 0.82);
 
-  --text: #10101c;
-  --text-2: rgba(16, 16, 30, 0.84);
-  --text-3: rgba(16, 16, 30, 0.66);
+  --text: rgba(28, 27, 24, 0.90);
+  --text-2: rgba(34, 32, 29, 0.70);
+  --text-3: rgba(28, 27, 24, 0.62);
   --glass-text-1: var(--text);
   --glass-text-2: var(--text-2);
   --glass-text-3: var(--text-3);
@@ -389,7 +389,7 @@
 }
 
 :root[data-theme='lumina']:not([data-lumina-tone='light']) .island.expanded > .island-body-shell.acrylic-sheet {
-  text-shadow: 0 1px 1px rgba(0, 0, 0, 0.22);
+  text-shadow: 0 1px 1px rgba(0, 0, 0, 0.16);
 }
 
 :root[data-theme='lumina'][data-lumina-tone='light'] .island.expanded > .island-body-shell.acrylic-sheet {

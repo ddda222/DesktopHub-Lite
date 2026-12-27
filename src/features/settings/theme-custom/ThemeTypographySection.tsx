@@ -202,7 +202,7 @@ export function ThemeTypographySection({
               type="text"
               value={typo.fontSansCustom}
               maxLength={120}
-              placeholder="例如：HarmonyOS Sans SC"
+              placeholder="例如：Noto Sans SC"
               aria-label="自定义正文字体"
               onChange={(e) => patchTypo({ fontSansCustom: e.target.value })}
               className="control control-sm rounded-control"

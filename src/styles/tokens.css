@@ -13,8 +13,8 @@
   color-scheme: dark;
 
   /* 字体与字号 */
-  --font-sans: 'Inter', 'Segoe UI Variable Text', 'HarmonyOS Sans SC', 'MiSans', 'PingFang SC',
-    'Microsoft YaHei UI', system-ui, sans-serif;
+  --font-sans: "Neue Haas Grotesk Text Pro", "Segoe UI Variable Text", "Noto Sans SC",
+    "Microsoft YaHei UI", system-ui, sans-serif;
   --font-mono: 'Cascadia Mono', 'Consolas', ui-monospace, monospace;
 
   /* 字体与响应式字号缩放梯度（默认 1，仅展开态/设置窗/副窗跟随缩放，收起态严格锁死为 1） */
@@ -134,9 +134,9 @@
   --fill-2: rgba(255, 255, 255, 0.07);
   --fill-3: rgba(255, 255, 255, 0.11);
 
-  --text: #f2f2f5;
-  --text-2: #c8c8d2;
-  --text-3: #9b9ba8;
+  --text: rgba(242, 240, 236, 0.91);
+  --text-2: rgba(235, 233, 228, 0.74);
+  --text-3: rgba(226, 224, 219, 0.58);
 
   --line: rgba(255, 255, 255, 0.08);
   --line-strong: rgba(255, 255, 255, 0.14);

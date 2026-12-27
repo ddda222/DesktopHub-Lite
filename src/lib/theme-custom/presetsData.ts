@@ -34,9 +34,9 @@ export const DEFAULT_THEME_CUSTOM_VARS: ThemeCustomVars = {
   highlightOpacity: 9,
   shadowStrength: 54,
 
-  textPrimary: '#f2f2f5',
-  textSecondary: '#c8c8d2',
-  textTertiary: '#9b9ba8',
+  textPrimary: '#e3e1dd',
+  textSecondary: '#b8b6b1',
+  textTertiary: '#94928e',
 
   accentColor: '#d4d4d8',
   successColor: '#34d399',
@@ -121,9 +121,9 @@ export const THEME_BASE_TEMPLATES: Record<
       highlightOpacity: 28,
       shadowStrength: 45,
 
-      textPrimary: '#f8fafc',
-      textSecondary: '#dbe4ef',
-      textTertiary: '#b4c3d6',
+      textPrimary: '#e3e1dd',
+      textSecondary: '#bab8b3',
+      textTertiary: '#969490',
 
       accentColor: '#38bdf8',
       successColor: '#34d399',
@@ -189,9 +189,9 @@ export const THEME_BASE_TEMPLATES: Record<
       highlightOpacity: 9,
       shadowStrength: 54,
 
-      textPrimary: '#ededf0',
-      textSecondary: '#a1a1aa',
-      textTertiary: '#71717a',
+      textPrimary: '#e3e1dd',
+      textSecondary: '#b8b6b1',
+      textTertiary: '#94928e',
 
       accentColor: '#d4d4d8',
       successColor: '#34d399',
@@ -304,7 +304,7 @@ export const THEME_ACCENT_PRESETS = [
 ] as const
 
 export const THEME_TEXT_PRESETS = [
-  { label: '石墨白', primary: '#f2f2f5', secondary: '#c8c8d2', tertiary: '#9b9ba8' },
+  { label: '石墨白', primary: '#e3e1dd', secondary: '#b8b6b1', tertiary: '#94928e' },
   { label: '象牙白', primary: '#f2f1ed', secondary: '#b9b6ad', tertiary: '#827f77' },
   { label: '暖米白', primary: '#f5f0e8', secondary: '#d6cdc0', tertiary: '#a89f91' },
   { label: '青瓷灰', primary: '#e6ece9', secondary: '#aebab4', tertiary: '#76837d' },
