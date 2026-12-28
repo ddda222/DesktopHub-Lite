@@ -8,6 +8,8 @@
     "notice",
     "settings",
     "translation",
+    "clipboard-popup",
+    "alt-tab-switcher",
     "capture",
     "image-preview-*",
     "quick-look*",

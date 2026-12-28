@@ -25,6 +25,8 @@ pub const BAR: &str = "bar";
 pub const POP: &str = "pop";
 pub const SETTINGS: &str = "settings";
 pub const TRANSLATION: &str = "translation";
+pub const CLIPBOARD_POPUP: &str = "clipboard-popup";
+pub const ALT_TAB_SWITCHER: &str = "alt-tab-switcher";
 
 /// 副窗（`pop` / `settings` / `translation`）持续隐藏后自动销毁回收 WebView2 内存的延迟秒数。
 pub const SECONDARY_IDLE_RECYCLE_SECS: u64 = 45;
@@ -1646,6 +1648,86 @@ pub fn ensure_translation(app: &AppHandle) -> Result<WebviewWindow, String> {
         return Err(format!("无法同步屏幕共享隐藏状态，已取消打开翻译窗口：{error}"));
     }
     center_window(&window, (520.0, 620.0));
+    Ok(window)
+}
+
+/// 按需预热或懒建 `Win+V` 独立剪贴板副窗（保持常驻隐藏实现 0ms 瞬开；关闭接管开关时由 TakeoverManager 主动销毁）。
+/// 严禁在 UI 主线程、同步命令或事件回调内直接调用，否则会导致 Windows WebView2 死锁。
+pub fn ensure_clipboard_popup(app: &AppHandle) -> Result<WebviewWindow, String> {
+    if let Some(window) = app.get_webview_window(CLIPBOARD_POPUP) {
+        return Ok(window);
+    }
+    ensure_not_main_thread_for_webview_build(CLIPBOARD_POPUP)?;
+    let window = WebviewWindowBuilder::new(
+        app,
+        CLIPBOARD_POPUP,
+        WebviewUrl::App("index.html".into()),
+    )
+    .title("DesktopHub Lite 剪贴板")
+    .additional_browser_args(WEBVIEW2_BROWSER_ARGS)
+    .inner_size(404.0, 504.0)
+    .decorations(false)
+    .transparent(true)
+    .always_on_top(true)
+    .skip_taskbar(true)
+    .resizable(false)
+    .shadow(false)
+    .visible(false)
+    .focused(false)
+    .build()
+    .map_err(|error| format!("创建剪贴板副窗失败：{error}"))?;
+    apply_low_memory_target(&window);
+    let _ = window.set_background_color(Some(tauri::window::Color(0, 0, 0, 0)));
+    #[cfg(windows)]
+    disable_transparent_window_dwm_frame(&window);
+    cache_window_hwnd(&window);
+    if let Err(error) = crate::capture_privacy::sync_new_window(app, &window) {
+        let _ = window.hide();
+        let _ = window.destroy();
+        return Err(format!(
+            "无法同步屏幕共享隐藏状态，已取消创建剪贴板副窗：{error}"
+        ));
+    }
+    Ok(window)
+}
+
+/// 按需预热或懒建 `Alt+Tab` 独立窗口切换器副窗（保持常驻隐藏实现 0ms 瞬开；关闭接管开关时由 TakeoverManager 主动销毁）。
+/// 严禁在 UI 主线程、同步命令或事件回调内直接调用，否则会导致 Windows WebView2 死锁。
+pub fn ensure_alt_tab_switcher(app: &AppHandle) -> Result<WebviewWindow, String> {
+    if let Some(window) = app.get_webview_window(ALT_TAB_SWITCHER) {
+        return Ok(window);
+    }
+    ensure_not_main_thread_for_webview_build(ALT_TAB_SWITCHER)?;
+    let window = WebviewWindowBuilder::new(
+        app,
+        ALT_TAB_SWITCHER,
+        WebviewUrl::App("index.html".into()),
+    )
+    .title("DesktopHub Lite 窗口切换")
+    .additional_browser_args(WEBVIEW2_BROWSER_ARGS)
+    .inner_size(760.0, 400.0)
+    .decorations(false)
+    .transparent(true)
+    .always_on_top(true)
+    .skip_taskbar(true)
+    .resizable(false)
+    .shadow(false)
+    .visible(false)
+    .focused(false)
+    .build()
+    .map_err(|error| format!("创建窗口切换器失败：{error}"))?;
+    apply_low_memory_target(&window);
+    let _ = window.set_background_color(Some(tauri::window::Color(0, 0, 0, 0)));
+    #[cfg(windows)]
+    disable_transparent_window_dwm_frame(&window);
+    cache_window_hwnd(&window);
+    if let Err(error) = crate::capture_privacy::sync_new_window(app, &window) {
+        let _ = window.hide();
+        let _ = window.destroy();
+        return Err(format!(
+            "无法同步屏幕共享隐藏状态，已取消创建窗口切换器：{error}"
+        ));
+    }
     Ok(window)
 }
 

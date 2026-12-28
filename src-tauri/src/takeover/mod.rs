@@ -3,10 +3,12 @@
 //! 汇总配置持久化、脱离进程树崩退还原守护、系统通知独占与低级键盘钩子状态机；
 //! 对外暴露 5 个 Tauri IPC 命令与标准化前端事件。
 
+pub mod clipboard_popup;
 pub mod config;
 pub mod guard;
 pub mod keys;
 pub mod notify_suppress;
+pub mod switcher;
 
 use std::path::PathBuf;
 use std::sync::{Mutex, OnceLock};
@@ -121,6 +123,8 @@ pub fn panic_restore_emergency() {
 /// 供 `RunEvent::Exit` 调用的正常退出清理与 OS 还原入口。
 pub fn shutdown_and_restore(app: &AppHandle) {
     keys::stop_and_clear_all();
+    switcher::cancel_inner(app);
+    clipboard_popup::hide_inner(app, false);
     if let Some(manager) = app.try_state::<TakeoverManager>() {
         if let Err(err) = notify_suppress::restore_from_backup_file(&manager.backup_path) {
             crate::log_warn!("退出时还原系统通知独占失败：{err}");
@@ -130,13 +134,58 @@ pub fn shutdown_and_restore(app: &AppHandle) {
     }
 }
 
+fn spawn_prewarm_windows(app: &AppHandle, delay_ms: u64, clip: bool, sw: bool) {
+    if !clip && !sw {
+        return;
+    }
+    let handle = app.clone();
+    tauri::async_runtime::spawn(async move {
+        if delay_ms > 0 {
+            tokio::time::sleep(std::time::Duration::from_millis(delay_ms)).await;
+        }
+        let still_running = handle
+            .try_state::<crate::AppState>()
+            .map(|s| s.running.load(std::sync::atomic::Ordering::Relaxed))
+            .unwrap_or(false);
+        if !still_running {
+            return;
+        }
+        let h_clip = handle.clone();
+        if clip {
+            let _ = tauri::async_runtime::spawn_blocking(move || {
+                let enabled = h_clip
+                    .try_state::<TakeoverManager>()
+                    .map(|m| m.snapshot().config.win_v_clipboard)
+                    .unwrap_or(false);
+                if enabled {
+                    clipboard_popup::prewarm(&h_clip);
+                }
+            })
+            .await;
+        }
+        if sw {
+            let h_sw = handle.clone();
+            let _ = tauri::async_runtime::spawn_blocking(move || {
+                let enabled = h_sw
+                    .try_state::<TakeoverManager>()
+                    .map(|m| m.snapshot().config.alt_tab_switcher)
+                    .unwrap_or(false);
+                if enabled {
+                    switcher::prewarm(&h_sw);
+                }
+            })
+            .await;
+        }
+    });
+}
+
 fn dispatch_key_action(app: &AppHandle, action: TakeoverKeyAction) {
     match action {
         TakeoverKeyAction::Clipboard => {
-            let payload = ClipboardHotkeyPayload {
-                hwnd: keys::last_foreground_hwnd(),
-            };
+            let hwnd = keys::last_foreground_hwnd();
+            let payload = ClipboardHotkeyPayload { hwnd };
             let _ = app.emit(TAKEOVER_HOTKEY_CLIPBOARD_EVENT, payload);
+            clipboard_popup::handle_hotkey_toggle(app, hwnd);
         }
         TakeoverKeyAction::OpenNotifications => {
             if let Err(err) =
@@ -194,12 +243,21 @@ fn dispatch_key_action(app: &AppHandle, action: TakeoverKeyAction) {
         },
         TakeoverKeyAction::AltTabStep { reverse } => {
             let _ = app.emit(TAKEOVER_ALTTAB_STEP_EVENT, AltTabStepPayload { reverse });
+            switcher::handle_key_action(app, action);
+        }
+        TakeoverKeyAction::AltTabNav { .. }
+        | TakeoverKeyAction::AltTabDigit { .. }
+        | TakeoverKeyAction::AltTabCloseSelected
+        | TakeoverKeyAction::AltTabStartSearch => {
+            switcher::handle_key_action(app, action);
         }
         TakeoverKeyAction::AltTabCommit => {
             let _ = app.emit(TAKEOVER_ALTTAB_COMMIT_EVENT, ());
+            switcher::handle_key_action(app, action);
         }
         TakeoverKeyAction::AltTabCancel => {
             let _ = app.emit(TAKEOVER_ALTTAB_CANCEL_EVENT, ());
+            switcher::handle_key_action(app, action);
         }
     }
 }
@@ -271,6 +329,11 @@ impl TakeoverManager {
             }
         }
 
+        // 已开启对应接管开关时在后台延迟预热隐藏副窗，保障首次按键 0ms 瞬开；关闭则保持休眠零内存占用。
+        if config.win_v_clipboard || config.alt_tab_switcher {
+            spawn_prewarm_windows(app, 1200, config.win_v_clipboard, config.alt_tab_switcher);
+        }
+
         Self {
             data_dir,
             backup_path,
@@ -296,9 +359,14 @@ impl TakeoverManager {
     }
 
     fn apply_config_sync(&self, app: &AppHandle, next: TakeoverConfig) -> Result<TakeoverState, String> {
-        let (prev_notif, was_guard_launched) = {
+        let (prev_notif, prev_clip, prev_sw, was_guard_launched) = {
             let rt = self.inner.lock().unwrap_or_else(|e| e.into_inner());
-            (rt.config.notifications_exclusive, rt.guard_launched)
+            (
+                rt.config.notifications_exclusive,
+                rt.config.win_v_clipboard,
+                rt.config.alt_tab_switcher,
+                rt.guard_launched,
+            )
         };
 
         let mut errors: Vec<String> = Vec::new();
@@ -364,8 +432,21 @@ impl TakeoverManager {
             )
         };
 
-        // 4. 锁外广播状态与唤醒通知中心刷新勿扰状态。
+        // 4. 锁外广播状态、按开关动态预热/销毁独立副窗并唤醒通知中心刷新勿扰状态。
         broadcast_takeover_state(app, &snapshot);
+        if !self.qa_mode {
+            let need_prewarm_clip = !prev_clip && next.win_v_clipboard;
+            let need_prewarm_sw = !prev_sw && next.alt_tab_switcher;
+            if need_prewarm_clip || need_prewarm_sw {
+                spawn_prewarm_windows(app, 120, need_prewarm_clip, need_prewarm_sw);
+            }
+            if prev_clip && !next.win_v_clipboard {
+                clipboard_popup::destroy_if_exists(app);
+            }
+            if prev_sw && !next.alt_tab_switcher {
+                switcher::destroy_if_exists(app);
+            }
+        }
         if prev_notif != next.notifications_exclusive {
             crate::notifications::notify_watcher(app);
         }

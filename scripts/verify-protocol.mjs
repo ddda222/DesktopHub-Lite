@@ -89,7 +89,17 @@ test('Tauri invoke 命令与 Rust 后端 100% 对齐', () => {
     'set_takeover_config',
     'enable_all_takeover',
     'restore_all_takeover',
-    'set_takeover_switcher_active'
+    'set_takeover_switcher_active',
+    'set_takeover_switcher_pinned',
+    'open_clipboard_popup',
+    'hide_clipboard_popup',
+    'set_clipboard_popup_pinned',
+    'paste_clipboard_popup_item',
+    'copy_clipboard_popup_item',
+    'list_switch_windows',
+    'activate_switch_window',
+    'close_switch_window',
+    'cancel_switch_window'
   ]
   const missingStageCommands = requiredStageCommands.filter((cmd) => !registered.has(cmd))
   assert.deepEqual(
@@ -113,6 +123,8 @@ test('多窗口入口 src/main.tsx 与 9 个 Tauri 窗口根组件齐全且无�
     'ImagePreviewWindow.tsx',
     'PinImageWindow.tsx',
     'TranslationWindow.tsx',
+    'ClipboardPopupWindow.tsx',
+    'AltTabSwitcherWindow.tsx',
     'StickyNoteWindow.tsx',
     'QuickLookWindow.tsx'
   ]
@@ -255,7 +267,7 @@ test('Tauri 窗口构建与事件回调严禁主线程同步建窗及后台持�
       const codeBody = stripRustLineComments(raw.slice(braceStart, end))
       const buildsWindow =
         /WebviewWindowBuilder::new\s*\(/.test(codeBody) ||
-        /\bensure_(?:settings|pop|translation)\s*\(/.test(codeBody)
+        /\bensure_(?:settings|pop|translation|clipboard_popup|alt_tab_switcher)\s*\(/.test(codeBody)
       if (buildsWindow && !isAsync) {
         syncWindowCmds.push(`${path.relative(root, file)}::${cmdName}`)
       }

@@ -1083,6 +1083,139 @@ export async function setTakeoverSwitcherActive(active: boolean): Promise<boolea
   return await invokeHost<boolean>('set_takeover_switcher_active', { active })
 }
 
+export async function setTakeoverSwitcherPinned(pinned: boolean): Promise<boolean> {
+  return await invokeHost<boolean>('set_takeover_switcher_pinned', { pinned })
+}
+
+export interface ClipboardPopupActionRequest {
+  kind: 'clip' | 'snippet' | 'text'
+  id?: string
+  text?: string
+  snippetField?: string
+}
+
+export interface ClipboardPopupOpenedPayload {
+  prevHwnd: number
+  pinned: boolean
+}
+
+export async function openClipboardPopup(): Promise<void> {
+  await invokeHost<void>('open_clipboard_popup')
+}
+
+export async function hideClipboardPopup(restoreFocus = true): Promise<void> {
+  await invokeHost<void>('hide_clipboard_popup', { restoreFocus })
+}
+
+export async function setClipboardPopupPinned(pinned: boolean): Promise<boolean> {
+  return await invokeHost<boolean>('set_clipboard_popup_pinned', { pinned })
+}
+
+export async function pasteClipboardPopupItem(request: ClipboardPopupActionRequest): Promise<void> {
+  await invokeHost<void>('paste_clipboard_popup_item', { request })
+}
+
+export async function copyClipboardPopupItem(request: ClipboardPopupActionRequest): Promise<void> {
+  await invokeHost<void>('copy_clipboard_popup_item', { request })
+}
+
+export async function onClipboardPopupOpened(
+  handler: (payload: ClipboardPopupOpenedPayload) => void
+): Promise<() => void> {
+  return listenHost<ClipboardPopupOpenedPayload>('clipboard-popup-opened', handler)
+}
+
+export interface SwitchWindowItem {
+  hwnd: number
+  title: string
+  appName: string
+  exeName: string
+  pid: number
+  minimized: boolean
+  iconDataUrl: string | null
+  thumbnailDataUrl: string | null
+}
+
+export interface SwitchWindowListPayload {
+  generation: number
+  windows: SwitchWindowItem[]
+  selectedIndex: number
+  columns: number
+  pinnedSearch: boolean
+}
+
+export interface SwitchWindowSelectionPayload {
+  generation: number
+  selectedIndex: number
+}
+
+export interface SwitchThumbnailPatchItem {
+  hwnd: number
+  thumbnailDataUrl: string | null
+  iconDataUrl: string | null
+}
+
+export interface ThumbnailBatchPayload {
+  generation: number
+  items: SwitchThumbnailPatchItem[]
+}
+
+export interface SwitchWindowRemovedPayload {
+  generation: number
+  hwnd: number
+  selectedIndex: number
+}
+
+export async function listSwitchWindows(withThumbnails = true): Promise<SwitchWindowListPayload> {
+  return await invokeHost<SwitchWindowListPayload>('list_switch_windows', { withThumbnails })
+}
+
+export async function activateSwitchWindow(hwnd: number): Promise<void> {
+  await invokeHost<void>('activate_switch_window', { hwnd })
+}
+
+export async function closeSwitchWindow(hwnd: number): Promise<void> {
+  await invokeHost<void>('close_switch_window', { hwnd })
+}
+
+export async function cancelSwitchWindow(): Promise<void> {
+  await invokeHost<void>('cancel_switch_window')
+}
+
+export async function onAltTabSessionOpen(
+  handler: (payload: SwitchWindowListPayload) => void
+): Promise<() => void> {
+  return listenHost<SwitchWindowListPayload>('alttab-session-open', handler)
+}
+
+export async function onAltTabSelectionChanged(
+  handler: (payload: SwitchWindowSelectionPayload) => void
+): Promise<() => void> {
+  return listenHost<SwitchWindowSelectionPayload>('alttab-selection-changed', handler)
+}
+
+export async function onAltTabThumbnailsBatch(
+  handler: (payload: ThumbnailBatchPayload) => void
+): Promise<() => void> {
+  return listenHost<ThumbnailBatchPayload>('alttab-thumbnails-batch', handler)
+}
+
+export async function onAltTabWindowRemoved(
+  handler: (payload: SwitchWindowRemovedPayload) => void
+): Promise<() => void> {
+  return listenHost<SwitchWindowRemovedPayload>('alttab-window-removed', handler)
+}
+
+export async function onAltTabFocusSearch(
+  handler: (generation: number) => void
+): Promise<() => void> {
+  return listenHost<number>('alttab-focus-search', handler)
+}
+
+export async function onAltTabSessionClosed(handler: () => void): Promise<() => void> {
+  return listenHost<void>('alttab-session-closed', handler)
+}
+
 export async function onTakeoverStateChanged(
   handler: (state: TakeoverState) => void
 ): Promise<() => void> {

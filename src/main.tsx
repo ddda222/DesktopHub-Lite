@@ -6,6 +6,8 @@
  * - pop              -> PopWindow
  * - settings         -> SettingsWindowRoot
  * - translation      -> TranslationWindow
+ * - clipboard-popup  -> ClipboardPopupWindow
+ * - alt-tab-switcher -> AltTabSwitcherWindow
  * - capture          -> CaptureOverlay
  * - image-preview-*  -> ImagePreviewWindow
  * - pin-image-*      -> PinImageWindow
@@ -24,6 +26,8 @@ type ShellKind =
   | 'pop'
   | 'settings'
   | 'translation'
+  | 'clipboard-popup'
+  | 'alt-tab-switcher'
   | 'capture'
   | 'image-preview'
   | 'pin-image'
@@ -84,6 +88,20 @@ function pickRoot(label: string): RouteTarget {
       shell: 'translation',
       loader: () => import('@/windows/TranslationWindow'),
       bootstrapMode: 'full',
+    }
+  }
+  if (label === 'clipboard-popup') {
+    return {
+      shell: 'clipboard-popup',
+      loader: () => import('@/windows/ClipboardPopupWindow'),
+      bootstrapMode: 'light',
+    }
+  }
+  if (label === 'alt-tab-switcher') {
+    return {
+      shell: 'alt-tab-switcher',
+      loader: () => import('@/windows/AltTabSwitcherWindow'),
+      bootstrapMode: 'light',
     }
   }
   if (label === 'capture') {

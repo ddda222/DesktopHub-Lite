@@ -842,7 +842,12 @@ fn mutate_snippets(
     drop(guard);
     crate::windows::emit_to_visible(
         app,
-        &[crate::windows::BAR, crate::windows::SETTINGS, crate::windows::POP],
+        &[
+            crate::windows::BAR,
+            crate::windows::SETTINGS,
+            crate::windows::POP,
+            crate::windows::CLIPBOARD_POPUP,
+        ],
         SNIPPETS_EVENT,
         &payload,
     );
@@ -979,14 +984,14 @@ pub fn resolve_copy_text(
     Ok(expand_template(&entry.content, clock, board.as_deref()))
 }
 
-#[tauri::command]
-pub fn copy_snippet(
-    app: AppHandle,
-    state: State<'_, AppState>,
-    id: String,
-    raw: Option<bool>,
-    field: Option<String>,
-) -> Result<(), String> {
+/// 按 ID 解析常用短语最终输出文本（完整复用模板变量展开与 DPAPI 账密解密）。
+pub(crate) fn resolve_snippet_text_by_id(
+    app: &AppHandle,
+    id: &str,
+    raw: bool,
+    field: Option<&str>,
+) -> Result<String, String> {
+    let state = app.state::<AppState>();
     let entry = {
         let guard = state.snippets.lock().unwrap_or_else(|e| e.into_inner());
         guard
@@ -996,13 +1001,23 @@ pub fn copy_snippet(
             .cloned()
             .ok_or("这条常用短语已不存在")?
     };
-    let final_text = resolve_copy_text(
+    resolve_copy_text(
         &entry,
-        raw.unwrap_or(false),
-        field.as_deref(),
+        raw,
+        field,
         LocalClock::now(),
         crate::clipboard_service::read_current_text,
-    )?;
+    )
+}
+
+#[tauri::command]
+pub fn copy_snippet(
+    app: AppHandle,
+    id: String,
+    raw: Option<bool>,
+    field: Option<String>,
+) -> Result<(), String> {
+    let final_text = resolve_snippet_text_by_id(&app, &id, raw.unwrap_or(false), field.as_deref())?;
     crate::clipboard_service::copy_plain_text(&app, &final_text)
 }
 

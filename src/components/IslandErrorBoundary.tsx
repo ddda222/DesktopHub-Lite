@@ -52,8 +52,8 @@ export class IslandErrorBoundary extends Component<
         style={{
           marginTop: 4,
           backgroundColor: 'var(--surface)',
-          color: 'var(--text-1)',
-          border: '1px solid var(--border)',
+          color: 'var(--text-1, var(--text))',
+          border: '1px solid var(--border, var(--line))',
           borderRadius: 'var(--r-shell)',
         }}
       >
@@ -65,8 +65,8 @@ export class IslandErrorBoundary extends Component<
           className="px-2 py-1 text-xs font-medium cursor-pointer"
           style={{
             backgroundColor: 'var(--surface-hover, var(--surface))',
-            color: 'var(--text-1)',
-            border: '1px solid var(--border)',
+            color: 'var(--text-1, var(--text))',
+            border: '1px solid var(--border, var(--line))',
             borderRadius: 'var(--r-control)',
             transition: 'opacity 150ms cubic-bezier(0.23, 1, 0.32, 1), transform 120ms cubic-bezier(0.23, 1, 0.32, 1)',
           }}

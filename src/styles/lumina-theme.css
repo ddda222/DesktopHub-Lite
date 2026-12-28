@@ -641,6 +641,8 @@
 :root[data-theme='lumina'] .sticky-win-root > .liquid-surface[data-surface-variant='shell'],
 :root[data-theme='lumina'] .ql-window-root > .liquid-surface[data-surface-variant='shell'],
 :root[data-theme='lumina'] .imgprev-root > .liquid-surface[data-surface-variant='shell'],
+:root[data-theme='lumina'] .clip-popup-root > .liquid-surface[data-surface-variant='shell'],
+:root[data-theme='lumina'] .alttab-switcher-root > .liquid-surface[data-surface-variant='shell'],
 :root[data-theme='lumina'] .island-ctx-menu {
   background: var(--lumina-popup-bg);
   border-color: var(--lumina-shell-border);
@@ -652,7 +654,9 @@
 :root[data-theme='lumina'] .ql-window-root .lg-glass-card:not([data-surface-variant='shell']),
 :root[data-theme='lumina'] .translation-window .lg-glass-card:not([data-surface-variant='shell']),
 :root[data-theme='lumina'] .sticky-win-root .lg-glass-card:not([data-surface-variant='shell']),
-:root[data-theme='lumina'] .imgprev-root .lg-glass-card:not([data-surface-variant='shell']) {
+:root[data-theme='lumina'] .imgprev-root .lg-glass-card:not([data-surface-variant='shell']),
+:root[data-theme='lumina'] .clip-popup-root .lg-glass-card:not([data-surface-variant='shell']),
+:root[data-theme='lumina'] .alttab-switcher-root .lg-glass-card:not([data-surface-variant='shell']) {
   background: var(--lumina-card-bg);
   border-color: var(--lumina-card-border);
   box-shadow: var(--lumina-card-shadow);

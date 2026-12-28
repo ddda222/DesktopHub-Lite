@@ -12,13 +12,18 @@ use std::sync::{mpsc, Mutex, OnceLock};
 
 use super::config::TakeoverConfig;
 
-/// 标记本程序注入的虚拟掩码键，钩子收到直接放行绝不递归。
-const OURS_EXTRA_INFO: usize = 0x4448_544B; // "DHTK"
+/// 标记本程序注入的虚拟掩码键与回贴按键序列，钩子收到直接放行绝不递归。
+pub(crate) const OURS_EXTRA_INFO: usize = 0x4448_544B; // "DHTK"
 /// 虚拟无害掩码键（`VK_NONAME` 族保留值）。
 const MASK_VK: u16 = 0xE8;
 
 const VK_TAB: u16 = 0x09;
 const VK_ESCAPE: u16 = 0x1B;
+const VK_LEFT: u16 = 0x25;
+const VK_UP: u16 = 0x26;
+const VK_RIGHT: u16 = 0x27;
+const VK_DOWN: u16 = 0x28;
+const VK_DELETE: u16 = 0x2E;
 const VK_SHIFT: u16 = 0x10;
 const VK_CONTROL: u16 = 0x11;
 const VK_MENU: u16 = 0x12;
@@ -35,29 +40,78 @@ const VK_VOLUME_DOWN: u16 = 0xAE;
 const VK_VOLUME_UP: u16 = 0xAF;
 const VK_KEY_N: u16 = 0x4E;
 const VK_KEY_V: u16 = 0x56;
+const VK_OEM_2: u16 = 0xBF;
+const VK_KEY_1: u16 = 0x31;
+const VK_KEY_9: u16 = 0x39;
+const VK_NUMPAD1: u16 = 0x61;
+const VK_NUMPAD9: u16 = 0x69;
 
 pub static HOOK_WIN_V: AtomicBool = AtomicBool::new(false);
 pub static HOOK_ISLAND_HOTKEYS: AtomicBool = AtomicBool::new(false);
 pub static HOOK_VOLUME: AtomicBool = AtomicBool::new(false);
 pub static HOOK_ALT_TAB: AtomicBool = AtomicBool::new(false);
 pub static SWITCHER_ACTIVE: AtomicBool = AtomicBool::new(false);
+pub static SWITCHER_PINNED: AtomicBool = AtomicBool::new(false);
 static LAST_FOREGROUND_HWND: AtomicIsize = AtomicIsize::new(0);
 static HOOK_THREAD_ID: AtomicU32 = AtomicU32::new(0);
 
-/// 读取 `Win+V` 触发瞬间捕获的原前台窗口句柄（供阶段二剪贴板副窗精准回贴）。
+/// 读取 `Win+V` 触发瞬间捕获的原前台窗口句柄（供剪贴板副窗精准回贴）。
 pub fn last_foreground_hwnd() -> isize {
     LAST_FOREGROUND_HWND.load(Ordering::Relaxed)
 }
 
-/// 更新 `Alt+Tab` 切换器激活状态（由阶段二切换器副窗显隐时调用）。
+/// 更新 `Alt+Tab` 切换器激活状态（关闭时顺带归零搜索驻留态防卡键）。
 pub fn set_switcher_active(active: bool) -> bool {
-    SWITCHER_ACTIVE.store(active, Ordering::Relaxed);
+    SWITCHER_ACTIVE.store(active, Ordering::SeqCst);
+    if !active {
+        SWITCHER_PINNED.store(false, Ordering::SeqCst);
+    }
     active
+}
+
+/// 更新 `Alt+Tab` 搜索驻留态（置 `true` 时自动确保切换器处于激活态）。
+pub fn set_switcher_pinned(pinned: bool) -> bool {
+    SWITCHER_PINNED.store(pinned, Ordering::SeqCst);
+    if pinned {
+        SWITCHER_ACTIVE.store(true, Ordering::SeqCst);
+    }
+    pinned
+}
+
+/// 无条件归零切换器激活与搜索驻留状态（异常/失焦/销毁兜底）。
+pub fn reset_switcher_flags() {
+    SWITCHER_PINNED.store(false, Ordering::SeqCst);
+    SWITCHER_ACTIVE.store(false, Ordering::SeqCst);
+}
+
+/// 查询当前物理 `Alt` 键是否仍处于按下状态（供极速快切判断是否跳过弹窗直接切窗）。
+pub fn is_alt_physically_down() -> bool {
+    #[cfg(windows)]
+    {
+        use windows::Win32::UI::Input::KeyboardAndMouse::GetAsyncKeyState;
+        unsafe {
+            GetAsyncKeyState(VK_MENU as i32) < 0
+                || GetAsyncKeyState(VK_LMENU as i32) < 0
+                || GetAsyncKeyState(VK_RMENU as i32) < 0
+        }
+    }
+    #[cfg(not(windows))]
+    {
+        false
+    }
 }
 
 /// 当前低级键盘钩子线程是否活跃。
 pub fn is_hook_active() -> bool {
     HOOK_THREAD_ID.load(Ordering::Relaxed) != 0
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SwitcherNavDir {
+    Left,
+    Right,
+    Up,
+    Down,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -69,6 +123,10 @@ pub enum TakeoverKeyAction {
     VolumeDown,
     VolumeMute,
     AltTabStep { reverse: bool },
+    AltTabNav { dir: SwitcherNavDir },
+    AltTabDigit { index: u8 },
+    AltTabCloseSelected,
+    AltTabStartSearch,
     AltTabCommit,
     AltTabCancel,
 }
@@ -80,6 +138,7 @@ pub struct HookFlags {
     pub volume: bool,
     pub alt_tab: bool,
     pub switcher_active: bool,
+    pub switcher_pinned: bool,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -96,6 +155,10 @@ pub struct KeyDecision {
     /// 发送无害掩码键，防止松开 `Win` 误弹开始菜单或松开 `Alt` 激活应用菜单栏。
     pub send_mask: bool,
     pub action: Option<TakeoverKeyAction>,
+    /// 若为 `Some(v)`，钩子回调须同步更新 `SWITCHER_ACTIVE` 原子位（消除极速快切竞态）。
+    pub set_switcher_active: Option<bool>,
+    /// 若为 `Some(v)`，钩子回调须同步更新 `SWITCHER_PINNED` 原子位。
+    pub set_switcher_pinned: Option<bool>,
 }
 
 /// 纯 Rust 状态机（零 Win32 调用，全路径可单元测试）。
@@ -235,14 +298,22 @@ impl KeyMachine {
             }
             VK_LMENU | VK_RMENU | VK_MENU => {
                 if !down {
-                    if flags.switcher_active {
-                        out.action = Some(TakeoverKeyAction::AltTabCommit);
+                    let other_alt = self.down[VK_LMENU as usize]
+                        || self.down[VK_RMENU as usize]
+                        || self.down[VK_MENU as usize];
+                    if !other_alt {
+                        self.alt = false;
+                        if flags.switcher_active && !flags.switcher_pinned {
+                            out.action = Some(TakeoverKeyAction::AltTabCommit);
+                            out.set_switcher_active = Some(false);
+                        }
+                        out.send_mask = std::mem::take(&mut self.alt_kept);
                     }
-                    out.send_mask = std::mem::take(&mut self.alt_kept);
-                }
-                self.alt = down;
-                if self.win && down {
-                    self.used = true;
+                } else {
+                    self.alt = true;
+                    if self.win {
+                        self.used = true;
+                    }
                 }
                 return out;
             }
@@ -271,30 +342,109 @@ impl KeyMachine {
                     swallow: true,
                     send_mask: false,
                     action: fire.then_some(act),
+                    ..Default::default()
                 };
             }
         }
 
-        // Alt+Tab / Alt+Shift+Tab 接管。
+        // 切换器激活态：Esc 永远可取消并同时复位 active/pinned，避免卡键。
+        if flags.switcher_active && vk == VK_ESCAPE {
+            if self.alt {
+                self.alt_kept = true;
+            }
+            let fire = down && !was;
+            return KeyDecision {
+                swallow: true,
+                send_mask: false,
+                action: fire.then_some(TakeoverKeyAction::AltTabCancel),
+                set_switcher_active: fire.then_some(false),
+                set_switcher_pinned: fire.then_some(false),
+            };
+        }
+
+        // Alt+Tab / Alt+Shift+Tab 接管（首按同步置 switcher_active = true，支持极速轻敲快切）。
         if vk == VK_TAB && self.alt && !self.win && flags.alt_tab {
             self.alt_kept = true;
             return KeyDecision {
                 swallow: true,
                 send_mask: false,
-                action: down.then_some(TakeoverKeyAction::AltTabStep { reverse: self.shift }),
+                action: down.then_some(TakeoverKeyAction::AltTabStep {
+                    reverse: self.shift,
+                }),
+                set_switcher_active: down.then_some(true),
+                set_switcher_pinned: None,
             };
         }
 
-        // 阶段二窗口切换器激活期间：Esc 取消并掩码防激活应用菜单栏。
-        if flags.switcher_active && vk == VK_ESCAPE {
-            if self.alt {
-                self.alt_kept = true;
+        // 切换器激活且尚未进入搜索驻留态：接管方向键、1-9 直跳、Delete 关窗、`/` 进入搜索驻留。
+        if flags.switcher_active && !flags.switcher_pinned {
+            if let Some(dir) = match vk {
+                VK_LEFT => Some(SwitcherNavDir::Left),
+                VK_RIGHT => Some(SwitcherNavDir::Right),
+                VK_UP => Some(SwitcherNavDir::Up),
+                VK_DOWN => Some(SwitcherNavDir::Down),
+                _ => None,
+            } {
+                if self.alt {
+                    self.alt_kept = true;
+                }
+                return KeyDecision {
+                    swallow: true,
+                    send_mask: false,
+                    action: down.then_some(TakeoverKeyAction::AltTabNav { dir }),
+                    ..Default::default()
+                };
             }
-            return KeyDecision {
-                swallow: true,
-                send_mask: false,
-                action: (down && !was).then_some(TakeoverKeyAction::AltTabCancel),
-            };
+
+            if !self.ctrl_down() && !self.win {
+                let digit = if (VK_KEY_1..=VK_KEY_9).contains(&vk) && !self.shift {
+                    Some((vk - VK_KEY_1) as u8)
+                } else if (VK_NUMPAD1..=VK_NUMPAD9).contains(&vk) {
+                    Some((vk - VK_NUMPAD1) as u8)
+                } else {
+                    None
+                };
+                if let Some(index) = digit {
+                    if self.alt {
+                        self.alt_kept = true;
+                    }
+                    let fire = down && !was;
+                    return KeyDecision {
+                        swallow: true,
+                        send_mask: false,
+                        action: fire.then_some(TakeoverKeyAction::AltTabDigit { index }),
+                        set_switcher_active: fire.then_some(false),
+                        set_switcher_pinned: None,
+                    };
+                }
+            }
+
+            if vk == VK_DELETE {
+                if self.alt {
+                    self.alt_kept = true;
+                }
+                let fire = down && !was;
+                return KeyDecision {
+                    swallow: true,
+                    send_mask: false,
+                    action: fire.then_some(TakeoverKeyAction::AltTabCloseSelected),
+                    ..Default::default()
+                };
+            }
+
+            if vk == VK_OEM_2 && !self.shift && !self.ctrl_down() && !self.win {
+                if self.alt {
+                    self.alt_kept = true;
+                }
+                let fire = down && !was;
+                return KeyDecision {
+                    swallow: true,
+                    send_mask: false,
+                    action: fire.then_some(TakeoverKeyAction::AltTabStartSearch),
+                    set_switcher_active: fire.then_some(true),
+                    set_switcher_pinned: fire.then_some(true),
+                };
+            }
         }
 
         // Win 组合热键接管（其余系统组合如 Win+L/D/E/Shift+S/Shift+V 全部放行）。
@@ -306,6 +456,7 @@ impl KeyMachine {
                     swallow: true,
                     send_mask: down && !was,
                     action: (down && !was).then_some(TakeoverKeyAction::OpenAudioMixer),
+                    ..Default::default()
                 };
             }
             if !self.alt && !ctrl && !self.shift {
@@ -320,6 +471,7 @@ impl KeyMachine {
                         swallow: true,
                         send_mask: down && !was,
                         action: (down && !was).then_some(act),
+                        ..Default::default()
                     };
                 }
             }
@@ -389,28 +541,47 @@ mod platform {
                     island_hotkeys: HOOK_ISLAND_HOTKEYS.load(Ordering::Relaxed),
                     volume: HOOK_VOLUME.load(Ordering::Relaxed),
                     alt_tab: HOOK_ALT_TAB.load(Ordering::Relaxed),
-                    switcher_active: SWITCHER_ACTIVE.load(Ordering::Relaxed),
+                    switcher_active: SWITCHER_ACTIVE.load(Ordering::SeqCst),
+                    switcher_pinned: SWITCHER_PINNED.load(Ordering::SeqCst),
                 };
                 let held_fn = |key: u16| GetAsyncKeyState(key as i32) < 0;
                 let held = HeldModifiers {
                     win: held_fn(VK_LWIN) || held_fn(VK_RWIN),
-                    alt: held_fn(VK_MENU),
-                    shift: held_fn(VK_SHIFT),
-                    ctrl: held_fn(VK_CONTROL),
+                    alt: held_fn(VK_MENU) || held_fn(VK_LMENU) || held_fn(VK_RMENU),
+                    shift: held_fn(VK_SHIFT) || held_fn(VK_LSHIFT) || held_fn(VK_RSHIFT),
+                    ctrl: held_fn(VK_CONTROL) || held_fn(VK_LCONTROL) || held_fn(VK_RCONTROL),
                 };
 
-                let decision = MACHINE.with_borrow_mut(|m| {
+                let (healed_lost_alt, decision) = MACHINE.with_borrow_mut(|m| {
+                    let was_alt = m.alt;
                     m.agree(vk, held, kb.time);
-                    m.step(vk, down, &flags, kb.time, injected)
+                    let lost_alt = was_alt && !m.alt && !held.alt;
+                    let dec = m.step(vk, down, &flags, kb.time, injected);
+                    (lost_alt, dec)
                 });
+
+                // 锁屏/UAC 丢掉 Alt 松键导致失步时，若非搜索驻留态则立刻复位并取消切换器防卡键。
+                if healed_lost_alt && flags.switcher_active && !flags.switcher_pinned {
+                    reset_switcher_flags();
+                    ACTION_TX.with_borrow(|tx| {
+                        if let Some(sender) = tx.as_ref() {
+                            let _ = sender.try_send(TakeoverKeyAction::AltTabCancel);
+                        }
+                    });
+                }
+
+                if let Some(active) = decision.set_switcher_active {
+                    SWITCHER_ACTIVE.store(active, Ordering::SeqCst);
+                }
+                if let Some(pinned) = decision.set_switcher_pinned {
+                    SWITCHER_PINNED.store(pinned, Ordering::SeqCst);
+                }
 
                 if let Some(action) = decision.action {
                     if action == TakeoverKeyAction::Clipboard {
                         let hwnd = GetForegroundWindow().0 as isize;
                         LAST_FOREGROUND_HWND.store(hwnd, Ordering::Relaxed);
                     }
-                    // 注意：阶段一不在钩子内自动把 SWITCHER_ACTIVE 置 true，
-                    // 须由阶段二切换器副窗显隐时调用 set_takeover_switcher_active，防止误吞 Esc。
                     ACTION_TX.with_borrow(|tx| {
                         if let Some(sender) = tx.as_ref() {
                             let _ = sender.try_send(action);
@@ -493,7 +664,7 @@ mod platform {
                 std::thread::sleep(std::time::Duration::from_millis(2));
             }
         }
-        SWITCHER_ACTIVE.store(false, Ordering::Relaxed);
+        reset_switcher_flags();
     }
 }
 
@@ -504,7 +675,7 @@ mod platform {
         Ok(())
     }
     pub fn stop_hook() {
-        SWITCHER_ACTIVE.store(false, Ordering::Relaxed);
+        reset_switcher_flags();
     }
 }
 
@@ -518,7 +689,7 @@ pub fn sync_hook_runtime(
     HOOK_VOLUME.store(config.volume_keys, Ordering::Relaxed);
     HOOK_ALT_TAB.store(config.alt_tab_switcher, Ordering::Relaxed);
     if !config.alt_tab_switcher {
-        SWITCHER_ACTIVE.store(false, Ordering::Relaxed);
+        reset_switcher_flags();
     }
 
     if !config.needs_keyboard_hook() {
@@ -548,6 +719,7 @@ mod tests {
         volume: true,
         alt_tab: true,
         switcher_active: false,
+        switcher_pinned: false,
     };
 
     const ALL_OFF: HookFlags = HookFlags {
@@ -556,6 +728,7 @@ mod tests {
         volume: false,
         alt_tab: false,
         switcher_active: false,
+        switcher_pinned: false,
     };
 
     fn seq(m: &mut KeyMachine, flags: &HookFlags, keys: &[(u16, bool)]) -> Vec<KeyDecision> {
@@ -607,7 +780,8 @@ mod tests {
             KeyDecision {
                 swallow: true,
                 send_mask: true,
-                action: Some(TakeoverKeyAction::Clipboard)
+                action: Some(TakeoverKeyAction::Clipboard),
+                ..Default::default()
             }
         );
         assert!(v[2].swallow && v[2].action.is_none());
@@ -617,7 +791,8 @@ mod tests {
             KeyDecision {
                 swallow: false,
                 send_mask: true,
-                action: None
+                action: None,
+                ..Default::default()
             }
         );
 
@@ -737,7 +912,9 @@ mod tests {
             KeyDecision {
                 swallow: true,
                 send_mask: false,
-                action: Some(TakeoverKeyAction::AltTabStep { reverse: false })
+                action: Some(TakeoverKeyAction::AltTabStep { reverse: false }),
+                set_switcher_active: Some(true),
+                set_switcher_pinned: None,
             }
         );
         let active_flags = HookFlags {
@@ -764,15 +941,83 @@ mod tests {
             Some(TakeoverKeyAction::AltTabStep { reverse: true })
         );
         assert_eq!(rest[5].action, Some(TakeoverKeyAction::AltTabCancel));
+        assert_eq!(rest[5].set_switcher_active, Some(false));
+        assert_eq!(rest[5].set_switcher_pinned, Some(false));
         assert!(rest[5].swallow && rest[6].swallow);
         assert_eq!(
             rest[7],
             KeyDecision {
                 swallow: false,
                 send_mask: true,
-                action: Some(TakeoverKeyAction::AltTabCommit)
+                action: Some(TakeoverKeyAction::AltTabCommit),
+                set_switcher_active: Some(false),
+                set_switcher_pinned: None,
             }
         );
+    }
+
+    #[test]
+    fn alt_tab_quick_flick_and_switcher_nav_digits_delete_and_search_pin() {
+        // 1. 极速轻敲：Alt 按下 -> Tab 按下（同步置 active=true）-> 立即松开 Alt -> 必须命中 Commit 并清零 active
+        let mut m = KeyMachine::default();
+        let d_alt_down = m.step(VK_LMENU, true, &ALL_ON, 0, false);
+        assert!(!d_alt_down.swallow);
+        let d_tab_down = m.step(VK_TAB, true, &ALL_ON, 10, false);
+        assert_eq!(d_tab_down.set_switcher_active, Some(true));
+        let active_flags = HookFlags {
+            switcher_active: true,
+            ..ALL_ON
+        };
+        let d_alt_up = m.step(VK_LMENU, false, &active_flags, 45, false);
+        assert_eq!(d_alt_up.action, Some(TakeoverKeyAction::AltTabCommit));
+        assert_eq!(d_alt_up.set_switcher_active, Some(false));
+        assert!(d_alt_up.send_mask);
+
+        // 2. 激活期间方向键、数字 1-9、Delete 与 / 进入搜索驻留
+        let nav_left = m.step(VK_LEFT, true, &active_flags, 60, false);
+        assert!(nav_left.swallow);
+        assert_eq!(
+            nav_left.action,
+            Some(TakeoverKeyAction::AltTabNav {
+                dir: SwitcherNavDir::Left
+            })
+        );
+        let nav_down = m.step(VK_DOWN, true, &active_flags, 65, false);
+        assert_eq!(
+            nav_down.action,
+            Some(TakeoverKeyAction::AltTabNav {
+                dir: SwitcherNavDir::Down
+            })
+        );
+        let digit3 = m.step(VK_KEY_1 + 2, true, &active_flags, 70, false);
+        assert_eq!(digit3.action, Some(TakeoverKeyAction::AltTabDigit { index: 2 }));
+        assert_eq!(digit3.set_switcher_active, Some(false));
+        let numpad9 = m.step(VK_NUMPAD9, true, &active_flags, 75, false);
+        assert_eq!(numpad9.action, Some(TakeoverKeyAction::AltTabDigit { index: 8 }));
+        let del = m.step(VK_DELETE, true, &active_flags, 80, false);
+        assert_eq!(del.action, Some(TakeoverKeyAction::AltTabCloseSelected));
+        assert!(del.swallow);
+
+        let pin = m.step(VK_OEM_2, true, &active_flags, 85, false);
+        assert_eq!(pin.action, Some(TakeoverKeyAction::AltTabStartSearch));
+        assert_eq!(pin.set_switcher_pinned, Some(true));
+        assert_eq!(pin.set_switcher_active, Some(true));
+
+        // 3. 搜索驻留态：松开 Alt 不提交，普通字母/数字/方向键放行，Esc 仍取消并双清零
+        let pinned_flags = HookFlags {
+            switcher_active: true,
+            switcher_pinned: true,
+            ..ALL_ON
+        };
+        assert_eq!(m.step(VK_LMENU, false, &pinned_flags, 90, false).action, None);
+        assert!(!m.step(0x41, true, &pinned_flags, 95, false).swallow);
+        assert!(!m.step(VK_LEFT, true, &pinned_flags, 100, false).swallow);
+        assert!(!m.step(VK_KEY_1, true, &pinned_flags, 105, false).swallow);
+        assert!(!m.step(VK_DELETE, true, &pinned_flags, 110, false).swallow);
+        let esc = m.step(VK_ESCAPE, true, &pinned_flags, 115, false);
+        assert_eq!(esc.action, Some(TakeoverKeyAction::AltTabCancel));
+        assert_eq!(esc.set_switcher_active, Some(false));
+        assert_eq!(esc.set_switcher_pinned, Some(false));
     }
 
     #[test]

@@ -371,7 +371,7 @@ input.dhl-bare-input:focus-visible {
   .settings-ui .win > .liquid-surface[data-surface-variant='shell'],
   .settings-ui .lg-glass-card,
   .pop-shell > .liquid-surface[data-surface-variant='shell']:not(.pop-shell-empty),
-  :is(.translation-window, .sticky-win-root, .ql-window-root, .imgprev-root) > .liquid-surface[data-surface-variant='shell'],
+  :is(.translation-window, .sticky-win-root, .ql-window-root, .imgprev-root, .clip-popup-root, .alttab-switcher-root) > .liquid-surface[data-surface-variant='shell'],
   .dhl-island-popover,
   .themed-select-menu,
   .routing-outlet-sheet {

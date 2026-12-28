@@ -35,6 +35,8 @@
   .sticky-win-root,
   .ql-window-root,
   .imgprev-root,
+  .clip-popup-root,
+  .alttab-switcher-root,
   .themed-select-menu,
   .overflow-chip-menu,
   .dhl-island-popover,
@@ -67,6 +69,8 @@
   .sticky-win-root,
   .ql-window-root,
   .imgprev-root,
+  .clip-popup-root,
+  .alttab-switcher-root,
   .themed-select-menu,
   .overflow-chip-menu,
   .dhl-island-popover,
@@ -81,6 +85,8 @@
   .sticky-win-root,
   .ql-window-root,
   .imgprev-root,
+  .clip-popup-root,
+  .alttab-switcher-root,
   .themed-select-menu,
   .overflow-chip-menu,
   .dhl-island-popover,
@@ -272,7 +278,9 @@
 :root[data-theme='custom'][data-theme-custom='1'] .translation-window > .liquid-surface[data-surface-variant='shell'],
 :root[data-theme='custom'][data-theme-custom='1'] .sticky-win-root > .liquid-surface[data-surface-variant='shell'],
 :root[data-theme='custom'][data-theme-custom='1'] .ql-window-root > .liquid-surface[data-surface-variant='shell'],
-:root[data-theme='custom'][data-theme-custom='1'] .imgprev-root > .liquid-surface[data-surface-variant='shell'] {
+:root[data-theme='custom'][data-theme-custom='1'] .imgprev-root > .liquid-surface[data-surface-variant='shell'],
+:root[data-theme='custom'][data-theme-custom='1'] .clip-popup-root > .liquid-surface[data-surface-variant='shell'],
+:root[data-theme='custom'][data-theme-custom='1'] .alttab-switcher-root > .liquid-surface[data-surface-variant='shell'] {
   background: var(--z-windows-grad, var(--custom-shell-pop-grad)), var(--z-windows-bg, var(--custom-shell-pop-bg)) !important;
   backdrop-filter: none !important;
   -webkit-backdrop-filter: none !important;
@@ -288,7 +296,7 @@
 :root[data-theme='custom'][data-theme-custom='1']:not([data-zone-expanded='image']) .island-hit-area.expanded > .island.expanded.shape-floating.variant-standard::before,
 :root[data-theme='custom'][data-theme-custom='1']:not([data-zone-settings='image']) .settings-ui .win > .liquid-surface[data-surface-variant='shell']::before,
 :root[data-theme='custom'][data-theme-custom='1']:not([data-zone-popover='image']) .pop-shell > .liquid-surface[data-surface-variant='shell']:not(.pop-shell-empty)::before,
-:root[data-theme='custom'][data-theme-custom='1']:not([data-zone-windows='image']) :is(.translation-window, .sticky-win-root, .ql-window-root, .imgprev-root) > .liquid-surface[data-surface-variant='shell']::before {
+:root[data-theme='custom'][data-theme-custom='1']:not([data-zone-windows='image']) :is(.translation-window, .sticky-win-root, .ql-window-root, .imgprev-root, .clip-popup-root, .alttab-switcher-root) > .liquid-surface[data-surface-variant='shell']::before {
   content: none !important;
   display: none !important;
 }
@@ -298,7 +306,7 @@
 :root[data-theme='custom'][data-theme-custom='1'][data-zone-expanded='image'] .island-hit-area.expanded > .island.expanded.shape-floating.variant-standard,
 :root[data-theme='custom'][data-theme-custom='1'][data-zone-settings='image'] .settings-ui .win > .liquid-surface[data-surface-variant='shell'],
 :root[data-theme='custom'][data-theme-custom='1'][data-zone-popover='image'] .pop-shell > .liquid-surface[data-surface-variant='shell']:not(.pop-shell-empty),
-:root[data-theme='custom'][data-theme-custom='1'][data-zone-windows='image'] :is(.translation-window, .sticky-win-root, .ql-window-root, .imgprev-root) > .liquid-surface[data-surface-variant='shell'] {
+:root[data-theme='custom'][data-theme-custom='1'][data-zone-windows='image'] :is(.translation-window, .sticky-win-root, .ql-window-root, .imgprev-root, .clip-popup-root, .alttab-switcher-root) > .liquid-surface[data-surface-variant='shell'] {
   isolation: isolate;
   overflow: hidden;
 }
@@ -414,10 +422,10 @@
   filter: var(--z-popover-img-filter, var(--custom-bg-image-filter, none));
   transform: var(--z-popover-img-scale, var(--custom-bg-image-scale, none));
 }
-:root[data-theme='custom'][data-theme-custom='1'][data-zone-windows='image'] :is(.translation-window, .sticky-win-root, .ql-window-root, .imgprev-root) > .liquid-surface[data-surface-variant='shell'] {
+:root[data-theme='custom'][data-theme-custom='1'][data-zone-windows='image'] :is(.translation-window, .sticky-win-root, .ql-window-root, .imgprev-root, .clip-popup-root, .alttab-switcher-root) > .liquid-surface[data-surface-variant='shell'] {
   background: var(--z-windows-bg, var(--custom-bg-image-base, var(--custom-shell-pop-bg))) !important;
 }
-:root[data-theme='custom'][data-theme-custom='1'][data-zone-windows='image'] :is(.translation-window, .sticky-win-root, .ql-window-root, .imgprev-root) > .liquid-surface[data-surface-variant='shell']::before {
+:root[data-theme='custom'][data-theme-custom='1'][data-zone-windows='image'] :is(.translation-window, .sticky-win-root, .ql-window-root, .imgprev-root, .clip-popup-root, .alttab-switcher-root) > .liquid-surface[data-surface-variant='shell']::before {
   content: '';
   display: block !important;
   position: absolute;
@@ -840,6 +848,8 @@
   .sticky-win-root,
   .ql-window-root,
   .imgprev-root,
+  .clip-popup-root,
+  .alttab-switcher-root,
   .themed-select-menu,
   .overflow-chip-menu,
   .dhl-island-popover,
@@ -862,6 +872,8 @@
   .sticky-win-root,
   .ql-window-root,
   .imgprev-root,
+  .clip-popup-root,
+  .alttab-switcher-root,
   .themed-select-menu,
   .overflow-chip-menu,
   .dhl-island-popover,
@@ -950,7 +962,9 @@
   .translation-window,
   .sticky-win-root,
   .ql-window-root,
-  .imgprev-root
+  .imgprev-root,
+  .clip-popup-root,
+  .alttab-switcher-root
 ) {
   font-size: var(--fs-sm, 12px);
 }
@@ -960,7 +974,9 @@
   .translation-window,
   .sticky-win-root,
   .ql-window-root,
-  .imgprev-root
+  .imgprev-root,
+  .clip-popup-root,
+  .alttab-switcher-root
 ) .text-2xs {
   font-size: var(--fs-2xs, 10px);
 }
@@ -975,7 +991,7 @@
 :root[data-theme='custom'][data-theme-custom='1']:is([data-tx1-expanded='1'], [data-tx2-expanded='1']) .island-hit-area.expanded > .island.expanded.shape-floating.variant-standard,
 :root[data-theme='custom'][data-theme-custom='1']:is([data-tx1-settings='1'], [data-tx2-settings='1']) .settings-ui .win > .liquid-surface[data-surface-variant='shell'],
 :root[data-theme='custom'][data-theme-custom='1']:is([data-tx1-popover='1'], [data-tx2-popover='1']) .pop-shell > .liquid-surface[data-surface-variant='shell']:not(.pop-shell-empty),
-:root[data-theme='custom'][data-theme-custom='1']:is([data-tx1-windows='1'], [data-tx2-windows='1']) :is(.translation-window, .sticky-win-root, .ql-window-root, .imgprev-root) > .liquid-surface[data-surface-variant='shell'] {
+:root[data-theme='custom'][data-theme-custom='1']:is([data-tx1-windows='1'], [data-tx2-windows='1']) :is(.translation-window, .sticky-win-root, .ql-window-root, .imgprev-root, .clip-popup-root, .alttab-switcher-root) > .liquid-surface[data-surface-variant='shell'] {
   isolation: isolate;
 }
 
@@ -984,7 +1000,7 @@
 :root[data-theme='custom'][data-theme-custom='1'][data-tx1-expanded='1'] .island-hit-area.expanded > .island.expanded.shape-floating.variant-standard::after,
 :root[data-theme='custom'][data-theme-custom='1'][data-tx1-settings='1'] .settings-ui .win > .liquid-surface[data-surface-variant='shell']::after,
 :root[data-theme='custom'][data-theme-custom='1'][data-tx1-popover='1'] .pop-shell > .liquid-surface[data-surface-variant='shell']:not(.pop-shell-empty)::after,
-:root[data-theme='custom'][data-theme-custom='1'][data-tx1-windows='1'] :is(.translation-window, .sticky-win-root, .ql-window-root, .imgprev-root) > .liquid-surface[data-surface-variant='shell']::after {
+:root[data-theme='custom'][data-theme-custom='1'][data-tx1-windows='1'] :is(.translation-window, .sticky-win-root, .ql-window-root, .imgprev-root, .clip-popup-root, .alttab-switcher-root) > .liquid-surface[data-surface-variant='shell']::after {
   content: '';
   display: block;
   position: absolute;
@@ -1016,7 +1032,7 @@
   opacity: var(--tx-2-opacity, 0);
 }
 :root[data-theme='custom'][data-theme-custom='1']:not([data-tx1-popover='1'])[data-tx2-popover='1'] .pop-shell > .liquid-surface[data-surface-variant='shell']:not(.pop-shell-empty)::after,
-:root[data-theme='custom'][data-theme-custom='1']:not([data-tx1-windows='1'])[data-tx2-windows='1'] :is(.translation-window, .sticky-win-root, .ql-window-root, .imgprev-root) > .liquid-surface[data-surface-variant='shell']::after {
+:root[data-theme='custom'][data-theme-custom='1']:not([data-tx1-windows='1'])[data-tx2-windows='1'] :is(.translation-window, .sticky-win-root, .ql-window-root, .imgprev-root, .clip-popup-root, .alttab-switcher-root) > .liquid-surface[data-surface-variant='shell']::after {
   content: '';
   display: block;
   position: absolute;
@@ -1036,7 +1052,7 @@
 :root[data-theme='custom'][data-theme-custom='1'][data-grad-dither='1'][data-zone-expanded='gradient'] .island-hit-area.expanded > .island.expanded.shape-floating.variant-standard,
 :root[data-theme='custom'][data-theme-custom='1'][data-grad-dither='1'][data-zone-settings='gradient'] .settings-ui .win > .liquid-surface[data-surface-variant='shell'],
 :root[data-theme='custom'][data-theme-custom='1'][data-grad-dither='1'][data-zone-popover='gradient'] .pop-shell > .liquid-surface[data-surface-variant='shell']:not(.pop-shell-empty),
-:root[data-theme='custom'][data-theme-custom='1'][data-grad-dither='1'][data-zone-windows='gradient'] :is(.translation-window, .sticky-win-root, .ql-window-root, .imgprev-root) > .liquid-surface[data-surface-variant='shell'] {
+:root[data-theme='custom'][data-theme-custom='1'][data-grad-dither='1'][data-zone-windows='gradient'] :is(.translation-window, .sticky-win-root, .ql-window-root, .imgprev-root, .clip-popup-root, .alttab-switcher-root) > .liquid-surface[data-surface-variant='shell'] {
   background-image: var(--custom-dither-img, none), var(--custom-shell-grad);
   background-repeat: repeat, no-repeat;
   background-size: 64px 64px, cover;
@@ -1053,7 +1069,7 @@
 :root[data-theme='custom'][data-theme-custom='1'][data-grad-dither='1'][data-zone-popover='gradient'] .pop-shell > .liquid-surface[data-surface-variant='shell']:not(.pop-shell-empty) {
   background-image: var(--custom-dither-img, none), var(--z-popover-grad, var(--custom-shell-pop-grad));
 }
-:root[data-theme='custom'][data-theme-custom='1'][data-grad-dither='1'][data-zone-windows='gradient'] :is(.translation-window, .sticky-win-root, .ql-window-root, .imgprev-root) > .liquid-surface[data-surface-variant='shell'] {
+:root[data-theme='custom'][data-theme-custom='1'][data-grad-dither='1'][data-zone-windows='gradient'] :is(.translation-window, .sticky-win-root, .ql-window-root, .imgprev-root, .clip-popup-root, .alttab-switcher-root) > .liquid-surface[data-surface-variant='shell'] {
   background-image: var(--custom-dither-img, none), var(--z-windows-grad, var(--custom-shell-pop-grad));
 }
 
@@ -1095,7 +1111,7 @@
     background-size: 165% 165% !important;
     animation: dh-grad-drift var(--z-popover-flow-dur, 18s) ease-in-out infinite;
   }
-  :root[data-theme='custom'][data-theme-custom='1']:not([data-reduced-motion='1'])[data-zone-flow-windows='drift'] :is(.translation-window, .sticky-win-root, .ql-window-root, .imgprev-root) > .liquid-surface[data-surface-variant='shell'] {
+  :root[data-theme='custom'][data-theme-custom='1']:not([data-reduced-motion='1'])[data-zone-flow-windows='drift'] :is(.translation-window, .sticky-win-root, .ql-window-root, .imgprev-root, .clip-popup-root, .alttab-switcher-root) > .liquid-surface[data-surface-variant='shell'] {
     background-size: 165% 165% !important;
     animation: dh-grad-drift var(--z-windows-flow-dur, 18s) ease-in-out infinite;
   }
@@ -1111,7 +1127,7 @@
   :root[data-theme='custom'][data-theme-custom='1']:not([data-reduced-motion='1'])[data-zone-flow-expanded='breathe'][data-zone-expanded='gradient'] .island-hit-area.expanded > .island.expanded.shape-floating.variant-standard,
   :root[data-theme='custom'][data-theme-custom='1']:not([data-reduced-motion='1'])[data-zone-flow-settings='breathe'][data-zone-settings='gradient'] .settings-ui .win > .liquid-surface[data-surface-variant='shell'],
   :root[data-theme='custom'][data-theme-custom='1']:not([data-reduced-motion='1'])[data-zone-flow-popover='breathe'][data-zone-popover='gradient'] .pop-shell > .liquid-surface[data-surface-variant='shell']:not(.pop-shell-empty),
-  :root[data-theme='custom'][data-theme-custom='1']:not([data-reduced-motion='1'])[data-zone-flow-windows='breathe'][data-zone-windows='gradient'] :is(.translation-window, .sticky-win-root, .ql-window-root, .imgprev-root) > .liquid-surface[data-surface-variant='shell'] {
+  :root[data-theme='custom'][data-theme-custom='1']:not([data-reduced-motion='1'])[data-zone-flow-windows='breathe'][data-zone-windows='gradient'] :is(.translation-window, .sticky-win-root, .ql-window-root, .imgprev-root, .clip-popup-root, .alttab-switcher-root) > .liquid-surface[data-surface-variant='shell'] {
     isolation: isolate;
   }
   :root[data-theme='custom'][data-theme-custom='1']:not([data-reduced-motion='1'])[data-zone-flow-collapsed='breathe'][data-zone-collapsed='gradient'] .island-hit-area:not(.expanded) > .island.shape-floating.variant-standard::before {
@@ -1158,7 +1174,7 @@
     background: var(--z-popover-grad, var(--custom-shell-pop-grad));
     animation: dh-grad-breathe var(--z-popover-flow-dur, 18s) ease-in-out infinite;
   }
-  :root[data-theme='custom'][data-theme-custom='1']:not([data-reduced-motion='1'])[data-zone-flow-windows='breathe'][data-zone-windows='gradient'] :is(.translation-window, .sticky-win-root, .ql-window-root, .imgprev-root) > .liquid-surface[data-surface-variant='shell']::before {
+  :root[data-theme='custom'][data-theme-custom='1']:not([data-reduced-motion='1'])[data-zone-flow-windows='breathe'][data-zone-windows='gradient'] :is(.translation-window, .sticky-win-root, .ql-window-root, .imgprev-root, .clip-popup-root, .alttab-switcher-root) > .liquid-surface[data-surface-variant='shell']::before {
     content: '';
     display: block !important;
     position: absolute;

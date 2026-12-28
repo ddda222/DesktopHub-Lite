@@ -143,7 +143,11 @@ pub(crate) fn broadcast_ui(app: &AppHandle) {
             let _ = app.emit_to(label.as_str(), UI_STATE_EVENT, &snapshot);
         } else if matches!(
             label.as_str(),
-            windows::SETTINGS | windows::POP | windows::TRANSLATION
+            windows::SETTINGS
+                | windows::POP
+                | windows::TRANSLATION
+                | windows::CLIPBOARD_POPUP
+                | windows::ALT_TAB_SWITCHER
         ) {
             state.windows.mark_hidden_window_dirty(&label, UI_STATE_EVENT);
         }
@@ -213,8 +217,8 @@ fn schedule_secondary_idle_recycle(app: &AppHandle, label: &str) {
     });
 }
 
-/// 隐藏副窗在 240 秒内被再次显示复用时，按脏事件清单精准补推最新快照。
-fn flush_dirty_events_for_window(app: &AppHandle, label: &str) {
+/// 隐藏副窗在再次显示复用时，按脏事件清单精准补推最新快照。
+pub(crate) fn flush_dirty_events_for_window(app: &AppHandle, label: &str) {
     let Some(state) = app.try_state::<AppState>() else {
         return;
     };
@@ -2072,6 +2076,10 @@ pub fn run() {
                     api.prevent_close();
                     if window.label() == windows::TRANSLATION {
                         close_translation_window(app.clone());
+                    } else if window.label() == windows::CLIPBOARD_POPUP {
+                        takeover::clipboard_popup::hide_inner(app, false);
+                    } else if window.label() == windows::ALT_TAB_SWITCHER {
+                        takeover::switcher::cancel_inner(app);
                     } else if window.label() == windows::SETTINGS {
                         let _ = close_settings(app.clone());
                     } else if window.label() == windows::POP {
@@ -2105,6 +2113,9 @@ pub fn run() {
                     if window.label() == ocr::CAPTURE_WINDOW {
                         ocr::cleanup_capture_on_destroy(app);
                     }
+                    if window.label() == windows::ALT_TAB_SWITCHER {
+                        takeover::switcher::on_window_destroyed();
+                    }
                 }
                 WindowEvent::Moved(position) => {
                     if window.label() == windows::BAR {
@@ -2123,6 +2134,14 @@ pub fn run() {
                     #[cfg(windows)]
                     if window.label() == windows::BAR {
                         windows::enforce_bar_frameless(app);
+                    }
+                    if !*focused && window.label() == windows::CLIPBOARD_POPUP {
+                        takeover::clipboard_popup::on_window_blur(app);
+                        return;
+                    }
+                    if !*focused && window.label() == windows::ALT_TAB_SWITCHER {
+                        takeover::switcher::on_window_blur(app);
+                        return;
                     }
                     if !*focused && window.label() == windows::BAR {
                         if let Some(state) = app.try_state::<AppState>() {
@@ -2462,6 +2481,16 @@ pub fn run() {
             takeover::enable_all_takeover,
             takeover::restore_all_takeover,
             takeover::set_takeover_switcher_active,
+            takeover::switcher::set_takeover_switcher_pinned,
+            takeover::clipboard_popup::open_clipboard_popup,
+            takeover::clipboard_popup::hide_clipboard_popup,
+            takeover::clipboard_popup::set_clipboard_popup_pinned,
+            takeover::clipboard_popup::paste_clipboard_popup_item,
+            takeover::clipboard_popup::copy_clipboard_popup_item,
+            takeover::switcher::list_switch_windows,
+            takeover::switcher::activate_switch_window,
+            takeover::switcher::close_switch_window,
+            takeover::switcher::cancel_switch_window,
             weather::get_weather_snapshot,
             weather::refresh_weather,
             weather::search_weather_cities,

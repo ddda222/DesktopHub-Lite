@@ -193,8 +193,10 @@
   pointer-events: none;
 }
 
-/* 弹层外壳（PopWindow / ContextMenu） */
+/* 弹层外壳（PopWindow / ContextMenu / 独立剪贴板与窗口切换器副窗） */
 :root[data-theme='acrylic'] .pop-shell > .liquid-surface,
+:root[data-theme='acrylic'] .clip-popup-root > .liquid-surface[data-surface-variant='shell'],
+:root[data-theme='acrylic'] .alttab-switcher-root > .liquid-surface[data-surface-variant='shell'],
 :root[data-theme='acrylic'] .island-ctx-menu {
   background: linear-gradient(145deg, rgba(42, 54, 74, 0.72) 0%, rgba(28, 36, 52, 0.64) 100%);
   backdrop-filter: blur(18px) saturate(165%);
