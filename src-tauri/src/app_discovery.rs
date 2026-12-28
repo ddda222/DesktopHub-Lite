@@ -832,11 +832,11 @@ pub async fn accept_discovered_app(
             return Err("应用目标为空".into());
         }
         let app_state = app.state::<crate::AppState>();
-        let _gate = app_state
-            .configuration_gate
-            .lock()
-            .map_err(|_| "配置暂时不可用")?;
         let next_config = {
+            let _gate = app_state
+                .configuration_gate
+                .lock()
+                .map_err(|_| "配置暂时不可用")?;
             let mut config = app_state.apps.lock().unwrap_or_else(|e| e.into_inner());
             let resolved_cat = if category_id == "all"
                 || config.categories.iter().any(|c| c.id == category_id)
@@ -860,12 +860,14 @@ pub async fn accept_discovered_app(
         };
         crate::broadcast_apps(&app, &next_config);
 
-        let mgr = app.state::<DiscoveryManager>();
-        let _guard = mgr.lock.lock().unwrap_or_else(|e| e.into_inner());
-        let mut dstate = load_state(&app);
-        remove_pending_target(&mut dstate, &trimmed_target);
-        let _ = save_state(&app, &dstate);
-        let snap = dstate.snapshot();
+        let snap = {
+            let mgr = app.state::<DiscoveryManager>();
+            let _guard = mgr.lock.lock().unwrap_or_else(|e| e.into_inner());
+            let mut dstate = load_state(&app);
+            remove_pending_target(&mut dstate, &trimmed_target);
+            let _ = save_state(&app, &dstate);
+            dstate.snapshot()
+        };
         broadcast_discovery(&app, &snap);
 
         Ok(AcceptDiscoveredResult {
@@ -883,13 +885,15 @@ pub async fn dismiss_discovered_app(
     target: String,
 ) -> Result<DiscoverySnapshot, String> {
     tauri::async_runtime::spawn_blocking(move || {
-        let mgr = app.state::<DiscoveryManager>();
-        let _guard = mgr.lock.lock().unwrap_or_else(|e| e.into_inner());
-        let mut state = load_state(&app);
-        if dismiss_pending_target(&mut state, &target, now_ms()) {
-            save_state(&app, &state)?;
-        }
-        let snap = state.snapshot();
+        let snap = {
+            let mgr = app.state::<DiscoveryManager>();
+            let _guard = mgr.lock.lock().unwrap_or_else(|e| e.into_inner());
+            let mut state = load_state(&app);
+            if dismiss_pending_target(&mut state, &target, now_ms()) {
+                save_state(&app, &state)?;
+            }
+            state.snapshot()
+        };
         broadcast_discovery(&app, &snap);
         Ok(snap)
     })
@@ -900,13 +904,15 @@ pub async fn dismiss_discovered_app(
 #[tauri::command]
 pub async fn dismiss_all_discovered_apps(app: AppHandle) -> Result<DiscoverySnapshot, String> {
     tauri::async_runtime::spawn_blocking(move || {
-        let mgr = app.state::<DiscoveryManager>();
-        let _guard = mgr.lock.lock().unwrap_or_else(|e| e.into_inner());
-        let mut state = load_state(&app);
-        if dismiss_all_pending(&mut state, now_ms()) > 0 {
-            save_state(&app, &state)?;
-        }
-        let snap = state.snapshot();
+        let snap = {
+            let mgr = app.state::<DiscoveryManager>();
+            let _guard = mgr.lock.lock().unwrap_or_else(|e| e.into_inner());
+            let mut state = load_state(&app);
+            if dismiss_all_pending(&mut state, now_ms()) > 0 {
+                save_state(&app, &state)?;
+            }
+            state.snapshot()
+        };
         broadcast_discovery(&app, &snap);
         Ok(snap)
     })
@@ -930,13 +936,15 @@ pub async fn restore_dismissed_app(
                 .clone();
             cloned
         };
-        let mgr = app.state::<DiscoveryManager>();
-        let _guard = mgr.lock.lock().unwrap_or_else(|e| e.into_inner());
-        let mut state = load_state(&app);
-        if restore_dismissed_target(&mut state, &target, &categories, now_ms()) {
-            save_state(&app, &state)?;
-        }
-        let snap = state.snapshot();
+        let snap = {
+            let mgr = app.state::<DiscoveryManager>();
+            let _guard = mgr.lock.lock().unwrap_or_else(|e| e.into_inner());
+            let mut state = load_state(&app);
+            if restore_dismissed_target(&mut state, &target, &categories, now_ms()) {
+                save_state(&app, &state)?;
+            }
+            state.snapshot()
+        };
         broadcast_discovery(&app, &snap);
         Ok(snap)
     })

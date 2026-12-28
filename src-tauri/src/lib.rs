@@ -134,11 +134,11 @@ pub(crate) fn broadcast_ui(app: &AppHandle) {
         return;
     };
     let snapshot = state.ui.snapshot();
-    for (label, window) in app.webview_windows() {
+    for (label, _window) in app.webview_windows() {
         if label == crate::ocr::CAPTURE_WINDOW {
             continue;
         }
-        if label == windows::BAR || window.is_visible().unwrap_or(false) {
+        if label == windows::BAR || windows::is_window_visible_fast(app, &label) {
             let _ = app.emit_to(label.as_str(), UI_STATE_EVENT, &snapshot);
         } else if matches!(
             label.as_str(),
@@ -182,10 +182,10 @@ fn schedule_secondary_idle_recycle(app: &AppHandle, label: &str) {
         if !state.running.load(Ordering::Relaxed) {
             return;
         }
-        let Some(window) = handle.get_webview_window(&target_label) else {
+        if handle.get_webview_window(&target_label).is_none() {
             return;
-        };
-        let visible = window.is_visible().unwrap_or(false);
+        }
+        let visible = windows::is_window_visible_fast(&handle, &target_label);
         if !state
             .windows
             .should_recycle_secondary(&target_label, expected_gen, visible)
@@ -332,8 +332,9 @@ fn display_window(window: &WebviewWindow) -> tauri::Result<()> {
         windows::resume_webview(window);
     }
     #[cfg(windows)]
-    let restoring = bar && !window.is_visible().unwrap_or(false);
+    let restoring = bar && !windows::is_window_visible_fast(window.app_handle(), windows::BAR);
     window.show()?;
+    windows::cache_window_hwnd(window);
     #[cfg(windows)]
     if restoring {
         // Tao 在显示 HWND 时可能重写窗口样式并清空 HRGN。显隐完成后重设
@@ -464,6 +465,8 @@ fn set_island_reading_explanation(window: WebviewWindow, state: State<'_, AppSta
 
 #[tauri::command]
 fn set_island_expanded(app: AppHandle, expanded: bool, focus: Option<bool>) -> UiState {
+    let started_at = std::time::Instant::now();
+    let want_focus = focus.unwrap_or(false);
     let state = app.state::<AppState>();
     let next = state.ui.update(|ui| {
         ui.island_expanded = expanded;
@@ -472,22 +475,33 @@ fn set_island_expanded(app: AppHandle, expanded: bool, focus: Option<bool>) -> U
         } else { None };
     });
     if expanded {
-        bar_drop::ensure_bar_drop_targets(&app);
         cursor_dodge::force_reset(&app);
         // 主岛展开态统一隐藏 POP（系统舱抽屉与主岛互斥），并复位锚点。
         close_pop_window(&app, &state.windows);
         state.windows.mark_pop_shown();
         state.windows.mark_bar_expanded();
         // 宿主侧兜底置顶：悬停展开不经过前端 `raise_island_topmost`、待回答项
-        // 自动展开等路径也必须压在其它 topmost 窗口之上。
+        // 自动展开等路径也必须压在其它 topmost 窗口之上，优先于拖放目标校准避免阻塞展开。
         windows::raise_bar_topmost(&app, "island-expanded");
     } else {
         cursor_dodge::notify(&app);
         close_pop_window(&app, &state.windows);
         state.windows.clear_bar_expanded();
     }
-    if focus.unwrap_or(false) { show_window(&app, windows::BAR); }
+    if want_focus {
+        show_window(&app, windows::BAR);
+    } else if expanded {
+        // show_window -> display_window 已会触发 ensure_bar_drop_targets，仅无聚焦展开时在此补调。
+        bar_drop::ensure_bar_drop_targets(&app);
+    }
     broadcast_ui(&app);
+    let elapsed = started_at.elapsed();
+    if elapsed >= std::time::Duration::from_millis(400) {
+        log_warn!(
+            "set_island_expanded(expanded={expanded}, focus={focus:?}) 耗时过长：{}ms",
+            elapsed.as_millis()
+        );
+    }
     next
 }
 
@@ -1000,8 +1014,10 @@ fn set_orca_tracked_accounts(
 
 /// 将灵动岛卡片的文案或答复复制到系统剪贴板。
 #[tauri::command]
-fn copy_island_text(app: AppHandle, text: String) -> Result<(), String> {
-    clipboard_service::copy_plain_text(&app, &text)
+async fn copy_island_text(app: AppHandle, text: String) -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(move || clipboard_service::copy_plain_text(&app, &text))
+        .await
+        .map_err(|_| "复制文本任务中断".to_string())?
 }
 
 // ---------------------------------------------------------------- 应用命令
@@ -1923,7 +1939,8 @@ pub fn run() {
             #[cfg(windows)]
             windows::install_bar_frame_guard(&handle);
             if let Some(bar) = handle.get_webview_window(windows::BAR) {
-                windows::apply_low_memory_target(&bar);
+                windows::cache_window_hwnd(&bar);
+                windows::install_bar_process_failed_guard(&bar);
             }
             if !qa_mode {
                 if let Err(error) = build_tray(&handle) {
@@ -2064,6 +2081,10 @@ pub fn run() {
                     }
                 }
                 WindowEvent::Destroyed => {
+                    windows::forget_cached_hwnd(window.label());
+                    if window.label() == windows::BAR {
+                        log_warn!("[生命周期] 灵动岛主窗口 bar 已销毁");
+                    }
                     if let Some(state) = app.try_state::<AppState>() {
                         state.windows.cancel_idle_recycle(window.label());
                         state.windows.clear_hidden_window_dirty(window.label());
@@ -2448,7 +2469,11 @@ pub fn run() {
         .build(tauri::generate_context!())
         .expect("error while building DesktopHub Lite")
         .run(|app, event| {
+            if let tauri::RunEvent::ExitRequested { code, .. } = &event {
+                log_info!("[生命周期] 收到应用退出请求（code={code:?}）");
+            }
             if let tauri::RunEvent::Exit = event {
+                log_info!("[生命周期] 应用进入正常退出清理流程");
                 if let Some(runner) = app.try_state::<task_runner::TaskRunner>() {
                     runner.shutdown();
                 }

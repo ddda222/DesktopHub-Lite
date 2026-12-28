@@ -72,6 +72,20 @@ pub fn should_emit_deferred_leave(leave_seq: u64, current_seq: u64, active: bool
     active && leave_seq == current_seq
 }
 
+/// 仅对归属当前进程的 HWND 注册/撤销 OLE 拖放目标，跳过 `msedgewebview2.exe` 等外部进程子窗口。
+pub fn should_attach_drop_target_for_pid(window_pid: u32, current_pid: u32) -> bool {
+    window_pid != 0 && window_pid == current_pid
+}
+
+/// 若已成功绑定过拖放目标且距上次扫描不足冷却间隔，则跳过重复枚举。
+pub fn should_skip_recent_drop_scan(
+    elapsed_ms: u64,
+    min_interval_ms: u64,
+    has_registered_targets: bool,
+) -> bool {
+    has_registered_targets && elapsed_ms < min_interval_ms
+}
+
 // === CORE_END ===
 
 #[cfg(windows)]
@@ -82,7 +96,7 @@ mod imp {
     use std::os::windows::ffi::OsStringExt;
     use std::ptr;
     use std::sync::atomic::{AtomicU32, Ordering};
-    use std::time::Duration;
+    use std::time::{Duration, Instant};
 
     use tauri::{AppHandle, Emitter, Manager};
     use windows::core::{w, BOOL, GUID, HRESULT, IUnknown, IUnknown_Vtbl, Interface, Ref};
@@ -101,12 +115,17 @@ mod imp {
         DragQueryFileW, IShellItemArray, SHCreateShellItemArrayFromDataObject, HDROP,
         SIGDN_FILESYSPATH,
     };
-    use windows::Win32::UI::WindowsAndMessaging::{EnumChildWindows, GetPropW, IsWindow};
+    use windows::Win32::UI::WindowsAndMessaging::{
+        EnumChildWindows, GetPropW, GetWindowThreadProcessId, IsWindow,
+    };
 
     use super::{
-        normalize_drop_paths, should_accept_external_drop, should_emit_deferred_leave,
-        BarFileDropPayload, ISLAND_FILE_DROP_EVENT,
+        normalize_drop_paths, should_accept_external_drop, should_attach_drop_target_for_pid,
+        should_emit_deferred_leave, should_skip_recent_drop_scan, BarFileDropPayload,
+        ISLAND_FILE_DROP_EVENT,
     };
+
+    const DROP_SCAN_MIN_INTERVAL_MS: u64 = 250;
 
     struct RegisteredTarget {
         /// 持有 COM `IDropTarget` 所有权，确保窗口存活期间引用计数不归零。
@@ -121,6 +140,7 @@ mod imp {
         session_seq: u64,
         active: bool,
         cached_paths: Vec<String>,
+        last_scan_at: Option<Instant>,
     }
 
     thread_local! {
@@ -447,7 +467,13 @@ mod imp {
         hwnds
     }
 
-    /// 在主线程对 `bar` 及其全部 WebView2 子窗口幂等注入 `IDropTarget`；若子窗口被重建或被覆盖则自动自愈重绑。
+    fn hwnd_belongs_to_current_process(hwnd: HWND) -> bool {
+        let mut pid: u32 = 0;
+        let _ = unsafe { GetWindowThreadProcessId(hwnd, Some(&mut pid)) };
+        should_attach_drop_target_for_pid(pid, std::process::id())
+    }
+
+    /// 在主线程对 `bar` 及其同进程子窗口幂等注入 `IDropTarget`；跳过外部进程 WebView2 HWND 并对短时重复调用节流。
     pub fn ensure_on_main_thread(app: &AppHandle) {
         let Some(bar) = app.get_webview_window(crate::windows::BAR) else {
             return;
@@ -459,6 +485,33 @@ mod imp {
         if !unsafe { IsWindow(Some(root)) }.as_bool() {
             return;
         }
+        let root_key = root.0 as isize;
+
+        let should_skip = BAR_DROP_REGISTRY.with(|cell| {
+            let mut reg = cell.borrow_mut();
+            reg.targets
+                .retain(|&raw, _| unsafe { IsWindow(Some(HWND(raw as _))) }.as_bool());
+            let Some(last) = reg.last_scan_at else {
+                return false;
+            };
+            let elapsed_ms = last.elapsed().as_millis() as u64;
+            if !should_skip_recent_drop_scan(
+                elapsed_ms,
+                DROP_SCAN_MIN_INTERVAL_MS,
+                !reg.targets.is_empty(),
+            ) {
+                return false;
+            }
+            let current_prop = unsafe { GetPropW(root, w!("OleDropTargetInterface")) }.0 as isize;
+            matches!(
+                reg.targets.get(&root_key),
+                Some(existing) if existing.ole_prop != 0 && current_prop == existing.ole_prop
+            )
+        });
+        if should_skip {
+            return;
+        }
+
         let hwnds = collect_hwnd_tree(root);
 
         BAR_DROP_REGISTRY.with(|cell| {
@@ -468,10 +521,12 @@ mod imp {
                 let _ = unsafe { OleInitialize(None) };
                 reg.ole_initialized = true;
             }
-            reg.targets
-                .retain(|&raw, _| unsafe { IsWindow(Some(HWND(raw as _))) }.as_bool());
 
             for hwnd in hwnds {
+                // 跳过 msedgewebview2.exe 等外部进程子窗口，避免跨进程反复调用 RevokeDragDrop 阻塞主线程。
+                if !hwnd_belongs_to_current_process(hwnd) {
+                    continue;
+                }
                 let key = hwnd.0 as isize;
                 let current_prop = unsafe { GetPropW(hwnd, w!("OleDropTargetInterface")) }.0 as isize;
                 if let Some(existing) = reg.targets.get(&key) {
@@ -489,6 +544,7 @@ mod imp {
                     reg.targets.insert(key, RegisteredTarget { _target: target, ole_prop });
                 }
             }
+            reg.last_scan_at = Some(Instant::now());
         });
     }
 
@@ -503,6 +559,7 @@ mod imp {
             }
             reg.active = false;
             reg.cached_paths.clear();
+            reg.last_scan_at = None;
         });
     }
 }
@@ -573,5 +630,20 @@ mod tests {
         assert!(should_emit_deferred_leave(5, 5, true));
         assert!(!should_emit_deferred_leave(5, 6, true));
         assert!(!should_emit_deferred_leave(5, 5, false));
+    }
+
+    #[test]
+    fn drop_target_pid_filter_rejects_foreign_and_zero_pids() {
+        assert!(should_attach_drop_target_for_pid(4242, 4242));
+        assert!(!should_attach_drop_target_for_pid(9999, 4242));
+        assert!(!should_attach_drop_target_for_pid(0, 4242));
+        assert!(!should_attach_drop_target_for_pid(0, 0));
+    }
+
+    #[test]
+    fn drop_scan_throttle_skips_only_when_registered_and_within_window() {
+        assert!(should_skip_recent_drop_scan(100, 250, true));
+        assert!(!should_skip_recent_drop_scan(250, 250, true));
+        assert!(!should_skip_recent_drop_scan(50, 250, false));
     }
 }

@@ -334,6 +334,10 @@ export function useIslandInteraction(options: UseIslandInteractionOptions) {
     dismissCurrentY: 0,
     suppressDismissClick: false,
     visibilityIntent: Promise.resolve(),
+    visibilitySeq: 0,
+    pendingVisibilityCount: 0,
+    inFlightExpand: null as { expanded: boolean; focus: boolean } | null,
+    topmostInFlight: false,
     lastPointerSample: null as { x: number; y: number; ts: number } | null,
     lastDropRecord: null as LastDropRecord | null,
     fileDropSwitchInFlight: false,
@@ -403,19 +407,49 @@ export function useIslandInteraction(options: UseIslandInteractionOptions) {
     rtRef.current.fsm = activateQuickActionSuppression(rtRef.current.fsm)
   }, [cancelHover])
 
+  const requestRaiseTopmost = useCallback((): void => {
+    const rt = rtRef.current
+    if (rt.topmostInFlight) return
+    rt.topmostInFlight = true
+    void invokeHost('raise_island_topmost')
+      .catch(() => {})
+      .finally(() => {
+        rt.topmostInFlight = false
+      })
+  }, [])
+
   const focusExpandedIsland = useCallback((): void => {
     const rt = rtRef.current
-    void invokeHost('raise_island_topmost').catch(() => {})
+    requestRaiseTopmost()
+    if (
+      rt.pendingVisibilityCount === 0 &&
+      rt.inFlightExpand?.expanded === true &&
+      rt.inFlightExpand.focus
+    ) {
+      return
+    }
+    const seq = ++rt.visibilitySeq
+    rt.pendingVisibilityCount += 1
     rt.visibilityIntent = rt.visibilityIntent
       .catch(() => {})
       .then(async () => {
-        if (optRef.current.isDisposed()) return
-        await invokeHost('set_island_expanded', { expanded: true, focus: true })
+        if (optRef.current.isDisposed() || seq !== rt.visibilitySeq) return
+        rt.inFlightExpand = { expanded: true, focus: true }
+        try {
+          await invokeHost('set_island_expanded', { expanded: true, focus: true })
+        } finally {
+          if (seq === rt.visibilitySeq) {
+            rt.inFlightExpand = null
+          }
+        }
       })
       .catch(error => {
         pushToast(String(error), 'error')
       })
-  }, [])
+      .finally(() => {
+        rt.pendingVisibilityCount = Math.max(0, rt.pendingVisibilityCount - 1)
+      })
+  }, [requestRaiseTopmost])
 
   const promoteHoverLockIfNeeded = useCallback(
     (ensureFocus = true): boolean => {
@@ -476,7 +510,7 @@ export function useIslandInteraction(options: UseIslandInteractionOptions) {
       const resolvedSource = source ?? (focus ? 'click' : 'hover')
       rt.fsm = transitionOnExpand(rt.fsm, resolvedSource, performance.now())
       if (resolvedSource !== 'hover') rt.hoverExpanding = false
-      void invokeHost('raise_island_topmost').catch(() => {})
+      requestRaiseTopmost()
       const skipIntermediate =
         rt.directJumpActive ||
         shouldSkipIntermediateHide({
@@ -510,11 +544,27 @@ export function useIslandInteraction(options: UseIslandInteractionOptions) {
     cancelHover()
     clearTimeout(rt.leaveTimer)
     clearPostDropCollapseTimer()
+    if (
+      rt.pendingVisibilityCount === 0 &&
+      rt.inFlightExpand?.expanded === value &&
+      (!focus || rt.inFlightExpand.focus)
+    ) {
+      return
+    }
+    const seq = ++rt.visibilitySeq
+    rt.pendingVisibilityCount += 1
     rt.visibilityIntent = rt.visibilityIntent
       .catch(() => {})
       .then(async () => {
-        if (optRef.current.isDisposed()) return
-        await invokeHost('set_island_expanded', { expanded: value, focus })
+        if (optRef.current.isDisposed() || seq !== rt.visibilitySeq) return
+        rt.inFlightExpand = { expanded: value, focus }
+        try {
+          await invokeHost('set_island_expanded', { expanded: value, focus })
+        } finally {
+          if (seq === rt.visibilitySeq) {
+            rt.inFlightExpand = null
+          }
+        }
       })
       .catch(error => {
         optRef.current.clearDirectJumpHold()
@@ -524,7 +574,10 @@ export function useIslandInteraction(options: UseIslandInteractionOptions) {
         cancelHoverClose()
         pushToast(String(error), 'error')
       })
-  }, [cancelHover, cancelHoverClose, cancelTabHover, clearPostDropCollapseTimer])
+      .finally(() => {
+        rt.pendingVisibilityCount = Math.max(0, rt.pendingVisibilityCount - 1)
+      })
+  }, [cancelHover, cancelHoverClose, cancelTabHover, clearPostDropCollapseTimer, requestRaiseTopmost])
 
   const startHoverClose = useCallback((): void => {
     const o = optRef.current
@@ -1700,10 +1753,12 @@ export function useIslandInteraction(options: UseIslandInteractionOptions) {
         o.armDirectJumpHold()
       }
       o.onOpenShelfTab?.()
+      const seq = ++rt.visibilitySeq
+      rt.pendingVisibilityCount += 1
       rt.visibilityIntent = rt.visibilityIntent
         .catch(() => {})
         .then(async () => {
-          if (optRef.current.isDisposed()) return
+          if (optRef.current.isDisposed() || seq !== rt.visibilitySeq) return
           await invokeHost('select_island_page', { page: 'applications', focus: false })
         })
         .catch(error => {
@@ -1712,6 +1767,7 @@ export function useIslandInteraction(options: UseIslandInteractionOptions) {
           pushToast(String(error), 'error')
         })
         .finally(() => {
+          rt.pendingVisibilityCount = Math.max(0, rt.pendingVisibilityCount - 1)
           rt.fileDropSwitchInFlight = false
         })
       await rt.visibilityIntent

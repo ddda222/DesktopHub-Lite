@@ -5,7 +5,7 @@
  * - 刘海 SDF 与平滑内距完整纳入顶边（y = 0）与左右耳翼/侧壁/底角闭环，顶边流光、1px 细高光与 3.8px Bayer 点阵完整连续，同时保留文字护城河防糊字；
  * - 支持「常开（always）」与「悬停点亮（hover）」双触发模式，与设置页实时跨窗口同步。
  */
-import { forwardRef, useEffect, useImperativeHandle, useRef } from 'react'
+import { forwardRef, useEffect, useImperativeHandle, useRef, useState } from 'react'
 import {
   INNER_LIT_PALETTES,
   findInnerLitPaletteIndex,
@@ -896,6 +896,7 @@ const IslandInnerLitLayer = forwardRef<IslandInnerLitLayerHandle, IslandInnerLit
     const applyCustomRef = useRef<() => void>(() => {})
     const overrideSizeRef = useRef<{ width: number; height: number } | null>(null)
     const prevExpandedRef = useRef(expanded)
+    const [glGeneration, setGlGeneration] = useState(0)
 
     useImperativeHandle(
       ref,
@@ -954,6 +955,8 @@ const IslandInnerLitLayer = forwardRef<IslandInnerLitLayerHandle, IslandInnerLit
         powerPreference: 'low-power',
       })
       if (!gl) return
+      let contextLost = false
+      let restoringFromContextLoss = false
 
       const compile = (type: number, src: string): WebGLShader | null => {
         const sh = gl.createShader(type)
@@ -1229,6 +1232,7 @@ const IslandInnerLitLayer = forwardRef<IslandInnerLitLayerHandle, IslandInnerLit
       }
 
       const drawFrame = (forcedW?: number, forcedH?: number) => {
+        if (contextLost || gl.isContextLost()) return
         syncCanvasSize(forcedW, forcedH)
         gl.viewport(0, 0, canvas.width, canvas.height)
         gl.clearColor(0, 0, 0, 0)
@@ -1499,6 +1503,11 @@ const IslandInnerLitLayer = forwardRef<IslandInnerLitLayerHandle, IslandInnerLit
       }
 
       const wake = (urgent = false) => {
+        if (contextLost || gl.isContextLost()) {
+          cancelPending()
+          lastTime = 0
+          return
+        }
         const cur = propsRef.current
         if (!cur.windowVisible || cur.tucked || cur.shape === 'line' || document.hidden) {
           cancelPending()
@@ -1622,6 +1631,21 @@ const IslandInnerLitLayer = forwardRef<IslandInnerLitLayerHandle, IslandInnerLit
         wake(true)
       })
 
+      const onContextLost = (e: Event) => {
+        e.preventDefault()
+        contextLost = true
+        cancelPending()
+        lastTime = 0
+      }
+
+      const onContextRestored = () => {
+        contextLost = false
+        restoringFromContextLoss = true
+        setGlGeneration((prev) => prev + 1)
+      }
+
+      canvas.addEventListener('webglcontextlost', onContextLost)
+      canvas.addEventListener('webglcontextrestored', onContextRestored)
       panel.addEventListener('pointerenter', onPointerEnter, { passive: true })
       panel.addEventListener('pointermove', onPointerMove, { passive: true })
       panel.addEventListener('pointerleave', onPointerLeave)
@@ -1650,19 +1674,23 @@ const IslandInnerLitLayer = forwardRef<IslandInnerLitLayerHandle, IslandInnerLit
         overrideSizeRef.current = null
         unsubscribe()
         ro.disconnect()
+        canvas.removeEventListener('webglcontextlost', onContextLost)
+        canvas.removeEventListener('webglcontextrestored', onContextRestored)
         document.removeEventListener('visibilitychange', onVisibilityChange)
         panel.removeEventListener('pointerenter', onPointerEnter)
         panel.removeEventListener('pointermove', onPointerMove)
         panel.removeEventListener('pointerleave', onPointerLeave)
-        gl.deleteVertexArray(vao)
-        gl.deleteProgram(prog)
-        gl.deleteShader(vs)
-        gl.deleteShader(fs)
-        canvas.width = 0
-        canvas.height = 0
-        gl.getExtension('WEBGL_lose_context')?.loseContext()
+        if (!restoringFromContextLoss && !gl.isContextLost()) {
+          gl.deleteVertexArray(vao)
+          gl.deleteProgram(prog)
+          gl.deleteShader(vs)
+          gl.deleteShader(fs)
+          canvas.width = 0
+          canvas.height = 0
+          gl.getExtension('WEBGL_lose_context')?.loseContext()
+        }
       }
-    }, [enabled, panelRef])
+    }, [enabled, panelRef, glGeneration])
 
     if (!enabled) return null
 

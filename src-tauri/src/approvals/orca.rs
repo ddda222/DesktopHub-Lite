@@ -2116,8 +2116,10 @@ pub(crate) fn orca_status(state: tauri::State<'_, OrcaStatusState>) -> OrcaStatu
 }
 
 #[tauri::command]
-pub(crate) fn focus_orca_window() -> Result<(), String> {
-    platform::focus_orca_main_window()
+pub(crate) async fn focus_orca_window() -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(platform::focus_orca_main_window)
+        .await
+        .map_err(|_| "聚焦 Orca 窗口任务中断".to_string())?
 }
 
 fn activate_orca_worktree_sync(selector: Option<String>) -> Result<(), String> {

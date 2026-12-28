@@ -361,6 +361,101 @@ test('Tauri 窗口构建与事件回调严禁主线程同步建窗及后台持�
   assertNoBroadcastInsideGate('lib.rs', /fn\s+audit_applications_sync\s*\(/, 'audit_applications_sync')
   assertNoBroadcastInsideGate('lib.rs', /fn\s+import_application_targets\s*\(/, 'import_application_targets')
   assertNoBroadcastInsideGate('config_transfer.rs', /pub\s+async\s+fn\s+apply_configuration_import\s*\(/, 'apply_configuration_import')
+  const discoveryRaw = fs.readFileSync(path.join(rustSrcDir, 'app_discovery.rs'), 'utf8')
+  const assertNoBroadcastInsideDiscoveryLock = (fnRe, label) => {
+    const fn = extractRustFunctionBody(discoveryRaw, fnRe)
+    assert.ok(fn, `应找到 ${label}`)
+    const clean = stripRustLineComments(fn.body)
+    const lockIdx = clean.indexOf('mgr.lock.lock()')
+    assert.ok(lockIdx >= 0, `${label} 应使用 mgr.lock.lock()`)
+    const prefix = clean.slice(0, lockIdx)
+    const openBlock = prefix.lastIndexOf('{')
+    let scopeEnd = -1
+    if (openBlock >= 0) {
+      let depth = 0
+      for (let i = openBlock; i < clean.length; i++) {
+        if (clean[i] === '{') depth++
+        else if (clean[i] === '}') {
+          depth--
+          if (depth === 0) {
+            scopeEnd = i - lockIdx
+            break
+          }
+        }
+      }
+    }
+    assert.ok(scopeEnd > 0, `${label} 必须显式限定作用域释放 mgr.lock`)
+    const heldSlice = clean.slice(lockIdx, lockIdx + scopeEnd)
+    assert.ok(
+      !/\bbroadcast_discovery\s*\(/.test(heldSlice),
+      `${label} 不得在持有 mgr.lock 期间调用 broadcast_discovery`
+    )
+  }
+  const acceptFn = extractRustFunctionBody(discoveryRaw, /pub\s+async\s+fn\s+accept_discovered_app\s*\(/)
+  assert.ok(acceptFn, '应找到 accept_discovered_app')
+  const acceptClean = stripRustLineComments(acceptFn.body)
+  const acceptGateIdx = acceptClean.search(/configuration_gate\s*\.lock\(\)/)
+  assert.ok(acceptGateIdx >= 0, 'accept_discovered_app 应使用 configuration_gate.lock()')
+  const acceptOpenBlock = acceptClean.slice(0, acceptGateIdx).lastIndexOf('{')
+  let acceptScopeEnd = -1
+  if (acceptOpenBlock >= 0) {
+    let depth = 0
+    for (let i = acceptOpenBlock; i < acceptClean.length; i++) {
+      if (acceptClean[i] === '{') depth++
+      else if (acceptClean[i] === '}') {
+        depth--
+        if (depth === 0) {
+          acceptScopeEnd = i - acceptGateIdx
+          break
+        }
+      }
+    }
+  }
+  assert.ok(acceptScopeEnd > 0, 'accept_discovered_app 必须显式限定作用域释放 configuration_gate')
+  assert.ok(
+    !/\bbroadcast_(?:apps|ui)\s*\(/.test(acceptClean.slice(acceptGateIdx, acceptGateIdx + acceptScopeEnd)),
+    'accept_discovered_app 不得在持有 configuration_gate 期间调用 broadcast_apps/broadcast_ui'
+  )
+  assertNoBroadcastInsideDiscoveryLock(/pub\s+async\s+fn\s+accept_discovered_app\s*\(/, 'accept_discovered_app')
+  assertNoBroadcastInsideDiscoveryLock(/pub\s+async\s+fn\s+dismiss_discovered_app\s*\(/, 'dismiss_discovered_app')
+  assertNoBroadcastInsideDiscoveryLock(/pub\s+async\s+fn\s+dismiss_all_discovered_apps\s*\(/, 'dismiss_all_discovered_apps')
+  assertNoBroadcastInsideDiscoveryLock(/pub\s+async\s+fn\s+restore_dismissed_app\s*\(/, 'restore_dismissed_app')
+
+  for (const rel of ['telemetry.rs', 'peripherals.rs', 'orca_accounts.rs']) {
+    const clean = stripRustLineComments(fs.readFileSync(path.join(rustSrcDir, rel), 'utf8'))
+    assert.ok(
+      !clean.includes('.is_visible('),
+      `${rel} 后台线程不得调用阻塞式 window.is_visible()，应使用 is_window_visible_fast`
+    )
+    assert.ok(
+      clean.includes('is_window_visible_fast('),
+      `${rel} 后台线程应使用无锁 is_window_visible_fast`
+    )
+  }
+
+  const orcaRaw = stripRustLineComments(fs.readFileSync(path.join(rustSrcDir, 'approvals/orca.rs'), 'utf8'))
+  assert.ok(/pub\(crate\)\s+async\s+fn\s+focus_orca_window\s*\(/.test(orcaRaw), 'focus_orca_window 必须为 async 避免主线程 AttachThreadInput 阻塞')
+  const clipRaw = stripRustLineComments(fs.readFileSync(path.join(rustSrcDir, 'clipboard_service.rs'), 'utf8'))
+  assert.ok(/pub\s+async\s+fn\s+copy_clipboard_entry\s*\(/.test(clipRaw), 'copy_clipboard_entry 必须为 async 避免主线程阻塞')
+  assert.ok(/pub\s+async\s+fn\s+copy_translation_result\s*\(/.test(clipRaw), 'copy_translation_result 必须为 async 避免主线程阻塞')
+  const libClean = stripRustLineComments(fs.readFileSync(path.join(rustSrcDir, 'lib.rs'), 'utf8'))
+  assert.ok(/async\s+fn\s+copy_island_text\s*\(/.test(libClean), 'copy_island_text 必须为 async 避免主线程阻塞')
+  assert.ok(!libClean.includes('apply_low_memory_target(&bar)'), 'lib.rs 不得对常驻 bar 窗口施加低内存限制')
+  assert.ok(libClean.includes('install_bar_process_failed_guard(&bar)'), 'lib.rs 必须为 bar 注册 ProcessFailed 自愈守卫')
+
+  const barDropRaw = stripRustLineComments(fs.readFileSync(path.join(rustSrcDir, 'bar_drop.rs'), 'utf8'))
+  assert.ok(
+    barDropRaw.includes('should_attach_drop_target_for_pid') && barDropRaw.includes('GetWindowThreadProcessId'),
+    'bar_drop.rs 必须按当前进程 PID 过滤子窗口，跳过外部进程 WebView2 HWND'
+  )
+
+  const barWinTsx = fs.readFileSync(path.join(srcDir, 'windows', 'BarWindow.tsx'), 'utf8')
+  assert.ok(barWinTsx.includes('IslandErrorBoundary'), 'BarWindow.tsx 必须挂载 IslandErrorBoundary')
+  const innerLitTsx = fs.readFileSync(path.join(srcDir, 'features', 'island', 'components', 'IslandInnerLitLayer.tsx'), 'utf8')
+  assert.ok(
+    innerLitTsx.includes('webglcontextlost') && innerLitTsx.includes('webglcontextrestored'),
+    'IslandInnerLitLayer.tsx 必须处理 webglcontextlost 与 webglcontextrestored 恢复'
+  )
 
   const privacyRaw = fs.readFileSync(path.join(rustSrcDir, 'capture_privacy.rs'), 'utf8')
   const syncNewFn = extractRustFunctionBody(privacyRaw, /pub\s+fn\s+sync_new_window\s*\(/)

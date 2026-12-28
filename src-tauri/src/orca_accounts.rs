@@ -1397,10 +1397,7 @@ pub fn start(app: AppHandle) {
                     .lock()
                     .unwrap_or_else(|e| e.into_inner())
                     .clone();
-                let native_bar_visible = app
-                    .get_webview_window(windows::BAR)
-                    .and_then(|w| w.is_visible().ok())
-                    .unwrap_or(false);
+                let native_bar_visible = crate::windows::is_window_visible_fast(&app, windows::BAR);
                 let bar_visible = if demand.synced {
                     native_bar_visible && demand.bar_visible
                 } else {

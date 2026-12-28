@@ -1147,10 +1147,7 @@ pub fn start(app: tauri::AppHandle) {
                 let any_metric = want_net || want_cpu || want_gpu || want_memory;
                 let mode_enabled =
                     matches!(appearance.telemetry_mode.as_str(), "smart" | "always") && any_metric;
-                let native_bar_visible = app
-                    .get_webview_window(windows::BAR)
-                    .and_then(|w| w.is_visible().ok())
-                    .unwrap_or(false);
+                let native_bar_visible = crate::windows::is_window_visible_fast(&app, windows::BAR);
                 let bar_visible = if demand.synced {
                     native_bar_visible && demand.bar_visible
                 } else {

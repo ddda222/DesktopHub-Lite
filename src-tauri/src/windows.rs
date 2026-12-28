@@ -30,7 +30,7 @@ pub const TRANSLATION: &str = "translation";
 pub const SECONDARY_IDLE_RECYCLE_SECS: u64 = 45;
 
 /// 全应用统一的 WebView2 精简浏览器参数（同 `user-data-dir` 下所有窗口必须逐字节一致）。
-pub const WEBVIEW2_BROWSER_ARGS: &str = "--disable-background-networking --disable-component-update --disable-default-apps --disable-domain-reliability --disable-sync --disable-speech-api --metrics-recording-only --disk-cache-size=16777216 --media-cache-size=4194304 --num-raster-threads=1 --js-flags=--max-old-space-size=192";
+pub const WEBVIEW2_BROWSER_ARGS: &str = "--disable-background-networking --disable-component-update --disable-default-apps --disable-domain-reliability --disable-sync --disable-speech-api --metrics-recording-only --disk-cache-size=16777216 --media-cache-size=4194304 --num-raster-threads=1 --js-flags=--max-old-space-size=384";
 
 pub const WINDOW_STATE_FILE: &str = "window-state.json";
 
@@ -45,7 +45,136 @@ pub const ANCHOR_X_SNAP_LOGICAL: f64 = 36.0;
 
 #[cfg(windows)]
 static BAR_GUARD_APP: OnceLock<AppHandle> = OnceLock::new();
+#[cfg(windows)]
+static WINDOW_HWND_CACHE: OnceLock<Mutex<HashMap<String, isize>>> = OnceLock::new();
 static MAIN_THREAD_ID: OnceLock<std::thread::ThreadId> = OnceLock::new();
+
+#[cfg(windows)]
+fn hwnd_cache() -> &'static Mutex<HashMap<String, isize>> {
+    WINDOW_HWND_CACHE.get_or_init(|| Mutex::new(HashMap::new()))
+}
+
+/// 缓存窗口原生 HWND，供后台线程零 RPC 查询可见性，避免阻塞等待 UI 主线程。
+pub fn cache_window_hwnd(window: &WebviewWindow) {
+    #[cfg(windows)]
+    {
+        if let Ok(native) = window.hwnd() {
+            if !native.0.is_null() {
+                let mut cache = hwnd_cache().lock().unwrap_or_else(|e| e.into_inner());
+                cache.insert(window.label().to_string(), native.0 as isize);
+            }
+        }
+    }
+    #[cfg(not(windows))]
+    let _ = window;
+}
+
+/// 窗口销毁时清理缓存的原生 HWND，防止句柄复用误判。
+pub fn forget_cached_hwnd(label: &str) {
+    #[cfg(windows)]
+    {
+        let mut cache = hwnd_cache().lock().unwrap_or_else(|e| e.into_inner());
+        cache.remove(label);
+    }
+    #[cfg(not(windows))]
+    let _ = label;
+}
+
+/// 无锁原生可见性检测：Windows 优先走已缓存 HWND + `IsWindowVisible`，零主线程 RPC 阻塞。
+pub fn is_window_visible_fast(app: &AppHandle, label: &str) -> bool {
+    let Some(window) = app.get_webview_window(label) else {
+        forget_cached_hwnd(label);
+        return false;
+    };
+    #[cfg(windows)]
+    {
+        use windows::Win32::Foundation::HWND;
+        use windows::Win32::UI::WindowsAndMessaging::{IsWindow, IsWindowVisible};
+
+        let cached_raw = hwnd_cache()
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .get(label)
+            .copied();
+        if let Some(raw) = cached_raw {
+            let hwnd = HWND(raw as *mut std::ffi::c_void);
+            if raw != 0 && unsafe { IsWindow(Some(hwnd)) }.as_bool() {
+                return unsafe { IsWindowVisible(hwnd) }.as_bool();
+            }
+            forget_cached_hwnd(label);
+        }
+        if let Ok(native) = window.hwnd() {
+            if !native.0.is_null() {
+                let mut cache = hwnd_cache().lock().unwrap_or_else(|e| e.into_inner());
+                cache.insert(label.to_string(), native.0 as isize);
+                return unsafe { IsWindowVisible(HWND(native.0)) }.as_bool();
+            }
+        }
+        window.is_visible().unwrap_or(false)
+    }
+    #[cfg(not(windows))]
+    {
+        window.is_visible().unwrap_or(false)
+    }
+}
+
+/// WebView2 子进程异常后的处置策略。
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum ProcessFailedAction {
+    LogOnly,
+    ReloadWebview,
+}
+
+/// 将 WebView2 `COREWEBVIEW2_PROCESS_FAILED_KIND` 数值映射为可读名称。
+pub(crate) fn process_failed_kind_name(kind: i32) -> &'static str {
+    match kind {
+        0 => "BrowserProcessExited",
+        1 => "RenderProcessExited",
+        2 => "RenderProcessUnresponsive",
+        3 => "FrameRenderProcessExited",
+        4 => "UtilityProcessExited",
+        5 => "SandboxHelperProcessExited",
+        6 => "GpuProcessExited",
+        7 => "PpapiPluginProcessExited",
+        8 => "PpapiBrokerProcessExited",
+        9 => "UnknownProcessExited",
+        _ => "Unknown",
+    }
+}
+
+/// `bar` 渲染进程异常自动重载防风暴守卫（5 秒冷却，60 秒窗口内最多连续重载 3 次）。
+#[derive(Default)]
+pub(crate) struct ProcessFailedRecoveryGuard {
+    last_reload_ms: Option<u64>,
+    consecutive_reloads: u32,
+}
+
+impl ProcessFailedRecoveryGuard {
+    const RELOAD_COOLDOWN_MS: u64 = 5_000;
+    const RESET_WINDOW_MS: u64 = 60_000;
+    const MAX_CONSECUTIVE_RELOADS: u32 = 3;
+
+    pub(crate) fn evaluate(&mut self, kind: i32, now_ms: u64) -> ProcessFailedAction {
+        // 仅对渲染进程退出/无响应触发页面恢复重载；GPU/Utility 等由 Chromium 自行拉起，避免打断用户。
+        if !matches!(kind, 1 | 2 | 3) {
+            return ProcessFailedAction::LogOnly;
+        }
+        if let Some(last) = self.last_reload_ms {
+            let elapsed = now_ms.saturating_sub(last);
+            if elapsed >= Self::RESET_WINDOW_MS {
+                self.consecutive_reloads = 0;
+            } else if elapsed < Self::RELOAD_COOLDOWN_MS {
+                return ProcessFailedAction::LogOnly;
+            }
+        }
+        if self.consecutive_reloads >= Self::MAX_CONSECUTIVE_RELOADS {
+            return ProcessFailedAction::LogOnly;
+        }
+        self.last_reload_ms = Some(now_ms);
+        self.consecutive_reloads += 1;
+        ProcessFailedAction::ReloadWebview
+    }
+}
 
 /// 记录 Tauri UI 主线程 ID，供所有 WebView2 动态建窗入口做防死锁校验。
 pub fn register_main_thread_id(id: std::thread::ThreadId) {
@@ -372,10 +501,10 @@ pub fn emit_to_visible<S: Serialize + ?Sized>(
 ) {
     let state = app.try_state::<crate::AppState>();
     for label in labels {
-        let Some(window) = app.get_webview_window(label) else {
+        if app.get_webview_window(label).is_none() {
             continue;
-        };
-        if *label == BAR || window.is_visible().unwrap_or(false) {
+        }
+        if *label == BAR || is_window_visible_fast(app, label) {
             let _ = app.emit_to(*label, event, payload);
         } else if let Some(ref s) = state {
             s.windows.mark_hidden_window_dirty(label, event);
@@ -1542,6 +1671,8 @@ mod webview2_mem {
     const IID_ICOREWEBVIEW2_3: GUID = GUID::from_u128(0xa0d6df20_3b92_416d_aa0c_437a9c727857);
     const IID_ICOREWEBVIEW2_19: GUID = GUID::from_u128(0x6921f954_79b0_437f_a997_c85811897c68);
     const IID_TRY_SUSPEND_HANDLER: GUID = GUID::from_u128(0x00f206a7_9d17_4605_91f6_4e8e4de192e3);
+    const IID_PROCESS_FAILED_HANDLER: GUID = GUID::from_u128(0x79e0aea4_990b_42d9_aa1d_0fcc2e5bc7f1);
+    const IID_PROCESS_FAILED_ARGS2: GUID = GUID::from_u128(0x4dab9422_46fa_4c3e_a5d2_41d2071d3680);
     const IID_IUNKNOWN: GUID = GUID::from_u128(0x00000000_0000_0000_c000_000000000046);
     const MEMORY_USAGE_TARGET_LEVEL_LOW: i32 = 1;
     const S_OK: HRESULT = HRESULT(0);
@@ -1553,6 +1684,129 @@ mod webview2_mem {
     type SetMemoryUsageTargetLevelFn = unsafe extern "system" fn(*mut c_void, i32) -> HRESULT;
     type TrySuspendFn = unsafe extern "system" fn(*mut c_void, *mut c_void) -> HRESULT;
     type ResumeFn = unsafe extern "system" fn(*mut c_void) -> HRESULT;
+    type AddProcessFailedFn =
+        unsafe extern "system" fn(*mut c_void, *mut c_void, *mut i64) -> HRESULT;
+    type ReloadFn = unsafe extern "system" fn(*mut c_void) -> HRESULT;
+    type GetIntArgFn = unsafe extern "system" fn(*mut c_void, *mut i32) -> HRESULT;
+
+    static PROCESS_FAILED_GUARD: std::sync::OnceLock<std::sync::Mutex<super::ProcessFailedRecoveryGuard>> =
+        std::sync::OnceLock::new();
+    static PROCESS_FAILED_START: std::sync::OnceLock<std::time::Instant> = std::sync::OnceLock::new();
+
+    #[repr(C)]
+    struct ProcessFailedHandlerVtbl {
+        query_interface:
+            unsafe extern "system" fn(*mut c_void, *const GUID, *mut *mut c_void) -> HRESULT,
+        add_ref: unsafe extern "system" fn(*mut c_void) -> u32,
+        release: unsafe extern "system" fn(*mut c_void) -> u32,
+        invoke: unsafe extern "system" fn(*mut c_void, *mut c_void, *mut c_void) -> HRESULT,
+    }
+
+    #[repr(C)]
+    struct StaticProcessFailedHandler {
+        vtbl: *const ProcessFailedHandlerVtbl,
+    }
+
+    unsafe impl Sync for StaticProcessFailedHandler {}
+
+    unsafe extern "system" fn pf_qi(
+        this: *mut c_void,
+        iid: *const GUID,
+        out: *mut *mut c_void,
+    ) -> HRESULT {
+        if out.is_null() || iid.is_null() {
+            return E_NOINTERFACE;
+        }
+        let target = *iid;
+        if target == IID_IUNKNOWN || target == IID_PROCESS_FAILED_HANDLER {
+            *out = this;
+            S_OK
+        } else {
+            *out = core::ptr::null_mut();
+            E_NOINTERFACE
+        }
+    }
+
+    unsafe extern "system" fn pf_add_ref(_this: *mut c_void) -> u32 {
+        1
+    }
+
+    unsafe extern "system" fn pf_release(_this: *mut c_void) -> u32 {
+        1
+    }
+
+    unsafe extern "system" fn pf_invoke(
+        _this: *mut c_void,
+        _sender: *mut c_void,
+        args: *mut c_void,
+    ) -> HRESULT {
+        let mut kind: i32 = -1;
+        let mut reason: i32 = -1;
+        let mut exit_code: i32 = 0;
+        if !args.is_null() {
+            // ICoreWebView2ProcessFailedEventArgs::ProcessFailedKind 槽位 3
+            let get_kind: GetIntArgFn = vtbl_slot(args, 3);
+            let _ = get_kind(args, &mut kind);
+            // ICoreWebView2ProcessFailedEventArgs2::Reason 槽位 4，ExitCode 槽位 5
+            if let Some(args2) = query_interface(args, &IID_PROCESS_FAILED_ARGS2) {
+                let get_reason: GetIntArgFn = vtbl_slot(args2, 4);
+                let get_exit_code: GetIntArgFn = vtbl_slot(args2, 5);
+                let _ = get_reason(args2, &mut reason);
+                let _ = get_exit_code(args2, &mut exit_code);
+                release(args2);
+            }
+        }
+        crate::log_warn!(
+            "[webview2] bar 渲染/子进程异常：kind={}({}) reason={} exit_code={}",
+            kind,
+            super::process_failed_kind_name(kind),
+            reason,
+            exit_code
+        );
+        let now_ms = PROCESS_FAILED_START
+            .get_or_init(std::time::Instant::now)
+            .elapsed()
+            .as_millis() as u64;
+        let action = PROCESS_FAILED_GUARD
+            .get_or_init(|| std::sync::Mutex::new(super::ProcessFailedRecoveryGuard::default()))
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .evaluate(kind, now_ms);
+        if action == super::ProcessFailedAction::ReloadWebview {
+            if let Some(app) = super::BAR_GUARD_APP.get().cloned() {
+                // 延迟投递回主线程重载，避免在 COM ProcessFailed 回调栈内重入 WebView2。
+                tauri::async_runtime::spawn(async move {
+                    tokio::time::sleep(std::time::Duration::from_millis(150)).await;
+                    let reload_app = app.clone();
+                    let _ = app.run_on_main_thread(move || {
+                        if let Some(bar) = tauri::Manager::get_webview_window(&reload_app, super::BAR) {
+                            let _ = bar.with_webview(|wv| unsafe {
+                                let Ok(core) = wv.controller().CoreWebView2() else {
+                                    return;
+                                };
+                                let raw = core.as_raw();
+                                let reload: ReloadFn = vtbl_slot(raw, 31);
+                                let _ = reload(raw);
+                            });
+                            crate::log_warn!("[webview2] 已触发 bar 渲染恢复重载");
+                        }
+                    });
+                });
+            }
+        }
+        S_OK
+    }
+
+    static PROCESS_FAILED_VTBL: ProcessFailedHandlerVtbl = ProcessFailedHandlerVtbl {
+        query_interface: pf_qi,
+        add_ref: pf_add_ref,
+        release: pf_release,
+        invoke: pf_invoke,
+    };
+
+    static PROCESS_FAILED_HANDLER: StaticProcessFailedHandler = StaticProcessFailedHandler {
+        vtbl: &PROCESS_FAILED_VTBL,
+    };
 
     #[repr(C)]
     struct TrySuspendHandlerVtbl {
@@ -1682,6 +1936,31 @@ mod webview2_mem {
             }
         });
     }
+
+    pub fn install_process_failed_guard(window: &tauri::WebviewWindow) {
+        let _ = window.with_webview(|wv| unsafe {
+            let Ok(core) = wv.controller().CoreWebView2() else {
+                return;
+            };
+            let raw = core.as_raw();
+            // ICoreWebView2::add_ProcessFailed 槽位 25
+            let add_pf: AddProcessFailedFn = vtbl_slot(raw, 25);
+            let handler = (&PROCESS_FAILED_HANDLER as *const StaticProcessFailedHandler) as *mut c_void;
+            let mut token: i64 = 0;
+            let hr = add_pf(raw, handler, &mut token);
+            if hr.is_err() {
+                crate::log_warn!("[webview2] 注册 bar ProcessFailed 监听失败：hr=0x{:08x}", hr.0 as u32);
+            }
+        });
+    }
+}
+
+/// 为灵动岛主窗口 `bar` 注册 WebView2 `ProcessFailed` 异常留痕与防风暴自愈重载守卫。
+pub fn install_bar_process_failed_guard(window: &WebviewWindow) {
+    #[cfg(windows)]
+    webview2_mem::install_process_failed_guard(window);
+    #[cfg(not(windows))]
+    let _ = window;
 }
 
 /// 为指定 WebView2 窗口启用低内存目标档位（`COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_LOW`）。
@@ -2073,5 +2352,29 @@ mod tests {
         .join()
         .expect("工作线程不应 panic");
         assert!(worker_result.is_ok());
+    }
+
+    #[test]
+    fn process_failed_recovery_guard_reloads_renderer_failures_with_cooldown_and_cap() {
+        let mut guard = ProcessFailedRecoveryGuard::default();
+
+        // GPU/Browser 退出仅记日志，不强制重载打断页面
+        assert_eq!(guard.evaluate(0, 1_000), ProcessFailedAction::LogOnly);
+        assert_eq!(guard.evaluate(6, 1_500), ProcessFailedAction::LogOnly);
+        assert_eq!(process_failed_kind_name(1), "RenderProcessExited");
+        assert_eq!(process_failed_kind_name(2), "RenderProcessUnresponsive");
+        assert_eq!(process_failed_kind_name(3), "FrameRenderProcessExited");
+
+        // 首次渲染异常触发恢复重载，5 秒冷却期内拦截重复重载
+        assert_eq!(guard.evaluate(1, 10_000), ProcessFailedAction::ReloadWebview);
+        assert_eq!(guard.evaluate(2, 12_000), ProcessFailedAction::LogOnly);
+
+        // 连续 3 次后封顶为仅记日志，防止重载风暴
+        assert_eq!(guard.evaluate(2, 16_000), ProcessFailedAction::ReloadWebview);
+        assert_eq!(guard.evaluate(3, 22_000), ProcessFailedAction::ReloadWebview);
+        assert_eq!(guard.evaluate(1, 30_000), ProcessFailedAction::LogOnly);
+
+        // 超过 60 秒恢复窗口后清零计数并重新允许自愈重载
+        assert_eq!(guard.evaluate(1, 83_000), ProcessFailedAction::ReloadWebview);
     }
 }
