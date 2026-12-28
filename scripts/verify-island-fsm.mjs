@@ -409,3 +409,55 @@ test('cursorDodge 丝滑非对称物理参数、归位微过冲 HRGN 包络与�
     'dodge-sliding 不得保留 transform 180ms CSS 过渡避免与 AppleSpring 双重插值粘滞'
   )
 })
+
+test('躲避态防失焦/点击误弹回契约：收起态不派发/不响应失焦复位且后端启用 step_with_pointer 门控', async () => {
+  const { shouldAutoCollapseOnWindowBlur } = await loadTsModule(
+    'src/features/island/dismissGesture.ts'
+  )
+  assert.equal(
+    shouldAutoCollapseOnWindowBlur({
+      expanded: false,
+      pinned: false,
+      hasApproval: false,
+      shelfBusy: false,
+      receivingFiles: false,
+      composing: false,
+      translationLoading: false,
+      previewKeepOpen: false
+    }),
+    false,
+    '收起态失焦不得触发收起/复位'
+  )
+
+  const dodgeHookSrc = fs.readFileSync(
+    path.join(root, 'src/features/island/composables/useCursorDodge.ts'),
+    'utf8'
+  )
+  for (const forbidden of [
+    "addEventListener('blur'",
+    "addEventListener('focus'",
+    "addEventListener('visibilitychange'",
+    "addEventListener('mousedown'",
+    "addEventListener('pointerleave'"
+  ]) {
+    assert.ok(!dodgeHookSrc.includes(forbidden), `useCursorDodge 不得监听 ${forbidden} 误清避让偏移`)
+  }
+
+  const libSrc = fs.readFileSync(path.join(root, 'src-tauri/src/lib.rs'), 'utf8')
+  assert.ok(
+    /if is_expanded && !in_selftest && !state\.windows\.bar_recently_expanded\(\)\s*\{\s*let _ = app\.emit_to\(windows::BAR, ISLAND_WINDOW_BLUR_EVENT, \(\)\);/s.test(
+      libSrc
+    ),
+    '后端 ISLAND_WINDOW_BLUR_EVENT 仅允许在展开态派发'
+  )
+
+  const rustDodgeSrc = fs.readFileSync(path.join(root, 'src-tauri/src/cursor_dodge.rs'), 'utf8')
+  for (const symbol of [
+    'pub fn is_actively_dodged(',
+    'pub fn is_drag_proximity_eligible(',
+    'pub fn step_with_pointer(',
+    'holding_in_top_strip'
+  ]) {
+    assert.ok(rustDodgeSrc.includes(symbol), `cursor_dodge.rs 缺少防误弹回关键符号: ${symbol}`)
+  }
+})

@@ -252,12 +252,45 @@ pub fn is_dodge_effective(
         && bar_visible
 }
 
+/// 判定当前避让模式是否已处于主动躲避态（水平滑开或穿透）。
+pub fn is_actively_dodged(mode: DodgeMode) -> bool {
+    matches!(mode, DodgeMode::SlideAway | DodgeMode::Passthrough)
+}
+
+/// 判定收起态下是否允许基于左键按下启发式检测外部文件拖拽靠近。
+/// 已处于主动躲避态（`SlideAway` / `Passthrough`）期间禁用启发式张口，
+/// 防止用户在浏览器顶部标签栏拖动标签时误弹投放舱；真实文件拖入仍由原生 OLE `IDropTarget` 接管。
+pub fn is_drag_proximity_eligible(
+    bar_visible: bool,
+    island_expanded: bool,
+    native_dragging: bool,
+    shelf_dragging_out: bool,
+    bar_shelf_dragging_out: bool,
+    current_mode: DodgeMode,
+) -> bool {
+    bar_visible
+        && !island_expanded
+        && !native_dragging
+        && !shelf_dragging_out
+        && !bar_shelf_dragging_out
+        && !is_actively_dodged(current_mode)
+}
+
 /// 判定是否应因鼠标按键按住（如从资源管理器/桌面拖拽文件靠近灵动岛）或已处于文件拖入态而挂起光标避让。
+/// 已主动躲避（`SlideAway` / `Passthrough`）期间仅真实文件拖入才挂起复位，
+/// 避免用户点击或拖动顶部浏览器标签时灵动岛误弹回原位撞手。
 pub fn should_suspend_dodge_for_pointer_drag(
+    current_mode: DodgeMode,
     pointer_button_down: bool,
     file_drag_active: bool,
 ) -> bool {
-    pointer_button_down || file_drag_active
+    if file_drag_active {
+        return true;
+    }
+    if is_actively_dodged(current_mode) {
+        return false;
+    }
+    pointer_button_down
 }
 
 /// 计算拖拽靠近自动张口的扩大热区（物理坐标）：胶囊水平左右各外扩 `90` 逻辑像素，垂直覆盖顶部 `0..=96` 逻辑像素。
@@ -830,12 +863,27 @@ impl CursorDodgeMachine {
         }
     }
 
-    /// 推进一步状态机判定并返回最新状态载荷。
+    /// 推进一步状态机判定并返回最新状态载荷（默认未按下鼠标按键，仅用于离线单测）。
+    #[cfg(test)]
     pub fn step(
         &mut self,
         cursor: PhysPoint,
         geom: &DodgeScreenGeometry,
         now_ms: u64,
+    ) -> DodgeStatePayload {
+        self.step_with_pointer(cursor, geom, now_ms, false)
+    }
+
+    /// 推进一步状态机判定，并传入当前鼠标左右键是否按住：
+    /// - `Idle` 态按住鼠标时不启动新的避让（避免拖拽文件路过时躲开）；
+    /// - `SlideAway` / `Passthrough` 态按住鼠标在顶部标签工作带点击或拖动时保持躲避不弹回，
+    ///   且绝不清空轨迹历史。
+    pub fn step_with_pointer(
+        &mut self,
+        cursor: PhysPoint,
+        geom: &DodgeScreenGeometry,
+        now_ms: u64,
+        pointer_button_down: bool,
     ) -> DodgeStatePayload {
         if geom.capsule.right <= geom.capsule.left || geom.capsule.bottom <= geom.capsule.top {
             return self.reset();
@@ -861,7 +909,9 @@ impl CursorDodgeMachine {
 
         match self.mode {
             DodgeMode::Idle => {
-                if inside_capsule {
+                if pointer_button_down {
+                    self.pending_approach = None;
+                } else if inside_capsule {
                     if is_bottom_hover_entry(cursor, geom.capsule, self.last_outside, dx, dy) {
                         self.pending_approach = None;
                         self.mode = DodgeMode::BottomHoverAllowed;
@@ -964,7 +1014,12 @@ impl CursorDodgeMachine {
                 } else {
                     let orig_buf = geom.capsule.expand(restore_buf_px);
                     let shifted_buf = shifted.expand(restore_buf_px);
-                    let outside_buffers = !orig_buf.contains(cursor) && !shifted_buf.contains(cursor);
+                    let holding_in_top_strip = pointer_button_down
+                        && cursor.y >= geom.work_area.top.saturating_sub(restore_buf_px)
+                        && cursor.y <= geom.capsule.bottom.saturating_add(restore_buf_px);
+                    let outside_buffers = !holding_in_top_strip
+                        && !orig_buf.contains(cursor)
+                        && !shifted_buf.contains(cursor);
                     self.step_restore_debounce(outside_buffers, now_ms);
                 }
             }
@@ -980,7 +1035,11 @@ impl CursorDodgeMachine {
                 } else {
                     false
                 };
-                let outside_buffers = !orig_buf.contains(cursor) && !in_shifted_buf;
+                let holding_in_top_strip = pointer_button_down
+                    && cursor.y >= geom.work_area.top.saturating_sub(restore_buf_px)
+                    && cursor.y <= geom.capsule.bottom.saturating_add(restore_buf_px);
+                let outside_buffers =
+                    !holding_in_top_strip && !orig_buf.contains(cursor) && !in_shifted_buf;
                 self.step_restore_debounce(outside_buffers, now_ms);
             }
         }
@@ -1492,7 +1551,7 @@ fn run_watch_loop(app: AppHandle) {
         // 先检查纳秒级轻量条件与锁内状态，绝不在静息未开启态深拷贝整份 UiState 或跨线程打醒 main 线程。
         let lbutton_held = lbutton_down();
         let native_dragging = app_state.windows.is_bar_native_dragging();
-        let (stopped, ctx_opt, prev_proximity_active, has_active_dodge, sleep_epoch) = {
+        let (stopped, ctx_opt, current_mode, prev_proximity_active, has_active_dodge, sleep_epoch) = {
             let guard = dodge_state.inner.lock().unwrap_or_else(|e| e.into_inner());
             let cur = guard.machine.payload();
             let last_non_idle = guard
@@ -1508,6 +1567,7 @@ fn run_watch_loop(app: AppHandle) {
             (
                 guard.stopped,
                 guard.context.clone(),
+                cur.mode,
                 guard.drag_proximity.is_active(),
                 active_dodge,
                 guard.wake_epoch,
@@ -1573,12 +1633,15 @@ fn run_watch_loop(app: AppHandle) {
 
         let bar_visible = is_bar_visible_native(&app, &mut probe_cache);
 
-        // 在任意折叠收起态（即使启用全屏避让或暂关闭光标避让）独立检测外部拖拽靠近顶部热区。
-        let proximity_eligible = bar_visible
-            && !island_expanded
-            && !native_dragging
-            && !crate::file_shelf::is_dragging_out()
-            && !app_state.windows.is_bar_shelf_dragging_out();
+        // 在任意折叠收起态（未处于主动躲避态时）独立检测外部拖拽靠近顶部热区。
+        let proximity_eligible = is_drag_proximity_eligible(
+            bar_visible,
+            island_expanded,
+            native_dragging,
+            crate::file_shelf::is_dragging_out(),
+            app_state.windows.is_bar_shelf_dragging_out(),
+            current_mode,
+        );
         let in_proximity_zone = if proximity_eligible && lbutton_held {
             (|| -> Option<bool> {
                 let cursor = cursor_pos()?;
@@ -1668,11 +1731,11 @@ fn run_watch_loop(app: AppHandle) {
         };
 
         // 当用户正按住鼠标键从外部拖拽文件靠近灵动岛，或已触发靠近张口/原生文件拖入时，
-        // 立即暂停光标避让并取消点击穿透（WS_EX_TRANSPARENT），避免灵动岛躲开或吞掉拖放事件。
-        if should_suspend_dodge_for_pointer_drag(
-            pointer_button_down() || proximity_active,
-            app_state.windows.is_bar_file_drag_active() || proximity_active,
-        ) {
+        // 暂停光标避让并取消点击穿透（WS_EX_TRANSPARENT），避免灵动岛躲开或吞掉拖放事件；
+        // 已主动躲避期间仅真实文件拖入才挂起复位，避免点击/拖动浏览器顶部标签误弹回撞手。
+        let pointer_down = lbutton_held || pointer_button_down();
+        let file_drag_active = app_state.windows.is_bar_file_drag_active() || proximity_active;
+        if should_suspend_dodge_for_pointer_drag(current_mode, pointer_down, file_drag_active) {
             let (need_emit_idle, need_clear_ignore, epoch_snapshot) = {
                 let mut guard = dodge_state.inner.lock().unwrap_or_else(|e| e.into_inner());
                 let cur = guard.machine.payload();
@@ -1740,7 +1803,10 @@ fn run_watch_loop(app: AppHandle) {
                     continue;
                 }
                 guard.consecutive_sample_failures = 0;
-                let next_payload = guard.machine.step(cursor, &geom, now_ms);
+                let next_payload =
+                    guard
+                        .machine
+                        .step_with_pointer(cursor, &geom, now_ms, pointer_down);
                 let changed = !guard
                     .last_emitted
                     .as_ref()
@@ -2639,10 +2705,214 @@ mod tests {
 
     #[test]
     fn pointer_drag_or_active_file_drop_suspends_cursor_dodge() {
-        assert!(!should_suspend_dodge_for_pointer_drag(false, false));
-        assert!(should_suspend_dodge_for_pointer_drag(true, false));
-        assert!(should_suspend_dodge_for_pointer_drag(false, true));
-        assert!(should_suspend_dodge_for_pointer_drag(true, true));
+        // 未躲避态（Idle / BottomHoverAllowed）：按住鼠标键或真实文件拖入均暂停避让，防止拖文件路过时躲开。
+        for mode in [DodgeMode::Idle, DodgeMode::BottomHoverAllowed] {
+            assert!(!should_suspend_dodge_for_pointer_drag(mode, false, false));
+            assert!(should_suspend_dodge_for_pointer_drag(mode, true, false));
+            assert!(should_suspend_dodge_for_pointer_drag(mode, false, true));
+            assert!(should_suspend_dodge_for_pointer_drag(mode, true, true));
+        }
+        // 已主动躲避态（SlideAway / Passthrough）：普通左右键点击/拖动绝不挂起复位，仅真实文件拖入才挂起。
+        for mode in [DodgeMode::SlideAway, DodgeMode::Passthrough] {
+            assert!(!should_suspend_dodge_for_pointer_drag(mode, false, false));
+            assert!(!should_suspend_dodge_for_pointer_drag(mode, true, false));
+            assert!(should_suspend_dodge_for_pointer_drag(mode, false, true));
+            assert!(should_suspend_dodge_for_pointer_drag(mode, true, true));
+            assert!(!is_drag_proximity_eligible(true, false, false, false, false, mode));
+        }
+        assert!(is_drag_proximity_eligible(true, false, false, false, false, DodgeMode::Idle));
+        assert!(is_drag_proximity_eligible(
+            true,
+            false,
+            false,
+            false,
+            false,
+            DodgeMode::BottomHoverAllowed
+        ));
+    }
+
+    #[test]
+    fn left_dodge_stays_dodged_on_top_tab_clicks_and_dwell() {
+        let geom = standard_geom();
+        let mut machine = CursorDodgeMachine::new();
+
+        // 1. 鼠标从左侧移入触发向右躲避（+164）
+        let _ = machine.step_with_pointer(PhysPoint { x: 840, y: 18 }, &geom, 100, false);
+        let _ = machine.step_with_pointer(PhysPoint { x: 865, y: 18 }, &geom, 116, false);
+        let slid = machine.step_with_pointer(
+            PhysPoint { x: 866, y: 18 },
+            &geom,
+            116 + APPROACH_DWELL_MS,
+            false,
+        );
+        assert_eq!(slid.mode, DodgeMode::SlideAway);
+        assert_eq!(slid.approach, ApproachSide::Left);
+        assert_eq!(slid.offset_px, 164);
+        assert!(!slid.passthrough);
+        assert!(!should_suspend_dodge_for_pointer_drag(slid.mode, true, false));
+        assert!(!is_drag_proximity_eligible(true, false, false, false, false, slid.mode));
+
+        // 2. 光标移入原中央顶部（模拟浏览器顶部标签栏），依次单击、松开、双击与连续多拍停留
+        let tab_pt = PhysPoint { x: 960, y: 18 };
+        let steps = [
+            (300, false),
+            (316, true),
+            (348, true),
+            (364, false),
+            (460, true),
+            (492, false),
+            (540, true),
+            (580, false),
+            (1200, false),
+            (2500, false),
+        ];
+        for (ts, down) in steps {
+            let cur = machine.step_with_pointer(tab_pt, &geom, ts, down);
+            assert_eq!(cur.mode, DodgeMode::SlideAway, "ts={ts} down={down}");
+            assert_eq!(cur.offset_px, 164, "ts={ts} down={down}");
+            assert!(!cur.passthrough, "ts={ts} down={down}");
+            assert!(!should_suspend_dodge_for_pointer_drag(cur.mode, down, false));
+        }
+    }
+
+    #[test]
+    fn right_dodge_stays_dodged_on_top_tab_clicks_and_dwell() {
+        let geom = standard_geom();
+        let mut machine = CursorDodgeMachine::new();
+
+        // 1. 鼠标从右侧移入触发向左躲避（-164）
+        let _ = machine.step_with_pointer(PhysPoint { x: 1080, y: 16 }, &geom, 100, false);
+        let _ = machine.step_with_pointer(PhysPoint { x: 1055, y: 16 }, &geom, 116, false);
+        let slid = machine.step_with_pointer(
+            PhysPoint { x: 1054, y: 16 },
+            &geom,
+            116 + APPROACH_DWELL_MS,
+            false,
+        );
+        assert_eq!(slid.mode, DodgeMode::SlideAway);
+        assert_eq!(slid.approach, ApproachSide::Right);
+        assert_eq!(slid.offset_px, -164);
+        assert!(!slid.passthrough);
+        assert!(!should_suspend_dodge_for_pointer_drag(slid.mode, true, false));
+        assert!(!is_drag_proximity_eligible(true, false, false, false, false, slid.mode));
+
+        // 2. 光标移入原中央顶部并发生多次点击与长时间静止
+        let tab_pt = PhysPoint { x: 960, y: 16 };
+        let steps = [
+            (300, false),
+            (316, true),
+            (348, true),
+            (364, false),
+            (600, true),
+            (650, false),
+            (2000, false),
+        ];
+        for (ts, down) in steps {
+            let cur = machine.step_with_pointer(tab_pt, &geom, ts, down);
+            assert_eq!(cur.mode, DodgeMode::SlideAway, "ts={ts} down={down}");
+            assert_eq!(cur.offset_px, -164, "ts={ts} down={down}");
+            assert!(!cur.passthrough, "ts={ts} down={down}");
+        }
+    }
+
+    #[test]
+    fn dodge_stays_active_during_horizontal_tab_drag_and_passthrough_click() {
+        let geom = standard_geom();
+        let mut machine = CursorDodgeMachine::new();
+
+        // 左侧移入触发向右躲避（+164，shifted [1054..1194]）
+        let _ = machine.step_with_pointer(PhysPoint { x: 840, y: 18 }, &geom, 100, false);
+        let _ = machine.step_with_pointer(PhysPoint { x: 865, y: 18 }, &geom, 116, false);
+        let slid = machine.step_with_pointer(
+            PhysPoint { x: 866, y: 18 },
+            &geom,
+            116 + APPROACH_DWELL_MS,
+            false,
+        );
+        assert_eq!(slid.mode, DodgeMode::SlideAway);
+        assert_eq!(slid.offset_px, 164);
+
+        // 按住左键在顶部标签栏左右微拖，并故意越过原胶囊左侧 44px 缓冲带（890 - 44 = 846）停留超过 420ms
+        let drag_seq = [
+            (300, 960, 18, true),
+            (360, 920, 18, true),
+            (420, 810, 18, true),
+            (920, 760, 20, true), // 持续按住左键超过 RESTORE_HOLD_MS
+            (1050, 940, 18, true),
+            (1100, 940, 18, false),
+        ];
+        for (ts, x, y, down) in drag_seq {
+            let cur = machine.step_with_pointer(PhysPoint { x, y }, &geom, ts, down);
+            assert_eq!(cur.mode, DodgeMode::SlideAway, "ts={ts} x={x} down={down}");
+            assert_eq!(cur.offset_px, 164, "ts={ts} x={x} down={down}");
+            assert!(!cur.passthrough, "ts={ts} x={x} down={down}");
+        }
+
+        // 追入滑开后的胶囊进入 Passthrough，随后在穿透位点击/释放左键仍保持 Passthrough 与偏移量
+        let chased = machine.step_with_pointer(PhysPoint { x: 1046, y: 18 }, &geom, 1160, false);
+        assert_eq!(chased.mode, DodgeMode::Passthrough);
+        assert!(chased.passthrough);
+        assert_eq!(chased.offset_px, 164);
+        assert!(!should_suspend_dodge_for_pointer_drag(chased.mode, true, false));
+
+        for (ts, down) in [(1180, true), (1220, true), (1260, false), (1700, false)] {
+            let cur = machine.step_with_pointer(PhysPoint { x: 1046, y: 18 }, &geom, ts, down);
+            assert_eq!(cur.mode, DodgeMode::Passthrough, "ts={ts} down={down}");
+            assert!(cur.passthrough);
+            assert_eq!(cur.offset_px, 164);
+        }
+    }
+
+    #[test]
+    fn dodge_restores_smoothly_after_leaving_top_hysteresis_and_hold() {
+        let geom = standard_geom();
+        let mut machine = CursorDodgeMachine::new();
+
+        // 左侧移入触发向右躲避并在顶部点击
+        let _ = machine.step_with_pointer(PhysPoint { x: 840, y: 18 }, &geom, 100, false);
+        let _ = machine.step_with_pointer(PhysPoint { x: 865, y: 18 }, &geom, 116, false);
+        let _ = machine.step_with_pointer(
+            PhysPoint { x: 866, y: 18 },
+            &geom,
+            116 + APPROACH_DWELL_MS,
+            false,
+        );
+        let clicked = machine.step_with_pointer(PhysPoint { x: 960, y: 18 }, &geom, 300, true);
+        assert_eq!(clicked.mode, DodgeMode::SlideAway);
+        let released = machine.step_with_pointer(PhysPoint { x: 960, y: 18 }, &geom, 340, false);
+        assert_eq!(released.mode, DodgeMode::SlideAway);
+
+        // 1. 向下移出顶部滞回区（y = 120 > 36 + 44 = 80）：419ms 仍保持躲避，满 420ms 平滑归位
+        let leave_0 = machine.step_with_pointer(PhysPoint { x: 960, y: 120 }, &geom, 1000, false);
+        assert_eq!(leave_0.mode, DodgeMode::SlideAway);
+        let leave_419 = machine.step_with_pointer(PhysPoint { x: 960, y: 120 }, &geom, 1419, false);
+        assert_eq!(leave_419.mode, DodgeMode::SlideAway);
+        let leave_420 = machine.step_with_pointer(PhysPoint { x: 960, y: 120 }, &geom, 1420, false);
+        assert_eq!(leave_420.mode, DodgeMode::Idle);
+        assert_eq!(leave_420.offset_px, 0);
+        assert!(!leave_420.passthrough);
+
+        // 2. 归位后从正下方上滑仍正常触发 BottomHoverAllowed
+        let hover = machine.step_with_pointer(PhysPoint { x: 960, y: 20 }, &geom, 1450, false);
+        assert_eq!(hover.mode, DodgeMode::BottomHoverAllowed);
+        assert!(hover.allow_bottom_hover);
+
+        // 3. 再次触发躲避后按住左键向下拖离顶部工作带（y = 200）：满 420ms 正常归位不锁死
+        let _ = machine.step_with_pointer(PhysPoint { x: 840, y: 18 }, &geom, 2000, false);
+        let _ = machine.step_with_pointer(PhysPoint { x: 865, y: 18 }, &geom, 2016, false);
+        let dodged = machine.step_with_pointer(
+            PhysPoint { x: 866, y: 18 },
+            &geom,
+            2016 + APPROACH_DWELL_MS,
+            false,
+        );
+        assert_eq!(dodged.mode, DodgeMode::SlideAway);
+        let drag_out_0 = machine.step_with_pointer(PhysPoint { x: 960, y: 200 }, &geom, 2300, true);
+        assert_eq!(drag_out_0.mode, DodgeMode::SlideAway);
+        let drag_out_done =
+            machine.step_with_pointer(PhysPoint { x: 960, y: 200 }, &geom, 2720, true);
+        assert_eq!(drag_out_done.mode, DodgeMode::Idle);
+        assert_eq!(drag_out_done.offset_px, 0);
     }
 
     #[test]
