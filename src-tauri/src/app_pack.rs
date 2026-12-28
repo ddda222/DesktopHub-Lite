@@ -827,6 +827,89 @@ fn hbuilder_running() -> bool {
     false
 }
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+struct CloudQueueInfo {
+    position: Option<u32>,
+    eta_sec: Option<u32>,
+}
+
+/// 从 HBuilderX 云打包日志行解析队列位次与预计进入打包状态的剩余秒数。
+fn parse_cloud_queue_info(line: &str) -> CloudQueueInfo {
+    use std::sync::OnceLock;
+    static POS_EXPLICIT_RE: OnceLock<regex::Regex> = OnceLock::new();
+    static POS_FALLBACK_RE: OnceLock<regex::Regex> = OnceLock::new();
+    static ETA_HOUR_MIN_RE: OnceLock<regex::Regex> = OnceLock::new();
+    static ETA_MIN_RE: OnceLock<regex::Regex> = OnceLock::new();
+    static ETA_SEC_RE: OnceLock<regex::Regex> = OnceLock::new();
+
+    let has_queue_words = line.contains("队列") || line.contains("排队") || line.contains("排在");
+    let has_eta_context = has_queue_words || line.contains("进入打包");
+
+    let position = if has_queue_words {
+        let re_explicit = POS_EXPLICIT_RE
+            .get_or_init(|| regex::Regex::new(r"(?:队列|排在|排队)\s*第\s*(\d+)\s*位").unwrap());
+        let re_fallback =
+            POS_FALLBACK_RE.get_or_init(|| regex::Regex::new(r"第\s*(\d+)\s*位").unwrap());
+        re_explicit
+            .captures(line)
+            .or_else(|| re_fallback.captures(line))
+            .and_then(|caps| caps.get(1))
+            .and_then(|m| m.as_str().parse::<u32>().ok())
+            .filter(|&n| n > 0)
+    } else {
+        None
+    };
+
+    let eta_sec = if let Some(caps) = ETA_HOUR_MIN_RE
+        .get_or_init(|| {
+            regex::Regex::new(
+                r"预计(?:约|大约|大概|还需|需|将在)?\s*(\d+)\s*(?:个)?小时(?:\s*(\d+)\s*(?:分钟|分))?",
+            )
+            .unwrap()
+        })
+        .captures(line)
+    {
+        let hours = caps.get(1).and_then(|m| m.as_str().parse::<u32>().ok()).unwrap_or(0);
+        let mins = caps.get(2).and_then(|m| m.as_str().parse::<u32>().ok()).unwrap_or(0);
+        let total = hours.saturating_mul(3600).saturating_add(mins.saturating_mul(60));
+        (total > 0).then_some(total.min(86_400))
+    } else if has_eta_context || line.contains("预计") {
+        if let Some(caps) = ETA_MIN_RE
+            .get_or_init(|| {
+                regex::Regex::new(
+                    r"(?:预计(?:约|大约|大概|还需|需|不到|少于|将在)?|约)\s*(\d+(?:\.\d+)?)\s*(?:分钟|分)(?:钟)?(?:内|后|左右)?",
+                )
+                .unwrap()
+            })
+            .captures(line)
+        {
+            caps.get(1)
+                .and_then(|m| m.as_str().parse::<f64>().ok())
+                .filter(|v| v.is_finite() && *v > 0.0)
+                .map(|mins| (mins * 60.0).round().clamp(1.0, 86_400.0) as u32)
+        } else if let Some(caps) = ETA_SEC_RE
+            .get_or_init(|| {
+                regex::Regex::new(
+                    r"预计(?:约|大约|大概|还需|需|不到|少于|将在)?\s*(\d+)\s*(?:秒钟|秒)(?:内|后|左右)?",
+                )
+                .unwrap()
+            })
+            .captures(line)
+        {
+            caps.get(1)
+                .and_then(|m| m.as_str().parse::<u32>().ok())
+                .filter(|&s| s > 0)
+                .map(|s| s.min(86_400))
+        } else {
+            None
+        }
+    } else {
+        None
+    };
+
+    CloudQueueInfo { position, eta_sec }
+}
+
 /// 打包输出里的稳定进度节点：收敛为简明动词，便于灵动岛单行核心态展示。
 fn pack_progress(line: &str) -> Option<&'static str> {
     const STEPS: [(&str, &str); 11] = [
@@ -973,12 +1056,21 @@ impl Ctx {
                     handle.restore("已提交云端排队，已自动还原本地修改");
                 }
             }
-            // 只在识别到明确阶段切换时刷新灵动岛状态，未匹配到的编译杂音日志不覆盖当前动词。
-            if let Some(label) = pack_progress(line) {
+            // 先同步阶段切换（切出「在等待」时自动清理旧排队字段），再更新实时排队位次与预计倒计时。
+            let stage_label = pack_progress(line);
+            let queue_info = parse_cloud_queue_info(line);
+            if let Some(label) = stage_label {
                 if label != last {
                     last = label.to_string();
                     task_runner::set_message(&log_handle, label);
                 }
+            }
+            if queue_info.position.is_some() || queue_info.eta_sec.is_some() {
+                if last != "在等待" {
+                    last = "在等待".to_string();
+                    task_runner::set_message(&log_handle, "在等待");
+                }
+                task_runner::update_queue_info(&log_handle, queue_info.position, queue_info.eta_sec);
             }
         };
         let cancel = self.cancel.clone();
@@ -1430,5 +1522,38 @@ export const GOV_API_BASE = 'http://localhost:11034';
         assert_eq!(pack_progress("正在云端打包..."), Some("在打包"));
         assert_eq!(pack_progress("打包成功，下载地址：https://example.com/a.apk"), Some("完成"));
         assert_eq!(pack_progress("webpack compiled 12 modules"), None);
+    }
+
+    #[test]
+    fn parse_cloud_queue_info_handles_real_hbuilderx_formats() {
+        let sample = "17:01:29.200 项目 elder_gov_miniprogram [__UNI__B3370DE]的打包状态：  时间: 2026-12-28 16:58:50    类型: Android云端证书    队列中      [Output]目前云打包排队人数较多，当前打包任务位于队列第 90 位，预计 5 分钟内进入打包状态。";
+        assert_eq!(
+            parse_cloud_queue_info(sample),
+            CloudQueueInfo { position: Some(90), eta_sec: Some(300) }
+        );
+        assert_eq!(
+            parse_cloud_queue_info("排队中，预计约 3 分钟后开始"),
+            CloudQueueInfo { position: None, eta_sec: Some(180) }
+        );
+        assert_eq!(
+            parse_cloud_queue_info("当前排在第 12 位，预计 1.5 分钟"),
+            CloudQueueInfo { position: Some(12), eta_sec: Some(90) }
+        );
+        assert_eq!(
+            parse_cloud_queue_info("队列中，预计 45 秒进入打包状态"),
+            CloudQueueInfo { position: None, eta_sec: Some(45) }
+        );
+        assert_eq!(
+            parse_cloud_queue_info("队列中，预计 1 小时 15 分钟内进入打包状态"),
+            CloudQueueInfo { position: None, eta_sec: Some(4500) }
+        );
+        assert_eq!(
+            parse_cloud_queue_info("队列中，预计 2 小时后开始"),
+            CloudQueueInfo { position: None, eta_sec: Some(7200) }
+        );
+        assert_eq!(
+            parse_cloud_queue_info("webpack compiled 12 modules"),
+            CloudQueueInfo::default()
+        );
     }
 }

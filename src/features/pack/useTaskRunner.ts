@@ -2,193 +2,43 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { create } from 'zustand'
 import { getCurrentWindow } from '@tauri-apps/api/window'
 import { invokeHost, listenHost } from '@/lib/desktop/desktop'
+import {
+  EMPTY_TASK,
+  PACK_PIPELINE_STEPS,
+  calcTaskProgress,
+  capsuleTaskText,
+  cleanRawLogLine,
+  clock,
+  extractKeyLogSummary,
+  formatCountdownClock,
+  formatMinuteDuration,
+  parseCloudQueueFromLogLine,
+  resolvePackPhase,
+  resolvePackRemainText,
+  resolveQueueCountdown,
+  type CloudQueueInfo,
+  type PackPhaseKey,
+  type QueueCountdownState,
+  type TaskStage,
+  type TaskState
+} from './packProgress'
 
-export type TaskStage = 'idle' | 'running' | 'done' | 'error' | 'cancelled'
-
-export type PackPhaseKey =
-  | 'idle'
-  | 'prepare'
-  | 'compile'
-  | 'upload'
-  | 'queue'
-  | 'cloud'
-  | 'download'
-  | 'install'
-  | 'done'
-  | 'error'
-  | 'cancelled'
-
-export interface TaskState {
-  stage: TaskStage
-  scriptId: string
-  name: string
-  env: 'local' | 'remote'
-  kind: 'command' | 'pack'
-  message: string
-  detail: string
-  startedAt: number
-  elapsedMs: number
-  estimateSec: number | null
-  apkPath: string
-  cancelable: boolean
+export {
+  EMPTY_TASK,
+  PACK_PIPELINE_STEPS,
+  calcTaskProgress,
+  capsuleTaskText,
+  cleanRawLogLine,
+  clock,
+  extractKeyLogSummary,
+  formatCountdownClock,
+  formatMinuteDuration,
+  parseCloudQueueFromLogLine,
+  resolvePackPhase,
+  resolvePackRemainText,
+  resolveQueueCountdown
 }
-
-export const EMPTY_TASK: TaskState = {
-  stage: 'idle',
-  scriptId: '',
-  name: '',
-  env: 'local',
-  kind: 'command',
-  message: '',
-  detail: '',
-  startedAt: 0,
-  elapsedMs: 0,
-  estimateSec: null,
-  apkPath: '',
-  cancelable: false
-}
-
-export const PACK_PIPELINE_STEPS = [
-  { key: 'compile', label: '编译' },
-  { key: 'upload', label: '上传' },
-  { key: 'cloud', label: '云打包' },
-  { key: 'finish', label: '产出' }
-] as const
-
-export function resolvePackPhase(task: TaskState): {
-  key: PackPhaseKey
-  label: string
-  stepIndex: number
-} {
-  if (task.stage === 'idle') return { key: 'idle', label: '', stepIndex: -1 }
-  if (task.stage === 'done') return { key: 'done', label: '完成', stepIndex: 4 }
-  if (task.stage === 'error') return { key: 'error', label: '出错', stepIndex: -1 }
-  if (task.stage === 'cancelled') return { key: 'cancelled', label: '已取消', stepIndex: -1 }
-
-  const msg = (task.message || '').trim()
-  if (task.kind === 'command') {
-    if (msg.includes('编译')) return { key: 'compile', label: '在编译', stepIndex: 0 }
-    if (msg.includes('同步') || msg.includes('推送')) return { key: 'upload', label: '在同步', stepIndex: 1 }
-    if (msg.includes('校验') || msg.includes('检查')) return { key: 'cloud', label: '在校验', stepIndex: 2 }
-    return { key: 'compile', label: '在执行', stepIndex: 0 }
-  }
-
-  if (msg.includes('安装') || msg.includes('端口') || msg.includes('手机')) {
-    return { key: 'install', label: '在安装', stepIndex: 3 }
-  }
-  if (msg.includes('下载') || msg.includes('回写') || msg.includes('保存')) {
-    return { key: 'download', label: '在下载', stepIndex: 3 }
-  }
-  if (msg === '完成' || msg.includes('打包成功') || msg.includes('打包完成')) {
-    return { key: 'download', label: '在收尾', stepIndex: 3 }
-  }
-  if (msg.includes('云端打包') || msg.includes('在打包') || msg.includes('签名')) {
-    return { key: 'cloud', label: '在打包', stepIndex: 2 }
-  }
-  if (msg.includes('等待') || msg.includes('排队')) {
-    return { key: 'queue', label: '在等待', stepIndex: 2 }
-  }
-  if (msg.includes('上传') || msg.includes('压缩') || msg.includes('提交')) {
-    return { key: 'upload', label: '在上传', stepIndex: 1 }
-  }
-  if (msg.includes('唤醒') || msg.includes('启动') || msg.includes('就绪')) {
-    return { key: 'prepare', label: '唤醒引擎', stepIndex: 0 }
-  }
-  if (msg.includes('准备') || msg.includes('切换') || msg.includes('打开') || msg.includes('校验')) {
-    return { key: 'prepare', label: '准备配置', stepIndex: 0 }
-  }
-  return { key: 'compile', label: '在编译', stepIndex: 0 }
-}
-
-function cleanRawLogLine(raw: string): string {
-  let line = raw
-    .replace(/^\[(INFO|LOG|WARN|ERR|ERROR)\]\s*/i, '')
-    .replace(/^\d{1,2}:\d{2}:\d{2}\s*/, '')
-    .trim()
-  if (!line) return ''
-  line = line
-    .replace(/[,，、;；]?\s*预计\s*\d+\s*分钟(?:内|后|左右)?进入打包(?:状态|队列)?/g, '')
-    .replace(/^[,，、;；\s]+|[,，、;；\s]+$/g, '')
-    .trim()
-  return line
-}
-
-function fileBaseName(filePath: string): string {
-  const parts = filePath.split(/[\\/]+/).filter(Boolean)
-  return parts[parts.length - 1] ?? filePath
-}
-
-export function extractKeyLogSummary(task: TaskState, logLines: string[]): string {
-  if (task.stage === 'error') {
-    const errLine = [...logLines]
-      .reverse()
-      .find((line) => /^\[(ERR|ERROR)\]/i.test(line) || /失败|error|exception/i.test(line))
-    const cleaned = errLine ? cleanRawLogLine(errLine) : ''
-    const summary = task.detail || cleaned || task.message || '执行出错，请展开日志排查'
-    return [...summary].length > 76 ? `${[...summary].slice(0, 75).join('')}…` : summary
-  }
-  if (task.stage === 'done') {
-    const file = task.apkPath ? fileBaseName(task.apkPath) : ''
-    if (file) return `已生成 ${file}`
-    return task.message || (task.kind === 'pack' ? 'APK 已保存至输出目录' : '命令执行成功')
-  }
-  if (task.stage === 'cancelled') return '任务已手动取消'
-
-  for (let i = logLines.length - 1; i >= 0; i--) {
-    const candidate = cleanRawLogLine(logLines[i] ?? '')
-    if (!candidate) continue
-    if (/^(chunk|asset|built at|---+|===+)/i.test(candidate)) continue
-    return [...candidate].length > 56 ? `${[...candidate].slice(0, 55).join('')}…` : candidate
-  }
-  return resolvePackPhase(task).label || task.message || '准备执行…'
-}
-
-export function clock(ms: number): string {
-  const seconds = Math.max(0, Math.round(ms / 1000))
-  return `${String(Math.floor(seconds / 60)).padStart(2, '0')}:${String(seconds % 60).padStart(2, '0')}`
-}
-
-export function formatMinuteDuration(ms: number): string {
-  const totalSec = Math.max(1, Math.round(ms / 1000))
-  const mins = Math.floor(totalSec / 60)
-  const secs = totalSec % 60
-  if (mins <= 0) return `${totalSec}秒`
-  return secs > 0 ? `${mins}分${secs}秒` : `${mins}分钟`
-}
-
-export function calcTaskProgress(task: TaskState, elapsedMs: number): number | null {
-  if (task.stage === 'done') return 1
-  if (task.stage === 'running') {
-    if (!task.estimateSec || task.estimateSec <= 0) return null
-    return Math.min(0.99, Math.max(0, elapsedMs / (task.estimateSec * 1000)))
-  }
-  if (task.estimateSec && task.estimateSec > 0) {
-    return Math.min(1, Math.max(0, task.elapsedMs / (task.estimateSec * 1000)))
-  }
-  return null
-}
-
-export function capsuleTaskText(task: TaskState, elapsedMs: number): string {
-  const phase = resolvePackPhase(task)
-  if (task.stage === 'done') {
-    const verb = task.kind === 'pack' ? '打包完成' : '执行完成'
-    return `${verb} · ${formatMinuteDuration(task.elapsedMs || elapsedMs)}`
-  }
-  if (task.stage === 'error') return task.kind === 'pack' ? '打包出错' : '执行出错'
-  if (task.stage === 'cancelled') return '已取消'
-  if (task.stage !== 'running') return task.name || '任务'
-
-  const label = phase.label || '在执行'
-  const showEstimate =
-    phase.key !== 'prepare' &&
-    !!task.estimateSec &&
-    task.estimateSec > 0 &&
-    elapsedMs < task.estimateSec * 1000
-  if (showEstimate && task.estimateSec) {
-    return `${label} · 约剩 ${clock(task.estimateSec * 1000 - elapsedMs)}`
-  }
-  return `${label} · ${clock(elapsedMs)}`
-}
+export type { CloudQueueInfo, PackPhaseKey, QueueCountdownState, TaskStage, TaskState }
 
 interface SharedTaskStoreState {
   task: TaskState
@@ -455,5 +305,5 @@ export function useTaskRunner(report: (message: string) => void, options: { with
     }
   }, [])
 
-  return { task, log, elapsedMs, busy, lastStepIndex, lastStepStartedAt, start, cancel, refresh }
+  return { task, log, elapsedMs, nowMs, busy, lastStepIndex, lastStepStartedAt, start, cancel, refresh }
 }

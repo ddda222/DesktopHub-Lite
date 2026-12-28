@@ -32,6 +32,8 @@ import {
   formatMinuteDuration,
   resolvePackFailedStepIndex,
   resolvePackPhase,
+  resolvePackRemainText,
+  resolveQueueCountdown,
   useTaskRunner
 } from './useTaskRunner'
 import {
@@ -84,7 +86,7 @@ export function PackConsole() {
     pushToast(message, 'error')
   }, [])
   const runner = useTaskRunner(reportError, { withLog: true })
-  const { task, log, elapsedMs } = runner
+  const { task, log, elapsedMs, nowMs } = runner
 
   const [scripts, setScripts] = useState<PackScript[]>([])
   const [settings, setSettings] = useState<PackSettings | null>(null)
@@ -163,6 +165,10 @@ export function PackConsole() {
 
   const elapsedText = useMemo(() => clock(elapsedMs), [elapsedMs])
   const phaseInfo = useMemo(() => resolvePackPhase(task), [task])
+  const queueCountdown = useMemo(
+    () => resolveQueueCountdown(task, nowMs, log),
+    [task, nowMs, log]
+  )
   const failedStepIndex = useMemo(() => {
     if (task.stage !== 'error') return -1
     if (runner.lastStepStartedAt && runner.lastStepStartedAt === task.startedAt) {
@@ -170,27 +176,33 @@ export function PackConsole() {
     }
     return resolvePackFailedStepIndex(task)
   }, [task, runner.lastStepIndex, runner.lastStepStartedAt])
-  const remainText = useMemo(() => {
-    const estimate = task.estimateSec
-    if (!estimate || phaseInfo.key === 'prepare') return ''
-    const remain = estimate * 1000 - elapsedMs
-    return remain > 0 ? `约剩 ${clock(remain)}` : `收尾中 · ${clock(elapsedMs)}`
-  }, [task.estimateSec, phaseInfo.key, elapsedMs])
+  const remainText = useMemo(
+    () => resolvePackRemainText(task, elapsedMs, nowMs, log),
+    [task, elapsedMs, nowMs, log]
+  )
 
   const doneDurationText = useMemo(
     () => formatMinuteDuration(task.elapsedMs || elapsedMs),
     [task.elapsedMs, elapsedMs]
   )
-  const progress = useMemo(() => calcTaskProgress(task, elapsedMs), [task, elapsedMs])
+  const progress = useMemo(
+    () => calcTaskProgress(task, elapsedMs, nowMs, log),
+    [task, elapsedMs, nowMs, log]
+  )
   const displayProgress =
     progress ?? (task.stage === 'error' || task.stage === 'cancelled' ? 1 : null)
   const heroStatusText = useMemo(() => {
-    if (task.stage === 'running') return phaseInfo.label || '在执行'
+    if (task.stage === 'running') {
+      if (phaseInfo.key === 'queue' && queueCountdown?.position) {
+        return `排队 #${queueCountdown.position}`
+      }
+      return phaseInfo.label || '在执行'
+    }
     if (task.stage === 'done') return '完成'
     if (task.stage === 'cancelled') return '已取消'
     if (task.stage === 'error') return '出错'
     return ''
-  }, [task.stage, phaseInfo.label])
+  }, [task.stage, phaseInfo.key, phaseInfo.label, queueCountdown?.position])
 
   const keySummary = useMemo(() => extractKeyLogSummary(task, log), [task, log])
   const summaryTag = useMemo<'INFO' | 'ERR' | 'DONE' | 'STOP'>(() => {

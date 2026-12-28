@@ -443,6 +443,7 @@ export default function IslandEntry() {
   const [barWindowVisible, setBarWindowVisible] = useState(true)
   const [dropZoneProximityActive, setDropZoneProximityActive] = useState(false)
   const [dropZoneOleActive, setDropZoneOleActive] = useState(false)
+  const [coalesceActive, setCoalesceActive] = useState(false)
   const [paneDir, setPaneDir] = useState<1 | -1>(1)
   const [contentHeight, setContentHeight] = useState(330)
   const [chromeHeight, setChromeHeight] = useState(56)
@@ -647,7 +648,7 @@ export default function IslandEntry() {
     ]
   )
   const routingHasDot = useRoutingHealthStore((s) => Boolean(s.health?.hasSevereAlert))
-  const { task: runTask, log: runLog, elapsedMs: runElapsed } = useTaskRunner(
+  const { task: runTask, log: runLog, elapsedMs: runElapsed, nowMs: runNowMs } = useTaskRunner(
     reportToastError,
     { withLog: true }
   )
@@ -798,6 +799,7 @@ export default function IslandEntry() {
     runTask,
     runLog,
     runElapsed,
+    runNowMs,
     motionReduced,
     geometryMoving,
     isOrcaSatelliteActive: islandAppearance.livingMotion !== false,
@@ -1165,10 +1167,9 @@ export default function IslandEntry() {
     viewingOrcaActivity,
     activePulseBanner: pulse.activePulseBanner,
     questionCapsulePrompt,
-    showQuickOcr: capsule.showQuickOcr,
-    showQuickCode: capsule.showQuickCode,
-    showPackStrip: capsule.showPackStrip,
-    chargeActive: false,
+    orcaQuickCardOpen,
+    dropZoneMorphActive,
+    coalesceActive,
     hasHoverTimer: () => interactionBridgeRef.current?.hasHoverTimer() ?? false,
     cancelHover: () => interactionBridgeRef.current?.cancelHover(),
     scheduleHoverOpen: () => interactionBridgeRef.current?.scheduleHoverOpen(),
@@ -1463,7 +1464,6 @@ export default function IslandEntry() {
   const startupCoalesceCheckedRef = useRef(false)
   const coalesceCancelRef = useRef<(() => void) | null>(null)
   const coalesceStartTimerRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
-  const [coalesceActive, setCoalesceActive] = useState(false)
   const coalesceDepsRef = useRef({
     expanded,
     tucked,
@@ -2459,6 +2459,8 @@ export default function IslandEntry() {
 
             <IslandPackStrip
               show={capsule.showPackStrip}
+              expanded={expanded}
+              collapsing={closingFromExpanded}
               motionReduced={motionReduced}
               pillTransition={layout.pillTransition}
               packLiveBadge={capsule.packLiveBadge}

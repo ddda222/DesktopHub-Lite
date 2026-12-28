@@ -340,7 +340,7 @@ test('与 cursorDodge 避让协同：快捷动作期间禁用避让且护盾/触
       barVisible: true
     }),
     false,
-    '存在验证码/截图等交互浮层时必须禁用光标横向避让'
+    '用户主动打开收起态交互浮卡（如 Orca 任务速览微卡）时必须禁用光标横向避让'
   )
 
   const bottomAllowed = shouldAllowHoverExpand({
@@ -460,4 +460,244 @@ test('躲避态防失焦/点击误弹回契约：收起态不派发/不响应失
   ]) {
     assert.ok(rustDodgeSrc.includes(symbol), `cursor_dodge.rs 缺少防误弹回关键符号: ${symbol}`)
   }
+})
+
+test('打包及全仓被动收起态不锁死光标躲避，且 geometryMoving HRGN 保持躲避偏移', async () => {
+  const { shouldEnableCursorDodge, computeDodgedMovingEnvelope } = await loadTsModule(
+    'src/features/island/cursorDodge.ts'
+  )
+
+  // 收起态下仅展示被动状态（打包/通知脉冲/待审批/验证码/识字/回执）时，无主动浮卡与拖拽必须启用躲避
+  assert.equal(
+    shouldEnableCursorDodge({
+      avoidFullscreen: false,
+      expanded: false,
+      tucked: false,
+      dragging: false,
+      modalOpen: false,
+      interactiveOverlay: false,
+      barVisible: true
+    }),
+    true
+  )
+  // 主动打开 Orca 速览微卡或拖文件进入投放舱时暂停躲避
+  assert.equal(
+    shouldEnableCursorDodge({
+      avoidFullscreen: false,
+      expanded: false,
+      tucked: false,
+      dragging: true,
+      modalOpen: false,
+      interactiveOverlay: false,
+      barVisible: true
+    }),
+    false
+  )
+
+  // 源码级防回归门禁：useCursorDodge 严禁把任何被动收起态重新放入禁用门控
+  const dodgeHookSrc = fs.readFileSync(
+    path.join(root, 'src/features/island/composables/useCursorDodge.ts'),
+    'utf8'
+  )
+  for (const forbidden of [
+    'options.showPackStrip',
+    'options.activePulseBanner',
+    'options.questionCapsulePrompt',
+    'options.showQuickOcr',
+    'options.showQuickCode',
+    'options.chargeActive'
+  ]) {
+    assert.ok(!dodgeHookSrc.includes(forbidden), `useCursorDodge 不得再以被动状态 ${forbidden} 锁死避让`)
+  }
+  assert.ok(
+    dodgeHookSrc.includes('Boolean(options.orcaQuickCardOpen)') &&
+      dodgeHookSrc.includes('Boolean(options.dropZoneMorphActive)') &&
+      dodgeHookSrc.includes('options.coalesceActive'),
+    'useCursorDodge 必须仅对主动浮卡、投放舱拖拽与启动汇聚暂停避让'
+  )
+
+  // 稳态躲避期间即使打包副条显隐触发 geometryMoving，HRGN 必须停留在偏移位而不覆写原居中区
+  const steadyRight = computeDodgedMovingEnvelope({
+    stageWidth: 1500,
+    stageHeight: 620,
+    anchor: 'center',
+    envWidth: 484,
+    envHeight: 68,
+    effectiveOffsetPx: 508,
+    sliding: false,
+    visualActive: true
+  })
+  assert.deepEqual(steadyRight, { x: 1016, y: 0, width: 484, height: 68, radius: 0 })
+
+  const steadyLeft = computeDodgedMovingEnvelope({
+    stageWidth: 1500,
+    stageHeight: 620,
+    anchor: 'center',
+    envWidth: 484,
+    envHeight: 68,
+    effectiveOffsetPx: -508,
+    sliding: false,
+    visualActive: true
+  })
+  assert.deepEqual(steadyLeft, { x: 0, y: 0, width: 484, height: 68, radius: 0 })
+
+  // 滑行过渡途中生成起止位并集包络，防止动画削边
+  const slidingEnv = computeDodgedMovingEnvelope({
+    stageWidth: 1500,
+    stageHeight: 620,
+    anchor: 'center',
+    envWidth: 484,
+    envHeight: 68,
+    effectiveOffsetPx: 508,
+    sliding: true,
+    visualActive: true,
+    envelopeBounds: { minOffsetPx: 0, maxOffsetPx: 508 }
+  })
+  assert.equal(slidingEnv.x, 508)
+  assert.equal(slidingEnv.width, 992)
+  assert.equal(slidingEnv.height, 68)
+
+  const geomSrc = fs.readFileSync(
+    path.join(root, 'src/features/island/composables/useIslandGeometry.ts'),
+    'utf8'
+  )
+  assert.ok(
+    geomSrc.includes('computeDodgedMovingEnvelope('),
+    'useIslandGeometry 必须接入 computeDodgedMovingEnvelope 保护收起态躲避 HRGN'
+  )
+})
+
+test('HBuilderX 云打包排队倒计时解析、毫秒前缀清洗与阶段切换回切', async () => {
+  const {
+    cleanRawLogLine,
+    extractKeyLogSummary,
+    parseCloudQueueFromLogLine,
+    resolveQueueCountdown,
+    calcTaskProgress,
+    capsuleTaskText,
+    resolvePackRemainText
+  } = await loadTsModule('src/features/pack/packProgress.ts')
+
+  const realLog =
+    '17:01:29.200 项目 elder_gov_miniprogram [__UNI__B3370DE]的打包状态：  时间: 2026-12-28 16:58:50    类型: Android云端证书    队列中      [Output]目前云打包排队人数较多，当前打包任务位于队列第 90 位，预计 5 分钟内进入打包状态。'
+
+  // 1. 完整剥净 .200 / .457 毫秒前缀并提取 [Output] 正文
+  assert.equal(
+    cleanRawLogLine(realLog),
+    '目前云打包排队人数较多，当前打包任务位于队列第 90 位，预计 5 分钟内进入打包状态。'
+  )
+  assert.equal(
+    cleanRawLogLine('[LOG] 09:05:03.457 项目 demo 正在编译资源'),
+    '项目 demo 正在编译资源'
+  )
+
+  // 2. 多种 HBuilderX 预计时长与位次解析
+  assert.deepEqual(parseCloudQueueFromLogLine(realLog), { position: 90, etaSec: 300 })
+  assert.deepEqual(parseCloudQueueFromLogLine('队列中，预计 45 秒进入打包状态'), {
+    position: null,
+    etaSec: 45
+  })
+  assert.deepEqual(parseCloudQueueFromLogLine('排在第 12 位，预计 1 小时 15 分钟内进入打包状态'), {
+    position: 12,
+    etaSec: 4500
+  })
+
+  // 3. 排队期间严格按日志预计时间动态倒计时，无视历史 25 分钟总耗时（绝不瞎算成 21:27 / 16%）
+  const t0 = 1_700_000_000_000
+  const queuedTask = {
+    stage: 'running',
+    scriptId: 'builtin-local-pack',
+    name: '本地联调云打包',
+    env: 'local',
+    kind: 'pack',
+    message: '在等待',
+    detail: '',
+    startedAt: t0 - 213_000,
+    elapsedMs: 213_000,
+    estimateSec: 1500, // 历史异常 25 分钟总耗时
+    apkPath: '',
+    cancelable: true,
+    queuePosition: 90,
+    queueEtaSec: 300,
+    queueEtaUpdatedAt: t0
+  }
+
+  assert.equal(
+    capsuleTaskText(queuedTask, 213_000, t0 + 8_000, [realLog]),
+    '排队 #90 · 约剩 04:52'
+  )
+  assert.equal(resolvePackRemainText(queuedTask, 213_000, t0 + 8_000, [realLog]), '约剩 04:52')
+  const qProgress = calcTaskProgress(queuedTask, 213_000, t0 + 8_000, [realLog])
+  assert.ok(qProgress !== null && Math.abs(qProgress - 8 / 300) < 0.001, `实际进度 ${qProgress}`)
+
+  // 倒计时超过预计时间：显示「即将打包」
+  assert.equal(
+    capsuleTaskText(queuedTask, 520_000, t0 + 305_000, [realLog]),
+    '排队 #90 · 即将打包'
+  )
+
+  // 小时+分钟格式：1:15:00
+  const longQueueTask = {
+    ...queuedTask,
+    queuePosition: 180,
+    queueEtaSec: 4500,
+    queueEtaUpdatedAt: t0
+  }
+  assert.equal(capsuleTaskText(longQueueTask, 0, t0, []), '排队 #180 · 约剩 1:15:00')
+
+  // 无日志 ETA 的排队态：仅显示已用时间，绝不拿历史 1500s 瞎算剩余 21 分钟
+  const noEtaQueue = {
+    ...queuedTask,
+    queuePosition: null,
+    queueEtaSec: null,
+    queueEtaUpdatedAt: null
+  }
+  assert.equal(capsuleTaskText(noEtaQueue, 213_000, t0, []), '在等待 · 03:33')
+  assert.equal(calcTaskProgress(noEtaQueue, 213_000, t0, []), null)
+
+  // 日志摘要不残留 .200
+  const summary = extractKeyLogSummary(queuedTask, [realLog])
+  assert.ok(!summary.startsWith('.200'), `摘要不得残留毫秒前缀: ${summary}`)
+  assert.ok(summary.includes('队列第 90 位'), `摘要应保留核心队列信息: ${summary}`)
+
+  // 离开排队进入「在打包」后自动切回任务阶段估算
+  const cloudTask = {
+    ...queuedTask,
+    message: '在打包',
+    queuePosition: null,
+    queueEtaSec: null,
+    queueEtaUpdatedAt: null
+  }
+  assert.equal(resolveQueueCountdown(cloudTask, t0 + 8_000, [realLog]), null)
+  assert.equal(capsuleTaskText(cloudTask, 213_000, t0 + 8_000, [realLog]), '在打包 · 约剩 21:27')
+})
+
+test('打包时展开与收起动画期间黑色 LOG 条零闪烁防推挤契约', () => {
+  const stripSrc = fs.readFileSync(
+    path.join(root, 'src/features/island/components/IslandPackStrip.tsx'),
+    'utf8'
+  )
+  assert.ok(
+    stripSrc.includes('if (expanded || collapsing) return null'),
+    'IslandPackStrip 必须在 expanded || collapsing 时立即短路卸载，绕过 GsapPresence 退场延迟'
+  )
+
+  const entrySrc = fs.readFileSync(path.join(root, 'src/features/island/IslandEntry.tsx'), 'utf8')
+  assert.ok(
+    /<IslandPackStrip[\s\S]*?expanded=\{expanded\}[\s\S]*?collapsing=\{closingFromExpanded\}/.test(
+      entrySrc
+    ),
+    'IslandEntry 必须向 IslandPackStrip 透传 expanded 与 collapsing'
+  )
+
+  const baseCss = fs.readFileSync(
+    path.join(root, 'src/features/island/styles/island-base.css'),
+    'utf8'
+  )
+  assert.ok(
+    /\.island\.expanded\s+\.capsule-pack-strip,\s*\.island\.is-collapsing\s+\.capsule-pack-strip\s*\{\s*display:\s*none\s*!important;\s*\}/.test(
+      baseCss
+    ),
+    'island-base.css 必须提供展开/收起态隐藏 .capsule-pack-strip 的 CSS 双重保险'
+  )
 })

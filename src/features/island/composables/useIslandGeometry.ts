@@ -31,6 +31,7 @@ import { createAppleSpring, retuneAppleSpring, stepAppleSpring, type AppleSpring
 import { useHubStore } from '@/store'
 import {
   clampDodgedRegionX,
+  computeDodgedMovingEnvelope,
   computeDodgeReturnEnvelope,
   DODGE_RETURN_OVERSHOOT_PAD_PX,
   type LogicalRect
@@ -592,12 +593,15 @@ export function useIslandGeometry(options: UseIslandGeometryOptions) {
     const h = Math.min(Math.ceil(box.height), Math.ceil(viewportH))
     if (w <= 0 || h <= 0) return null
     const anchor = useHubStore.getState().ui.islandAnchor
-    const x =
+    let x =
       anchor === 'left'
         ? 0
         : anchor === 'right'
           ? Math.max(0, Math.round(viewportW - w))
           : Math.max(0, Math.round((viewportW - w) / 2))
+    if (!o.expanded && !o.tucked && !o.dropZoneMorphActive && o.effectiveDodgeOffsetPx !== 0) {
+      x = clampDodgedRegionX(x, w, Math.ceil(viewportW), o.effectiveDodgeOffsetPx)
+    }
     const y = Math.min(o.suppressed || o.isDockedTop ? 0 : 2, Math.max(0, Math.ceil(viewportH) - h))
     const radius = o.isDockedTop
       ? 0
@@ -607,9 +611,30 @@ export function useIslandGeometry(options: UseIslandGeometryOptions) {
 
   const computeMovingEnvelopeRegion = useCallback(
     (stageW: number, stageH: number, targetW: number, targetH: number): BarRegion => {
+      const o = optRef.current
+      const anchor = useHubStore.getState().ui.islandAnchor
+      if (
+        !o.expanded &&
+        !o.tucked &&
+        !o.dropZoneMorphActive &&
+        (o.effectiveDodgeOffsetPx !== 0 || o.dodgeVisualActive || Boolean(o.isDodgeSlidingOut?.()))
+      ) {
+        const safeAnchor = anchor === 'left' || anchor === 'right' ? anchor : 'center'
+        return computeDodgedMovingEnvelope({
+          stageWidth: stageW,
+          stageHeight: stageH,
+          anchor: safeAnchor,
+          envWidth: targetW,
+          envHeight: targetH,
+          effectiveOffsetPx: o.effectiveDodgeOffsetPx,
+          sliding: Boolean(o.isDodgeSlidingOut ? o.isDodgeSlidingOut() : o.dodgeSlidingOut),
+          visualActive: o.dodgeVisualActive,
+          envelopeBounds: o.getDodgeEnvelopeBounds?.(),
+          overshootPadPx: DODGE_RETURN_OVERSHOOT_PAD_PX
+        })
+      }
       const w = Math.min(Math.ceil(stageW), Math.max(1, Math.ceil(targetW)))
       const h = Math.min(Math.ceil(stageH), Math.max(1, Math.ceil(targetH)))
-      const anchor = useHubStore.getState().ui.islandAnchor
       const x =
         anchor === 'left'
           ? 0
@@ -1133,7 +1158,12 @@ export function useIslandGeometry(options: UseIslandGeometryOptions) {
       const h = Math.ceil(height)
       const locked = computeLockedPanelRegion(w, h)
       if (!locked) {
-        rt.queued = { width: w, height: h, regions: [{ x: 0, y: 0, width: w, height: h, radius: 0 }] }
+        const cur = optRef.current
+        const env = rt.activeMotionEnvelope ?? cur.bounds
+        const fallbackRegion = cur.expanded
+          ? { x: 0, y: 0, width: w, height: h, radius: 0 }
+          : computeMovingEnvelopeRegion(w, h, env.width, env.height)
+        rt.queued = { width: w, height: h, regions: [fallbackRegion] }
         void sendGeometry()
         return
       }
@@ -1156,13 +1186,17 @@ export function useIslandGeometry(options: UseIslandGeometryOptions) {
           }
           cur.setHoverExpanding(false)
           rt.expandStaging = false
-          rt.queued = { width: w, height: h, regions: [{ x: 0, y: 0, width: w, height: h, radius: 0 }] }
+          const env = rt.activeMotionEnvelope ?? cur.bounds
+          const stageRegion = cur.expanded
+            ? { x: 0, y: 0, width: w, height: h, radius: 0 }
+            : computeMovingEnvelopeRegion(w, h, env.width, env.height)
+          rt.queued = { width: w, height: h, regions: [stageRegion] }
           void sendGeometry()
           runShellResize()
         })
       })
     },
-    [computeLockedPanelRegion, killShellTween, runShellResize, sendGeometry]
+    [computeLockedPanelRegion, computeMovingEnvelopeRegion, killShellTween, runShellResize, sendGeometry]
   )
 
   const reserveGeometry = useCallback(

@@ -5,6 +5,8 @@ import type { GsapTransitionSpec } from '@/lib/motionPresets'
 
 export interface IslandPackStripProps {
   show: boolean
+  expanded: boolean
+  collapsing?: boolean
   motionReduced: boolean
   pillTransition: GsapTransitionSpec
   packLiveBadge: string
@@ -18,6 +20,8 @@ export interface IslandPackStripProps {
 
 export function IslandPackStrip({
   show,
+  expanded,
+  collapsing = false,
   motionReduced,
   pillTransition,
   packLiveBadge,
@@ -28,9 +32,14 @@ export function IslandPackStrip({
   onOpenPackConsole,
   onDismiss
 }: IslandPackStripProps) {
+  // 展开态与展开→收起动画期间严禁渲染收起态专属 LOG 副条，绕过 GsapPresence 140ms 退场拖尾，
+  // 彻底消除展开瞬间黑色 LOG 条闪现及把展开顶栏下推 24px 再回弹的抖动。
+  if (expanded || collapsing) return null
+
   return (
     <GsapPresence
       show={show}
+      appear={!motionReduced}
       initial={motionReduced ? false : { opacity: 0, y: -4 }}
       animate={{ opacity: 1, y: 0 }}
       exit={motionReduced ? { opacity: 0 } : { opacity: 0, y: -4 }}

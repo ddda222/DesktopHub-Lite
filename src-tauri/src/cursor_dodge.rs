@@ -3034,4 +3034,108 @@ mod tests {
         assert!(zone.contains(PhysPoint { x: 755, y: 80 }));
         assert!(!zone.contains(PhysPoint { x: 960, y: 120 }));
     }
+
+    #[test]
+    fn packing_double_height_capsule_dodges_symmetrically_under_frequent_refreshes() {
+        let work_area = PhysRect {
+            left: 0,
+            top: 0,
+            right: 1920,
+            bottom: 1040,
+        };
+        let make_pack_geom = |cap_w: f64| {
+            let ctx = DodgeContext {
+                enabled: true,
+                capsule_x: (1500.0 - cap_w) * 0.5,
+                capsule_y: 0.0,
+                capsule_width: cap_w,
+                capsule_height: 68.0, // 双层收起态打包胶囊：36px 顶栏 + 32px LOG 副条
+                stage_width: 1500.0,
+                stage_height: 620.0,
+                anchor: "center".to_string(),
+                seq: 1,
+            };
+            build_screen_geometry(&ctx, PhysPoint { x: 210, y: 0 }, (1500, 620), work_area, 1.0)
+                .expect("双层打包态几何应有效")
+        };
+
+        // 1. 从左侧在顶部标签栏高度（y=18）移入，满 dwell 后向右滑开 +508
+        let geom = make_pack_geom(484.0);
+        let mut left_machine = CursorDodgeMachine::new();
+        let _ = left_machine.step_with_pointer(PhysPoint { x: 670, y: 18 }, &geom, 100, false);
+        let _ = left_machine.step_with_pointer(PhysPoint { x: 700, y: 18 }, &geom, 116, false);
+        let slid = left_machine.step_with_pointer(
+            PhysPoint { x: 701, y: 18 },
+            &geom,
+            116 + APPROACH_DWELL_MS,
+            false,
+        );
+        assert_eq!(slid.mode, DodgeMode::SlideAway);
+        assert_eq!(slid.approach, ApproachSide::Left);
+        assert_eq!(slid.offset_px, 508);
+        assert!(!slid.passthrough);
+        assert!(!should_suspend_dodge_for_pointer_drag(slid.mode, true, false));
+        assert!(!is_drag_proximity_eligible(true, false, false, false, false, slid.mode));
+
+        // 2. 模拟打包期间每秒计时/日志高频刷新（seq 递增、宽度微调 484..=488）与顶部标签点击/拖动：绝不归零或误弹回
+        let mut last_seq = 1u64;
+        for tick in 1..=10u64 {
+            assert!(apply_context_seq(tick + 1, &mut last_seq));
+            let refreshed_geom = make_pack_geom(if tick % 2 == 0 { 488.0 } else { 484.0 });
+            let down = tick == 3 || tick == 4 || tick == 7;
+            let cursor = PhysPoint {
+                x: if down { 940 } else { 960 },
+                y: 18,
+            };
+            let cur = left_machine.step_with_pointer(
+                cursor,
+                &refreshed_geom,
+                300 + tick * 1000,
+                down,
+            );
+            assert_eq!(cur.mode, DodgeMode::SlideAway, "tick={tick}");
+            assert!(cur.offset_px >= 506, "tick={tick} offset={}", cur.offset_px);
+            assert!(!cur.passthrough, "tick={tick}");
+        }
+
+        // 3. 向下离开双层高度 + 44px 滞回缓冲带（y = 140 > 68 + 44 = 112）满 420ms 后平滑归位
+        let leave_0 = left_machine.step_with_pointer(PhysPoint { x: 960, y: 140 }, &geom, 12_000, false);
+        assert_eq!(leave_0.mode, DodgeMode::SlideAway);
+        let leave_done = left_machine.step_with_pointer(
+            PhysPoint { x: 960, y: 140 },
+            &geom,
+            12_000 + RESTORE_HOLD_MS,
+            false,
+        );
+        assert_eq!(leave_done.mode, DodgeMode::Idle);
+        assert_eq!(leave_done.offset_px, 0);
+
+        // 4. 从左侧副条高度（y=52）移入同样触发向右滑开 +508
+        let mut sub_machine = CursorDodgeMachine::new();
+        let _ = sub_machine.step_with_pointer(PhysPoint { x: 670, y: 52 }, &geom, 100, false);
+        let _ = sub_machine.step_with_pointer(PhysPoint { x: 700, y: 52 }, &geom, 116, false);
+        let sub_slid = sub_machine.step_with_pointer(
+            PhysPoint { x: 701, y: 52 },
+            &geom,
+            116 + APPROACH_DWELL_MS,
+            false,
+        );
+        assert_eq!(sub_slid.mode, DodgeMode::SlideAway);
+        assert_eq!(sub_slid.offset_px, 508);
+
+        // 5. 从右侧移入对称触发向左滑开 -508
+        let mut right_machine = CursorDodgeMachine::new();
+        let _ = right_machine.step_with_pointer(PhysPoint { x: 1250, y: 18 }, &geom, 100, false);
+        let _ = right_machine.step_with_pointer(PhysPoint { x: 1220, y: 18 }, &geom, 116, false);
+        let r_slid = right_machine.step_with_pointer(
+            PhysPoint { x: 1219, y: 18 },
+            &geom,
+            116 + APPROACH_DWELL_MS,
+            false,
+        );
+        assert_eq!(r_slid.mode, DodgeMode::SlideAway);
+        assert_eq!(r_slid.approach, ApproachSide::Right);
+        assert_eq!(r_slid.offset_px, -508);
+        assert!(!r_slid.passthrough);
+    }
 }

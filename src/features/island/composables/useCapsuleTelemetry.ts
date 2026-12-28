@@ -87,6 +87,7 @@ export interface UseCapsuleTelemetryOptions {
   runTask: TaskState
   runLog: string[]
   runElapsed: number
+  runNowMs?: number
   motionReduced: boolean
   geometryMoving: boolean
   isOrcaSatelliteActive?: boolean
@@ -351,8 +352,8 @@ export function useCapsuleTelemetry(options: UseCapsuleTelemetryOptions) {
 
   const runKey = `${options.runTask.startedAt}:${options.runTask.stage}`
   const runProgress = useMemo(
-    () => calcTaskProgress(options.runTask, options.runElapsed),
-    [options.runTask, options.runElapsed]
+    () => calcTaskProgress(options.runTask, options.runElapsed, options.runNowMs, options.runLog),
+    [options.runTask, options.runElapsed, options.runNowMs, options.runLog]
   )
   const runPercentText = runProgress === null ? '' : `${Math.round(runProgress * 100)}%`
   const runOvertime =
@@ -473,7 +474,7 @@ export function useCapsuleTelemetry(options: UseCapsuleTelemetryOptions) {
     }
     if (options.runTask.stage === 'running') {
       return {
-        text: capsuleTaskText(options.runTask, options.runElapsed),
+        text: capsuleTaskText(options.runTask, options.runElapsed, options.runNowMs, options.runLog),
         ariaText: `${options.runTask.name}：${options.runTask.message}`,
         tooltip: `${options.runTask.name} · ${packLiveSummary}`,
         icon: 'terminal',
@@ -552,6 +553,8 @@ export function useCapsuleTelemetry(options: UseCapsuleTelemetryOptions) {
     options.questionCapsulePrompt,
     options.runTask,
     options.runElapsed,
+    options.runNowMs,
+    options.runLog,
     options.receivingFiles,
     options.activePulseBanner,
     packLiveSummary,

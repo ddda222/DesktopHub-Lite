@@ -43,6 +43,15 @@ pub struct TaskState {
     pub estimate_sec: Option<f64>,
     pub apk_path: String,
     pub cancelable: bool,
+    /// 云端排队位次（如「队列第 90 位」解析为 Some(90)）
+    #[serde(default)]
+    pub queue_position: Option<u32>,
+    /// 云端日志给出的排队预计剩余秒数（如「预计 5 分钟内进入打包状态」解析为 Some(300)）
+    #[serde(default)]
+    pub queue_eta_sec: Option<u32>,
+    /// 最近一次校准 `queue_eta_sec` 的 epoch 毫秒时间戳，供前端每秒平滑倒计时
+    #[serde(default)]
+    pub queue_eta_updated_at: Option<u64>,
 }
 
 impl TaskState {
@@ -118,9 +127,65 @@ fn update(app: &AppHandle, change: impl FnOnce(&mut TaskState)) {
     emit_state(app);
 }
 
-/// 云打包流水线用：只改当前提示，不动阶段。
+/// 清空排队位次与预计倒计时（离开等待/排队阶段或任务初始化/结束时调用）。
+pub(crate) fn clear_queue_info(state: &mut TaskState) {
+    state.queue_position = None;
+    state.queue_eta_sec = None;
+    state.queue_eta_updated_at = None;
+}
+
+/// 将解析到的云端排队位次与预计剩余秒数平滑写入状态；
+/// 若相同 `eta_sec` 仍在倒计时窗口内，则仅刷新位次而不重置 `queue_eta_updated_at`，防止倒计时反复弹回。
+fn apply_queue_info_to_state(
+    state: &mut TaskState,
+    position: Option<u32>,
+    eta_sec: Option<u32>,
+    now: u64,
+) -> bool {
+    let mut changed = false;
+    if let Some(pos) = position.filter(|&p| p > 0) {
+        if state.queue_position != Some(pos) {
+            state.queue_position = Some(pos);
+            changed = true;
+        }
+    }
+    if let Some(next_eta) = eta_sec.filter(|&s| s > 0) {
+        let still_counting_same = state.queue_eta_sec == Some(next_eta)
+            && state
+                .queue_eta_updated_at
+                .is_some_and(|at| now < at.saturating_add((next_eta as u64).saturating_mul(1000)));
+        if !still_counting_same {
+            state.queue_eta_sec = Some(next_eta);
+            state.queue_eta_updated_at = Some(now);
+            changed = true;
+        }
+    }
+    changed
+}
+
+/// 云打包流水线用：只改当前提示，离开等待/排队阶段时自动清除排队信息。
 pub(crate) fn set_message(app: &AppHandle, message: &str) {
-    update(app, |state| state.message = message.to_string());
+    let still_waiting = message.contains("等待") || message.contains("排队");
+    update(app, |state| {
+        state.message = message.to_string();
+        if !still_waiting {
+            clear_queue_info(state);
+        }
+    });
+}
+
+/// 云打包流水线用：更新云端排队位次与预计剩余秒数，仅在状态发生实质变化时广播。
+pub(crate) fn update_queue_info(app: &AppHandle, position: Option<u32>, eta_sec: Option<u32>) {
+    let Some(runner) = app.try_state::<TaskRunner>() else {
+        return;
+    };
+    let changed = {
+        let mut state = runner.state.lock().unwrap_or_else(|e| e.into_inner());
+        apply_queue_info_to_state(&mut state, position, eta_sec, now_ms())
+    };
+    if changed {
+        emit_state(app);
+    }
 }
 
 /// 云打包流水线用：记录已产出的 APK 路径。
@@ -276,6 +341,7 @@ fn finish(app: &AppHandle, script: &pack_scripts::Script, elapsed: Duration, out
                 state.detail.clear();
                 state.elapsed_ms = elapsed.as_millis() as u64;
                 state.cancelable = false;
+                clear_queue_info(state);
             });
         }
         Err(exec::CaptureError::Cancelled) => {
@@ -285,6 +351,7 @@ fn finish(app: &AppHandle, script: &pack_scripts::Script, elapsed: Duration, out
                 state.detail.clear();
                 state.elapsed_ms = elapsed.as_millis() as u64;
                 state.cancelable = false;
+                clear_queue_info(state);
             });
         }
         Err(error) => {
@@ -296,6 +363,7 @@ fn finish(app: &AppHandle, script: &pack_scripts::Script, elapsed: Duration, out
                 state.detail = detail;
                 state.elapsed_ms = elapsed.as_millis() as u64;
                 state.cancelable = false;
+                clear_queue_info(state);
             });
         }
     }
@@ -421,6 +489,9 @@ fn start_inner(app: &AppHandle, id: &str) -> Result<(), String> {
             estimate_sec: estimate,
             apk_path: String::new(),
             cancelable: true,
+            queue_position: None,
+            queue_eta_sec: None,
+            queue_eta_updated_at: None,
         };
     }
     emit_state(app);
@@ -507,5 +578,46 @@ mod tests {
         }
         assert!(!try_mark_cancelling(&runner));
         assert_eq!(runner.state.lock().unwrap().message, "收尾中");
+    }
+
+    #[test]
+    fn queue_info_smooth_calibration_and_clear_on_stage_change() {
+        let mut state = TaskState {
+            stage: "running".into(),
+            message: "在等待".into(),
+            ..Default::default()
+        };
+        let t0 = 1_700_000_000_000u64;
+
+        // 首次收到队列第 90 位、预计 5 分钟
+        assert!(apply_queue_info_to_state(&mut state, Some(90), Some(300), t0));
+        assert_eq!(state.queue_position, Some(90));
+        assert_eq!(state.queue_eta_sec, Some(300));
+        assert_eq!(state.queue_eta_updated_at, Some(t0));
+
+        // 10s 后位次前进至 82，预计仍为 5 分钟：仅更新位次，绝不重置倒计时基准时间戳
+        assert!(apply_queue_info_to_state(&mut state, Some(82), Some(300), t0 + 10_000));
+        assert_eq!(state.queue_position, Some(82));
+        assert_eq!(state.queue_eta_sec, Some(300));
+        assert_eq!(state.queue_eta_updated_at, Some(t0));
+
+        // 12s 后完全相同的重复心跳：返回 false，避免无意义广播
+        assert!(!apply_queue_info_to_state(&mut state, Some(82), Some(300), t0 + 12_000));
+
+        // 55s 后预计时间变为 4 分钟（240s）：平滑校准时间戳
+        assert!(apply_queue_info_to_state(&mut state, Some(65), Some(240), t0 + 55_000));
+        assert_eq!(state.queue_position, Some(65));
+        assert_eq!(state.queue_eta_sec, Some(240));
+        assert_eq!(state.queue_eta_updated_at, Some(t0 + 55_000));
+
+        // 超过当前预计窗口后若再次收到同值，允许重新校准
+        assert!(apply_queue_info_to_state(&mut state, Some(10), Some(240), t0 + 55_000 + 240_000));
+        assert_eq!(state.queue_eta_updated_at, Some(t0 + 55_000 + 240_000));
+
+        // 离开排队阶段清理三字段
+        clear_queue_info(&mut state);
+        assert_eq!(state.queue_position, None);
+        assert_eq!(state.queue_eta_sec, None);
+        assert_eq!(state.queue_eta_updated_at, None);
     }
 }

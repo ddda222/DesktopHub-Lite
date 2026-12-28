@@ -83,6 +83,8 @@
   padding-right: calc(var(--ear-right) + 14px * var(--capsule-scale, 1));
 }
 .island.shape-notch .capsule-pack-strip { margin-left: calc(var(--ear-left) + 8px); margin-right: calc(var(--ear-right) + 8px); }
+.island.expanded .capsule-pack-strip,
+.island.is-collapsing .capsule-pack-strip { display: none !important; }
 .island.shape-notch .island-content,
 .island.shape-notch .inline-toast-stack { left: calc(50% + (var(--ear-left) - var(--ear-right)) / 2); }
 .island.shape-notch .dismiss-handle { left: var(--ear-left); right: var(--ear-right); width: auto; }

@@ -42,10 +42,9 @@ export interface UseCursorDodgeOptions {
   viewingOrcaActivity: boolean
   activePulseBanner: unknown
   questionCapsulePrompt: unknown
-  showQuickOcr: boolean
-  showQuickCode: boolean
-  showPackStrip: boolean
-  chargeActive?: boolean
+  orcaQuickCardOpen?: boolean
+  dropZoneMorphActive?: boolean
+  coalesceActive?: boolean
   hasHoverTimer: () => boolean
   cancelHover: () => void
   scheduleHoverOpen: () => void
@@ -88,26 +87,26 @@ export function useCursorDodge(options: UseCursorDodgeOptions) {
   const lastContextKeyRef = useRef('')
   const contextSeqRef = useRef(0)
 
-  const hasCollapsedInteractiveSurface = Boolean(
-    options.activePulseBanner ||
-    options.questionCapsulePrompt ||
-    options.showQuickOcr ||
-    options.showQuickCode ||
-    options.showPackStrip ||
-    options.chargeActive
-  )
+  // 仅当用户主动打开收起态交互浮卡（如 Orca 任务速览微卡）时暂停光标避让；
+  // 打包进度条、通知脉冲、待审批/等待回答、验证码、截屏识字等被动状态一律允许左右移入平滑避让。
+  const hasUserOpenedCollapsedOverlay = Boolean(options.orcaQuickCardOpen)
 
   const dodgeEnabled = shouldEnableCursorDodge({
     avoidFullscreen,
     expanded: options.expanded,
     tucked: options.tucked,
-    dragging: options.windowDragging || options.isAppDragging() || options.receivingFiles,
+    dragging:
+      options.windowDragging ||
+      options.isAppDragging() ||
+      options.receivingFiles ||
+      Boolean(options.dropZoneMorphActive),
     modalOpen: Boolean(
       options.isContextMenuOpen() ||
       options.blockingApproval ||
-      options.viewingOrcaActivity
+      options.viewingOrcaActivity ||
+      options.coalesceActive
     ),
-    interactiveOverlay: hasCollapsedInteractiveSurface,
+    interactiveOverlay: hasUserOpenedCollapsedOverlay,
     barVisible: options.barWindowVisible
   })
 

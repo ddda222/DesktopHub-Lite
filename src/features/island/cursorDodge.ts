@@ -51,7 +51,10 @@ export interface DodgeEnableInput {
   tucked: boolean
   dragging: boolean
   modalOpen: boolean
-  /** 收起态是否正在展示可交互通知脉冲、待回答轻提示或快捷动作浮钮/打包副条。 */
+  /**
+   * 仅表示用户主动打开的收起态交互浮卡（如 Orca 任务速览微卡）。
+   * 严禁传入打包条、通知脉冲、待审批/等待回答、邮件验证码、截图识字、复制/音量回执等被动状态。
+   */
   interactiveOverlay?: boolean
   barVisible: boolean
 }
@@ -273,6 +276,70 @@ export function computeDodgeReturnEnvelope(
     width: Math.max(1, right - left),
     height: Math.max(1, base.height)
   }
+}
+
+/**
+ * 计算收起态 `geometryMoving`（如打包副条显隐导致高度变化）期间的 HRGN 区域：
+ * 稳态躲避时仅覆盖滑开后的偏移位（绝不覆盖原居中位，确保顶部标签持续可点）；
+ * 滑行过渡或回弹归位途中返回起止位并集包络（归位时带可选过冲保护边距）。
+ */
+export interface DodgedMovingEnvelopeInput {
+  stageWidth: number
+  stageHeight: number
+  anchor: 'left' | 'center' | 'right'
+  envWidth: number
+  envHeight: number
+  effectiveOffsetPx: number
+  sliding: boolean
+  visualActive: boolean
+  envelopeBounds?: { minOffsetPx: number; maxOffsetPx: number }
+  overshootPadPx?: number
+}
+
+export interface DodgedMovingEnvelopeResult {
+  x: number
+  y: number
+  width: number
+  height: number
+  radius: number
+}
+
+export function computeDodgedMovingEnvelope(
+  input: DodgedMovingEnvelopeInput
+): DodgedMovingEnvelopeResult {
+  const safeStageW = Math.max(1, Math.ceil(input.stageWidth))
+  const safeStageH = Math.max(1, Math.ceil(input.stageHeight))
+  const w = Math.min(safeStageW, Math.max(1, Math.ceil(input.envWidth)))
+  const h = Math.min(safeStageH, Math.max(1, Math.ceil(input.envHeight)))
+  const baseX =
+    input.anchor === 'left'
+      ? 0
+      : input.anchor === 'right'
+        ? Math.max(0, safeStageW - w)
+        : Math.max(0, Math.round((safeStageW - w) / 2))
+
+  if (!input.sliding && !input.visualActive && input.effectiveOffsetPx === 0) {
+    return { x: baseX, y: 0, width: Math.min(w, safeStageW - baseX), height: h, radius: 0 }
+  }
+
+  if (input.sliding || (input.visualActive && input.effectiveOffsetPx === 0)) {
+    const minOff = input.envelopeBounds
+      ? input.envelopeBounds.minOffsetPx
+      : Math.min(0, input.effectiveOffsetPx)
+    const maxOff = input.envelopeBounds
+      ? input.envelopeBounds.maxOffsetPx
+      : Math.max(0, input.effectiveOffsetPx)
+    const pad =
+      input.effectiveOffsetPx === 0 ? Math.max(0, Math.round(input.overshootPadPx ?? 0)) : 0
+    const leftX = clampDodgedRegionX(baseX, w, safeStageW, minOff)
+    const rightX = clampDodgedRegionX(baseX, w, safeStageW, maxOff)
+    const left = Math.max(0, Math.min(leftX, rightX) - pad)
+    const right = Math.min(safeStageW, Math.max(leftX + w, rightX + w) + pad)
+    return { x: left, y: 0, width: Math.max(1, right - left), height: h, radius: 0 }
+  }
+
+  const shiftedX = clampDodgedRegionX(baseX, w, safeStageW, input.effectiveOffsetPx)
+  return { x: shiftedX, y: 0, width: Math.min(w, safeStageW - shiftedX), height: h, radius: 0 }
 }
 
 /**
