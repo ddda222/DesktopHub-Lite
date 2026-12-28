@@ -11,13 +11,40 @@ use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Emitter, Manager, PhysicalPosition};
 
 pub const CLIPBOARD_POPUP_OPENED_EVENT: &str = "clipboard-popup-opened";
-pub const CLIPBOARD_POPUP_LOGICAL_W: f64 = 404.0;
-pub const CLIPBOARD_POPUP_LOGICAL_H: f64 = 504.0;
+pub const CLIPBOARD_POPUP_LOGICAL_W: f64 = 420.0;
+pub const CLIPBOARD_POPUP_LOGICAL_H: f64 = 520.0;
 
 static PREV_HWND: AtomicIsize = AtomicIsize::new(0);
 static PINNED: AtomicBool = AtomicBool::new(false);
+static DRAGGING: AtomicBool = AtomicBool::new(false);
+static DRAG_ENDED_AT_MS: AtomicU64 = AtomicU64::new(0);
 static SHOWN_AT_MS: AtomicU64 = AtomicU64::new(0);
 static POPUP_GATE: OnceLock<Mutex<()>> = OnceLock::new();
+
+/// 纯函数：判断当前失焦事件是否应被忽略（固定态、原生拖动中、拖动刚结束或刚打开）。
+pub(crate) fn should_ignore_blur(
+    pinned: bool,
+    dragging: bool,
+    in_selftest: bool,
+    now_ms: u64,
+    shown_at_ms: u64,
+    drag_ended_at_ms: u64,
+) -> bool {
+    pinned
+        || dragging
+        || in_selftest
+        || now_ms.saturating_sub(shown_at_ms) < 260
+        || (drag_ended_at_ms > 0 && now_ms.saturating_sub(drag_ended_at_ms) < 260)
+}
+
+/// 由 Win32 原生模态拖动消息（`WM_ENTERSIZEMOVE` / `WM_EXITSIZEMOVE`）同步更新拖动状态，
+/// 防止未固定窗口在拖动期间或松手瞬间因失焦误隐藏。
+pub fn set_native_dragging(dragging: bool) {
+    let was = DRAGGING.swap(dragging, Ordering::SeqCst);
+    if !dragging && was {
+        DRAG_ENDED_AT_MS.store(now_ms(), Ordering::SeqCst);
+    }
+}
 
 #[derive(Clone, Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -382,17 +409,18 @@ pub fn hide_inner(app: &AppHandle, restore_focus: bool) {
     }
 }
 
-/// 副窗失焦事件收口（刚打开 260ms 内、固定图钉态或 QA 自检模式下忽略）。
+/// 副窗失焦事件收口（刚打开 260ms 内、固定图钉态、拖动期间/松手瞬间或 QA 自检模式下忽略）。
 pub fn on_window_blur(app: &AppHandle) {
-    if PINNED.load(Ordering::SeqCst) {
-        return;
-    }
     let in_selftest = std::env::var("DESKTOPHUB_LITE_SELFTEST").is_ok()
         || std::env::var("DESKTOPHUB_LITE_QA").is_ok();
-    if in_selftest {
-        return;
-    }
-    if now_ms().saturating_sub(SHOWN_AT_MS.load(Ordering::SeqCst)) < 260 {
+    if should_ignore_blur(
+        PINNED.load(Ordering::SeqCst),
+        DRAGGING.load(Ordering::SeqCst),
+        in_selftest,
+        now_ms(),
+        SHOWN_AT_MS.load(Ordering::SeqCst),
+        DRAG_ENDED_AT_MS.load(Ordering::SeqCst),
+    ) {
         return;
     }
     hide_inner(app, false);
@@ -531,5 +559,17 @@ mod tests {
             compute_clipboard_popup_position((10, 10), (404, 504), (0, 0, 320, 240), 12, 8),
             (8, 8)
         );
+    }
+
+    #[test]
+    fn blur_is_ignored_while_dragging_or_immediately_after_drag_end() {
+        // 拖动期间与松手 260ms 内必须忽略失焦
+        assert!(should_ignore_blur(false, true, false, 5_000, 1_000, 0));
+        assert!(should_ignore_blur(false, false, false, 5_200, 1_000, 5_000));
+        // 超过保护窗且未固定、非拖动时允许正常失焦隐藏
+        assert!(!should_ignore_blur(false, false, false, 5_300, 1_000, 5_000));
+        // 固定态或自检态始终忽略
+        assert!(should_ignore_blur(true, false, false, 5_300, 1_000, 0));
+        assert!(should_ignore_blur(false, false, true, 5_300, 1_000, 0));
     }
 }

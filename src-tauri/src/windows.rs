@@ -1651,6 +1651,56 @@ pub fn ensure_translation(app: &AppHandle) -> Result<WebviewWindow, String> {
     Ok(window)
 }
 
+/// 为无边框透明副窗安装轻量 Win32 消息守卫：
+/// - 拦截 `WM_ERASEBKGND` 防止移动/缩放期间 GDI 背景擦除引发闪黑；
+/// - 当 `track_clipboard_drag == true` 时跟踪原生拖动周期（`WM_ENTERSIZEMOVE` / `WM_EXITSIZEMOVE`）避免失焦误隐藏。
+#[cfg(windows)]
+pub(crate) fn install_transparent_popup_guard(window: &WebviewWindow, track_clipboard_drag: bool) {
+    use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, WPARAM};
+    use windows::Win32::UI::Shell::{DefSubclassProc, RemoveWindowSubclass, SetWindowSubclass};
+    use windows::Win32::UI::WindowsAndMessaging::{
+        WM_ENTERSIZEMOVE, WM_ERASEBKGND, WM_EXITSIZEMOVE, WM_NCDESTROY,
+    };
+
+    const SUBCLASS_ID: usize = 2;
+
+    unsafe extern "system" fn popup_proc(
+        hwnd: HWND,
+        msg: u32,
+        wparam: WPARAM,
+        lparam: LPARAM,
+        id: usize,
+        dw_ref_data: usize,
+    ) -> LRESULT {
+        let track_drag = dw_ref_data != 0;
+        match msg {
+            WM_ERASEBKGND => return LRESULT(1),
+            WM_ENTERSIZEMOVE if track_drag => {
+                crate::takeover::clipboard_popup::set_native_dragging(true);
+            }
+            WM_EXITSIZEMOVE if track_drag => {
+                crate::takeover::clipboard_popup::set_native_dragging(false);
+            }
+            WM_NCDESTROY => {
+                if track_drag {
+                    crate::takeover::clipboard_popup::set_native_dragging(false);
+                }
+                let _ = RemoveWindowSubclass(hwnd, Some(popup_proc), id);
+            }
+            _ => {}
+        }
+        DefSubclassProc(hwnd, msg, wparam, lparam)
+    }
+
+    let Ok(native) = window.hwnd() else { return; };
+    let ref_data = usize::from(track_clipboard_drag);
+    if !unsafe { SetWindowSubclass(HWND(native.0), Some(popup_proc), SUBCLASS_ID, ref_data) }
+        .as_bool()
+    {
+        crate::log_warn!("未能安装透明副窗防闪黑消息守卫（{}）", window.label());
+    }
+}
+
 /// 按需预热或懒建 `Win+V` 独立剪贴板副窗（保持常驻隐藏实现 0ms 瞬开；关闭接管开关时由 TakeoverManager 主动销毁）。
 /// 严禁在 UI 主线程、同步命令或事件回调内直接调用，否则会导致 Windows WebView2 死锁。
 pub fn ensure_clipboard_popup(app: &AppHandle) -> Result<WebviewWindow, String> {
@@ -1665,7 +1715,7 @@ pub fn ensure_clipboard_popup(app: &AppHandle) -> Result<WebviewWindow, String> 
     )
     .title("DesktopHub Lite 剪贴板")
     .additional_browser_args(WEBVIEW2_BROWSER_ARGS)
-    .inner_size(404.0, 504.0)
+    .inner_size(420.0, 520.0)
     .decorations(false)
     .transparent(true)
     .always_on_top(true)
@@ -1679,7 +1729,10 @@ pub fn ensure_clipboard_popup(app: &AppHandle) -> Result<WebviewWindow, String> 
     apply_low_memory_target(&window);
     let _ = window.set_background_color(Some(tauri::window::Color(0, 0, 0, 0)));
     #[cfg(windows)]
-    disable_transparent_window_dwm_frame(&window);
+    {
+        disable_transparent_window_dwm_frame(&window);
+        install_transparent_popup_guard(&window, true);
+    }
     cache_window_hwnd(&window);
     if let Err(error) = crate::capture_privacy::sync_new_window(app, &window) {
         let _ = window.hide();
@@ -1705,7 +1758,7 @@ pub fn ensure_alt_tab_switcher(app: &AppHandle) -> Result<WebviewWindow, String>
     )
     .title("DesktopHub Lite 窗口切换")
     .additional_browser_args(WEBVIEW2_BROWSER_ARGS)
-    .inner_size(760.0, 400.0)
+    .inner_size(816.0, 328.0)
     .decorations(false)
     .transparent(true)
     .always_on_top(true)
@@ -1719,7 +1772,10 @@ pub fn ensure_alt_tab_switcher(app: &AppHandle) -> Result<WebviewWindow, String>
     apply_low_memory_target(&window);
     let _ = window.set_background_color(Some(tauri::window::Color(0, 0, 0, 0)));
     #[cfg(windows)]
-    disable_transparent_window_dwm_frame(&window);
+    {
+        disable_transparent_window_dwm_frame(&window);
+        install_transparent_popup_guard(&window, false);
+    }
     cache_window_hwnd(&window);
     if let Err(error) = crate::capture_privacy::sync_new_window(app, &window) {
         let _ = window.hide();

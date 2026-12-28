@@ -197,6 +197,8 @@
 :root[data-theme='acrylic'] .pop-shell > .liquid-surface,
 :root[data-theme='acrylic'] .clip-popup-root > .liquid-surface[data-surface-variant='shell'],
 :root[data-theme='acrylic'] .alttab-switcher-root > .liquid-surface[data-surface-variant='shell'],
+:root[data-theme='acrylic'] .alttab-switcher-root .alttab-cf-meta,
+:root[data-theme='acrylic'] .alttab-switcher-root .alttab-ghost-search,
 :root[data-theme='acrylic'] .island-ctx-menu {
   background: linear-gradient(145deg, rgba(42, 54, 74, 0.72) 0%, rgba(28, 36, 52, 0.64) 100%);
   backdrop-filter: blur(18px) saturate(165%);

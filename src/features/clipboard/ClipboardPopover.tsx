@@ -1921,12 +1921,20 @@ export function ClipboardPopover({ embedded = false, onReadingExplanation }: Cli
                       <p className="m-0 text-sm font-medium text-ink-2">图片文件已缺失</p>
                     </div>
                   ) : (
-                    <img
-                      className="max-w-full max-h-[230px] rounded-control object-contain"
-                      src={detailClip.imageUrl}
-                      decoding="async"
-                      alt={`剪贴板图片 ${detailClip.width ?? 0} × ${detailClip.height ?? 0}`}
-                    />
+                    <button
+                      type="button"
+                      className="block p-0 border-0 bg-transparent rounded-control cursor-zoom-in focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
+                      title="查看大图预览"
+                      aria-label="打开独立图片预览窗口"
+                      onClick={() => void previewImage(detailClip.id)}
+                    >
+                      <img
+                        className="max-w-full max-h-[230px] rounded-control object-contain block"
+                        src={detailClip.imageUrl}
+                        decoding="async"
+                        alt={`剪贴板图片 ${detailClip.width ?? 0} × ${detailClip.height ?? 0}`}
+                      />
+                    </button>
                   )
                 ) : (
                   <div
@@ -2148,6 +2156,33 @@ export function ClipboardPopover({ embedded = false, onReadingExplanation }: Cli
                               onChange={() => toggleSelected(clip.id)}
                             />
                           )}
+                          {clip.kind === 'image' && !selecting && (
+                            <button
+                              type="button"
+                              className="relative inline-flex w-[44px] h-[28px] flex-none items-center justify-center overflow-hidden rounded-badge border border-line bg-[var(--well-bg)] p-0 cursor-zoom-in transition-transform duration-[var(--dur-fast)] ease-[var(--ease-out)] hover:scale-[1.04] active:scale-[0.96] disabled:cursor-not-allowed disabled:opacity-55"
+                              disabled={isImageBroken(clip)}
+                              title={isImageBroken(clip) ? '图片文件已缺失' : '查看大图预览'}
+                              aria-label={isImageBroken(clip) ? '图片文件已缺失' : '查看大图预览'}
+                              onClick={(e) => {
+                                e.stopPropagation()
+                                void previewImage(clip.id)
+                              }}
+                            >
+                              {clip.imageUrl ? (
+                                <img
+                                  src={clip.imageUrl}
+                                  alt="剪贴板图片缩略图"
+                                  decoding="async"
+                                  draggable={false}
+                                  className="h-full w-full object-cover block"
+                                />
+                              ) : (
+                                <span className="font-mono text-meta font-medium uppercase leading-none text-ink-2">
+                                  {badge.tag}
+                                </span>
+                              )}
+                            </button>
+                          )}
                           <button
                             className="flex min-w-0 flex-1 items-center gap-2 bg-transparent border-0 p-0 text-left cursor-pointer transition-transform duration-[var(--dur-fast)] ease-[var(--ease-out)] active:scale-[0.99]"
                             type="button"
@@ -2162,12 +2197,14 @@ export function ClipboardPopover({ embedded = false, onReadingExplanation }: Cli
                               }
                             }}
                           >
-                            <span
-                              className="clip-badge inline-flex w-[44px] flex-none items-center justify-center rounded-badge border px-1 py-[2px] font-mono text-meta font-medium uppercase leading-none"
-                              style={{ background: badge.background, color: badge.color, borderColor: badge.borderColor }}
-                            >
-                              {badge.tag}
-                            </span>
+                            {(clip.kind !== 'image' || selecting) && (
+                              <span
+                                className="clip-badge inline-flex w-[44px] flex-none items-center justify-center rounded-badge border px-1 py-[2px] font-mono text-meta font-medium uppercase leading-none"
+                                style={{ background: badge.background, color: badge.color, borderColor: badge.borderColor }}
+                              >
+                                {badge.tag}
+                              </span>
+                            )}
                             <div className="flex min-w-0 flex-1 flex-col gap-0.5">
                               <div className="flex min-w-0 items-center gap-1.5">
                                 {clip.favorite && (

@@ -3,8 +3,9 @@
  * - 顶部动作区：标题「一键接管」+ 多态状态点 RbStatusMark + 唯一主操作钮；
  * - 下方 5 项独立果冻开关（RbSquishSwitch），拨动即刻生效，不设保存按钮。
  */
-import { useCallback, useEffect, useState } from 'react'
+import { Fragment, useCallback, useEffect, useState } from 'react'
 import { RbSpecularButton, RbSquishSwitch, RbStatusMark, type RbStatusKind } from '@/components/rb'
+import SegmentedControl, { type SegmentedOption } from '@/components/SegmentedControl'
 import UiButton from '@/components/UiButton'
 import {
   enableAllTakeover,
@@ -12,17 +13,21 @@ import {
   onTakeoverStateChanged,
   restoreAllTakeover,
   setTakeoverConfig,
+  type AltTabStyle,
   type TakeoverConfig,
   type TakeoverState
 } from '@/lib/desktop/desktop'
 import { useHubStore } from '@/store'
+
+type TakeoverToggleKey = Exclude<keyof TakeoverConfig, 'altTabStyle'>
 
 const EMPTY_CONFIG: TakeoverConfig = {
   notificationsExclusive: false,
   winVClipboard: false,
   islandHotkeys: false,
   volumeKeys: false,
-  altTabSwitcher: false
+  altTabSwitcher: false,
+  altTabStyle: 'spotlight'
 }
 
 const DEFAULT_STATE: TakeoverState = {
@@ -36,7 +41,7 @@ const DEFAULT_STATE: TakeoverState = {
 }
 
 const TAKEOVER_ITEMS: ReadonlyArray<{
-  key: keyof TakeoverConfig
+  key: TakeoverToggleKey
   label: string
 }> = [
   { key: 'notificationsExclusive', label: '系统通知独占' },
@@ -44,6 +49,11 @@ const TAKEOVER_ITEMS: ReadonlyArray<{
   { key: 'islandHotkeys', label: '灵动岛热键（Win+N / Win+Ctrl+V）' },
   { key: 'volumeKeys', label: '键盘音量键接管' },
   { key: 'altTabSwitcher', label: '窗口切换器（Alt+Tab）' }
+]
+
+const ALT_TAB_STYLE_OPTIONS: SegmentedOption<AltTabStyle>[] = [
+  { value: 'spotlight', label: '无框镜面景深' },
+  { value: 'coverflow', label: '居中 3D 封面流' }
 ]
 
 export function SystemTakeoverPanel() {
@@ -126,10 +136,18 @@ export function SystemTakeoverPanel() {
     }
   }
 
-  function handleToggle(key: keyof TakeoverConfig): void {
+  function handleToggle(key: TakeoverToggleKey): void {
     const nextConfig: TakeoverConfig = {
       ...state.config,
       [key]: !state.config[key]
+    }
+    void applyAction(() => setTakeoverConfig(nextConfig))
+  }
+
+  function handleAltTabStyleChange(nextStyle: AltTabStyle): void {
+    const nextConfig: TakeoverConfig = {
+      ...state.config,
+      altTabStyle: nextStyle
     }
     void applyAction(() => setTakeoverConfig(nextConfig))
   }
@@ -204,20 +222,35 @@ export function SystemTakeoverPanel() {
         </div>
         <div className="list-box lg-glass-card rounded-card overflow-hidden">
           {TAKEOVER_ITEMS.map((item) => (
-            <div
-              key={item.key}
-              className="set-row relative min-h-[44px] py-2 px-3 flex items-center justify-between gap-3"
-            >
-              <span className="set-label text-base font-medium text-ink whitespace-nowrap">
-                {item.label}
-              </span>
-              <RbSquishSwitch
-                checked={state.config[item.key]}
-                disabled={busy}
-                label={item.label}
-                onToggle={() => handleToggle(item.key)}
-              />
-            </div>
+            <Fragment key={item.key}>
+              <div className="set-row relative min-h-[44px] py-2 px-3 flex items-center justify-between gap-3">
+                <span className="set-label text-base font-medium text-ink whitespace-nowrap">
+                  {item.label}
+                </span>
+                <RbSquishSwitch
+                  checked={state.config[item.key]}
+                  disabled={busy}
+                  label={item.label}
+                  onToggle={() => handleToggle(item.key)}
+                />
+              </div>
+              {item.key === 'altTabSwitcher' ? (
+                <div className="set-row relative min-h-[44px] py-2 px-3 flex items-center justify-between gap-3">
+                  <span className="set-label text-base font-medium text-ink whitespace-nowrap">
+                    切换器样式
+                  </span>
+                  <SegmentedControl
+                    options={ALT_TAB_STYLE_OPTIONS}
+                    value={state.config.altTabStyle === 'coverflow' ? 'coverflow' : 'spotlight'}
+                    onChange={handleAltTabStyleChange}
+                    name="takeover-alt-tab-style"
+                    label="窗口切换器样式"
+                    size="md"
+                    layout="row"
+                  />
+                </div>
+              ) : null}
+            </Fragment>
           ))}
         </div>
       </section>

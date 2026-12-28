@@ -280,7 +280,9 @@
 :root[data-theme='custom'][data-theme-custom='1'] .ql-window-root > .liquid-surface[data-surface-variant='shell'],
 :root[data-theme='custom'][data-theme-custom='1'] .imgprev-root > .liquid-surface[data-surface-variant='shell'],
 :root[data-theme='custom'][data-theme-custom='1'] .clip-popup-root > .liquid-surface[data-surface-variant='shell'],
-:root[data-theme='custom'][data-theme-custom='1'] .alttab-switcher-root > .liquid-surface[data-surface-variant='shell'] {
+:root[data-theme='custom'][data-theme-custom='1'] .alttab-switcher-root > .liquid-surface[data-surface-variant='shell'],
+:root[data-theme='custom'][data-theme-custom='1'] .alttab-switcher-root .alttab-cf-meta,
+:root[data-theme='custom'][data-theme-custom='1'] .alttab-switcher-root .alttab-ghost-search {
   background: var(--z-windows-grad, var(--custom-shell-pop-grad)), var(--z-windows-bg, var(--custom-shell-pop-bg)) !important;
   backdrop-filter: none !important;
   -webkit-backdrop-filter: none !important;
@@ -289,6 +291,10 @@
   border-color: var(--custom-shell-border) !important;
   box-shadow: var(--custom-shell-shadow) !important;
   border-radius: var(--r-shell, var(--r-pop)) !important;
+}
+:root[data-theme='custom'][data-theme-custom='1'] .alttab-switcher-root .alttab-cf-meta,
+:root[data-theme='custom'][data-theme-custom='1'] .alttab-switcher-root .alttab-ghost-search {
+  border-radius: var(--r-pill, 9999px) !important;
 }
 
 /* 防止非图片分区残留 acrylic-theme.css 的 ::before 伪元素 */

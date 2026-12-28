@@ -10,9 +10,13 @@
 }
 :root:is([data-theme='dark'], [data-theme='custom']) .island-hit-area .island.expanded.shape-floating { border-radius: var(--desk-expanded-radius, var(--r-shell)); }
 :root:is([data-theme='dark'], [data-theme='custom']) .island-hit-area.desktop.expanded { --glass-backdrop: none; --island-drop-shadow: var(--glass-outer-shadow); }
-/* 极简石墨透明独立弹层与设置窗口外框：清晰 1px 哑光银灰描边叠加顶部微高光 */
+/* 极简石墨透明独立弹层、设置窗口与接管副窗外框：清晰 1px 哑光银灰描边叠加顶部微高光 */
 :root:is([data-theme='dark'], [data-theme='custom']) .pop-shell > .liquid-surface,
-:root:is([data-theme='dark'], [data-theme='custom']) .settings-ui .win > .liquid-surface {
+:root:is([data-theme='dark'], [data-theme='custom']) .settings-ui .win > .liquid-surface,
+:root:is([data-theme='dark'], [data-theme='custom']) .clip-popup-root > .liquid-surface[data-surface-variant='shell'],
+:root:is([data-theme='dark'], [data-theme='custom']) .alttab-switcher-root > .liquid-surface[data-surface-variant='shell'],
+:root:is([data-theme='dark'], [data-theme='custom']) .alttab-switcher-root .alttab-cf-meta,
+:root:is([data-theme='dark'], [data-theme='custom']) .alttab-switcher-root .alttab-ghost-search {
   border-color: var(--island-rim);
   box-shadow: var(--glass-outer-shadow);
 }

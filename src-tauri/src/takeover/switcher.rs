@@ -22,8 +22,8 @@ pub const ALTTAB_WINDOW_REMOVED_EVENT: &str = "alttab-window-removed";
 pub const ALTTAB_FOCUS_SEARCH_EVENT: &str = "alttab-focus-search";
 pub const ALTTAB_SESSION_CLOSED_EVENT: &str = "alttab-session-closed";
 
-const MAX_THUMB_W: u32 = 320;
-const MAX_THUMB_H: u32 = 200;
+const MAX_THUMB_W: u32 = 480;
+const MAX_THUMB_H: u32 = 300;
 const MAX_THUMB_WINDOWS: usize = 16;
 const THUMB_HOT_TTL: Duration = Duration::from_secs(3);
 const THUMB_CACHE_MAX: usize = 32;
@@ -64,6 +64,7 @@ pub struct SwitchWindowListPayload {
     pub selected_index: usize,
     pub columns: usize,
     pub pinned_search: bool,
+    pub style: String,
 }
 
 #[derive(Clone, Debug, Serialize)]
@@ -167,29 +168,32 @@ pub fn compute_thumbnail_dimensions(
     Some((out_w.min(max_w), out_h.min(max_h)))
 }
 
-/// 按当前窗口数量计算自适应逻辑窗体尺寸与列数 `(width, height, columns)`。
+/// 按切换器样式与窗口数量计算自适应逻辑窗体尺寸与列数 `(width, height, columns)`。
+pub fn compute_switcher_layout_for_style(count: usize, style: &str) -> (f64, f64, usize) {
+    let normalized = super::config::normalize_alt_tab_style(style);
+    if normalized == super::config::ALT_TAB_STYLE_COVERFLOW {
+        // 方案 B：全透明无外盒 3D 封面流画布，为左右侧转卡片、按需搜索条、信息胶囊、指示点与阴影留足空间。
+        return (900.0, 440.0, 1);
+    }
+    match count {
+        0..=1 => (440.0, 328.0, 1),
+        2 => (566.0, 328.0, 2),
+        3 => (816.0, 328.0, 3),
+        4 => (580.0, 492.0, 2),
+        5 | 6 => (816.0, 492.0, 3),
+        7 | 8 => (900.0, 456.0, 4),
+        _ => (900.0, 536.0, 4),
+    }
+}
+
+/// 按默认方案 A（`"spotlight"`）计算自适应逻辑窗体尺寸与列数 `(width, height, columns)`。
+#[cfg_attr(not(test), allow(dead_code))]
 pub fn compute_switcher_layout(count: usize) -> (f64, f64, usize) {
-    let cols = match count {
-        0..=1 => 2,
-        2 => 2,
-        3 => 3,
-        _ => 4,
-    };
-    let rows = count.max(1).div_ceil(cols).clamp(1, 3);
-    let card_w = 196.0;
-    let card_h = 152.0;
-    let gap = 12.0;
-    let chrome_pad = 36.0; // 外边距 + 壳内边距
-    let header_h = 44.0;
-    let width = (cols as f64 * card_w + (cols.saturating_sub(1)) as f64 * gap + chrome_pad)
-        .clamp(380.0, 860.0);
-    let height = (rows as f64 * card_h + (rows.saturating_sub(1)) as f64 * gap + header_h + chrome_pad)
-        .clamp(224.0, 540.0);
-    (width, height, cols)
+    compute_switcher_layout_for_style(count, super::config::ALT_TAB_STYLE_SPOTLIGHT)
 }
 
 /// 纯 Rust 切换器权威会话状态机（无 Win32 副作用，全路径可单测）。
-#[derive(Debug, Default)]
+#[derive(Debug)]
 pub struct SwitcherSession {
     pub open: bool,
     pub pinned_search: bool,
@@ -197,17 +201,40 @@ pub struct SwitcherSession {
     pub windows: Vec<SwitchWindowItem>,
     pub selected_index: usize,
     pub columns: usize,
+    pub style: String,
+}
+
+impl Default for SwitcherSession {
+    fn default() -> Self {
+        Self {
+            open: false,
+            pinned_search: false,
+            generation: 0,
+            windows: Vec::new(),
+            selected_index: 0,
+            columns: 1,
+            style: super::config::default_alt_tab_style(),
+        }
+    }
 }
 
 impl SwitcherSession {
-    pub fn begin(&mut self, windows: Vec<SwitchWindowItem>, reverse: bool, generation: u64) {
+    pub fn begin_with_style(
+        &mut self,
+        windows: Vec<SwitchWindowItem>,
+        reverse: bool,
+        generation: u64,
+        style: &str,
+    ) {
+        let normalized_style = super::config::normalize_alt_tab_style(style);
         let len = windows.len();
-        let (_, _, cols) = compute_switcher_layout(len);
+        let (_, _, cols) = compute_switcher_layout_for_style(len, &normalized_style);
         self.open = len > 0;
         self.pinned_search = false;
         self.generation = generation;
         self.windows = windows;
         self.columns = cols;
+        self.style = normalized_style;
         self.selected_index = if len <= 1 {
             0
         } else if reverse {
@@ -215,6 +242,16 @@ impl SwitcherSession {
         } else {
             1
         };
+    }
+
+    #[cfg(test)]
+    pub fn begin(&mut self, windows: Vec<SwitchWindowItem>, reverse: bool, generation: u64) {
+        self.begin_with_style(
+            windows,
+            reverse,
+            generation,
+            super::config::ALT_TAB_STYLE_SPOTLIGHT,
+        );
     }
 
     pub fn step(&mut self, reverse: bool) -> Option<usize> {
@@ -287,7 +324,7 @@ impl SwitcherSession {
     pub fn remove_hwnd(&mut self, hwnd: isize) -> Option<usize> {
         if let Some(pos) = self.windows.iter().position(|w| w.hwnd == hwnd) {
             self.windows.remove(pos);
-            let (_, _, cols) = compute_switcher_layout(self.windows.len());
+            let (_, _, cols) = compute_switcher_layout_for_style(self.windows.len(), &self.style);
             self.columns = cols;
             if self.windows.is_empty() {
                 self.cancel();
@@ -326,6 +363,7 @@ impl SwitcherSession {
             selected_index: self.selected_index,
             columns: self.columns.max(1),
             pinned_search: self.pinned_search,
+            style: super::config::normalize_alt_tab_style(&self.style),
         }
     }
 }
@@ -1122,12 +1160,14 @@ fn build_thumb_targets(list: &[(SwitchWindowItem, String)]) -> Vec<(isize, Strin
         .collect()
 }
 
-fn show_switcher_window(app: &AppHandle, payload: &SwitchWindowListPayload) -> Result<(), String> {
-    let _guard = switcher_gate().lock().unwrap_or_else(|e| e.into_inner());
-    let window = crate::windows::ensure_alt_tab_switcher(app)?;
-    let _ = crate::capture_privacy::sync_new_window(app, &window);
+fn current_alt_tab_style(app: &AppHandle) -> String {
+    app.try_state::<super::TakeoverManager>()
+        .map(|m| m.snapshot().config.alt_tab_style)
+        .unwrap_or_else(super::config::default_alt_tab_style)
+}
 
-    let (w, h, _) = compute_switcher_layout(payload.windows.len());
+fn apply_switcher_bounds(window: &tauri::WebviewWindow, count: usize, style: &str) {
+    let (w, h, _) = compute_switcher_layout_for_style(count, style);
     let scale = window.scale_factor().unwrap_or(1.0);
     let (x, y) = win_enum::centered_position_on_cursor_monitor(w, h, scale);
     let _ = window.set_size(tauri::Size::Physical(PhysicalSize::new(
@@ -1135,6 +1175,31 @@ fn show_switcher_window(app: &AppHandle, payload: &SwitchWindowListPayload) -> R
         (h * scale).round().max(200.0) as u32,
     )));
     let _ = window.set_position(tauri::Position::Physical(PhysicalPosition::new(x, y)));
+}
+
+/// 当用户在设置页切换方案 A/B 且切换器副窗当前可见时，立即同步会话样式、窗口尺寸并居中。
+pub fn sync_window_style_if_visible(app: &AppHandle, style: &str) {
+    let normalized = super::config::normalize_alt_tab_style(style);
+    let count = {
+        let mut sess = session_lock().lock().unwrap_or_else(|e| e.into_inner());
+        sess.style = normalized.clone();
+        let (_, _, cols) = compute_switcher_layout_for_style(sess.windows.len(), &normalized);
+        sess.columns = cols;
+        sess.windows.len()
+    };
+    if crate::windows::is_window_visible_fast(app, crate::windows::ALT_TAB_SWITCHER) {
+        if let Some(window) = app.get_webview_window(crate::windows::ALT_TAB_SWITCHER) {
+            apply_switcher_bounds(&window, count, &normalized);
+        }
+    }
+}
+
+fn show_switcher_window(app: &AppHandle, payload: &SwitchWindowListPayload) -> Result<(), String> {
+    let _guard = switcher_gate().lock().unwrap_or_else(|e| e.into_inner());
+    let window = crate::windows::ensure_alt_tab_switcher(app)?;
+    let _ = crate::capture_privacy::sync_new_window(app, &window);
+
+    apply_switcher_bounds(&window, payload.windows.len(), &payload.style);
 
     crate::windows::resume_webview(&window);
     SHOWN_AT_MS.store(now_ms(), Ordering::SeqCst);
@@ -1221,10 +1286,11 @@ pub fn handle_key_action(app: &AppHandle, action: TakeoverKeyAction) {
                 let items: Vec<SwitchWindowItem> =
                     raw_list.into_iter().map(|(item, _)| item).collect();
                 let generation = next_generation();
+                let style = current_alt_tab_style(app);
 
                 let (payload, quick_target) = {
                     let mut sess = session_lock().lock().unwrap_or_else(|e| e.into_inner());
-                    sess.begin(items, reverse, generation);
+                    sess.begin_with_style(items, reverse, generation, &style);
                     // 极速快切：如果在枚举这几毫秒内物理 Alt 已松开，直接切到目标窗零闪窗！
                     if !keys::SWITCHER_ACTIVE.load(Ordering::SeqCst)
                         || (!keys::is_alt_physically_down()
@@ -1366,9 +1432,10 @@ pub async fn list_switch_windows(
         };
         let items: Vec<SwitchWindowItem> = raw_list.into_iter().map(|(item, _)| item).collect();
         let generation = next_generation();
+        let style = current_alt_tab_style(&handle);
         let payload = {
             let mut sess = session_lock().lock().unwrap_or_else(|e| e.into_inner());
-            sess.begin(items, false, generation);
+            sess.begin_with_style(items, false, generation, &style);
             sess.pinned_search = keys::SWITCHER_PINNED.load(Ordering::SeqCst);
             sess.snapshot()
         };
@@ -1480,17 +1547,27 @@ mod tests {
 
     #[test]
     fn thumbnail_dimensions_and_layout_scale_safely() {
-        assert_eq!(compute_thumbnail_dimensions(1920, 1080, 320, 200), Some((320, 180)));
-        assert_eq!(compute_thumbnail_dimensions(600, 1200, 320, 200), Some((100, 200)));
-        assert_eq!(compute_thumbnail_dimensions(160, 100, 320, 200), Some((160, 100)));
-        assert_eq!(compute_thumbnail_dimensions(0, 100, 320, 200), None);
+        assert_eq!(compute_thumbnail_dimensions(1920, 1080, 480, 300), Some((480, 270)));
+        assert_eq!(compute_thumbnail_dimensions(600, 1200, 480, 300), Some((150, 300)));
+        assert_eq!(compute_thumbnail_dimensions(160, 100, 480, 300), Some((160, 100)));
+        assert_eq!(compute_thumbnail_dimensions(0, 100, 480, 300), None);
 
-        let (w1, h1, c1) = compute_switcher_layout(1);
-        assert_eq!(c1, 2);
-        assert!(w1 >= 380.0 && h1 >= 224.0);
-        let (w6, h6, c6) = compute_switcher_layout(6);
-        assert_eq!(c6, 4);
-        assert!(w6 <= 860.0 && h6 <= 540.0);
+        // 方案 A spotlight 全档位
+        assert_eq!(compute_switcher_layout_for_style(1, "spotlight"), (440.0, 328.0, 1));
+        assert_eq!(compute_switcher_layout_for_style(2, "spotlight"), (566.0, 328.0, 2));
+        assert_eq!(compute_switcher_layout_for_style(3, "spotlight"), (816.0, 328.0, 3));
+        assert_eq!(compute_switcher_layout_for_style(4, "spotlight"), (580.0, 492.0, 2));
+        assert_eq!(compute_switcher_layout_for_style(6, "spotlight"), (816.0, 492.0, 3));
+        assert_eq!(compute_switcher_layout_for_style(8, "spotlight"), (900.0, 456.0, 4));
+        assert_eq!(compute_switcher_layout_for_style(10, "spotlight"), (900.0, 536.0, 4));
+
+        // 方案 B coverflow 固定宽画布单行横移
+        assert_eq!(compute_switcher_layout_for_style(1, "coverflow"), (900.0, 440.0, 1));
+        assert_eq!(compute_switcher_layout_for_style(6, "coverflow"), (900.0, 440.0, 1));
+        assert_eq!(compute_switcher_layout_for_style(12, "coverflow"), (900.0, 440.0, 1));
+
+        // 非法样式回退 spotlight
+        assert_eq!(compute_switcher_layout_for_style(3, "unknown"), (816.0, 328.0, 3));
     }
 
     #[test]
@@ -1498,11 +1575,11 @@ mod tests {
         let mut s = SwitcherSession::default();
         s.begin((1..=6).map(mk_item).collect(), false, 7);
         assert_eq!(s.selected_index, 1);
-        assert_eq!(s.columns, 4);
+        assert_eq!(s.columns, 3);
 
         assert_eq!(s.step(false), Some(2));
         assert_eq!(s.step(true), Some(1));
-        assert_eq!(s.navigate(SwitcherNavDir::Down), Some(5));
+        assert_eq!(s.navigate(SwitcherNavDir::Down), Some(4));
         assert_eq!(s.navigate(SwitcherNavDir::Up), Some(1));
         assert_eq!(s.navigate(SwitcherNavDir::Left), Some(0));
         assert_eq!(s.navigate(SwitcherNavDir::Left), Some(5));
@@ -1517,6 +1594,12 @@ mod tests {
         assert_eq!(s.commit_target(), Some(11));
         assert!(!s.open);
         assert_eq!(s.commit_target(), None);
+
+        // 方案 B coverflow 会话携带 style 且 columns=1
+        s.begin_with_style((1..=4).map(mk_item).collect(), false, 9, "coverflow");
+        assert_eq!(s.style, "coverflow");
+        assert_eq!(s.columns, 1);
+        assert_eq!(s.snapshot().style, "coverflow");
     }
 
     #[test]

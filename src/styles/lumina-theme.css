@@ -643,6 +643,8 @@
 :root[data-theme='lumina'] .imgprev-root > .liquid-surface[data-surface-variant='shell'],
 :root[data-theme='lumina'] .clip-popup-root > .liquid-surface[data-surface-variant='shell'],
 :root[data-theme='lumina'] .alttab-switcher-root > .liquid-surface[data-surface-variant='shell'],
+:root[data-theme='lumina'] .alttab-switcher-root .alttab-cf-meta,
+:root[data-theme='lumina'] .alttab-switcher-root .alttab-ghost-search,
 :root[data-theme='lumina'] .island-ctx-menu {
   background: var(--lumina-popup-bg);
   border-color: var(--lumina-shell-border);

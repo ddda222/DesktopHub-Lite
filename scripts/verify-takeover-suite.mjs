@@ -101,13 +101,87 @@ test('3. 新副窗代码零违规样式、零死色、零重依赖与零假按�
 test('4. 阶段二默认全关零驻留与 IPC 事件契约完整', () => {
   const cfgRs = read('src-tauri/src/takeover/config.rs')
   assert.ok(cfgRs.includes('pub struct TakeoverConfig'))
-  assert.ok(cfgRs.includes('#[derive(Clone, Debug, Default'))
+  assert.ok(cfgRs.includes('impl Default for TakeoverConfig'))
+  assert.ok(cfgRs.includes('ALT_TAB_STYLE_SPOTLIGHT'))
+  assert.ok(cfgRs.includes('ALT_TAB_STYLE_COVERFLOW'))
+  assert.ok(cfgRs.includes('pub alt_tab_style: String'))
   const clipRs = read('src-tauri/src/takeover/clipboard_popup.rs')
   assert.ok(clipRs.includes('OURS_EXTRA_INFO'))
   assert.ok(clipRs.includes('compute_clipboard_popup_position'))
+  assert.ok(clipRs.includes('set_native_dragging'))
+  assert.ok(clipRs.includes('should_ignore_blur'))
   const swRs = read('src-tauri/src/takeover/switcher.rs')
   assert.ok(swRs.includes('PW_RENDERFULLCONTENT'))
   assert.ok(swRs.includes('DWMWA_CLOAKED'))
   assert.ok(swRs.includes('DropGuard'))
   assert.ok(swRs.includes('alttab-thumbnails-batch'))
+  assert.ok(swRs.includes('compute_switcher_layout_for_style'))
+  assert.ok(swRs.includes('sync_window_style_if_visible'))
+})
+
+test('5. 双副窗透明根样式、防闪黑守卫与剪贴板拖动/图片预览契约齐全', () => {
+  const baseCss = read('src/styles/base.css')
+  for (const sel of [
+    ":root[data-shell='clipboard-popup']",
+    ":root[data-shell='clipboard-popup'] body",
+    ":root[data-shell='clipboard-popup'] #app",
+    ":root[data-shell='alt-tab-switcher']",
+    ":root[data-shell='alt-tab-switcher'] body",
+    ":root[data-shell='alt-tab-switcher'] #app"
+  ]) {
+    assert.ok(baseCss.includes(sel), `base.css 缺少透明清底选择器：${sel}`)
+  }
+
+  const winRs = read('src-tauri/src/windows.rs')
+  assert.ok(winRs.includes('install_transparent_popup_guard'))
+  assert.ok(winRs.includes('WM_ERASEBKGND'))
+  assert.ok(winRs.includes('install_transparent_popup_guard(&window, true)'))
+  assert.ok(winRs.includes('install_transparent_popup_guard(&window, false)'))
+
+  const clipWin = read('src/features/clipboard/ClipboardPopupWindow.tsx')
+  assert.ok(clipWin.includes('clip-popup-drag-strip'))
+  assert.ok(clipWin.includes('data-tauri-drag-region'))
+  assert.ok(clipWin.includes('startDragging()'))
+  assert.ok(clipWin.includes("openImagePreview('clipboard', id)"))
+  assert.ok(clipWin.includes('clip-popup-thumb-btn'))
+  assert.ok(clipWin.includes('e.stopPropagation()'))
+  assert.ok(
+    clipWin.includes("target?.closest('button, input, textarea, a, [role=\"tab\"], [role=\"button\"]')"),
+    '拖动处理器必须排除输入框、按钮与选项卡'
+  )
+
+  const clipPopover = read('src/features/clipboard/ClipboardPopover.tsx')
+  assert.ok(clipPopover.includes("invokeHost('open_image_preview', { source: 'clipboard', id })"))
+  assert.ok(clipPopover.includes('clip.imageUrl ?'))
+  assert.ok(clipPopover.includes('previewImage(clip.id)'))
+  assert.ok(clipPopover.includes('previewImage(detailClip.id)'))
+})
+
+test('6. Alt+Tab 方案 A/B 双样式设置开关、实时广播与零常驻搜索框守卫', () => {
+  const modRs = read('src-tauri/src/takeover/mod.rs')
+  assert.ok(
+    /broadcast_takeover_state[\s\S]{0,240}ALT_TAB_SWITCHER/.test(modRs),
+    'broadcast_takeover_state 必须实时广播给 alt-tab-switcher'
+  )
+  assert.ok(modRs.includes('sync_window_style_if_visible'))
+
+  const panel = read('src/features/settings/SystemTakeoverPanel.tsx')
+  assert.ok(panel.includes('SegmentedControl'))
+  assert.ok(panel.includes('无框镜面景深'))
+  assert.ok(panel.includes('居中 3D 封面流'))
+  assert.ok(panel.includes('altTabStyle'))
+  assert.ok(!panel.includes('set-desc'))
+
+  const swTsx = read('src/features/switcher/AltTabSwitcherWindow.tsx')
+  const swCss = read('src/features/switcher/alt-tab-switcher.css')
+  assert.ok(swTsx.includes('onTakeoverStateChanged'))
+  assert.ok(swTsx.includes("style === 'coverflow'"))
+  assert.ok(swTsx.includes('alttab-spotlight-shell'))
+  assert.ok(swTsx.includes('alttab-cf-stage'))
+  assert.ok(swTsx.includes('已最小化 ·'))
+  assert.ok(swTsx.includes('const [searchOpen, setSearchOpen] = useState(false)'))
+  assert.ok(swTsx.includes('searchOpen ? ('))
+  assert.ok(!swCss.includes('filter: blur'), 'alt-tab-switcher.css 禁止使用 filter: blur 影响帧率')
+  assert.ok(swCss.includes('perspective: 1150px'))
+  assert.ok(swCss.includes('alttab-cf-meta'))
 })

@@ -28,6 +28,7 @@ import {
   listenHost,
   onClipboardPopupOpened,
   onUiState,
+  openImagePreview,
   pasteClipboardPopupItem,
   readUiState,
   setClipboardPopupPinned
@@ -376,6 +377,15 @@ export function ClipboardPopupView() {
     }
   }, [pinned])
 
+  const handlePreviewImage = useCallback(async (id: string) => {
+    try {
+      setErrorMsg(null)
+      await openImagePreview('clipboard', id)
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : '打开图片预览失败')
+    }
+  }, [])
+
   const handleClose = useCallback(() => {
     void hideClipboardPopup(true)
   }, [])
@@ -383,7 +393,7 @@ export function ClipboardPopupView() {
   const handleStartDrag = useCallback((e: ReactPointerEvent<HTMLElement>) => {
     if (e.button !== 0) return
     const target = e.target as HTMLElement | null
-    if (target?.closest('button, input, a')) return
+    if (target?.closest('button, input, textarea, a, [role="tab"], [role="button"]')) return
     void getCurrentWindow().startDragging()
   }, [])
 
@@ -452,9 +462,21 @@ export function ClipboardPopupView() {
 
   return (
     <main className="clip-popup-root" onKeyDown={handleKeyDown}>
-      <LiquidAmbientBackdrop intensity="vivid" inset={6} radius={18} />
+      <LiquidAmbientBackdrop intensity="vivid" inset={14} radius={18} />
       <LiquidSurface variant="shell" className="clip-popup-shell rounded-shell">
-        <header className="clip-popup-header" onPointerDown={handleStartDrag}>
+        <div
+          className="clip-popup-drag-strip"
+          data-tauri-drag-region
+          aria-hidden="true"
+          onPointerDown={handleStartDrag}
+        >
+          <span className="clip-popup-drag-pill" />
+        </div>
+        <header
+          className="clip-popup-header"
+          data-tauri-drag-region
+          onPointerDown={handleStartDrag}
+        >
           <div className="clip-popup-search lg-glass-input">
             <Icon name="search" size={14} className="shrink-0 text-ink-3" aria-hidden="true" />
             <input
@@ -581,20 +603,41 @@ export function ClipboardPopupView() {
                     }`}
                     onMouseEnter={() => setActiveIndex(idx)}
                   >
-                    <button
-                      type="button"
-                      className="clip-popup-row-main"
-                      onClick={() => void handlePaste(row)}
-                    >
-                      {row.clip?.kind === 'image' ? (
+                    {row.clip?.kind === 'image' ? (
+                      <button
+                        type="button"
+                        className="clip-popup-thumb-btn"
+                        disabled={Boolean(thumbInfo?.missing)}
+                        title={thumbInfo?.missing ? '图片文件已缺失' : '查看大图预览'}
+                        aria-label={thumbInfo?.missing ? '图片文件已缺失' : '查看大图预览'}
+                        onClick={(e) => {
+                          e.stopPropagation()
+                          void handlePreviewImage(row.id)
+                        }}
+                      >
                         <div className="clip-popup-thumb-frame">
                           {thumbInfo?.url ? (
                             <img src={thumbInfo.url} alt="剪贴板图片预览" draggable={false} />
                           ) : (
                             <Icon name="image" size={16} className="text-ink-3" aria-hidden="true" />
                           )}
+                          {!thumbInfo?.missing ? (
+                            <span className="clip-popup-thumb-hint" aria-hidden="true">
+                              <Icon name="eye" size={12} aria-hidden="true" />
+                            </span>
+                          ) : null}
                         </div>
-                      ) : row.colorSwatch ? (
+                      </button>
+                    ) : null}
+
+                    <button
+                      type="button"
+                      className={`clip-popup-row-main${
+                        row.clip?.kind === 'image' ? ' has-thumb-sibling' : ''
+                      }`}
+                      onClick={() => void handlePaste(row)}
+                    >
+                      {row.clip?.kind === 'image' ? null : row.colorSwatch ? (
                         <span
                           className="clip-popup-color-swatch"
                           style={{ backgroundColor: row.colorSwatch }}
@@ -658,6 +701,22 @@ export function ClipboardPopupView() {
                     </button>
 
                     <div className="clip-popup-row-actions">
+                      {row.clip?.kind === 'image' ? (
+                        <UiButton
+                          variant="ghost"
+                          size="sm"
+                          iconOnly
+                          disabled={Boolean(thumbInfo?.missing)}
+                          title="大图预览"
+                          aria-label="打开图片预览窗口"
+                          onClick={(e) => {
+                            e.stopPropagation()
+                            void handlePreviewImage(row.id)
+                          }}
+                        >
+                          <Icon name="eye" size={12} aria-hidden="true" />
+                        </UiButton>
+                      ) : null}
                       <UiButton
                         variant="ghost"
                         size="sm"

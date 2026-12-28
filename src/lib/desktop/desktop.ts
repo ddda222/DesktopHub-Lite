@@ -1028,12 +1028,15 @@ export async function onExpensesChanged(
 
 // ───────────────────────────── 系统接管（Takeover） ─────────────────────────────
 
+export type AltTabStyle = 'spotlight' | 'coverflow'
+
 export interface TakeoverConfig {
   notificationsExclusive: boolean
   winVClipboard: boolean
   islandHotkeys: boolean
   volumeKeys: boolean
   altTabSwitcher: boolean
+  altTabStyle: AltTabStyle
 }
 
 export interface TakeoverState {
@@ -1136,12 +1139,17 @@ export interface SwitchWindowItem {
   thumbnailDataUrl: string | null
 }
 
+export async function openImagePreview(source: 'clipboard' | 'shelf', id: string): Promise<void> {
+  await invokeHost<void>('open_image_preview', { source, id })
+}
+
 export interface SwitchWindowListPayload {
   generation: number
   windows: SwitchWindowItem[]
   selectedIndex: number
   columns: number
   pinnedSearch: boolean
+  style?: AltTabStyle
 }
 
 export interface SwitchWindowSelectionPayload {

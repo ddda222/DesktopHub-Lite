@@ -275,7 +275,8 @@ impl TakeoverManager {
 
         let config: TakeoverConfig = app
             .try_state::<crate::AppState>()
-            .and_then(|s| s.store.read(TAKEOVER_CONFIG_FILE))
+            .and_then(|s| s.store.read::<TakeoverConfig>(TAKEOVER_CONFIG_FILE))
+            .map(TakeoverConfig::normalized)
             .unwrap_or_default();
 
         let mut last_error: Option<String> = None;
@@ -359,12 +360,14 @@ impl TakeoverManager {
     }
 
     fn apply_config_sync(&self, app: &AppHandle, next: TakeoverConfig) -> Result<TakeoverState, String> {
-        let (prev_notif, prev_clip, prev_sw, was_guard_launched) = {
+        let next = next.normalized();
+        let (prev_notif, prev_clip, prev_sw, prev_style, was_guard_launched) = {
             let rt = self.inner.lock().unwrap_or_else(|e| e.into_inner());
             (
                 rt.config.notifications_exclusive,
                 rt.config.win_v_clipboard,
                 rt.config.alt_tab_switcher,
+                rt.config.alt_tab_style.clone(),
                 rt.guard_launched,
             )
         };
@@ -434,6 +437,9 @@ impl TakeoverManager {
 
         // 4. 锁外广播状态、按开关动态预热/销毁独立副窗并唤醒通知中心刷新勿扰状态。
         broadcast_takeover_state(app, &snapshot);
+        if prev_style != snapshot.config.alt_tab_style {
+            switcher::sync_window_style_if_visible(app, &snapshot.config.alt_tab_style);
+        }
         if !self.qa_mode {
             let need_prewarm_clip = !prev_clip && next.win_v_clipboard;
             let need_prewarm_sw = !prev_sw && next.alt_tab_switcher;
@@ -460,7 +466,11 @@ impl TakeoverManager {
 fn broadcast_takeover_state(app: &AppHandle, snapshot: &TakeoverState) {
     crate::windows::emit_to_visible(
         app,
-        &[crate::windows::BAR, crate::windows::SETTINGS],
+        &[
+            crate::windows::BAR,
+            crate::windows::SETTINGS,
+            crate::windows::ALT_TAB_SWITCHER,
+        ],
         TAKEOVER_STATE_EVENT,
         snapshot,
     );
@@ -487,7 +497,11 @@ pub async fn set_takeover_config(
 
 #[tauri::command]
 pub async fn enable_all_takeover(app: AppHandle) -> Result<TakeoverState, String> {
-    set_takeover_config(app, TakeoverConfig::all_on()).await
+    let style = app
+        .try_state::<TakeoverManager>()
+        .map(|m| m.snapshot().config.alt_tab_style)
+        .unwrap_or_else(config::default_alt_tab_style);
+    set_takeover_config(app, TakeoverConfig::all_on_with_style(&style)).await
 }
 
 #[tauri::command]
@@ -495,7 +509,8 @@ pub async fn restore_all_takeover(app: AppHandle) -> Result<TakeoverState, Strin
     let handle = app.clone();
     tauri::async_runtime::spawn_blocking(move || {
         let manager = handle.state::<TakeoverManager>();
-        manager.apply_config_sync(&handle, TakeoverConfig::all_off())
+        let style = manager.snapshot().config.alt_tab_style;
+        manager.apply_config_sync(&handle, TakeoverConfig::all_off_with_style(&style))
     })
     .await
     .map_err(|_| "还原 Windows 系统设置中断".to_string())?
