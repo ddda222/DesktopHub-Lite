@@ -1050,6 +1050,18 @@ export default function IslandCapsuleBar(props: IslandCapsuleBarProps) {
                           </span>
                         )}
                       </>
+                    ) : livingReceipt.kind === 'notification' ? (
+                      <>
+                        <Icon name="bell" size={14} className="shrink-0 text-accent" aria-hidden="true" />
+                        <span className="living-receipt-main min-w-0 truncate">
+                          {livingReceipt.appName}
+                        </span>
+                        {livingReceipt.title ? (
+                          <span className="living-receipt-sub min-w-0 truncate">
+                            {livingReceipt.title}
+                          </span>
+                        ) : null}
+                      </>
                     ) : livingReceipt.kind === 'done' ? (
                       <>
                         <MorphIconSwap

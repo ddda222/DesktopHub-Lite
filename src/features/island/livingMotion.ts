@@ -13,7 +13,8 @@ import type { OrcaStatusSnapshot } from '@/lib/desktop/desktop'
 export const HIGH_SPEED_DOWNLOAD_BPS = 5_000_000
 
 export type LivingReceipt =
-  | { kind: 'volume'; key: string; volume: number; muted: boolean; durationMs?: number }
+  | { kind: 'volume'; key: string; volume: number; muted: boolean; fromTakeover?: boolean; durationMs?: number }
+  | { kind: 'notification'; key: string; appName: string; title: string; body: string; fromTakeover?: boolean; durationMs?: number }
   | { kind: 'copy'; key: string; charCount: number; isUrl: boolean; preview: string; label?: string; lockedWidth?: number; durationMs?: number }
   | { kind: 'route'; key: string; domain: string; target: string; closedCount: number; durationMs?: number }
   | { kind: 'route-alert'; key: string; title: string; subtitle: string; severity: 'warning' | 'error'; lockedWidth?: number; durationMs?: number }
@@ -141,15 +142,16 @@ export function resolveLivingState(input: ResolveLivingStateInput): ResolvedLivi
   }
 }
 
-/** 判定瞬态微回执是否允许显示：复制回执为系统级操作反馈，不受 livingMotion 开关限制。 */
+/** 判定瞬态微回执是否允许显示：复制回执与系统接管回执不受 livingMotion 开关限制。 */
 export function shouldShowLivingReceipt(input: {
   kind: LivingReceipt['kind']
   livingEnabled: boolean
   expanded: boolean
   tucked: boolean
+  alwaysShow?: boolean
 }): boolean {
   if (input.expanded || input.tucked) return false
-  if (input.kind === 'copy') return true
+  if (input.kind === 'copy' || input.alwaysShow) return true
   return input.livingEnabled
 }
 

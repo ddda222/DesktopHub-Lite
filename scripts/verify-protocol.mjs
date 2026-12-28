@@ -84,7 +84,12 @@ test('Tauri invoke 命令与 Rust 后端 100% 对齐', () => {
     'mark_all_agent_feed_read',
     'dismiss_agent_feed_item',
     'clear_agent_feed',
-    'focus_agent_window'
+    'focus_agent_window',
+    'get_takeover_state',
+    'set_takeover_config',
+    'enable_all_takeover',
+    'restore_all_takeover',
+    'set_takeover_switcher_active'
   ]
   const missingStageCommands = requiredStageCommands.filter((cmd) => !registered.has(cmd))
   assert.deepEqual(

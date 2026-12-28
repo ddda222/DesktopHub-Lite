@@ -100,6 +100,8 @@ export function ThemeZonesSection({
             options={ZONE_OPTIONS}
             name="theme-zone-picker"
             label="目标分区"
+            layout="grid"
+            columns={5}
             onChange={setActiveZone}
           />
           <div className="flex items-center justify-between gap-2">

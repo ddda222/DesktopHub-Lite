@@ -105,6 +105,7 @@ pub fn install_panic_hook() {
                 let record = format_panic_record(thread_name, location, payload);
                 write_panic_to_path(path, &record);
             }
+            crate::takeover::panic_restore_emergency();
             prev(info);
         }));
     });

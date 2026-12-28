@@ -150,3 +150,34 @@ test('流光内照（Lumina）设置窗口改为整窗整体背景渲染且内�
     'lumina-theme.css 必须关闭设置窗外壳的实时 backdrop-filter'
   )
 })
+
+test('SystemTakeoverPanel 一键接管面板契约与极简文案守卫', () => {
+  const panelPath = path.join(settingsDir, 'SystemTakeoverPanel.tsx')
+  assert.ok(fs.existsSync(panelPath), '缺少 SystemTakeoverPanel.tsx')
+  const panel = fs.readFileSync(panelPath, 'utf8')
+  const sw = fs.readFileSync(path.join(settingsDir, 'SettingsWindow.tsx'), 'utf8')
+  const sections = fs.readFileSync(path.join(settingsDir, 'settingsSections.ts'), 'utf8')
+
+  assert.ok(sw.includes('SystemTakeoverPanel') && sw.includes('data-section="takeover"'), 'SettingsWindow 应挂载 SystemTakeoverPanel')
+  assert.ok(sections.includes("id: 'takeover'"), 'settingsSections 应注册系统接管分区')
+  for (const token of [
+    'RbStatusMark',
+    'RbSpecularButton',
+    'RbSquishSwitch',
+    '一键全接管',
+    '一键还原 Windows',
+    '系统通知独占',
+    '剪贴板热键（Win+V）',
+    '灵动岛热键（Win+N / Win+Ctrl+V）',
+    '键盘音量键接管',
+    '窗口切换器（Alt+Tab）',
+    'getTakeoverState',
+    'setTakeoverConfig',
+    'enableAllTakeover',
+    'restoreAllTakeover'
+  ]) {
+    assert.ok(panel.includes(token), `SystemTakeoverPanel.tsx 缺少关键符号或文案：${token}`)
+  }
+  assert.ok(!panel.includes('set-desc'), 'SystemTakeoverPanel 不得堆砌长篇说明文案')
+  assert.ok(!panel.includes('pushToast'), 'SystemTakeoverPanel 不得调用外部 Toast，应行内显示错误')
+})

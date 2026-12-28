@@ -6,5 +6,8 @@
 #![windows_subsystem = "windows"]
 
 fn main() {
+    if desktophub_lite_lib::takeover::try_handle_cli() {
+        return;
+    }
     desktophub_lite_lib::run()
 }

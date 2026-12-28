@@ -1068,12 +1068,16 @@
 }
 
 /* ---------- 11. RbRubberSegment：橡皮筋可拖拽分段滑块 ---------- */
+/* 强化特异度，防止 .settings-ui .seg（inline-flex + gap: 2px）覆盖导致底层槽位与克隆层错位。 */
+.settings-ui .seg.rb-rubber-segment,
+.dhl-seg.rb-rubber-segment,
 .rb-rubber-segment {
   position: relative;
   display: inline-grid;
   grid-auto-flow: column;
   grid-auto-columns: auto;
   align-items: center;
+  gap: 0;
   flex: none;
   max-width: 100%;
   padding: 2px;
@@ -1107,6 +1111,7 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
+  min-width: 0;
   gap: 5px;
   margin: 0;
   border: 0;
@@ -1117,6 +1122,7 @@
   font-weight: 500;
   line-height: 1;
   white-space: nowrap;
+  box-sizing: border-box;
   cursor: pointer;
   outline: none;
   transition: color var(--dur-fast, 120ms) var(--ease-out);
@@ -1160,10 +1166,8 @@
   position: absolute;
   inset: 2px;
   z-index: 2;
-  display: grid;
-  grid-auto-flow: column;
-  grid-auto-columns: auto;
-  align-items: center;
+  display: block;
+  overflow: hidden;
   background: var(--seg-thumb, var(--glass-selected-bg));
   color: var(--seg-thumb-fg, var(--text));
   box-shadow: var(--seg-thumb-shadow, var(--glass-selected-shadow));
@@ -1171,13 +1175,20 @@
 }
 
 .rb-rubber-segment__copy {
+  position: absolute;
+  top: 0;
+  bottom: 0;
   display: inline-flex;
   align-items: center;
   justify-content: center;
+  min-width: 0;
   gap: 5px;
+  font-family: inherit;
   color: inherit;
   font-weight: 500;
+  line-height: 1;
   white-space: nowrap;
+  box-sizing: border-box;
   pointer-events: none;
 }
 

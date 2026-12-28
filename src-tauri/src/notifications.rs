@@ -131,12 +131,45 @@ pub struct DndStatus {
     pub supported: bool,
 }
 
+/// `wpndatabase.db` + `-wal` 文件戳 `(len, mtime_ns)`。
+pub(crate) type WpnFileStamp = ((u64, u128), Option<(u64, u128)>);
+
+/// 根据文件戳是否变化及是否强制刷新决定是否执行跨进程 WinRT RPC 轮询。
+pub(crate) fn should_poll_wpn_rpc(
+    last_stamp: Option<WpnFileStamp>,
+    current_stamp: Option<WpnFileStamp>,
+    forced: bool,
+    primed: bool,
+) -> bool {
+    if !primed || forced {
+        return true;
+    }
+    let Some(curr) = current_stamp else {
+        // 无法读取文件戳时保守放行，防止漏收新通知。
+        return true;
+    };
+    last_stamp != Some(curr)
+}
+
+/// 维护防回魂集合 `gone`：刚清空时纳入全部现存 ID，Windows 彻底丢弃后释放以便后续 ID 复用。
+pub(crate) fn reconcile_gone_ids(
+    gone: &mut std::collections::HashSet<u32>,
+    present_ids: &[u32],
+    cleared: bool,
+) {
+    if cleared {
+        gone.extend(present_ids.iter().copied());
+    }
+    gone.retain(|id| present_ids.contains(id));
+}
+
 /// 共享运行时状态。
 pub struct NotificationsState {
     data_dir: PathBuf,
     qa_mode: bool,
     snapshot: Mutex<NotificationsSnapshot>,
     dismissed: Mutex<DismissedStore>,
+    gone: Mutex<std::collections::HashSet<u32>>,
     wpn_cache: Mutex<WpnCache>,
     /// 监听线程是否已成功完成首次基线采集。
     primed: AtomicBool,
@@ -151,6 +184,7 @@ impl Default for NotificationsState {
             qa_mode: false,
             snapshot: Mutex::new(NotificationsSnapshot::default()),
             dismissed: Mutex::new(DismissedStore::default()),
+            gone: Mutex::new(std::collections::HashSet::new()),
             wpn_cache: Mutex::new(WpnCache::default()),
             primed: AtomicBool::new(false),
             wake: std::sync::Arc::new((Mutex::new(false), std::sync::Condvar::new())),
@@ -171,6 +205,7 @@ impl NotificationsState {
             qa_mode,
             snapshot: Mutex::new(NotificationsSnapshot::default()),
             dismissed: Mutex::new(dismissed),
+            gone: Mutex::new(std::collections::HashSet::new()),
             wpn_cache: Mutex::new(WpnCache::default()),
             primed: AtomicBool::new(false),
             wake: std::sync::Arc::new((Mutex::new(false), std::sync::Condvar::new())),
@@ -214,14 +249,19 @@ impl NotificationsState {
         dismissed.filter_items(items)
     }
 
-    /// 原子应用一次轮询快照（严格锁序：`dismissed -> snapshot`）：
-    /// - 无论是 WinRT 主通道还是 `wpndb` 只读兜底通道，均先按本地已清除集合过滤；
-    /// - 防止轮询线程持有旧数据时把刚清除的通知竞态写回并复活。
+    /// 原子应用一次轮询快照（严格锁序：`dismissed -> gone -> snapshot`）：
+    /// - 先用 Windows 当前返回的原始 ID 列表维护 `gone` 防回魂集合（已彻底消失的 ID 自动释放）；
+    /// - 再按 `gone` 与本地持久化 `dismissed` 双重过滤，防止刚清除的通知竞态回魂。
     pub(crate) fn apply_polled_snapshot(
         &self,
         mut next: NotificationsSnapshot,
     ) -> (NotificationsSnapshot, Vec<NotificationItem>, bool) {
+        let present_ids: Vec<u32> = next.items.iter().map(|i| i.id).collect();
         let dismissed = self.dismissed.lock().unwrap_or_else(|e| e.into_inner());
+        let mut gone = self.gone.lock().unwrap_or_else(|e| e.into_inner());
+        // clear_local / dismiss_local 已在操作瞬间写入目标 ID；此处仅按 Windows 仍返回的集合回收已消失 ID，避免误杀清空后新到的通知。
+        reconcile_gone_ids(&mut gone, &present_ids, false);
+        next.items.retain(|item| !gone.contains(&item.id));
         next.items = dismissed.filter_items(next.items);
         let mut guard = self.snapshot.lock().unwrap_or_else(|e| e.into_inner());
         let prev_ids: std::collections::HashSet<u32> = guard.items.iter().map(|i| i.id).collect();
@@ -242,7 +282,9 @@ impl NotificationsState {
     pub(crate) fn dismiss_local(&self, id: u32) -> NotificationsSnapshot {
         let (next, to_persist) = {
             let mut dismissed = self.dismissed.lock().unwrap_or_else(|e| e.into_inner());
+            let mut gone = self.gone.lock().unwrap_or_else(|e| e.into_inner());
             let mut guard = self.snapshot.lock().unwrap_or_else(|e| e.into_inner());
+            gone.insert(id);
             if let Some(matched) = guard.items.iter().find(|item| item.id == id) {
                 dismissed.dismiss_item(matched);
             } else {
@@ -264,9 +306,13 @@ impl NotificationsState {
             .raw_items_snapshot();
         let (next, to_persist) = {
             let mut dismissed = self.dismissed.lock().unwrap_or_else(|e| e.into_inner());
+            let mut gone = self.gone.lock().unwrap_or_else(|e| e.into_inner());
             let mut guard = self.snapshot.lock().unwrap_or_else(|e| e.into_inner());
             let mut all_items = guard.items.clone();
             all_items.extend(cached_raw);
+            for item in &all_items {
+                gone.insert(item.id);
+            }
             let max_ts = all_items.iter().map(|i| i.created_at).max().unwrap_or(0);
             dismissed.clear_all_items(&all_items, max_ts.max(now_ms));
             guard.items.clear();
@@ -750,10 +796,48 @@ mod platform {
             "Enabled",
         );
         let cloud_active = cloud_quiet_profile_active();
+        let raw_active = is_dnd_active(focus_active, quiet_state, legacy_quiet, cloud_active);
+        // 若当前勿扰是由「系统通知独占」自动开启且用户原本非勿扰态，避免 UI 误判为用户手动开启勿扰。
+        let active = if crate::takeover::should_mask_system_dnd() {
+            false
+        } else {
+            raw_active
+        };
         DndStatus {
-            active: is_dnd_active(focus_active, quiet_state, legacy_quiet, cloud_active),
+            active,
             supported: dnd_supported(focus_active, quiet_state, legacy_quiet, cloud_active),
         }
+    }
+
+    /// 读取 `wpndatabase.db` 与 `wpndatabase.db-wal` 文件句柄时间戳，未变化时跳过跨进程 WinRT RPC。
+    fn read_wpn_file_stamp() -> Option<WpnFileStamp> {
+        use std::os::windows::fs::OpenOptionsExt;
+        const FILE_SHARE_ALL: u32 = 0x1 | 0x2 | 0x4;
+        let read_meta = |p: &std::path::Path| -> Option<(u64, u128)> {
+            let file = std::fs::OpenOptions::new()
+                .read(true)
+                .share_mode(FILE_SHARE_ALL)
+                .open(p)
+                .ok()?;
+            let meta = file.metadata().ok()?;
+            let mtime_ns = meta
+                .modified()
+                .ok()?
+                .duration_since(std::time::UNIX_EPOCH)
+                .ok()
+                .map(|d| d.as_nanos())
+                .unwrap_or(0);
+            Some((meta.len(), mtime_ns))
+        };
+        let local = std::env::var_os("LOCALAPPDATA")?;
+        let db = PathBuf::from(local)
+            .join("Microsoft")
+            .join("Windows")
+            .join("Notifications")
+            .join("wpndatabase.db");
+        let db_stamp = read_meta(&db)?;
+        let wal_stamp = read_meta(&db.with_extension("db-wal"));
+        Some((db_stamp, wal_stamp))
     }
 
     fn process_image_path(pid: u32) -> Option<String> {
@@ -1169,6 +1253,8 @@ mod platform {
             l.NotificationChanged(&handler).ok()
         });
 
+        let mut last_wpn_stamp: Option<WpnFileStamp> = None;
+        let mut force_poll = true;
         'watch: loop {
             let app_state = app.try_state::<crate::AppState>();
             let (still_running, notifications_enabled) = match app_state.as_ref() {
@@ -1185,6 +1271,8 @@ mod platform {
             if !notifications_enabled {
                 // 系统通知监听关闭时休眠降载：不轮询、不广播；重新打开开关时通过 notify_watcher 即时唤醒。
                 state.primed.store(false, Ordering::Relaxed);
+                last_wpn_stamp = None;
+                force_poll = true;
                 let wait_ms = select_watcher_poll_ms(false, token.is_some(), "");
                 let (lock, cv) = &*wake;
                 let mut dirty = lock.lock().unwrap_or_else(|e| e.into_inner());
@@ -1199,6 +1287,38 @@ mod platform {
             }
 
             let dnd = query_dnd();
+            let primed = state.primed.load(Ordering::Relaxed);
+            let current_stamp = read_wpn_file_stamp();
+            if !should_poll_wpn_rpc(last_wpn_stamp, current_stamp, force_poll, primed) {
+                // 文件戳未变：跳过跨进程 WinRT RPC，仅在勿扰状态变化时同步快照。
+                let prev_snap = state.snapshot();
+                if prev_snap.dnd != dnd.active || prev_snap.dnd_supported != dnd.supported {
+                    let mut next = prev_snap;
+                    next.dnd = dnd.active;
+                    next.dnd_supported = dnd.supported;
+                    if state.store(next.clone()) {
+                        crate::windows::emit_to_existing(
+                            &app,
+                            &[crate::windows::BAR],
+                            NOTIFICATIONS_EVENT,
+                            &next,
+                        );
+                    }
+                }
+                let wait_ms = select_watcher_poll_ms(true, token.is_some(), &state.snapshot().access);
+                let (lock, cv) = &*wake;
+                let mut dirty = lock.lock().unwrap_or_else(|e| e.into_inner());
+                if !*dirty {
+                    let (guard, _) = cv
+                        .wait_timeout(dirty, Duration::from_millis(wait_ms))
+                        .unwrap_or_else(|e| e.into_inner());
+                    dirty = guard;
+                }
+                force_poll = *dirty;
+                *dirty = false;
+                continue;
+            }
+
             let (access, source, polled) = match listener.as_ref() {
                 Some(l) => {
                     let access = access_of(l);
@@ -1221,6 +1341,7 @@ mod platform {
                     ("unavailable".to_string(), src, Ok(fb_items))
                 }
             };
+            last_wpn_stamp = current_stamp;
             let wait_ms = select_watcher_poll_ms(true, token.is_some(), &access);
 
             match polled {
@@ -1234,7 +1355,7 @@ mod platform {
                         items,
                         last_sync_warning: None,
                     };
-                    // 原子过滤已清除集合并比较更新，杜绝 WinRT 未过滤或轮询竞态复活已清除通知。
+                    // 原子过滤已清除集合与 `gone` 防回魂集合并比较更新。
                     let (next, mut added, changed) = state.apply_polled_snapshot(raw_next);
                     if changed {
                         crate::windows::emit_to_existing(&app, &[crate::windows::BAR], NOTIFICATIONS_EVENT, &next);
@@ -1243,6 +1364,14 @@ mod platform {
                         added.sort_by_key(|item| item.created_at);
                         if let Some(newest) = added.pop() {
                             crate::windows::emit_to_existing(&app, &[crate::windows::BAR], NOTIFICATION_TOAST_EVENT, &newest);
+                            if crate::takeover::is_notifications_exclusive_active() {
+                                crate::windows::emit_to_existing(
+                                    &app,
+                                    &[crate::windows::BAR],
+                                    crate::takeover::TAKEOVER_NOTIFICATION_RECEIVED_EVENT,
+                                    &newest,
+                                );
+                            }
                         }
                     }
                     if !primed {
@@ -1263,6 +1392,7 @@ mod platform {
                     .unwrap_or_else(|e| e.into_inner());
                 dirty = guard;
             }
+            force_poll = *dirty;
             *dirty = false;
         }
         if let (Some(l), Some(token)) = (listener.as_ref(), token) {
@@ -1781,5 +1911,30 @@ mod tests {
         assert_eq!(select_watcher_poll_ms(true, false, "unavailable"), 3_000);
         // 关闭系统通知监听时采用 15_000ms 低功耗待机
         assert_eq!(select_watcher_poll_ms(false, true, "allowed"), 15_000);
+    }
+
+    #[test]
+    fn wpn_file_stamp_gate_skips_unchanged_timeout_polls() {
+        let s1: WpnFileStamp = ((1024, 100), Some((64, 101)));
+        let s2: WpnFileStamp = ((1024, 100), Some((128, 102)));
+        assert!(should_poll_wpn_rpc(None, Some(s1), false, false));
+        assert!(should_poll_wpn_rpc(Some(s1), Some(s1), true, true));
+        assert!(should_poll_wpn_rpc(Some(s1), None, false, true));
+        assert!(!should_poll_wpn_rpc(Some(s1), Some(s1), false, true));
+        assert!(should_poll_wpn_rpc(Some(s1), Some(s2), false, true));
+    }
+
+    #[test]
+    fn gone_ids_block_reappearance_and_release_when_windows_drops_them() {
+        let mut gone = std::collections::HashSet::new();
+        reconcile_gone_ids(&mut gone, &[1, 2, 3], true);
+        assert_eq!(gone, std::collections::HashSet::from([1, 2, 3]));
+        reconcile_gone_ids(&mut gone, &[3, 2, 1], false);
+        assert_eq!(gone, std::collections::HashSet::from([1, 2, 3]));
+        reconcile_gone_ids(&mut gone, &[1, 3, 4], false);
+        assert_eq!(gone, std::collections::HashSet::from([1, 3]));
+        assert!(!gone.contains(&4));
+        reconcile_gone_ids(&mut gone, &[], false);
+        assert!(gone.is_empty());
     }
 }

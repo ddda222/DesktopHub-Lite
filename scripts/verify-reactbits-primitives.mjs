@@ -174,3 +174,58 @@ test('4. Item #185 专项回归：微信开关等宽锁宽、筛选胶囊防裁�
     'RbDailyBarRibbon 必须绑定 --chart-* Token、清理 rAF、保留 QA 选择器且禁用 blur 滤镜'
   )
 })
+
+test('5. SegmentedControl 与 RbRubberSegment 多选项网格分流与克隆层对齐守卫', async () => {
+  const segSrc = read('src/components/SegmentedControl.tsx')
+  const rbSegSrc = read('src/components/rb/RbRubberSegment.tsx')
+  const rbCss = read('src/styles/rb-primitives.css')
+  const uiCss = read('src/styles/ui-primitives.css')
+  const dfSrc = read('src/features/settings/DesktopFeatures.tsx')
+  const zonesSrc = read('src/features/settings/theme-custom/ThemeZonesSection.tsx')
+
+  assert.ok(segSrc.includes('export function shouldUseGridSegmented'), 'SegmentedControl 必须导出 shouldUseGridSegmented 分流函数')
+  assert.ok(segSrc.includes('dhl-seg-grid'), 'SegmentedControl 必须实现多行等宽网格模式 dhl-seg-grid')
+  assert.ok(
+    rbCss.includes('.settings-ui .seg.rb-rubber-segment') && rbCss.includes('gap: 0;'),
+    'rb-primitives.css 必须阻断 .settings-ui .seg 对 RbRubberSegment 的 inline-flex/gap 覆写'
+  )
+  assert.ok(
+    uiCss.includes('.settings-ui .seg.dhl-seg-grid') && uiCss.includes('minmax(0, 1fr)'),
+    'ui-primitives.css 必须定义高特异度 .dhl-seg-grid 等宽防挤压网格样式'
+  )
+  assert.ok(
+    rbSegSrc.includes('copyRefs') && rbSegSrc.includes('copyEl.style.left') && rbSegSrc.includes('copyEl.style.width'),
+    'RbRubberSegment 必须同步每个克隆副本的实测坐标与宽度'
+  )
+  assert.ok(
+    dfSrc.includes('name="telemetry-style"') &&
+      dfSrc.includes('layout="grid"') &&
+      dfSrc.includes('columns={4}') &&
+      !dfSrc.includes('!grid !h-auto w-full grid-cols-4'),
+    'DesktopFeatures 仪表样式必须显式使用 layout="grid" columns={4}，严禁继续硬塞 RbRubberSegment'
+  )
+  assert.ok(
+    zonesSrc.includes('name="theme-zone-picker"') &&
+      zonesSrc.includes('layout="grid"') &&
+      zonesSrc.includes('columns={5}'),
+    'ThemeZonesSection 5 项分区必须显式使用网格模式'
+  )
+
+  // 运行期校验全仓所有 5+ 项 SegmentedControl 分流判定
+  const { stripTypeScriptTypes } = await import('node:module')
+  const match = segSrc.match(/export function shouldUseGridSegmented[\s\S]*?\n  return false\r?\n\}/)
+  assert.ok(match, '未找到 shouldUseGridSegmented 源码块')
+  const helperCode = stripTypeScriptTypes(
+    `type SegmentedLayoutMode = 'auto' | 'row' | 'grid'\n${match[0]}`,
+    { mode: 'transform' }
+  )
+  const modUrl = `data:text/javascript;base64,${Buffer.from(helperCode, 'utf8').toString('base64')}`
+  const { shouldUseGridSegmented } = await import(modUrl)
+  assert.equal(shouldUseGridSegmented({ optionsCount: 8, hasPreview: true }), true)
+  assert.equal(shouldUseGridSegmented({ optionsCount: 5 }), true)
+  assert.equal(shouldUseGridSegmented({ optionsCount: 4, hasPreview: true }), true)
+  assert.equal(shouldUseGridSegmented({ optionsCount: 3 }), false)
+  assert.equal(shouldUseGridSegmented({ optionsCount: 4 }), false)
+  assert.equal(shouldUseGridSegmented({ optionsCount: 3, layout: 'grid' }), true)
+  assert.equal(shouldUseGridSegmented({ optionsCount: 3, columns: 3 }), true)
+})

@@ -30,7 +30,7 @@ import {
 import type { NotificationsTab } from '@/features/notifications/notificationFormat'
 import { useRoutingHealthStore } from '@/features/routing/routingHealthStore'
 import { clock, useTaskRunner } from '@/features/pack/useTaskRunner'
-import { invokeHost, listenHost } from '@/lib/desktop/desktop'
+import { invokeHost, listenHost, type NotificationItem, type TakeoverOpenSectionPayload } from '@/lib/desktop/desktop'
 import {
   runNanoArmorCoalesce,
   type NanoArmorCoalesceHandle,
@@ -1858,12 +1858,48 @@ export default function IslandEntry() {
     let cancelled = false
     let stopIslandVisibility: (() => void) | undefined
     let stopPreviewState: (() => void) | undefined
+    let stopTakeoverSection: (() => void) | undefined
+    let stopTakeoverNotif: (() => void) | undefined
     void listenHost<boolean>('island-visibility', (visible) => {
       if (!cancelled && !disposedRef.current) setBarWindowVisible(visible !== false)
     })
       .then((off) => {
         if (cancelled || disposedRef.current) off()
         else stopIslandVisibility = off
+      })
+      .catch(() => {})
+
+    void listenHost<TakeoverOpenSectionPayload>('takeover-open-island-section', (payload) => {
+      if (cancelled || disposedRef.current || !payload) return
+      if (payload.section !== 'notifications' && payload.section !== 'audio') return
+      setOrcaActivityOpen(false)
+      closeOcrPanel()
+      if (payload.section === 'notifications') {
+        setNotifTabRequest((prev) => ({ tab: 'messages', seq: prev.seq + 1 }))
+      }
+      void selectIslandPage(payload.section, true)
+    })
+      .then((off) => {
+        if (cancelled || disposedRef.current) off()
+        else stopTakeoverSection = off
+      })
+      .catch(() => {})
+
+    void listenHost<NotificationItem>('takeover-notification-received', (item) => {
+      if (cancelled || disposedRef.current || !item) return
+      previewDepsRef.current.livingMotion.triggerTakeoverNotificationReceipt(item)
+      const ui = useHubStore.getState().ui
+      if (!(ui.islandExpanded && ui.islandPage === 'notifications')) {
+        useNotificationsStore.setState((prev) => ({
+          unread: true,
+          lastToast: item,
+          toastSeq: prev.toastSeq + 1
+        }))
+      }
+    })
+      .then((off) => {
+        if (cancelled || disposedRef.current) off()
+        else stopTakeoverNotif = off
       })
       .catch(() => {})
 
@@ -2009,6 +2045,8 @@ export default function IslandEntry() {
       previewDepsRef.current.clearPreviewTimers()
       stopIslandVisibility?.()
       stopPreviewState?.()
+      stopTakeoverSection?.()
+      stopTakeoverNotif?.()
       systemMotion.removeEventListener('change', onMotionChange)
     }
   }, [])

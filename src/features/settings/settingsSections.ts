@@ -8,6 +8,7 @@ import type { SettingsSection } from '@/lib/desktop/desktop'
 export type WorkbenchSectionId =
   | 'appearance'
   | 'notifications'
+  | 'takeover'
   | 'apps'
   | 'clipboard'
   | 'translation'
@@ -42,6 +43,7 @@ export const SETTINGS_NAV_GROUPS: readonly SettingsNavGroup[] = [
     items: [
       { id: 'appearance', label: '外观', icon: 'appearance', group: 'cockpit' },
       { id: 'notifications', label: '通知与智能体', icon: 'bell', group: 'cockpit' },
+      { id: 'takeover', label: '系统接管', icon: 'sliders', group: 'cockpit' },
       { id: 'apps', label: '应用与快捷键', icon: 'grid', group: 'cockpit' }
     ]
   },
@@ -77,6 +79,8 @@ export function normalizeSettingsSection(section: SettingsSection | string | nul
     case 'approvals':
     case 'mail':
       return 'notifications'
+    case 'takeover':
+      return 'takeover'
     case 'apps':
       return 'apps'
     case 'clipboard':

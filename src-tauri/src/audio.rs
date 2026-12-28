@@ -421,6 +421,42 @@ pub async fn set_system_volume(
     })
 }
 
+/// 根据当前音量、静音态与步进值计算目标音量与静音态（上调自动解静音，归零自动静音）。
+pub fn compute_stepped_volume(cur_vol: u8, cur_muted: bool, delta: i8) -> (u8, bool) {
+    let next_vol = (cur_vol as i16 + delta as i16).clamp(0, 100) as u8;
+    let next_muted = if delta > 0 && next_vol > 0 {
+        false
+    } else if next_vol == 0 {
+        true
+    } else {
+        cur_muted
+    };
+    (next_vol, next_muted)
+}
+
+/// 同步步进默认输出设备系统主音量（供低级键盘钩子消费线程在独立 MTA 内调用）。
+pub fn step_master_volume_sync(delta: i8) -> Result<(u8, bool), String> {
+    LAST_SELF_VOLUME_WRITE_MS.store(now_epoch_ms(), Ordering::SeqCst);
+    let result = platform::with_com(|| {
+        let (cur_vol, cur_muted) = platform::read_master_volume()?;
+        let (next_vol, next_muted) = compute_stepped_volume(cur_vol, cur_muted, delta);
+        platform::set_master_volume(Some(next_vol as f32), Some(next_muted))
+    });
+    LAST_SELF_VOLUME_WRITE_MS.store(now_epoch_ms(), Ordering::SeqCst);
+    result
+}
+
+/// 同步翻转默认输出设备系统静音态（供低级键盘钩子消费线程在独立 MTA 内调用）。
+pub fn toggle_master_mute_sync() -> Result<(u8, bool), String> {
+    LAST_SELF_VOLUME_WRITE_MS.store(now_epoch_ms(), Ordering::SeqCst);
+    let result = platform::with_com(|| {
+        let (_, muted) = platform::read_master_volume()?;
+        platform::set_master_volume(None, Some(!muted))
+    });
+    LAST_SELF_VOLUME_WRITE_MS.store(now_epoch_ms(), Ordering::SeqCst);
+    result
+}
+
 #[tauri::command]
 pub async fn toggle_system_mute(state: State<'_, AudioState>) -> Result<SystemVolumeFeedback, String> {
     LAST_SELF_VOLUME_WRITE_MS.store(now_epoch_ms(), Ordering::SeqCst);
@@ -1282,5 +1318,17 @@ mod tests {
         signal.shutdown();
         let exit_batch = handle.join().expect("音频信号线程应立即退出");
         assert!(exit_batch.shutdown);
+    }
+
+    #[test]
+    fn compute_stepped_volume_clamps_and_handles_mute() {
+        assert_eq!(compute_stepped_volume(50, false, 2), (52, false));
+        assert_eq!(compute_stepped_volume(50, false, -2), (48, false));
+        assert_eq!(compute_stepped_volume(99, false, 2), (100, false));
+        assert_eq!(compute_stepped_volume(1, false, -2), (0, true));
+        assert_eq!(compute_stepped_volume(0, true, 2), (2, false));
+        assert_eq!(compute_stepped_volume(30, true, 2), (32, false));
+        assert_eq!(compute_stepped_volume(30, true, -2), (28, true));
+        assert_eq!(compute_stepped_volume(0, true, -2), (0, true));
     }
 }

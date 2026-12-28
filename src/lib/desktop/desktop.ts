@@ -227,6 +227,7 @@ export type SettingsSection =
   | 'general'
   | 'appearance'
   | 'notifications'
+  | 'takeover'
   | 'apps'
   | 'clipboard'
   | 'translation'
@@ -1023,6 +1024,87 @@ export async function onExpensesChanged(
   handler: (snapshot: ExpenseSnapshot) => void
 ): Promise<() => void> {
   return listenHost<ExpenseSnapshot>('expenses-changed', handler)
+}
+
+// ───────────────────────────── 系统接管（Takeover） ─────────────────────────────
+
+export interface TakeoverConfig {
+  notificationsExclusive: boolean
+  winVClipboard: boolean
+  islandHotkeys: boolean
+  volumeKeys: boolean
+  altTabSwitcher: boolean
+}
+
+export interface TakeoverState {
+  config: TakeoverConfig
+  anyEnabled: boolean
+  allEnabled: boolean
+  hookActive: boolean
+  guardRunning: boolean
+  notificationsSuppressed: boolean
+  lastError: string | null
+}
+
+export interface TakeoverVolumeFeedbackPayload {
+  volume: number
+  muted: boolean
+}
+
+export interface TakeoverOpenSectionPayload {
+  section: 'notifications' | 'audio'
+}
+
+export interface TakeoverHotkeyClipboardPayload {
+  hwnd: number
+}
+
+export interface TakeoverAltTabStepPayload {
+  reverse: boolean
+}
+
+export async function getTakeoverState(): Promise<TakeoverState> {
+  return await invokeHost<TakeoverState>('get_takeover_state')
+}
+
+export async function setTakeoverConfig(config: TakeoverConfig): Promise<TakeoverState> {
+  return await invokeHost<TakeoverState>('set_takeover_config', { config })
+}
+
+export async function enableAllTakeover(): Promise<TakeoverState> {
+  return await invokeHost<TakeoverState>('enable_all_takeover')
+}
+
+export async function restoreAllTakeover(): Promise<TakeoverState> {
+  return await invokeHost<TakeoverState>('restore_all_takeover')
+}
+
+export async function setTakeoverSwitcherActive(active: boolean): Promise<boolean> {
+  return await invokeHost<boolean>('set_takeover_switcher_active', { active })
+}
+
+export async function onTakeoverStateChanged(
+  handler: (state: TakeoverState) => void
+): Promise<() => void> {
+  return listenHost<TakeoverState>('takeover-state-changed', handler)
+}
+
+export async function onTakeoverVolumeFeedback(
+  handler: (payload: TakeoverVolumeFeedbackPayload) => void
+): Promise<() => void> {
+  return listenHost<TakeoverVolumeFeedbackPayload>('takeover-volume-feedback', handler)
+}
+
+export async function onTakeoverOpenIslandSection(
+  handler: (payload: TakeoverOpenSectionPayload) => void
+): Promise<() => void> {
+  return listenHost<TakeoverOpenSectionPayload>('takeover-open-island-section', handler)
+}
+
+export async function onTakeoverNotificationReceived(
+  handler: (item: NotificationItem) => void
+): Promise<() => void> {
+  return listenHost<NotificationItem>('takeover-notification-received', handler)
 }
 
 // ───────────────────────────── Gmail OAuth 443 API ─────────────────────────────

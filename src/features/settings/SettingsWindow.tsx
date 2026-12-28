@@ -29,6 +29,7 @@ import AppManagement from './AppManagement'
 import MailSettings from './MailSettings'
 import ApprovalSettings from './ApprovalSettings'
 import SystemNotificationSettings from './SystemNotificationSettings'
+import SystemTakeoverPanel from './SystemTakeoverPanel'
 import PackSettingsPanel from './PackSettings'
 import DataStorageSettings, {
   type DataStorageSettingsHandle,
@@ -990,6 +991,15 @@ export default function SettingsWindow({ standalone = false }: SettingsWindowPro
                 </div>
               </div>
             )}
+
+            {/* 2.5 系统接管 */}
+            <div
+              data-section="takeover"
+              className="panel pt-4 px-5 pb-6 flex flex-col gap-4"
+              style={{ display: activeSection === 'takeover' ? undefined : 'none' }}
+            >
+              {ui.settingsOpen && <SystemTakeoverPanel />}
+            </div>
 
             {/* 3. 应用与快捷键 */}
             {(appsVisited || activeSection === 'apps') && (

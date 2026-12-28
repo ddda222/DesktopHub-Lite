@@ -46,6 +46,7 @@ mod state;
 mod sticky_notes;
 mod storage;
 mod system_apps;
+pub mod takeover;
 mod task_runner;
 mod telemetry;
 mod theme_assets;
@@ -273,6 +274,12 @@ fn flush_dirty_events_for_window(app: &AppHandle, label: &str) {
                         .unwrap_or_else(|e| e.into_inner())
                         .clone();
                     let _ = app.emit_to(label, orca_accounts::ORCA_ACCOUNTS_EVENT, &snapshot);
+                }
+            }
+            takeover::TAKEOVER_STATE_EVENT => {
+                if let Some(mgr) = app.try_state::<takeover::TakeoverManager>() {
+                    let snapshot = mgr.snapshot();
+                    let _ = app.emit_to(label, takeover::TAKEOVER_STATE_EVENT, &snapshot);
                 }
             }
             _ => {}
@@ -517,7 +524,7 @@ fn set_island_anchor(app: AppHandle, anchor: String) -> Result<UiState, String> 
     Ok(next)
 }
 
-fn select_island_page_sync(app: &AppHandle, page: String, focus: Option<bool>) -> Result<UiState, String> {
+pub(crate) fn select_island_page_sync(app: &AppHandle, page: String, focus: Option<bool>) -> Result<UiState, String> {
     if !state::valid_island_page(&page) { return Err("未知灵动岛页面".into()); }
     let state = app.state::<AppState>();
     let next = update_ui_preferences(app, |ui| {
@@ -1877,7 +1884,8 @@ pub fn run() {
             app.manage(orca_accounts::OrcaAccountsState::default());
             app.manage(cursor_dodge::CursorDodgeState::default());
             let data_dir = store.root().to_path_buf();
-            app.manage(notifications::NotificationsState::new(data_dir, qa_mode));
+            app.manage(notifications::NotificationsState::new(data_dir.clone(), qa_mode));
+            app.manage(takeover::TakeoverManager::init_on_setup(&handle, data_dir, qa_mode));
             app.manage(approvals::AgentNotificationFeed::default());
             app.manage(connectivity::ConnectivityState::new(qa_mode));
             app.manage(weather::WeatherState::load(&store, qa_mode));
@@ -2449,6 +2457,11 @@ pub fn run() {
             notifications::open_notification_settings,
             notifications::open_dnd_settings,
             notifications::refresh_notifications,
+            takeover::get_takeover_state,
+            takeover::set_takeover_config,
+            takeover::enable_all_takeover,
+            takeover::restore_all_takeover,
+            takeover::set_takeover_switcher_active,
             weather::get_weather_snapshot,
             weather::refresh_weather,
             weather::search_weather_cities,
@@ -2474,6 +2487,7 @@ pub fn run() {
             }
             if let tauri::RunEvent::Exit = event {
                 log_info!("[生命周期] 应用进入正常退出清理流程");
+                takeover::shutdown_and_restore(app);
                 if let Some(runner) = app.try_state::<task_runner::TaskRunner>() {
                     runner.shutdown();
                 }

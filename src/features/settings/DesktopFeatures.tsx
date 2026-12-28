@@ -868,7 +868,8 @@ const DesktopFeatures = forwardRef<DesktopFeaturesHandle, DesktopFeaturesProps>(
                           options={telemetryStyleOptions}
                           name="telemetry-style"
                           label="仪表样式"
-                          className="!grid !h-auto w-full grid-cols-4 gap-1 !rounded-control !p-1"
+                          layout="grid"
+                          columns={4}
                           onChange={(val) =>
                             setAppearance((prev) => ({
                               ...prev,

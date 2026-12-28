@@ -83,6 +83,7 @@ export function RbRubberSegment<T extends string = string>({
 
   const trackRef = useRef<HTMLDivElement | null>(null)
   const itemRefs = useRef<Array<HTMLButtonElement | null>>([])
+  const copyRefs = useRef<Array<HTMLSpanElement | null>>([])
   const slotsRef = useRef<SlotBound[]>([])
   const boxRef = useRef<DOMRect | null>(null)
   const committedRef = useRef(index)
@@ -128,12 +129,20 @@ export function RbRubberSegment<T extends string = string>({
     if (!track) return
     const rect = track.getBoundingClientRect()
     boxRef.current = rect
-    slotsRef.current = options.map((_, i) => {
+    const nextSlots: SlotBound[] = options.map((_, i) => {
       const el = itemRefs.current[i]
       if (!el) return { l: 0, r: 0 }
       const r = el.getBoundingClientRect()
-      return { l: r.left - rect.left - INSET, r: r.right - rect.left - INSET }
+      const slot = { l: r.left - rect.left - INSET, r: r.right - rect.left - INSET }
+      // 直接同步每个克隆文本层的绝对坐标与宽度，消除分隔线、缩放与字重导致的错位。
+      const copyEl = copyRefs.current[i]
+      if (copyEl) {
+        copyEl.style.left = `${slot.l}px`
+        copyEl.style.width = `${Math.max(0, slot.r - slot.l)}px`
+      }
+      return slot
     })
+    slotsRef.current = nextSlots
     innerW.set(Math.max(0, rect.width - INSET * 2))
     jumpTo(committedRef.current)
   }
@@ -146,7 +155,7 @@ export function RbRubberSegment<T extends string = string>({
     document.fonts?.ready?.then(measure).catch(() => {})
     return () => observer?.disconnect()
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [optionsKey, size])
+  }, [optionsKey, size, hasSelection])
 
   const land = (to: number, velocity: number | null, flick: boolean, withSquash: boolean) => {
     const b = slotsRef.current[to]
@@ -387,7 +396,13 @@ export function RbRubberSegment<T extends string = string>({
       {hasSelection ? (
         <motion.div className="rb-rubber-segment__thumb" aria-hidden="true" style={{ clipPath }}>
           {options.map((opt, i) => (
-            <span key={opt.value} className="rb-rubber-segment__copy">
+            <span
+              key={opt.value}
+              ref={(el) => {
+                copyRefs.current[i] = el
+              }}
+              className="rb-rubber-segment__copy"
+            >
               {renderLabel(opt, i === index)}
             </span>
           ))}

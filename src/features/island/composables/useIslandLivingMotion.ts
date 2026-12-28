@@ -244,12 +244,14 @@ export function useIslandLivingMotion(options: UseIslandLivingMotionOptions) {
   const showLivingReceipt = useCallback(
     (receipt: LivingReceipt, durationMs: number) => {
       const cur = optsRef.current
+      const alwaysShow = Boolean('fromTakeover' in receipt && receipt.fromTakeover)
       if (
         !shouldShowLivingReceipt({
           kind: receipt.kind,
           livingEnabled: livingEnabledRef.current,
           expanded: cur.expanded,
-          tucked: cur.tucked
+          tucked: cur.tucked,
+          alwaysShow
         })
       ) {
         return
@@ -296,7 +298,7 @@ export function useIslandLivingMotion(options: UseIslandLivingMotionOptions) {
   }, [])
 
   const triggerVolumeReceipt = useCallback(
-    (volume: number, muted = false, dir = 0) => {
+    (volume: number, muted = false, dir = 0, opts?: { durationMs?: number; fromTakeover?: boolean }) => {
       const clamped = Math.max(0, Math.min(100, Math.round(volume)))
       const nextMuted = muted || clamped === 0
       systemVolumeRef.current = clamped
@@ -308,9 +310,37 @@ export function useIslandLivingMotion(options: UseIslandLivingMotionOptions) {
       else if (dir !== 0) {
         impulseAppleSpring(spShiftXRef.current, dir * 48, optsRef.current.motionReduced)
       }
-      showLivingReceipt({ kind: 'volume', key: 'volume', volume: clamped, muted: nextMuted }, 1450)
+      showLivingReceipt(
+        {
+          kind: 'volume',
+          key: 'volume',
+          volume: clamped,
+          muted: nextMuted,
+          fromTakeover: opts?.fromTakeover
+        },
+        opts?.durationMs ?? 1450
+      )
     },
     [kickImpulse, showLivingReceipt]
+  )
+
+  const triggerTakeoverNotificationReceipt = useCallback(
+    (item: { id: number; appName: string; title: string; body: string }) => {
+      optsRef.current.onClearQuickOcr?.()
+      optsRef.current.onClearFeedback?.()
+      showLivingReceipt(
+        {
+          kind: 'notification',
+          key: `takeover-notif-${item.id}-${++receiptSeqRef.current}`,
+          appName: item.appName || '系统通知',
+          title: item.title || '',
+          body: item.body || '',
+          fromTakeover: true
+        },
+        2600
+      )
+    },
+    [showLivingReceipt]
   )
 
   const triggerCopyReceipt = useCallback(
@@ -817,6 +847,20 @@ export function useIslandLivingMotion(options: UseIslandLivingMotionOptions) {
       triggerVolumeReceipt(payload.volume, payload.muted, dir)
     })
 
+    listen<{ volume: number; muted: boolean }>('takeover-volume-feedback', (payload) => {
+      if (disposedRef.current || !payload) return
+      const dir =
+        payload.volume > systemVolumeRef.current
+          ? 1
+          : payload.volume < systemVolumeRef.current
+            ? -1
+            : 0
+      triggerVolumeReceipt(payload.volume, payload.muted, dir, {
+        durationMs: 1800,
+        fromTakeover: true
+      })
+    })
+
     listen<AudioPlaybackPayload>('island-audio-playback', (payload) => {
       if (disposedRef.current) return
       audioMutedRef.current = Boolean(payload.muted)
@@ -919,6 +963,7 @@ export function useIslandLivingMotion(options: UseIslandLivingMotionOptions) {
     quickCardPullY,
     quickCardDragging,
     triggerVolumeReceipt,
+    triggerTakeoverNotificationReceipt,
     triggerCopyReceipt,
     triggerMailCodeCopiedReceipt,
     triggerRouteReceipt,

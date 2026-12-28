@@ -562,25 +562,26 @@ export function AudioMixer({ active = true }: AudioMixerProps) {
       })
     )
 
-    register(
-      listenHost<SystemVolumeFeedbackPayload>('island-volume-feedback', (payload) => {
-        if (disposedRef.current) return
-        if (
-          masterDraggingRef.current ||
-          masterWritingRef.current ||
-          performance.now() <= masterCooldownUntilRef.current
-        ) {
-          return
-        }
-        const nextVol = clampMasterVolume(payload.volume)
-        masterVolumeRef.current = nextVol
-        masterMutedRef.current = Boolean(payload.muted)
-        setMasterVolume(nextVol)
-        setMasterMuted(Boolean(payload.muted))
-        setMasterDraft(null)
-        setMasterReady(true)
-      })
-    )
+    const applyExternalMasterVolume = (payload: { volume: number; muted: boolean }) => {
+      if (disposedRef.current) return
+      if (
+        masterDraggingRef.current ||
+        masterWritingRef.current ||
+        performance.now() <= masterCooldownUntilRef.current
+      ) {
+        return
+      }
+      const nextVol = clampMasterVolume(payload.volume)
+      masterVolumeRef.current = nextVol
+      masterMutedRef.current = Boolean(payload.muted)
+      setMasterVolume(nextVol)
+      setMasterMuted(Boolean(payload.muted))
+      setMasterDraft(null)
+      setMasterReady(true)
+    }
+
+    register(listenHost<SystemVolumeFeedbackPayload>('island-volume-feedback', applyExternalMasterVolume))
+    register(listenHost<{ volume: number; muted: boolean }>('takeover-volume-feedback', applyExternalMasterVolume))
 
     function poll(): void {
       if (!activeRef.current) return
