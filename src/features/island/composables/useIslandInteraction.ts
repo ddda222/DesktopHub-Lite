@@ -58,6 +58,7 @@ import {
   isNonMousePointerType,
   promoteHoverToClickLock,
   recordPointerEvent,
+  shouldAbortHoverExpandOnLeave,
   shouldAutoCollapseOnLeave,
   shouldIgnoreHoverPointer,
   transitionOnCollapse,
@@ -339,6 +340,7 @@ export function useIslandInteraction(options: UseIslandInteractionOptions) {
     inFlightExpand: null as { expanded: boolean; focus: boolean } | null,
     topmostInFlight: false,
     lastPointerSample: null as { x: number; y: number; ts: number } | null,
+    lastClientPoint: null as { x: number; y: number; ts: number } | null,
     lastDropRecord: null as LastDropRecord | null,
     fileDropSwitchInFlight: false,
     prevPage: options.page as IslandPageKey,
@@ -420,7 +422,9 @@ export function useIslandInteraction(options: UseIslandInteractionOptions) {
 
   const focusExpandedIsland = useCallback((): void => {
     const rt = rtRef.current
-    requestRaiseTopmost()
+    if (!optRef.current.hostExpanded) {
+      requestRaiseTopmost()
+    }
     if (
       rt.pendingVisibilityCount === 0 &&
       rt.inFlightExpand?.expanded === true &&
@@ -1439,10 +1443,32 @@ export function useIslandInteraction(options: UseIslandInteractionOptions) {
     }
   }, [buildHoverGuardInput, cancelHover, cancelHoverClose, clearPostDropCollapseTimer, scheduleHoverOpen])
 
-  const onMouseLeave = useCallback((_event?: MouseEvent): void => {
+  const isPointerInsideIsland = useCallback((): boolean => {
+    const el = optRef.current.elementRef.current
+    if (!el) return false
+    if (el.matches(':hover')) return true
+    const pt = rtRef.current.lastClientPoint
+    if (!pt || performance.now() - pt.ts > 2000) return false
+    const rect = el.getBoundingClientRect()
+    return (
+      rect.width > 0 &&
+      rect.height > 0 &&
+      pt.x >= rect.left &&
+      pt.x <= rect.right &&
+      pt.y >= rect.top &&
+      pt.y <= rect.bottom
+    )
+  }, [])
+
+  const onMouseLeave = useCallback((event?: MouseEvent): void => {
     const o = optRef.current
     const rt = rtRef.current
     if (shouldIgnoreHoverPointer(rt.fsm, undefined, performance.now())) return
+    // 鼠标移入挂在 document.body Portal 上的下拉菜单或气泡浮层时，绝不视为离开灵动岛
+    const related = event?.relatedTarget
+    if (related instanceof Element && related.closest('[data-island-floating-menu="true"]')) {
+      return
+    }
     rt.fsm = transitionOnMouseLeave(rt.fsm)
     o.dodge.lastDomPointerRef.current = null
     o.dodge.lastDomApproachRef.current = 'none'
@@ -1450,7 +1476,17 @@ export function useIslandInteraction(options: UseIslandInteractionOptions) {
     cancelTabHover()
     if (o.hostExpanded || rt.hoverExpanding) rt.leftAfterExpand = true
     const geom = o.getGeometry()
-    if (rt.fsm.openSource === 'hover' && rt.hoverExpanding && (!o.hostExpanded || geom.expandStaging)) {
+    const capRect = o.panelRef.current?.getBoundingClientRect() ?? null
+    if (
+      shouldAbortHoverExpandOnLeave({
+        openSource: rt.fsm.openSource,
+        hoverExpanding: rt.hoverExpanding,
+        hostExpanded: o.hostExpanded,
+        expandStaging: geom.expandStaging,
+        pointerY: event ? event.clientY : rt.lastClientPoint?.y ?? null,
+        capsuleBottomY: capRect ? capRect.bottom : null
+      })
+    ) {
       rt.hoverExpanding = false
       o.setHovering(false)
       cancelHover()
@@ -2017,20 +2053,43 @@ export function useIslandInteraction(options: UseIslandInteractionOptions) {
       collapseNow(false)
     }
 
-    const handleThemedSelectClosed = (event: Event) => {
-      const o = optRef.current
-      const detail = (event as CustomEvent<{ trigger?: HTMLElement | null }>).detail
-      if (!detail?.trigger || !o.elementRef.current?.contains(detail.trigger)) return
+    const reconcileFloatingMenuClosed = () => {
       queueMicrotask(() => {
         const cur = optRef.current
         if (cur.isDisposed() || !cur.expanded) return
-        if (cur.elementRef.current?.matches(':hover')) {
+        if (isPointerInsideIsland()) {
           cur.setHovering(true)
+          rtRef.current.leftAfterExpand = false
           clearTimeout(rtRef.current.leaveTimer)
+          cancelHoverClose()
         } else if (!editing()) {
           leave()
         }
       })
+    }
+
+    const handleThemedSelectClosed = (event: Event) => {
+      const o = optRef.current
+      const detail = (event as CustomEvent<{ trigger?: HTMLElement | null }>).detail
+      if (!detail?.trigger || !o.elementRef.current?.contains(detail.trigger)) return
+      reconcileFloatingMenuClosed()
+    }
+
+    const handleFloatingMenuLeave = (event: Event) => {
+      const cur = optRef.current
+      if (cur.isDisposed() || !cur.expanded) return
+      const detail = (event as CustomEvent<{ relatedTarget?: EventTarget | null }>).detail
+      const related = detail?.relatedTarget
+      if (related instanceof Node && cur.elementRef.current?.contains(related)) return
+      if (related instanceof Element && related.closest('[data-island-floating-menu="true"]')) return
+      if (!editing()) {
+        onMouseLeave()
+      }
+    }
+
+    const handleWindowPointerMove = (event: PointerEvent) => {
+      if (!optRef.current.expanded) return
+      rtRef.current.lastClientPoint = { x: event.clientX, y: event.clientY, ts: performance.now() }
     }
 
     const handlePointerUp = () => {
@@ -2133,6 +2192,9 @@ export function useIslandInteraction(options: UseIslandInteractionOptions) {
     }
 
     window.addEventListener('hub:themed-select-closed', handleThemedSelectClosed)
+    window.addEventListener('hub:island-floating-menu-closed', reconcileFloatingMenuClosed)
+    window.addEventListener('hub:island-floating-menu-leave', handleFloatingMenuLeave)
+    window.addEventListener('pointermove', handleWindowPointerMove, { passive: true })
     window.addEventListener('pointerdown', handleNonMousePointerCapture, true)
     window.addEventListener('pointerup', handleNonMousePointerCapture, true)
     window.addEventListener('pointerup', handlePointerUp)
@@ -2158,6 +2220,9 @@ export function useIslandInteraction(options: UseIslandInteractionOptions) {
       clearTimeout(rt.closeTimer)
       clearTimeout(rt.pageSwitchTimer)
       window.removeEventListener('hub:themed-select-closed', handleThemedSelectClosed)
+      window.removeEventListener('hub:island-floating-menu-closed', reconcileFloatingMenuClosed)
+      window.removeEventListener('hub:island-floating-menu-leave', handleFloatingMenuLeave)
+      window.removeEventListener('pointermove', handleWindowPointerMove)
       window.removeEventListener('pointerdown', handleNonMousePointerCapture, true)
       window.removeEventListener('pointerup', handleNonMousePointerCapture, true)
       window.removeEventListener('pointerup', handlePointerUp)
@@ -2165,13 +2230,16 @@ export function useIslandInteraction(options: UseIslandInteractionOptions) {
     }
   }, [
     cancelHover,
+    cancelHoverClose,
     cancelTabHover,
     clearDismissVisual,
     clearPostDropCollapseTimer,
     collapseNow,
     editing,
     handleExternalFileDrop,
+    isPointerInsideIsland,
     leave,
+    onMouseLeave,
     showQuickImageOcr
   ])
 

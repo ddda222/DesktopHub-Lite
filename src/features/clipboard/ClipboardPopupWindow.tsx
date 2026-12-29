@@ -118,12 +118,21 @@ export function ClipboardPopupView() {
 
   const applyThemeFromUi = useCallback((themeRaw: string, isReduced: boolean) => {
     const nextTheme = normalizeThemeMode(themeRaw)
-    document.documentElement.dataset.theme = nextTheme
-    syncThemeCustomVarsForTheme(nextTheme)
-    useHubStore.setState((prev) => ({
-      settings: { ...prev.settings, theme: nextTheme },
-      ui: { ...prev.ui, islandReducedMotion: isReduced }
-    }))
+    if (
+      document.documentElement.dataset.theme !== nextTheme ||
+      (nextTheme === 'custom' && document.documentElement.dataset.themeCustom !== '1')
+    ) {
+      document.documentElement.dataset.theme = nextTheme
+      syncThemeCustomVarsForTheme(nextTheme)
+    }
+    useHubStore.setState((prev) =>
+      prev.settings.theme === nextTheme && prev.ui.islandReducedMotion === isReduced
+        ? prev
+        : {
+            settings: { ...prev.settings, theme: nextTheme },
+            ui: { ...prev.ui, islandReducedMotion: isReduced }
+          }
+    )
   }, [])
 
   useEffect(() => {

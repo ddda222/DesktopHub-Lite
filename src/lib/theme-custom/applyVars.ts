@@ -238,19 +238,36 @@ function capitalizeZone(id: ThemeZoneId): string {
   return id.charAt(0).toUpperCase() + id.slice(1)
 }
 
+function setDatasetIfChanged(root: HTMLElement, key: string, value: string): void {
+  if (root.dataset[key] !== value) {
+    root.dataset[key] = value
+  }
+}
+
+function deleteDatasetIfPresent(root: HTMLElement, key: string): void {
+  if (key in root.dataset) {
+    delete root.dataset[key]
+  }
+}
+
 function clearInlineVars(root: HTMLElement): void {
+  if (typeof root.style?.length === 'number' && root.style.length === 0) return
   for (const key of CUSTOM_CSS_KEYS) {
-    root.style.removeProperty(key)
+    if (root.style.getPropertyValue(key)) {
+      root.style.removeProperty(key)
+    }
   }
 }
 
 function clearAllCustomState(root: HTMLElement): void {
-  delete root.dataset.themeCustom
-  delete root.dataset.themeCustomBg
+  deleteDatasetIfPresent(root, 'themeCustom')
+  deleteDatasetIfPresent(root, 'themeCustomBg')
   for (const dsKey of V3_CUSTOM_DATASET_KEYS) {
-    delete root.dataset[dsKey]
+    deleteDatasetIfPresent(root, dsKey)
   }
-  root.style.removeProperty('color-scheme')
+  if (root.style.colorScheme) {
+    root.style.removeProperty('color-scheme')
+  }
   clearInlineVars(root)
   const targetDoc = root.ownerDocument ?? document
   removeThemeVarsStyleNode(targetDoc)
@@ -610,7 +627,7 @@ function applyZoneBackdrops(
 
     resolvedZoneMode[zoneId] = zMode
     const zoneCap = capitalizeZone(zoneId)
-    root.dataset[`zone${zoneCap}`] = zMode
+    setDatasetIfChanged(root, `zone${zoneCap}`, zMode)
     sink.setProperty(`--z-${zoneId}-bg`, zBg)
     sink.setProperty(`--z-${zoneId}-grad`, zGrad)
     sink.setProperty(`--z-${zoneId}-img`, zImg)
@@ -630,10 +647,10 @@ function applyZoneBackdrops(
       activeGrad.flow !== 'off' &&
       activeGrad.flowZones.includes(zoneId)
     ) {
-      root.dataset[`zoneFlow${zoneCap}`] = activeGrad.flow
+      setDatasetIfChanged(root, `zoneFlow${zoneCap}`, activeGrad.flow)
       sink.setProperty(`--z-${zoneId}-flow-dur`, `${activeGrad.flowSeconds}s`)
     } else {
-      delete root.dataset[`zoneFlow${zoneCap}`]
+      deleteDatasetIfPresent(root, `zoneFlow${zoneCap}`)
       sink.removeProperty(`--z-${zoneId}-flow-dur`)
     }
     return Boolean(activeGrad && zMode === 'gradient' && activeGrad.dither)
@@ -644,11 +661,11 @@ function applyZoneBackdrops(
     if (resolveZoneEntry(zoneId)) anyGradDither = true
   }
   if (anyGradDither) {
-    root.dataset.gradDither = '1'
+    setDatasetIfChanged(root, 'gradDither', '1')
     const ditherUrl = getGradientDitherUrl()
     sink.setProperty('--custom-dither-img', ditherUrl ? `url("${ditherUrl}")` : 'none')
   } else {
-    delete root.dataset.gradDither
+    deleteDatasetIfPresent(root, 'gradDither')
     sink.removeProperty('--custom-dither-img')
   }
   void resolvedZoneMode
@@ -673,7 +690,7 @@ function applyTextureLayers(
       sink.removeProperty(`--tx-${slot}-size`)
       sink.removeProperty(`--tx-${slot}-blend`)
       for (const zId of THEME_ZONE_IDS) {
-        delete root.dataset[`tx${slot}${capitalizeZone(zId)}`]
+        deleteDatasetIfPresent(root, `tx${slot}${capitalizeZone(zId)}`)
       }
       continue
     }
@@ -703,9 +720,9 @@ function applyTextureLayers(
     sink.setProperty(`--tx-${slot}-blend`, layer.blend)
     for (const zId of THEME_ZONE_IDS) {
       if (layer.zones.includes(zId)) {
-        root.dataset[`tx${slot}${capitalizeZone(zId)}`] = '1'
+        setDatasetIfChanged(root, `tx${slot}${capitalizeZone(zId)}`, '1')
       } else {
-        delete root.dataset[`tx${slot}${capitalizeZone(zId)}`]
+        deleteDatasetIfPresent(root, `tx${slot}${capitalizeZone(zId)}`)
       }
     }
   }
@@ -773,9 +790,9 @@ function applySurfaceHierarchy(
   sink.setProperty('--island-topbar-bg', topbarBgVal)
   sink.setProperty('--island-topbar-bd', resolveZoneColor(sf.islandTopbarBorder, rgba(vars.borderColor, vars.lineOpacity / 100)))
   if (sf.islandTopbarBg !== 'auto' && topbarBgVal && topbarBgVal !== 'transparent') {
-    root.dataset.topbarSurface = '1'
+    setDatasetIfChanged(root, 'topbarSurface', '1')
   } else {
-    delete root.dataset.topbarSurface
+    deleteDatasetIfPresent(root, 'topbarSurface')
   }
   sink.setProperty('--topbar-slot-bg', resolveZoneColor(sf.topbarSlotBg, 'transparent'))
   sink.setProperty('--topbar-slot-hover-bg', resolveZoneColor(sf.topbarSlotHoverBg, hoverBg))
@@ -794,10 +811,10 @@ function applySurfaceHierarchy(
   ]
   for (const [dsKey, cssKey, rawVal] of subwinOverrides) {
     if (rawVal && rawVal !== 'auto') {
-      root.dataset[dsKey] = '1'
+      setDatasetIfChanged(root, dsKey, '1')
       sink.setProperty(cssKey, rawVal)
     } else {
-      delete root.dataset[dsKey]
+      deleteDatasetIfPresent(root, dsKey)
       sink.removeProperty(cssKey)
     }
   }
@@ -931,9 +948,9 @@ function applyBordersAndElevation(root: HTMLElement, sink: CssVarSink, vars: The
 
   const sheetActive = elev.sheetInset > 0 && elev.sheetOpacity > 0
   if (sheetActive) {
-    root.dataset.sheetActive = '1'
+    setDatasetIfChanged(root, 'sheetActive', '1')
   } else {
-    delete root.dataset.sheetActive
+    deleteDatasetIfPresent(root, 'sheetActive')
   }
   const effectiveSheetInset = sheetActive ? elev.sheetInset : 6
   sink.setProperty('--sheet-inset', `${elev.sheetInset}px`)
@@ -992,10 +1009,10 @@ function applyTypographyAndSemantics(
 
   // 细粒度文字色与页签 / 徽章
   if (typo.headingColor && typo.headingColor !== 'auto') {
-    root.dataset.headingColorCustom = '1'
+    setDatasetIfChanged(root, 'headingColorCustom', '1')
     sink.setProperty('--text-heading', typo.headingColor)
   } else {
-    delete root.dataset.headingColorCustom
+    deleteDatasetIfPresent(root, 'headingColorCustom')
     sink.setProperty('--text-heading', vars.textPrimary)
   }
   sink.setProperty('--tab-fg', resolveZoneColor(typo.tabColor, vars.textSecondary))
@@ -1005,21 +1022,21 @@ function applyTypographyAndSemantics(
   sink.setProperty('--tab-indicator-h', `${typo.tabIndicatorHeight === 'auto' ? 2 : typo.tabIndicatorHeight}px`)
 
   if ((typo.badgeBg && typo.badgeBg !== 'auto') || (typo.badgeColor && typo.badgeColor !== 'auto')) {
-    root.dataset.badgeCustom = '1'
+    setDatasetIfChanged(root, 'badgeCustom', '1')
     sink.setProperty('--badge-bg', resolveZoneColor(typo.badgeBg, accentWeak))
     sink.setProperty('--badge-fg', resolveZoneColor(typo.badgeColor, vars.textPrimary))
   } else {
-    delete root.dataset.badgeCustom
+    deleteDatasetIfPresent(root, 'badgeCustom')
     sink.removeProperty('--badge-bg')
     sink.removeProperty('--badge-fg')
   }
 
   if (textShadowSet.active) {
-    root.dataset.textShadowActive = '1'
+    setDatasetIfChanged(root, 'textShadowActive', '1')
   } else {
-    delete root.dataset.textShadowActive
+    deleteDatasetIfPresent(root, 'textShadowActive')
   }
-  root.dataset.tabularNums = typo.numericTabular ? '1' : '0'
+  setDatasetIfChanged(root, 'tabularNums', typo.numericTabular ? '1' : '0')
 
   sink.setProperty('--custom-accent', vars.accentColor)
   sink.setProperty('--custom-accent-hover', accentHover)
@@ -1359,16 +1376,16 @@ function applyIconsAndCharts(
   sink.setProperty('--icon-active', resolveZoneColor(icons.activeColor, vars.textPrimary))
   sink.setProperty('--icon-stroke-scale', (icons.strokeScale / 100).toFixed(3))
   if (icons.color !== 'auto' || icons.activeColor !== 'auto') {
-    root.dataset.iconColorCustom = '1'
+    setDatasetIfChanged(root, 'iconColorCustom', '1')
   } else {
-    delete root.dataset.iconColorCustom
+    deleteDatasetIfPresent(root, 'iconColorCustom')
   }
   if (icons.strokeScale !== 100) {
-    root.dataset.iconStrokeCustom = '1'
+    setDatasetIfChanged(root, 'iconStrokeCustom', '1')
   } else {
-    delete root.dataset.iconStrokeCustom
+    deleteDatasetIfPresent(root, 'iconStrokeCustom')
   }
-  root.dataset.catAccent = icons.categoryAccentScope
+  setDatasetIfChanged(root, 'catAccent', icons.categoryAccentScope)
   for (const catId of THEME_CATEGORY_IDS) {
     const catHex = resolveZoneColor(icons.categoryAccents[catId], vars.accentColor)
     sink.setProperty(`--cat-${catId}`, catHex)
@@ -1446,9 +1463,9 @@ function applyCapsuleAndMotion(
   sink.setProperty('--btn-press-scale', (vars.btnPressScale / 100).toFixed(2))
   sink.setProperty('--btn-press-transform', `scale(${(vars.btnPressScale / 100).toFixed(2)})`)
   if (v3.effects.edgeLight.enabled) {
-    root.dataset.customEdgeLight = '1'
+    setDatasetIfChanged(root, 'customEdgeLight', '1')
   } else {
-    delete root.dataset.customEdgeLight
+    deleteDatasetIfPresent(root, 'customEdgeLight')
   }
 }
 
@@ -1463,8 +1480,8 @@ function applyListRowMaterial(
 ): void {
   const row = v3.listRow
   const isLight = v3.tone === 'light'
-  root.dataset.dhlRowSurface = row.surfaceMode
-  root.dataset.dhlRowAccentBar = row.accentBar.mode
+  setDatasetIfChanged(root, 'dhlRowSurface', row.surfaceMode)
+  setDatasetIfChanged(root, 'dhlRowAccentBar', row.accentBar.mode)
 
   const modeDefaultBg =
     row.surfaceMode === 'concave'
@@ -1570,9 +1587,9 @@ function applyBadgesMaterial(
     b.fontWeight !== 'auto'
 
   if (hasToneCustom || hasRoundCustom || hasSharedCustom || v3.listRow.surfaceMode !== 'flat') {
-    root.dataset.badgesV2 = '1'
+    setDatasetIfChanged(root, 'badgesV2', '1')
   } else {
-    delete root.dataset.badgesV2
+    deleteDatasetIfPresent(root, 'badgesV2')
   }
 
   const isLight = v3.tone === 'light'
@@ -1741,9 +1758,9 @@ function applyLayoutAndMotion(
     sink.setProperty(cssKey, `${val}${unit}`)
   }
   if (hasAnyLayout) {
-    root.dataset.layoutCustom = '1'
+    setDatasetIfChanged(root, 'layoutCustom', '1')
   } else {
-    delete root.dataset.layoutCustom
+    deleteDatasetIfPresent(root, 'layoutCustom')
   }
 
   // 动效倍率与曲线覆盖（按需缩放，钳位防卡顿或瞬间消失）
@@ -1816,11 +1833,13 @@ export function applyThemeCustomVars(vars: ThemeCustomVars, v3Override?: ThemeCu
   const effectiveMode: ThemeBgMode =
     effVars.bgMode === 'image' && !globalImageUrl ? 'solid' : effVars.bgMode
 
-  root.dataset.themeCustom = '1'
-  root.dataset.themeCustomBg = effectiveMode
-  root.dataset.customTone = v3.tone
-  root.dataset.customVariantMode = rawV3.variantMode
-  root.style.colorScheme = v3.tone
+  setDatasetIfChanged(root, 'themeCustom', '1')
+  setDatasetIfChanged(root, 'themeCustomBg', effectiveMode)
+  setDatasetIfChanged(root, 'customTone', v3.tone)
+  setDatasetIfChanged(root, 'customVariantMode', rawV3.variantMode)
+  if (root.style.colorScheme !== v3.tone) {
+    root.style.colorScheme = v3.tone
+  }
 
   const targetDoc = root.ownerDocument ?? document
   const hasStyleHost = Boolean(targetDoc && targetDoc.head && typeof targetDoc.createElement === 'function')

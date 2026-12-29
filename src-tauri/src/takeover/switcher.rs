@@ -314,6 +314,16 @@ impl SwitcherSession {
         Some(target)
     }
 
+    /// 同步前端鼠标滚轮 / 指示点 / 点击侧卡 / 悬停所选的卡片索引（丢弃过期 generation）。
+    pub fn select_index(&mut self, generation: u64, index: usize) -> Option<usize> {
+        if !self.open || self.generation != generation || self.windows.is_empty() {
+            return None;
+        }
+        let bounded = index.min(self.windows.len() - 1);
+        self.selected_index = bounded;
+        Some(bounded)
+    }
+
     pub fn selected_hwnd(&self) -> Option<isize> {
         if !self.open {
             return None;
@@ -1446,6 +1456,12 @@ pub async fn activate_switch_window(app: AppHandle, hwnd: isize) -> Result<(), S
 }
 
 #[tauri::command]
+pub fn sync_switch_window_selection(generation: u64, selected_index: usize) {
+    let mut sess = session_lock().lock().unwrap_or_else(|e| e.into_inner());
+    let _ = sess.select_index(generation, selected_index);
+}
+
+#[tauri::command]
 pub async fn close_switch_window(app: AppHandle, hwnd: isize) -> Result<(), String> {
     let update = {
         let mut sess = session_lock().lock().unwrap_or_else(|e| e.into_inner());
@@ -1590,6 +1606,11 @@ mod tests {
         assert_eq!(s.style, "coverflow");
         assert_eq!(s.columns, 1);
         assert_eq!(s.snapshot().style, "coverflow");
+        // select_index 仅接受当前 generation 并更新松开 Alt 时的提交目标
+        assert_eq!(s.select_index(8, 3), None);
+        assert_eq!(s.selected_index, 1);
+        assert_eq!(s.select_index(9, 3), Some(3));
+        assert_eq!(s.commit_target(), Some(4));
     }
 
     #[test]

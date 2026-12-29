@@ -197,8 +197,8 @@ pub(crate) fn focus_hwnd_reliable(raw: isize) {
     use windows::Win32::System::Threading::{AttachThreadInput, GetCurrentThreadId};
     use windows::Win32::UI::WindowsAndMessaging::{
         AllowSetForegroundWindow, BringWindowToTop, GetForegroundWindow, GetLastActivePopup,
-        GetWindowThreadProcessId, IsIconic, IsWindow, SetForegroundWindow, ShowWindowAsync,
-        SwitchToThisWindow, ASFW_ANY, SW_RESTORE,
+        GetWindowThreadProcessId, IsIconic, IsWindow, PeekMessageW, SetForegroundWindow,
+        ShowWindowAsync, SwitchToThisWindow, ASFW_ANY, MSG, PM_NOREMOVE, SW_RESTORE,
     };
 
     if raw == 0 {
@@ -209,6 +209,9 @@ pub(crate) fn focus_hwnd_reliable(raw: isize) {
         if !IsWindow(Some(root)).as_bool() {
             return;
         }
+        // 确保后台工作线程已初始化 Win32 消息队列，否则 AttachThreadInput 可能静默失败
+        let mut msg = MSG::default();
+        let _ = PeekMessageW(&mut msg, None, 0, 0, PM_NOREMOVE);
         let _ = AllowSetForegroundWindow(ASFW_ANY);
         if IsIconic(root).as_bool() && !ShowWindowAsync(root, SW_RESTORE).as_bool() {
             SwitchToThisWindow(root, true);

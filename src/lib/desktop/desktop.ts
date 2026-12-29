@@ -1182,6 +1182,10 @@ export async function activateSwitchWindow(hwnd: number): Promise<void> {
   await invokeHost<void>('activate_switch_window', { hwnd })
 }
 
+export async function syncSwitchWindowSelection(generation: number, selectedIndex: number): Promise<void> {
+  await invokeHost<void>('sync_switch_window_selection', { generation, selectedIndex })
+}
+
 export async function closeSwitchWindow(hwnd: number): Promise<void> {
   await invokeHost<void>('close_switch_window', { hwnd })
 }

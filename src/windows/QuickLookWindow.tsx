@@ -542,11 +542,20 @@ export function QuickLookWindow() {
       )
     }
 
+    const syncThemeIfChanged = (theme?: string | null) => {
+      const nextTheme = normalizeThemeMode(theme)
+      if (
+        document.documentElement.dataset.theme !== nextTheme ||
+        (nextTheme === 'custom' && document.documentElement.dataset.themeCustom !== '1')
+      ) {
+        document.documentElement.dataset.theme = nextTheme
+        syncThemeCustomVarsForTheme(nextTheme)
+      }
+    }
+
     void readUiState().then((ui) => {
       if (!active) return
-      const nextTheme = normalizeThemeMode(ui?.theme)
-      document.documentElement.dataset.theme = nextTheme
-      syncThemeCustomVarsForTheme(nextTheme)
+      syncThemeIfChanged(ui?.theme)
       syncGlobalFromUiRef.current(ui)
       syncReducedMotion(Boolean(ui.islandReducedMotion))
     })
@@ -554,9 +563,7 @@ export function QuickLookWindow() {
     addUnsub(
       onUiState((ui) => {
         if (!active) return
-        const nextTheme = normalizeThemeMode(ui?.theme)
-        document.documentElement.dataset.theme = nextTheme
-        syncThemeCustomVarsForTheme(nextTheme)
+        syncThemeIfChanged(ui?.theme)
         syncGlobalFromUiRef.current(ui)
         syncReducedMotion(Boolean(ui.islandReducedMotion))
       }),

@@ -48,8 +48,13 @@ export function ImagePreviewWindow() {
 
   const syncTheme = useCallback((theme?: string | null) => {
     const nextTheme = normalizeThemeMode(theme)
-    document.documentElement.dataset.theme = nextTheme
-    syncThemeCustomVarsForTheme(nextTheme)
+    if (
+      document.documentElement.dataset.theme !== nextTheme ||
+      (nextTheme === 'custom' && document.documentElement.dataset.themeCustom !== '1')
+    ) {
+      document.documentElement.dataset.theme = nextTheme
+      syncThemeCustomVarsForTheme(nextTheme)
+    }
   }, [])
 
   const syncReducedMotion = useCallback((reduced?: boolean) => {

@@ -555,6 +555,7 @@ export function ThemedSelect({
               menuRef.current = el
             }}
             data-dhl-part="popover"
+            data-island-floating-menu="true"
             data-placement={placement}
             className={`themed-select-menu size-${size} place-${placement} fixed z-[120] flex flex-col overflow-hidden bg-[var(--select-menu-bg,var(--glass-chip-bg))] border border-[var(--select-menu-bd,var(--glass-chip-border))] rounded-[var(--select-menu-radius,var(--r-menu))] shadow-[var(--select-menu-shadow,var(--glass-surface-shadow))] text-ink font-sans`}
             role="listbox"
@@ -565,6 +566,17 @@ export function ThemedSelect({
               pointerEvents: open ? undefined : 'none'
             }}
             onPointerDown={(e) => e.stopPropagation()}
+            onContextMenu={(e) => {
+              e.preventDefault()
+              e.stopPropagation()
+            }}
+            onMouseLeave={(e) => {
+              window.dispatchEvent(
+                new CustomEvent('hub:island-floating-menu-leave', {
+                  detail: { relatedTarget: e.relatedTarget }
+                })
+              )
+            }}
             onKeyDown={onMenuKeydown}
           >
             <div

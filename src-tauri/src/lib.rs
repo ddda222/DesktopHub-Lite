@@ -479,6 +479,20 @@ fn set_island_expanded(app: AppHandle, expanded: bool, focus: Option<bool>) -> U
     let started_at = std::time::Instant::now();
     let want_focus = focus.unwrap_or(false);
     let state = app.state::<AppState>();
+    let was_expanded = state.ui.read(|ui| ui.island_expanded);
+    // 已处于展开态再次请求展开/聚焦时走轻量快路径：仅补设焦点，避免重跑置顶/拖放目标校准/全窗 broadcast_ui。
+    if was_expanded && expanded {
+        if want_focus {
+            if let Some(bar) = app.get_webview_window(windows::BAR) {
+                if windows::is_window_visible_fast(&app, windows::BAR) {
+                    let _ = bar.set_focus();
+                } else {
+                    show_window(&app, windows::BAR);
+                }
+            }
+        }
+        return state.ui.snapshot();
+    }
     let next = state.ui.update(|ui| {
         ui.island_expanded = expanded;
         ui.panel = if expanded && ui.island_page != state::PANEL_APPLICATIONS {
@@ -2490,6 +2504,7 @@ pub fn run() {
             takeover::clipboard_popup::copy_clipboard_popup_item,
             takeover::switcher::list_switch_windows,
             takeover::switcher::activate_switch_window,
+            takeover::switcher::sync_switch_window_selection,
             takeover::switcher::close_switch_window,
             takeover::switcher::cancel_switch_window,
             weather::get_weather_snapshot,

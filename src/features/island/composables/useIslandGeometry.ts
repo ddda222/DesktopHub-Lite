@@ -1177,13 +1177,7 @@ export function useIslandGeometry(options: UseIslandGeometryOptions) {
           rt.expandStageFrameA = 0
           if (gen !== rt.expandStageGen || rt.disposed) return
           const cur = optRef.current
-          if (cur.isHoverExpanding() && !cur.hovering) {
-            cur.setHoverExpanding(false)
-            rt.expandStaging = false
-            cur.expand(false)
-            runShellResize()
-            return
-          }
+          // 放开完整展开 HRGN 后再交由正常 leaveTimer 结算，禁止在 staging 细条阶段暴力闪撤回
           cur.setHoverExpanding(false)
           rt.expandStaging = false
           const env = rt.activeMotionEnvelope ?? cur.bounds

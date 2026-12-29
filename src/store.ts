@@ -495,20 +495,33 @@ export function useReducedMotion(): boolean {
 
 /* ---------- 主题与 DOM 属性同步 ---------- */
 
+let lastSyncedThemeMode: string | null = null
+
 function syncDomAttributes(): void {
   if (typeof document === 'undefined') return
   const s = getState()
   const root = document.documentElement
   const theme = normalizeThemeMode(s.settings.theme)
-  root.dataset.theme = theme
-  if (!isGlassThemeMode(theme)) {
-    delete root.dataset.desktopTone
-    delete root.dataset.desktopTargetTone
+  if (root.dataset.theme !== theme) {
+    root.dataset.theme = theme
   }
-  root.dataset.reducedMotion = s.ui.islandReducedMotion || systemPrefersReducedMotion() ? '1' : '0'
-  root.dataset.motion = normalizeMotionMode(s.ui.islandAppearance.motion)
+  if (!isGlassThemeMode(theme)) {
+    if ('desktopTone' in root.dataset) delete root.dataset.desktopTone
+    if ('desktopTargetTone' in root.dataset) delete root.dataset.desktopTargetTone
+  }
+  const reducedStr = s.ui.islandReducedMotion || systemPrefersReducedMotion() ? '1' : '0'
+  if (root.dataset.reducedMotion !== reducedStr) {
+    root.dataset.reducedMotion = reducedStr
+  }
+  const motionStr = normalizeMotionMode(s.ui.islandAppearance.motion)
+  if (root.dataset.motion !== motionStr) {
+    root.dataset.motion = motionStr
+  }
   setActiveThemeMode(theme)
-  syncThemeCustomVarsForTheme(theme)
+  if (lastSyncedThemeMode !== theme || (theme === 'custom' && root.dataset.themeCustom !== '1')) {
+    syncThemeCustomVarsForTheme(theme)
+    lastSyncedThemeMode = theme
+  }
   initThemeCustomVarsSync()
 }
 

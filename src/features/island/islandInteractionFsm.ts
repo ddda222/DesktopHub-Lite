@@ -260,3 +260,32 @@ export function canScheduleHoverOpen(
 export function shouldSwitchTabOnHover(): boolean {
   return false
 }
+
+export interface AbortHoverExpandInput {
+  openSource: IslandOpenSource
+  hoverExpanding: boolean
+  hostExpanded: boolean
+  expandStaging: boolean
+  pointerY: number | null
+  capsuleBottomY: number | null
+}
+
+/**
+ * 判定悬停自动展开中途收到 mouseleave 时是否允许立即撤回展开：
+ * - 两阶段扩窗（expandStaging === true）期间 Win32 HRGN 仍锁死在收起态细条高度，
+ *   任意微小的垂直下移都会误触发离岛，因此一律不得暴力 cancelExpandStaging + expand(false)；
+ * - 仅在尚未进入宿主展开态且非 staging 时允许即时撤回，避免滑过瞬间的误弹。
+ */
+export function shouldAbortHoverExpandOnLeave(input: AbortHoverExpandInput): boolean {
+  if (input.openSource !== 'hover' || !input.hoverExpanding) return false
+  if (input.hostExpanded && !input.expandStaging) return false
+  if (
+    input.expandStaging &&
+    input.pointerY !== null &&
+    input.capsuleBottomY !== null &&
+    input.pointerY >= input.capsuleBottomY - 6
+  ) {
+    return false
+  }
+  return !input.expandStaging
+}

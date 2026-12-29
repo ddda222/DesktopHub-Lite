@@ -299,6 +299,21 @@ export function IslandPopover({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, mounted, anchorPoint?.x, anchorPoint?.y])
 
+  const prevOpenRef = useRef(open)
+  useEffect(() => {
+    const wasOpen = prevOpenRef.current
+    prevOpenRef.current = open
+    if (wasOpen && !open) {
+      window.dispatchEvent(new CustomEvent('hub:island-floating-menu-closed'))
+    }
+  }, [open])
+
+  useEffect(() => () => {
+    if (prevOpenRef.current) {
+      window.dispatchEvent(new CustomEvent('hub:island-floating-menu-closed'))
+    }
+  }, [])
+
   useEffect(() => {
     if (!open) return
     const onPointerDown = (event: PointerEvent) => {
@@ -352,6 +367,13 @@ export function IslandPopover({
       className={`dhl-island-popover fixed z-[140] flex flex-col overflow-hidden rounded-[var(--select-menu-radius,var(--r-menu))] border-[length:var(--select-menu-bw,var(--menu-bw,1px))] border-[var(--select-menu-bd,var(--menu-bd,var(--pop-border)))] bg-[var(--select-menu-bg,var(--pop-bg))] text-ink shadow-[var(--select-menu-shadow,var(--pop-shadow))] font-sans ${className}`}
       onPointerDown={(e) => e.stopPropagation()}
       onClick={(e) => e.stopPropagation()}
+      onMouseLeave={(e) => {
+        window.dispatchEvent(
+          new CustomEvent('hub:island-floating-menu-leave', {
+            detail: { relatedTarget: e.relatedTarget }
+          })
+        )
+      }}
       onContextMenu={(e) => {
         e.preventDefault()
         e.stopPropagation()

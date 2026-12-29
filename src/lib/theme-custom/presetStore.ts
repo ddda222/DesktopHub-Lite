@@ -713,14 +713,14 @@ export function applyIncomingThemeSyncPayload(payload: ThemeCustomSyncPayload | 
 
 export function initThemeCustomVarsSync(): void {
   if (typeof window === 'undefined') return
+  if (syncInitialized) return
+  syncInitialized = true
   const domTheme = document.documentElement.dataset.theme
   if (domTheme && domTheme !== 'custom') {
     applyThemeCustomVars({ ...DEFAULT_THEME_CUSTOM_VARS, enabled: false }, DEFAULT_THEME_CUSTOM_V3)
   } else {
     applyThemeCustomVars(loadThemeCustomVars(), loadThemeCustomV3())
   }
-  if (syncInitialized) return
-  syncInitialized = true
 
   window.addEventListener('storage', (e) => {
     if (

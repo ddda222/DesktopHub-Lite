@@ -32,6 +32,7 @@ import {
   onTakeoverStateChanged,
   onUiState,
   readUiState,
+  syncSwitchWindowSelection,
   type AltTabStyle,
   type SwitchWindowItem
 } from '@/lib/desktop/desktop'
@@ -138,12 +139,21 @@ export function AltTabSwitcherView() {
 
   const applyThemeFromUi = useCallback((themeRaw: string, isReduced: boolean) => {
     const nextTheme = normalizeThemeMode(themeRaw)
-    document.documentElement.dataset.theme = nextTheme
-    syncThemeCustomVarsForTheme(nextTheme)
-    useHubStore.setState((prev) => ({
-      settings: { ...prev.settings, theme: nextTheme },
-      ui: { ...prev.ui, islandReducedMotion: isReduced }
-    }))
+    if (
+      document.documentElement.dataset.theme !== nextTheme ||
+      (nextTheme === 'custom' && document.documentElement.dataset.themeCustom !== '1')
+    ) {
+      document.documentElement.dataset.theme = nextTheme
+      syncThemeCustomVarsForTheme(nextTheme)
+    }
+    useHubStore.setState((prev) =>
+      prev.settings.theme === nextTheme && prev.ui.islandReducedMotion === isReduced
+        ? prev
+        : {
+            settings: { ...prev.settings, theme: nextTheme },
+            ui: { ...prev.ui, islandReducedMotion: isReduced }
+          }
+    )
   }, [])
 
   useEffect(() => {
@@ -249,6 +259,18 @@ export function AltTabSwitcherView() {
 
   const clampedIndex = windows.length > 0 ? Math.min(selectedIndex, windows.length - 1) : 0
   const current = windows[clampedIndex] ?? null
+  const clampedIndexRef = useRef(clampedIndex)
+  clampedIndexRef.current = clampedIndex
+  const windowsLenRef = useRef(windows.length)
+  windowsLenRef.current = windows.length
+
+  const selectCardIndex = useCallback((nextIdx: number) => {
+    const len = windowsLenRef.current
+    if (len <= 0) return
+    const bounded = Math.max(0, Math.min(len - 1, nextIdx))
+    setSelectedIndex(bounded)
+    void syncSwitchWindowSelection(genRef.current, bounded).catch(() => {})
+  }, [])
 
   useEffect(() => {
     if (style === 'spotlight') {
@@ -308,41 +330,42 @@ export function AltTabSwitcherView() {
     if (windows.length === 0) return
     if (e.key === 'Tab') {
       e.preventDefault()
-      setSelectedIndex((i) => (i + (e.shiftKey ? windows.length - 1 : 1)) % windows.length)
+      selectCardIndex((clampedIndex + (e.shiftKey ? windows.length - 1 : 1)) % windows.length)
       return
     }
     if (e.key === 'ArrowRight') {
       e.preventDefault()
-      setSelectedIndex((i) => (i + 1) % windows.length)
+      selectCardIndex((clampedIndex + 1) % windows.length)
       return
     }
     if (e.key === 'ArrowLeft') {
       e.preventDefault()
-      setSelectedIndex((i) => (i - 1 + windows.length) % windows.length)
+      selectCardIndex((clampedIndex - 1 + windows.length) % windows.length)
       return
     }
     if (e.key === 'ArrowDown') {
       e.preventDefault()
       if (style === 'coverflow') {
-        setSelectedIndex((i) => (i + 1) % windows.length)
+        selectCardIndex((clampedIndex + 1) % windows.length)
       } else {
         const cols = Math.max(1, columns)
-        setSelectedIndex((i) => (i + cols < windows.length ? i + cols : i % cols))
+        selectCardIndex(clampedIndex + cols < windows.length ? clampedIndex + cols : clampedIndex % cols)
       }
       return
     }
     if (e.key === 'ArrowUp') {
       e.preventDefault()
       if (style === 'coverflow') {
-        setSelectedIndex((i) => (i - 1 + windows.length) % windows.length)
+        selectCardIndex((clampedIndex - 1 + windows.length) % windows.length)
       } else {
         const cols = Math.max(1, columns)
-        setSelectedIndex((i) => {
-          if (i >= cols) return i - cols
-          const col = i % cols
+        if (clampedIndex >= cols) {
+          selectCardIndex(clampedIndex - cols)
+        } else {
+          const col = clampedIndex % cols
           const lastStart = Math.floor((windows.length - 1) / cols) * cols
-          return lastStart + col < windows.length ? lastStart + col : windows.length - 1
-        })
+          selectCardIndex(lastStart + col < windows.length ? lastStart + col : windows.length - 1)
+        }
       }
       return
     }
@@ -366,9 +389,9 @@ export function AltTabSwitcherView() {
       const delta = Math.abs(e.deltaX) > Math.abs(e.deltaY) ? e.deltaX : e.deltaY
       if (Math.abs(delta) < 12) return
       wheelLockRef.current = now
-      setSelectedIndex((i) => (i + (delta > 0 ? 1 : windows.length - 1)) % windows.length)
+      selectCardIndex((clampedIndexRef.current + (delta > 0 ? 1 : windows.length - 1)) % windows.length)
     },
-    [windows.length]
+    [selectCardIndex, windows.length]
   )
 
   const effectiveCols = useMemo(() => {
@@ -453,7 +476,7 @@ export function AltTabSwitcherView() {
                       tabIndex={isActive ? 0 : -1}
                       aria-label={`${win.title}，${win.appName}`}
                       onClick={() => {
-                        if (!isActive) setSelectedIndex(idx)
+                        if (!isActive) selectCardIndex(idx)
                         else handleActivate(win.hwnd)
                       }}
                     >
@@ -504,7 +527,7 @@ export function AltTabSwitcherView() {
                     aria-selected={active}
                     aria-label={`切换到 ${win.appName || win.title}`}
                     className={`alttab-cf-dot${active ? ' is-active' : ''}`}
-                    onClick={() => setSelectedIndex(realIdx)}
+                    onClick={() => selectCardIndex(realIdx)}
                   />
                 )
               })}
@@ -550,7 +573,7 @@ export function AltTabSwitcherView() {
                       className={`alttab-sp-item${isActive ? ' is-active' : ''}${
                         isDeleting ? ' dhl-row-deleting' : ''
                       }`}
-                      onMouseEnter={() => setSelectedIndex(idx)}
+                      onMouseEnter={() => selectCardIndex(idx)}
                     >
                       <button
                         type="button"

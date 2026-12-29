@@ -18,6 +18,7 @@ pub(crate) const OURS_EXTRA_INFO: usize = 0x4448_544B; // "DHTK"
 const MASK_VK: u16 = 0xE8;
 
 const VK_TAB: u16 = 0x09;
+const VK_RETURN: u16 = 0x0D;
 const VK_ESCAPE: u16 = 0x1B;
 const VK_LEFT: u16 = 0x25;
 const VK_UP: u16 = 0x26;
@@ -171,6 +172,8 @@ pub struct KeyMachine {
     used: bool,
     kept: bool,
     alt: bool,
+    alt_async: bool,
+    alt_at: u32,
     shift: bool,
     alt_kept: bool,
     down: [bool; 256],
@@ -187,6 +190,8 @@ impl Default for KeyMachine {
             used: false,
             kept: false,
             alt: false,
+            alt_async: false,
+            alt_at: 0,
             shift: false,
             alt_kept: false,
             down: [false; 256],
@@ -222,11 +227,16 @@ impl KeyMachine {
                 self.down[VK_RWIN as usize] = false;
             }
         }
-        self.alt &= held.alt;
-        if !held.alt {
-            self.down[VK_LMENU as usize] = false;
-            self.down[VK_RMENU as usize] = false;
-            self.down[VK_MENU as usize] = false;
+        if self.alt {
+            if held.alt {
+                self.alt_async = true;
+            } else if self.alt_async || now_ms.wrapping_sub(self.alt_at) >= 1500 {
+                self.alt = false;
+                self.alt_async = false;
+                self.down[VK_LMENU as usize] = false;
+                self.down[VK_RMENU as usize] = false;
+                self.down[VK_MENU as usize] = false;
+            }
         }
         self.shift &= held.shift;
         if !held.shift {
@@ -303,6 +313,7 @@ impl KeyMachine {
                         || self.down[VK_MENU as usize];
                     if !other_alt {
                         self.alt = false;
+                        self.alt_async = false;
                         if flags.switcher_active && !flags.switcher_pinned {
                             out.action = Some(TakeoverKeyAction::AltTabCommit);
                             out.set_switcher_active = Some(false);
@@ -310,7 +321,11 @@ impl KeyMachine {
                         out.send_mask = std::mem::take(&mut self.alt_kept);
                     }
                 } else {
-                    self.alt = true;
+                    if !self.alt {
+                        self.alt = true;
+                        self.alt_async = false;
+                        self.alt_at = now_ms;
+                    }
                     if self.win {
                         self.used = true;
                     }
@@ -417,6 +432,20 @@ impl KeyMachine {
                         set_switcher_pinned: None,
                     };
                 }
+            }
+
+            if vk == VK_RETURN {
+                if self.alt {
+                    self.alt_kept = true;
+                }
+                let fire = down && !was;
+                return KeyDecision {
+                    swallow: true,
+                    send_mask: false,
+                    action: fire.then_some(TakeoverKeyAction::AltTabCommit),
+                    set_switcher_active: fire.then_some(false),
+                    set_switcher_pinned: None,
+                };
             }
 
             if vk == VK_DELETE || (vk == VK_KEY_W && !self.ctrl_down() && !self.win) {
@@ -1017,5 +1046,69 @@ mod tests {
         // 中途热关闭开关后，仍应成对吞掉此前被吞的 V 松键。
         assert!(m.step(VK_KEY_V, false, &ALL_OFF, 30, false).swallow);
         assert!(!m.step(VK_KEY_V, false, &ALL_OFF, 40, false).swallow);
+    }
+
+    #[test]
+    fn alt_agree_keeps_alt_during_async_lag_and_heals_after_timeout_or_confirmation() {
+        let mut m = KeyMachine::default();
+        // 按下 Alt 后，紧接着 GetAsyncKeyState 暂未置位（lagging false），不得立刻误清零 alt
+        m.step(VK_LMENU, true, &ALL_ON, 100, false);
+        m.agree(
+            VK_TAB,
+            HeldModifiers {
+                alt: false,
+                ..Default::default()
+            },
+            105,
+        );
+        let tab_dec = m.step(VK_TAB, true, &ALL_ON, 105, false);
+        assert!(tab_dec.swallow);
+        assert_eq!(
+            tab_dec.action,
+            Some(TakeoverKeyAction::AltTabStep { reverse: false })
+        );
+
+        // 超过 1500ms 仍为 false（锁屏/UAC 丢松键）应自动自愈清除 alt
+        let active_flags = HookFlags {
+            switcher_active: true,
+            ..ALL_ON
+        };
+        m.agree(
+            VK_LEFT,
+            HeldModifiers {
+                alt: false,
+                ..Default::default()
+            },
+            1700,
+        );
+        assert!(!m.alt);
+
+        // 若此前已观察到物理 held.alt=true（alt_async=true），后续变 false 立即自愈
+        m.step(VK_LMENU, true, &ALL_ON, 2000, false);
+        m.agree(
+            VK_TAB,
+            HeldModifiers {
+                alt: true,
+                ..Default::default()
+            },
+            2010,
+        );
+        assert!(m.alt_async);
+        m.agree(
+            VK_LEFT,
+            HeldModifiers {
+                alt: false,
+                ..Default::default()
+            },
+            2020,
+        );
+        assert!(!m.alt);
+        // 切换器激活态按 Enter 立即提交并复位 switcher_active
+        let mut m2 = KeyMachine::default();
+        m2.step(VK_LMENU, true, &ALL_ON, 10, false);
+        let enter_dec = m2.step(VK_RETURN, true, &active_flags, 20, false);
+        assert!(enter_dec.swallow);
+        assert_eq!(enter_dec.action, Some(TakeoverKeyAction::AltTabCommit));
+        assert_eq!(enter_dec.set_switcher_active, Some(false));
     }
 }

@@ -830,6 +830,7 @@ pub async fn start_screen_ocr(app: AppHandle) -> Result<(), String> {
         match build_res {
             Ok(win) => {
                 crate::windows::apply_low_memory_target(&win);
+                crate::windows::disable_webview_default_context_menus(&win);
                 (win, false)
             }
             Err(error) => {

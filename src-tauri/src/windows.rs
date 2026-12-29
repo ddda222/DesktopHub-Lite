@@ -210,6 +210,14 @@ pub fn ensure_not_main_thread_for_webview_build(label: &str) -> Result<(), Strin
     Ok(())
 }
 
+/// 纯函数：判定 `SetWindowSubclass` 是否必须派发回拥有 HWND 的 UI 主线程执行。
+pub(crate) fn should_dispatch_subclass_to_main_thread(
+    current: std::thread::ThreadId,
+    main: Option<std::thread::ThreadId>,
+) -> bool {
+    main.is_some() && main != Some(current)
+}
+
 /// 判断灵动岛形态是否属于默认严丝合缝贴紧屏幕顶边（0px 缝隙）的形态。
 pub fn is_top_docked_shape(shape: &str) -> bool {
     shape == crate::state::ISLAND_SHAPE_NOTCH
@@ -1139,19 +1147,19 @@ pub fn enforce_bar_frameless(app: &AppHandle) {
         SWP_FRAMECHANGED, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER,
     };
     let Some(window) = app.get_webview_window(BAR) else { return; };
-    disable_transparent_window_dwm_frame(&window);
     let Ok(native) = window.hwnd() else { return; };
     let hwnd = HWND(native.0);
     unsafe {
         let style = GetWindowLongPtrW(hwnd, GWL_STYLE);
         let frameless = bar_style(style as u32) as i32 as isize;
-        // 没有变化就不触发系统重绘；保留透明、置顶、拖放和窗口可见性等其他样式。
+        // 没有变化就不触发系统重绘或重写 DWM 属性；保留透明、置顶、拖放和窗口可见性等其他样式。
         if frameless as u32 == style as u32 { return; }
         SetWindowLongPtrW(hwnd, GWL_STYLE, frameless);
         if GetWindowLongPtrW(hwnd, GWL_STYLE) as u32 != frameless as u32 {
             crate::log_warn!("清除灵动岛原生标题栏样式失败");
             return;
         }
+        disable_transparent_window_dwm_frame(&window);
         if let Err(error) = SetWindowPos(hwnd, None, 0, 0, 0, 0,
             SWP_FRAMECHANGED | SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_NOZORDER) {
             crate::log_warn!("刷新灵动岛无边框样式失败：{error}");
@@ -1660,49 +1668,70 @@ pub fn ensure_translation(app: &AppHandle) -> Result<WebviewWindow, String> {
 /// - 当 `track_clipboard_drag == true` 时跟踪原生拖动周期（`WM_ENTERSIZEMOVE` / `WM_EXITSIZEMOVE`）避免失焦误隐藏。
 #[cfg(windows)]
 pub(crate) fn install_transparent_popup_guard(window: &WebviewWindow, track_clipboard_drag: bool) {
-    use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, WPARAM};
-    use windows::Win32::UI::Shell::{DefSubclassProc, RemoveWindowSubclass, SetWindowSubclass};
-    use windows::Win32::UI::WindowsAndMessaging::{
-        WM_ENTERSIZEMOVE, WM_ERASEBKGND, WM_EXITSIZEMOVE, WM_NCDESTROY,
-    };
+    fn install_on_current_thread(window: &WebviewWindow, track_clipboard_drag: bool) {
+        use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, WPARAM};
+        use windows::Win32::UI::Shell::{DefSubclassProc, RemoveWindowSubclass, SetWindowSubclass};
+        use windows::Win32::UI::WindowsAndMessaging::{
+            WM_ENTERSIZEMOVE, WM_ERASEBKGND, WM_EXITSIZEMOVE, WM_NCDESTROY,
+        };
 
-    const SUBCLASS_ID: usize = 2;
+        const SUBCLASS_ID: usize = 2;
 
-    unsafe extern "system" fn popup_proc(
-        hwnd: HWND,
-        msg: u32,
-        wparam: WPARAM,
-        lparam: LPARAM,
-        id: usize,
-        dw_ref_data: usize,
-    ) -> LRESULT {
-        let track_drag = dw_ref_data != 0;
-        match msg {
-            WM_ERASEBKGND => return LRESULT(1),
-            WM_ENTERSIZEMOVE if track_drag => {
-                crate::takeover::clipboard_popup::set_native_dragging(true);
-            }
-            WM_EXITSIZEMOVE if track_drag => {
-                crate::takeover::clipboard_popup::set_native_dragging(false);
-            }
-            WM_NCDESTROY => {
-                if track_drag {
+        unsafe extern "system" fn popup_proc(
+            hwnd: HWND,
+            msg: u32,
+            wparam: WPARAM,
+            lparam: LPARAM,
+            id: usize,
+            dw_ref_data: usize,
+        ) -> LRESULT {
+            let track_drag = dw_ref_data != 0;
+            match msg {
+                WM_ERASEBKGND => return LRESULT(1),
+                WM_ENTERSIZEMOVE if track_drag => {
+                    crate::takeover::clipboard_popup::set_native_dragging(true);
+                }
+                WM_EXITSIZEMOVE if track_drag => {
                     crate::takeover::clipboard_popup::set_native_dragging(false);
                 }
-                let _ = RemoveWindowSubclass(hwnd, Some(popup_proc), id);
+                WM_NCDESTROY => {
+                    if track_drag {
+                        crate::takeover::clipboard_popup::set_native_dragging(false);
+                    }
+                    let _ = RemoveWindowSubclass(hwnd, Some(popup_proc), id);
+                }
+                _ => {}
             }
-            _ => {}
+            DefSubclassProc(hwnd, msg, wparam, lparam)
         }
-        DefSubclassProc(hwnd, msg, wparam, lparam)
+
+        let Ok(native) = window.hwnd() else { return; };
+        let ref_data = usize::from(track_clipboard_drag);
+        if !unsafe { SetWindowSubclass(HWND(native.0), Some(popup_proc), SUBCLASS_ID, ref_data) }
+            .as_bool()
+        {
+            crate::log_warn!("未能安装透明副窗防闪黑消息守卫（{}）", window.label());
+        }
     }
 
-    let Ok(native) = window.hwnd() else { return; };
-    let ref_data = usize::from(track_clipboard_drag);
-    if !unsafe { SetWindowSubclass(HWND(native.0), Some(popup_proc), SUBCLASS_ID, ref_data) }
-        .as_bool()
-    {
-        crate::log_warn!("未能安装透明副窗防闪黑消息守卫（{}）", window.label());
+    // Win32 SetWindowSubclass 必须在创建并拥有 HWND 的 UI 主线程上安装，后台线程直接调用必败。
+    if should_dispatch_subclass_to_main_thread(
+        std::thread::current().id(),
+        MAIN_THREAD_ID.get().copied(),
+    ) {
+        let app = window.app_handle().clone();
+        let handle = app.clone();
+        let label = window.label().to_string();
+        if let Err(err) = app.run_on_main_thread(move || {
+            if let Some(win) = handle.get_webview_window(&label) {
+                install_on_current_thread(&win, track_clipboard_drag);
+            }
+        }) {
+            crate::log_warn!("派发透明副窗消息守卫至主线程失败（{}）：{err}", window.label());
+        }
+        return;
     }
+    install_on_current_thread(window, track_clipboard_drag);
 }
 
 /// 按需预热或懒建 `Win+V` 独立剪贴板副窗（保持常驻隐藏实现 0ms 瞬开；关闭接管开关时由 TakeoverManager 主动销毁）。
@@ -1774,6 +1803,7 @@ pub fn ensure_alt_tab_switcher(app: &AppHandle) -> Result<WebviewWindow, String>
     .build()
     .map_err(|error| format!("创建窗口切换器失败：{error}"))?;
     apply_low_memory_target(&window);
+    disable_webview_default_context_menus(&window);
     let _ = window.set_background_color(Some(tauri::window::Color(0, 0, 0, 0)));
     #[cfg(windows)]
     {
@@ -2079,6 +2109,17 @@ mod webview2_mem {
         });
     }
 
+    pub fn disable_default_context_menus(window: &tauri::WebviewWindow) {
+        let _ = window.with_webview(|wv| unsafe {
+            let Ok(core) = wv.controller().CoreWebView2() else {
+                return;
+            };
+            if let Ok(settings) = core.Settings() {
+                let _ = settings.SetAreDefaultContextMenusEnabled(false);
+            }
+        });
+    }
+
     pub fn install_process_failed_guard(window: &tauri::WebviewWindow) {
         let _ = window.with_webview(|wv| unsafe {
             let Ok(core) = wv.controller().CoreWebView2() else {
@@ -2101,6 +2142,14 @@ mod webview2_mem {
 pub fn install_bar_process_failed_guard(window: &WebviewWindow) {
     #[cfg(windows)]
     webview2_mem::install_process_failed_guard(window);
+    #[cfg(not(windows))]
+    let _ = window;
+}
+
+/// 为无任何文本输入框的纯展示/切换 WebView2 窗口关闭浏览器原生默认右键菜单（双保险防漏弹）。
+pub(crate) fn disable_webview_default_context_menus(window: &WebviewWindow) {
+    #[cfg(windows)]
+    webview2_mem::disable_default_context_menus(window);
     #[cfg(not(windows))]
     let _ = window;
 }
@@ -2518,5 +2567,21 @@ mod tests {
 
         // 超过 60 秒恢复窗口后清零计数并重新允许自愈重载
         assert_eq!(guard.evaluate(1, 83_000), ProcessFailedAction::ReloadWebview);
+    }
+
+    #[test]
+    fn transparent_popup_subclass_dispatches_to_main_thread_only_from_workers() {
+        let main_id = std::thread::current().id();
+        // 已在 UI 主线程时直接本地安装；未登记主线程时（单测场景）也允许直接执行
+        assert!(!should_dispatch_subclass_to_main_thread(main_id, Some(main_id)));
+        assert!(!should_dispatch_subclass_to_main_thread(main_id, None));
+
+        // 后台建窗线程必须派发回 UI 主线程执行 SetWindowSubclass
+        let from_worker = std::thread::spawn(move || {
+            should_dispatch_subclass_to_main_thread(std::thread::current().id(), Some(main_id))
+        })
+        .join()
+        .expect("工作线程不应 panic");
+        assert!(from_worker);
     }
 }

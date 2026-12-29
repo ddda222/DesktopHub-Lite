@@ -20,6 +20,7 @@ import { readUiState, resolveWindowLabel, windowLabel } from '@/lib/desktop/desk
 import { initThemeCustomVarsSync, resolveDhlWindowId, syncThemeCustomVarsForTheme } from '@/lib/themeCustomVars'
 import { initInnerLitConfigSync } from '@/lib/innerLitConfig'
 import { normalizeThemeMode } from '@/lib/themes'
+import { installWebviewInputGuards } from '@/lib/webviewGuards'
 
 type ShellKind =
   | 'bar'
@@ -145,6 +146,8 @@ async function syncLightUiState(): Promise<void> {
 }
 
 async function mountApp(): Promise<void> {
+  // 最先挂载全窗口 WebView2 输入守卫：阻断非编辑区原生右键菜单与误触浏览器快捷键
+  installWebviewInputGuards(window, { allowDevReload: Boolean(import.meta.env?.DEV) })
   // 先用同步初始 label 立即写入 shell、data-dhl-window 与默认 dark 主题，避免异步 IPC 前出现浅色/白屏闪烁。
   const initialTarget = pickRoot(windowLabel)
   document.documentElement.dataset.shell = initialTarget.shell
