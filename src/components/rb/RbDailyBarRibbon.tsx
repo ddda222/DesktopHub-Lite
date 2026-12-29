@@ -267,7 +267,7 @@ export function RbDailyBarRibbon({
   const stampSideRef = useRef<'right' | 'left'>('right')
   const rafRef = useRef(0)
   const layoutLabelsRef = useRef<(f: number, active: boolean) => void>(() => {})
-  const prevEntranceKeyRef = useRef<string | null>(null)
+  const prevEntranceKeyRef = useRef<string>(entranceKey)
 
   const n = bars.length
   const peakText = maxBarCents > 0 ? `峰值 ${formatCompactCny(maxBarCents)}` : ''

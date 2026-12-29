@@ -268,8 +268,12 @@ async fn open_quick_look_internal(
             format!("无法打开快速预览窗口：{error}")
         })?;
     crate::windows::apply_low_memory_target(&window);
+    let _ = window.set_background_color(Some(tauri::window::Color(0, 0, 0, 0)));
     #[cfg(windows)]
-    crate::windows::disable_transparent_window_dwm_frame(&window);
+    {
+        crate::windows::disable_transparent_window_dwm_frame(&window);
+        crate::windows::install_transparent_popup_guard(&window, false);
+    }
 
     // 同步会议隐身亲和度后再显示，防止屏幕共享泄露一帧。
     if let Err(error) = crate::capture_privacy::sync_new_window(&app, &window) {

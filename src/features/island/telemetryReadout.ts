@@ -32,6 +32,25 @@ export interface TelemetrySnapshot {
 
 export type TelemetryAlertLevel = 'normal' | 'warm' | 'hot'
 
+/**
+ * 统一解析 CPU / GPU / RAM 负载与温度告警等级：
+ * - 超过 90% 或显卡过热 → 'hot'（警示红 --danger）
+ * - 超过 80% 或显卡偏温 → 'warm'（暖橙 --warning）
+ * - 其余（<= 80%）→ 'normal'
+ */
+export function resolveTelemetryLoadLevel(
+  percent: number | null | undefined,
+  alertLevel?: TelemetryAlertLevel
+): TelemetryAlertLevel {
+  if (alertLevel === 'hot') return 'hot'
+  if (typeof percent === 'number' && Number.isFinite(percent)) {
+    if (percent > 90) return 'hot'
+    if (percent > 80) return 'warm'
+  }
+  if (alertLevel === 'warm') return 'warm'
+  return 'normal'
+}
+
 export interface TelemetrySegment {
   prefix: string
   value: string
@@ -216,7 +235,7 @@ export function buildTelemetryReadout(
     const vramTotal = typeof sample.gpuVramTotalMb === 'number' && Number.isFinite(sample.gpuVramTotalMb) && sample.gpuVramTotalMb > 0 ? sample.gpuVramTotalMb : null
     const vramPct = typeof sample.gpuVramPercent === 'number' && Number.isFinite(sample.gpuVramPercent) ? Math.round(sample.gpuVramPercent) : null
 
-    const loadLevel: TelemetryAlertLevel = pct === null ? 'normal' : pct >= 85 ? 'hot' : pct >= 65 ? 'warm' : 'normal'
+    const loadLevel = resolveTelemetryLoadLevel(pct)
     const tempLevel: TelemetryAlertLevel = temp === null ? 'normal' : temp >= GPU_TEMP_HOT_C ? 'hot' : temp >= GPU_TEMP_WARN_C ? 'warm' : 'normal'
     const rank = (lvl: TelemetryAlertLevel) => (lvl === 'hot' ? 2 : lvl === 'warm' ? 1 : 0)
     const alertLevel = rank(tempLevel) >= rank(loadLevel) ? tempLevel : loadLevel
@@ -424,6 +443,8 @@ export interface TelemetryFitInput {
   hasWeather?: boolean
   /** 天气温度文本（如 `-12°` / `23°`），未传时按保守宽度估算。 */
   weatherText?: string
+  /** 是否显示左侧会议/录屏隐身微图标（固定 18px 槽位）。 */
+  hasMeetingMode?: boolean
   /** 是否显示左侧常驻时钟与分隔线。 */
   hasClock?: boolean
   /** 是否显示声波按钮。 */
@@ -552,6 +573,7 @@ export interface CollapsedCapsuleBudgetInput {
   segments?: readonly TelemetrySegment[]
   hasWeather?: boolean
   weatherText?: string
+  hasMeetingMode?: boolean
   hasClock?: boolean
   hasEq?: boolean
   hasWechat?: boolean
@@ -651,8 +673,9 @@ export function planCollapsedCapsuleBudget(
   const logoWidth = variantLeftBadgeWidth(variant, CAPSULE_LEFT_ITEM_GAP_PX)
   const usableWidth = Math.max(0, safeContentWidth - logoWidth - CAPSULE_SUBPIXEL_GUARD_PX)
 
-  // 左区仅保留天气与时钟，不再为收起态音乐播放声波预留宽度
+  // 左区仅保留会议隐身微指示、天气与时钟，不再为收起态音乐播放声波预留宽度
   const leftParts: number[] = []
+  if (input.hasMeetingMode) leftParts.push(18)
   if (input.hasWeather) leftParts.push(estimateWeatherBadgeWidth(input.weatherText))
   if (input.hasClock) leftParts.push(CAPSULE_CLOCK_WIDTH_PX)
   const leftBaseWidth = leftParts.length
@@ -918,6 +941,7 @@ export function computeMaxVisibleTelemetryCount(
     segments,
     hasWeather: input.hasWeather,
     weatherText: input.weatherText,
+    hasMeetingMode: input.hasMeetingMode,
     hasClock: input.hasClock,
     hasEq: input.hasEq,
     hasWechat: input.hasWechat,
@@ -945,6 +969,7 @@ export interface TelemetryMinWidthOptions {
   styleMode?: TelemetryStyle
   hasWeather?: boolean
   weatherText?: string
+  hasMeetingMode?: boolean
   hasClock?: boolean
   hasEq?: boolean
   hasWechat?: boolean
@@ -976,6 +1001,7 @@ export function estimateTelemetryMinWidth(
   const logoW = variantLeftBadgeWidth(variant, CAPSULE_LEFT_ITEM_GAP_PX)
 
   const leftParts: number[] = []
+  if (options.hasMeetingMode) leftParts.push(18)
   if (options.hasWeather) leftParts.push(estimateWeatherBadgeWidth(options.weatherText))
   if (options.hasClock) leftParts.push(CAPSULE_CLOCK_WIDTH_PX)
   const leftBase = leftParts.length

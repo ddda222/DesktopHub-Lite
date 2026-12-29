@@ -406,7 +406,7 @@ export function PinImageWindow() {
 
   return (
     <div
-      className={`pin-root w-screen h-screen p-2 box-border bg-transparent select-none overflow-hidden${hovered ? ' is-hovered' : ''}`}
+      className={`pin-root w-screen h-screen p-3 box-border bg-transparent select-none overflow-hidden${hovered ? ' is-hovered' : ''}`}
       style={{ opacity: opacity / 100 }}
       onPointerEnter={() => setHovered(true)}
       onPointerLeave={() => setHovered(false)}

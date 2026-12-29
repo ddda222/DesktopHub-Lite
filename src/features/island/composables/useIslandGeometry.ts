@@ -1507,8 +1507,8 @@ export function useIslandGeometry(options: UseIslandGeometryOptions) {
     }
   }, [options.cornerRadius])
 
-  // Capsule top text fade
-  useEffect(() => {
+  // Capsule top text fade（首帧绘制前同步定帧，杜绝展开/收起切换闪帧）
+  useLayoutEffect(() => {
     const o = optRef.current
     const rt = rtRef.current
     const el = o.capsuleTextElRef.current
@@ -1532,8 +1532,8 @@ export function useIslandGeometry(options: UseIslandGeometryOptions) {
     })
   }, [options.expanded, options.isNoticeStatus, !!options.blockingApproval])
 
-  // Expanded chrome / rail / content reveal & hide
-  useEffect(() => {
+  // Expanded chrome / rail / content reveal & hide（迁至 useLayoutEffect + 纯合成层 opacity/y，移除模糊滤镜防闪）
+  useLayoutEffect(() => {
     if (rtRef.current.prevExpandedForContent === options.expanded) return
     rtRef.current.prevExpandedForContent = options.expanded
     const o = optRef.current
@@ -1602,20 +1602,14 @@ export function useIslandGeometry(options: UseIslandGeometryOptions) {
         tl.fromTo(
           co,
           {
-            opacity: 0,
-            y: 7,
-            scaleX: 0.975,
-            scaleY: 0.975,
-            filter: 'blur(3.5px)'
+            opacity: 0.18,
+            y: 4
           },
           {
             opacity: 1,
             y: 0,
-            scaleX: 1,
-            scaleY: 1,
-            filter: 'blur(0px)',
-            duration: Math.max(0.18, spec.duration),
-            delay: Math.max(0.045, spec.delay ?? 0),
+            duration: Math.max(0.16, spec.duration),
+            delay: Math.max(0.03, spec.delay ?? 0),
             ease: 'power3.out',
             clearProps: CLEAR_RESTING_LAYER_PROPS
           },
@@ -1644,9 +1638,7 @@ export function useIslandGeometry(options: UseIslandGeometryOptions) {
     if (co) {
       const hideVars: gsap.TweenVars = {
         opacity: 0,
-        y: -6,
-        scaleX: 0.975,
-        scaleY: 0.975,
+        y: -4,
         duration: hideDur,
         ease: 'power2.out',
         onComplete: () => {

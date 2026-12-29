@@ -3,6 +3,8 @@
  */
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useDirectionalStagger, useDirectionalTabDir } from '@/components/DirectionalPane'
+import { RbCounter } from '@/components/rb'
+import { splitBytesForRolling, splitSpeedMetric } from '@/components/rb/rollingFormat'
 import SlidingTabs from '@/components/SlidingTabs'
 import {
   buildTrafficDonutModel,
@@ -23,6 +25,7 @@ export interface TrafficChartViewProps {
   onChangeDim: (dim: TrafficChartDimension) => void
   activeDownloads: FlClashActiveDownloadApp[]
   currentDownloadBps: number
+  peakDownloadBps?: number
   motionReduced: boolean
 }
 
@@ -40,6 +43,7 @@ export function TrafficChartView({
   onChangeDim,
   activeDownloads,
   currentDownloadBps,
+  peakDownloadBps = 0,
   motionReduced
 }: TrafficChartViewProps) {
   const [hoveredKey, setHoveredKey] = useState<string | null>(null)
@@ -122,7 +126,20 @@ export function TrafficChartView({
                     {app.displayName}
                   </span>
                   <span className="min-w-[58px] flex-none text-right font-mono font-medium text-success tabular-nums">
-                    ↓{formatDownloadSpeed(app.downloadBytesPerSec, true)}
+                    {(() => {
+                      const spd = splitSpeedMetric(app.downloadBytesPerSec, false)
+                      return (
+                        <RbCounter
+                          prefix="↓"
+                          value={spd.value}
+                          decimals={spd.decimals}
+                          suffix={spd.suffix}
+                          formatSignature={spd.formatSignature}
+                          compact
+                          throttleMs={220}
+                        />
+                      )
+                    })()}
                   </span>
                   <span
                     className={`max-w-[48px] flex-none truncate rounded-badge px-1 text-meta font-medium leading-[14px] ${
@@ -169,13 +186,47 @@ export function TrafficChartView({
             aria-hidden="true"
           />
           <span>{traffic.recording ? '采样中' : '已暂停'}</span>
+          {peakDownloadBps > 0 ? (
+            <span
+              className="flex-none text-ink-3 tabular-nums"
+              title={`会话峰值下行 ${formatDownloadSpeed(peakDownloadBps)}`}
+            >
+              {(() => {
+                const peak = splitSpeedMetric(peakDownloadBps, false)
+                return (
+                  <RbCounter
+                    prefix="峰值 "
+                    value={peak.value}
+                    decimals={peak.decimals}
+                    suffix={peak.suffix}
+                    formatSignature={peak.formatSignature}
+                    compact
+                    throttleMs={260}
+                  />
+                )
+              })()}
+            </span>
+          ) : null}
           <span
             className={`min-w-[74px] text-right font-semibold text-success tabular-nums transition-opacity duration-150 ${
               currentDownloadBps > 0 ? 'opacity-100' : 'opacity-0'
             }`}
             aria-hidden={currentDownloadBps <= 0}
           >
-            {currentDownloadBps > 0 ? `↓${formatDownloadSpeed(currentDownloadBps)}` : '↓0 B/s'}
+            {(() => {
+              const live = splitSpeedMetric(currentDownloadBps > 0 ? currentDownloadBps : 0, true)
+              return (
+                <RbCounter
+                  prefix="↓"
+                  value={live.value}
+                  decimals={live.decimals}
+                  suffix={live.suffix}
+                  formatSignature={live.formatSignature}
+                  compact
+                  throttleMs={220}
+                />
+              )
+            })()}
           </span>
         </div>
       </div>
@@ -263,22 +314,78 @@ export function TrafficChartView({
                         : 'text-ink'
                     }`}
                   >
-                    {(hoveredLegend ? hoveredLegend.sharePercent : hoveredSlice!.sharePercent).toFixed(1)}%
+                    <RbCounter
+                      value={hoveredLegend ? hoveredLegend.sharePercent : hoveredSlice!.sharePercent}
+                      decimals={1}
+                      suffix="%"
+                      compact
+                      throttleMs={180}
+                    />
                   </span>
                   <span className="mt-0.5 font-mono text-meta leading-tight text-ink-3 tabular-nums">
-                    {centerPrimaryText}
+                    {model.metricMode === 'bytes' ? (
+                      (() => {
+                        const targetBytes = hoveredLegend
+                          ? hoveredLegend.totalBytes
+                          : hoveredSlice
+                            ? hoveredSlice.totalBytes
+                            : model.totalBytes
+                        const part = splitBytesForRolling(targetBytes)
+                        return (
+                          <RbCounter
+                            value={part.value}
+                            decimals={part.decimals}
+                            suffix={part.suffix}
+                            formatSignature={part.formatSignature}
+                            compact
+                            throttleMs={220}
+                          />
+                        )
+                      })()
+                    ) : (
+                      centerPrimaryText
+                    )}
                   </span>
                 </>
               ) : (
                 <>
                   <span className="font-mono text-body font-semibold leading-tight text-ink tabular-nums">
-                    {model.metricMode === 'bytes' ? centerPrimaryText : `${model.totalConnections}`}
+                    {model.metricMode === 'bytes' ? (
+                      (() => {
+                        const totalPart = splitBytesForRolling(model.totalBytes)
+                        return (
+                          <RbCounter
+                            value={totalPart.value}
+                            decimals={totalPart.decimals}
+                            suffix={totalPart.suffix}
+                            formatSignature={totalPart.formatSignature}
+                            compact
+                            throttleMs={220}
+                          />
+                        )
+                      })()
+                    ) : (
+                      <RbCounter value={model.totalConnections} decimals={0} compact throttleMs={220} />
+                    )}
                   </span>
                   <span className="mt-0.5 max-w-[88px] truncate font-mono text-meta leading-tight text-ink-3 tabular-nums" title={`↑${formatCompactTrafficBytes(model.totalUploadBytes)} · ↓${formatCompactTrafficBytes(model.totalDownloadBytes)}`}>
-                    ↓{formatCompactTrafficBytes(model.totalDownloadBytes)}
+                    {(() => {
+                      const downPart = splitBytesForRolling(model.totalDownloadBytes, true)
+                      return (
+                        <RbCounter
+                          prefix="↓"
+                          value={downPart.value}
+                          decimals={downPart.decimals}
+                          suffix={downPart.suffix}
+                          formatSignature={downPart.formatSignature}
+                          compact
+                          throttleMs={220}
+                        />
+                      )
+                    })()}
                   </span>
                   <span className="mt-0.5 font-mono text-meta leading-tight text-ink-2 tabular-nums">
-                    {model.totalConnections} 连接
+                    <RbCounter value={model.totalConnections} decimals={0} suffix=" 连接" compact throttleMs={220} />
                   </span>
                 </>
               )}
@@ -337,10 +444,22 @@ export function TrafficChartView({
 
                   <div className="flex flex-none items-center gap-1.5 font-mono text-meta tabular-nums">
                     <span className="w-[42px] text-right text-ink-3">
-                      {item.sharePercent.toFixed(1)}%
+                      <RbCounter value={item.sharePercent} decimals={1} suffix="%" compact throttleMs={220} />
                     </span>
                     <span className="min-w-[52px] text-right font-semibold text-ink">
-                      {formatTrafficBytes(item.totalBytes)}
+                      {(() => {
+                        const rowBytes = splitBytesForRolling(item.totalBytes)
+                        return (
+                          <RbCounter
+                            value={rowBytes.value}
+                            decimals={rowBytes.decimals}
+                            suffix={rowBytes.suffix}
+                            formatSignature={rowBytes.formatSignature}
+                            compact
+                            throttleMs={220}
+                          />
+                        )
+                      })()}
                     </span>
                   </div>
 

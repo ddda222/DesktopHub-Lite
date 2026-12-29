@@ -196,10 +196,10 @@ export function StickyNoteWindow() {
   return (
     <HubMotionConfig>
       <main
-        className="sticky-win-root relative flex flex-col w-screen h-screen overflow-hidden bg-transparent text-ink p-1.5 box-border"
+        className="sticky-win-root relative flex flex-col w-screen h-screen overflow-hidden bg-transparent text-ink p-3 box-border"
         style={{ opacity: opacityPercent / 100 }}
       >
-        <LiquidAmbientBackdrop intensity="vivid" inset={6} radius={18} />
+        <LiquidAmbientBackdrop intensity="vivid" inset={12} radius={18} />
         <LiquidSurface
           variant="shell"
           data-dhl-part="sticky-window-shell"

@@ -99,6 +99,7 @@ export const CUSTOM_CSS_KEYS = [
   '--custom-shell-shadow',
   '--custom-shell-shadow-collapsed',
   '--glass-outer-shadow',
+  '--subwin-outer-shadow',
   '--island-drop-shadow',
   '--bar-shadow',
   '--pop-shadow',

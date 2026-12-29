@@ -68,8 +68,12 @@ pub async fn open_image_preview(app: AppHandle, source: String, id: String) -> R
         })?;
     crate::windows::apply_low_memory_target(&window);
     crate::windows::disable_webview_default_context_menus(&window);
+    let _ = window.set_background_color(Some(tauri::window::Color(0, 0, 0, 0)));
     #[cfg(windows)]
-    crate::windows::disable_transparent_window_dwm_frame(&window);
+    {
+        crate::windows::disable_transparent_window_dwm_frame(&window);
+        crate::windows::install_transparent_popup_guard(&window, false);
+    }
     // 先同步会议隐身亲和度再显示，防止创建瞬间泄露一帧；失败则销毁窗口并中止显示。
     if let Err(error) = crate::capture_privacy::sync_new_window(&app, &window) {
         crate::log_warn!("图片预览窗口同步屏幕共享隐藏失败，已中止显示：{error}");

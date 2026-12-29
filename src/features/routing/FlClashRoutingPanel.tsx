@@ -81,6 +81,7 @@ export function FlClashRoutingPanel({ active = true }: FlClashRoutingPanelProps)
         healthySlotCount={vm.healthySlotCount}
         healthyProfileCount={vm.healthyProfileCount}
         liveDownloadBps={vm.liveDownloadBps}
+        peakDownloadBps={vm.peakDownloadBps}
         topTab={vm.topTab}
         topTabs={vm.topTabs}
         quickSection={vm.quickSection}
@@ -224,6 +225,7 @@ export function FlClashRoutingPanel({ active = true }: FlClashRoutingPanelProps)
             onChangeDim={vm.setTrafficDim}
             activeDownloads={vm.liveActiveDownloads}
             currentDownloadBps={vm.liveDownloadBps}
+            peakDownloadBps={vm.peakDownloadBps}
             motionReduced={vm.motionReduced}
           />
         )}

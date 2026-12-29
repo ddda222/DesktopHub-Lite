@@ -67,6 +67,36 @@
 .morph-icon-slot:not(.is-reduced) .morph-stroke-draw { stroke-dasharray: 32; animation: morph-stroke-draw-on 260ms var(--ease-out) both; }
 .morph-icon-slot:not(.is-reduced) .morph-mute-nudge { animation: morph-nudge-x 240ms ease; }
 
+/* 收起态会议模式微指示（固定 18x18px 槽位，原位微动效反馈不撑宽邻近元素） */
+.capsule-meeting-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 18px;
+  height: 18px;
+  flex: 0 0 18px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--success) 14%, transparent);
+  color: var(--success);
+  animation: capsule-meeting-pop 180ms cubic-bezier(0.34, 1.32, 0.64, 1) both;
+}
+@keyframes capsule-meeting-pop {
+  from { opacity: 0.2; transform: scale(0.76); }
+  to { opacity: 1; transform: scale(1); }
+}
+.capsule-meeting-badge.is-reduced { animation: none; }
+:root[data-reduced-motion='1'] .capsule-meeting-badge { animation: none !important; }
+@media (prefers-reduced-motion: reduce) { .capsule-meeting-badge { animation: none !important; } }
+
+/* 全部 7 项收起态信息关闭时的对称极简静息指示线（防塌陷） */
+.capsule-minimal-rest-dot {
+  display: inline-block;
+  width: 28px;
+  height: 3.5px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--text-3) 48%, transparent);
+}
+
 /* TelemetryCapsuleReadout 刚性外槽宽 + 内部紧密左贴 + 严格统一水平中线（消除内部空洞与高低错落） */
 .telemetry-readout-wrap.is-empty { display: none; }
 .telemetry-readout-wrap .tel-seg {
@@ -95,9 +125,16 @@
 .telemetry-readout-wrap .tel-bar-fill {
   background-color: var(--tel-color, var(--accent));
 }
+.telemetry-readout-wrap .tel-seg.level-warm { --tel-color: var(--warning); }
+.telemetry-readout-wrap .tel-seg.level-warm .tel-val,
+.telemetry-readout-wrap .tel-seg.level-warm .tel-pre { color: var(--warning); }
+.telemetry-readout-wrap .tel-seg.level-warm .tel-gauge-needle { stroke: var(--warning); }
+.telemetry-readout-wrap .tel-seg.level-warm .tel-gauge-hub { fill: var(--warning); }
 .telemetry-readout-wrap .tel-seg.level-hot { --tel-color: var(--danger); }
 .telemetry-readout-wrap .tel-seg.level-hot .tel-val,
 .telemetry-readout-wrap .tel-seg.is-thermal-alert .tel-pre { color: var(--danger); }
+.telemetry-readout-wrap .tel-seg.level-hot .tel-gauge-needle { stroke: var(--danger); }
+.telemetry-readout-wrap .tel-seg.level-hot .tel-gauge-hub { fill: var(--danger); }
 .telemetry-readout-wrap .tel-ring-svg { width: 11px; height: 11px; flex: none; display: block; }
 .telemetry-readout-wrap .tel-ring-bg { fill: none; stroke: var(--capsule-track, rgb(24 22 18 / 0.16)); stroke-width: 1.9; }
 .telemetry-readout-wrap .tel-ring-arc { fill: none; stroke: var(--tel-color, var(--accent)); stroke-width: 1.9; stroke-linecap: round; transition: stroke-dashoffset 420ms var(--ease-out); }
@@ -122,14 +159,17 @@
 .telemetry-readout-wrap .tel-gauge { display: inline-flex; flex: none; align-items: center; height: 10px; }
 .telemetry-readout-wrap .tel-gauge-svg { width: 16px; height: 9.5px; display: block; }
 .telemetry-readout-wrap .tel-gauge-track { fill: none; stroke: var(--capsule-track, rgb(24 22 18 / 0.16)); stroke-width: 1.6; stroke-linecap: round; }
-.telemetry-readout-wrap .tel-gauge-arc { fill: none; stroke: var(--tel-color, var(--accent)); stroke-width: 1.6; stroke-linecap: round; transition: stroke-dashoffset 420ms var(--ease-out); }
-.telemetry-readout-wrap .tel-gauge-needle { stroke: var(--text); stroke-width: 1.3; stroke-linecap: round; transform-origin: 10px 10px; transition: transform 420ms var(--ease-out); }
-.telemetry-readout-wrap .tel-gauge-hub { fill: var(--text); }
+.telemetry-readout-wrap .tel-gauge-arc { fill: none; stroke: var(--tel-color, var(--accent)); stroke-width: 1.6; stroke-linecap: round; transition: stroke-dashoffset 480ms cubic-bezier(0.34, 1.32, 0.64, 1), stroke 220ms var(--ease-out); }
+.telemetry-readout-wrap .tel-gauge-needle { stroke: var(--text); stroke-width: 1.3; stroke-linecap: round; transform-origin: 10px 10px; transition: transform 520ms cubic-bezier(0.34, 1.32, 0.64, 1), stroke 220ms var(--ease-out); }
+.telemetry-readout-wrap .tel-gauge-hub { fill: var(--text); transition: fill 220ms var(--ease-out); }
 .telemetry-readout-wrap .tel-tick { position: relative; display: inline-flex; flex: none; align-items: center; gap: 0.9px; height: 8px; }
 .telemetry-readout-wrap .tel-tick-cell { width: 1.6px; height: 5px; border-radius: 1px; background: var(--capsule-track, rgb(24 22 18 / 0.18)); }
 .telemetry-readout-wrap .tel-tick-cell.is-lit { background: var(--tel-color, var(--accent)); }
 .telemetry-readout-wrap .tel-tick-cursor { position: absolute; left: 0; top: 0; width: 1.8px; height: 8px; border-radius: 1px; background: var(--text); transform-origin: center center; transition: transform 360ms var(--ease-out); }
-.telemetry-readout-wrap.is-reduced :is(.tel-ring-arc, .tel-pulse-bar, .tel-gauge-arc, .tel-gauge-needle, .tel-tick-cursor) { transition: none; }
+.telemetry-readout-wrap.is-reduced :is(.tel-ring-arc, .tel-pulse-bar, .tel-gauge-arc, .tel-gauge-needle, .tel-gauge-hub, .tel-tick-cursor) { transition: none; }
+@media (prefers-reduced-motion: reduce) {
+  .telemetry-readout-wrap :is(.tel-ring-arc, .tel-pulse-bar, .tel-gauge-arc, .tel-gauge-needle, .tel-gauge-hub, .tel-tick-cursor) { transition: none; }
+}
 
 /* DesktopFilesTab 刷新旋转 */
 .df-refresh-btn.is-loading svg { animation: df-spin 0.8s linear infinite; }
@@ -327,21 +367,12 @@
   background: var(--danger); box-shadow: 0 0 0 1.5px var(--surface, #19191d); pointer-events: none;
 }
 
-/* 展开态内联回执药丸与音频/分流面板锁高 */
-.capsule-receipt-stage {
-  position: absolute; left: 50%; top: 14px; z-index: 40; transform: translateX(-50%); pointer-events: none;
-}
-.capsule-receipt-svg .receipt-ring,
-.capsule-receipt-svg .receipt-mark,
+/* 展开态已彻底移除遮挡顶栏 9 分类的顶部回执浮层；仅保留收起态胶囊内描边动画与屏幕阅读器播报节点 */
 .capsule-receipt-info-svg .receipt-info-ring,
 .capsule-receipt-info-svg .receipt-info-stem {
   fill: none; stroke: currentColor; stroke-width: 1.9; stroke-linecap: round; stroke-linejoin: round;
   stroke-dasharray: 64; stroke-dashoffset: 64; animation: island-receipt-draw 380ms var(--ease-out) forwards;
 }
-.capsule-receipt-svg.is-success { color: var(--success); }
-.capsule-receipt-svg.is-warning { color: var(--warning); }
-.capsule-receipt-svg.is-error { color: var(--danger); }
-.capsule-receipt-svg.is-info { color: var(--accent); }
 .capsule-announcement { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 .expanded-content.has-audio-pane .feature-pane,
 .expanded-content.has-routing-pane .feature-pane,
@@ -357,7 +388,6 @@
 :root[data-reduced-motion='1'] .capsule-label.is-pulse,
 :root[data-reduced-motion='1'] .drop-zone-morph,
 :root[data-reduced-motion='1'] .drop-zone-arrow,
-:root[data-reduced-motion='1'] .capsule-receipt-svg *,
 :root[data-reduced-motion='1'] .capsule-receipt-info-svg *,
 :root[data-reduced-motion='1'] .app-name-tip { animation: none !important; }
 
@@ -371,7 +401,6 @@
   .capsule-label.is-pulse,
   .drop-zone-morph,
   .drop-zone-arrow,
-  .capsule-receipt-svg *,
   .capsule-receipt-info-svg *,
   .app-name-tip { animation: none !important; }
 }

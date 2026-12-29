@@ -172,6 +172,24 @@
   cursor: text;
 }
 
+.rb-counter.is-compact {
+  display: inline-flex;
+  align-items: center;
+  line-height: 1;
+  vertical-align: middle;
+}
+
+.rb-counter.is-compact .rb-counter__row {
+  align-items: center;
+}
+
+.rb-counter.is-compact .rb-counter__copy {
+  pointer-events: none;
+  user-select: none;
+  -webkit-user-select: none;
+  cursor: inherit;
+}
+
 .rb-counter__placeholder {
   display: inline-block;
   white-space: nowrap;

@@ -28,7 +28,7 @@
 .settings-ui.is-standalone .win {
   width: 100%;
   height: 100%;
-  box-shadow: var(--glass-outer-shadow, 0 8px 20px rgba(0, 0, 0, 0.14));
+  box-shadow: var(--subwin-outer-shadow, 0 2px 8px rgba(0, 0, 0, 0.24));
 }
 .settings-ui .window-dragging .window-brand,
 .settings-ui .window-dragging .main-head {

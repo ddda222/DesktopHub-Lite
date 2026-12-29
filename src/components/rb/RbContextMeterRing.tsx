@@ -106,7 +106,7 @@ export function RbContextMeterRing({
   const reduced = useRbReducedMotion()
   const count = Math.max(16, Math.min(96, Math.round(segments)))
   const svgRef = useRef<SVGSVGElement | null>(null)
-  const prevEntranceKeyRef = useRef<string | null>(null)
+  const prevEntranceKeyRef = useRef<string>(entranceKey)
 
   const layout = useMemo(() => {
     const safeTotal = totalCents > 0 ? totalCents : slices.reduce((sum, s) => sum + Math.max(0, s.netCents), 0)

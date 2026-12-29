@@ -15,6 +15,7 @@ import {
 import SlidingTabs from '@/components/SlidingTabs'
 import ThemedSelect, { type SelectOption } from '@/components/ThemedSelect'
 import { RbCounter, RbSpecularButton, RbStatusMark } from '@/components/rb'
+import { splitBytesForRolling, splitSpeedMetric } from '@/components/rb/rollingFormat'
 import { UiButton } from '@/components/UiButton'
 import { useDelayedLoading } from '@/lib/useDelayedLoading'
 import {
@@ -63,6 +64,7 @@ export interface RoutingHeaderAndModalsProps {
   healthySlotCount: number
   healthyProfileCount: number
   liveDownloadBps: number
+  peakDownloadBps?: number
   topTab: RoutingTopTab
   topTabs: { value: RoutingTopTab; label: string; count: string }[]
   quickSection: QuickSection
@@ -136,6 +138,7 @@ export function RoutingHeaderAndModals(props: RoutingHeaderAndModalsProps) {
     healthySlotCount,
     healthyProfileCount,
     liveDownloadBps,
+    peakDownloadBps = 0,
     topTab,
     topTabs,
     quickSection,
@@ -456,24 +459,105 @@ export function RoutingHeaderAndModals(props: RoutingHeaderAndModalsProps) {
             <>
               <div className="flex items-baseline gap-2 min-w-0">
                 <span className="dhl-hero-num dhl-hero-num-lg min-w-[88px] flex-none tabular-nums">
-                  {formatTrafficBytes(traffic.totalBytes)}
+                  {(() => {
+                    const total = splitBytesForRolling(traffic.totalBytes)
+                    return (
+                      <RbCounter
+                        value={total.value}
+                        decimals={total.decimals}
+                        suffix={total.suffix}
+                        formatSignature={total.formatSignature}
+                        compact
+                        throttleMs={220}
+                      />
+                    )
+                  })()}
                 </span>
                 <span className="dhl-hero-sub inline-flex items-center gap-1 font-mono tabular-nums min-w-0">
-                  <span className="min-w-[54px] flex-none">↓{formatTrafficBytes(traffic.totalDownloadBytes)}</span>
+                  <span className="min-w-[54px] flex-none">
+                    {(() => {
+                      const down = splitBytesForRolling(traffic.totalDownloadBytes)
+                      return (
+                        <RbCounter
+                          prefix="↓"
+                          value={down.value}
+                          decimals={down.decimals}
+                          suffix={down.suffix}
+                          formatSignature={down.formatSignature}
+                          compact
+                          throttleMs={220}
+                        />
+                      )
+                    })()}
+                  </span>
                   <span aria-hidden="true">·</span>
-                  <span className="min-w-[54px] flex-none">↑{formatTrafficBytes(traffic.totalUploadBytes)}</span>
+                  <span className="min-w-[54px] flex-none">
+                    {(() => {
+                      const up = splitBytesForRolling(traffic.totalUploadBytes)
+                      return (
+                        <RbCounter
+                          prefix="↑"
+                          value={up.value}
+                          decimals={up.decimals}
+                          suffix={up.suffix}
+                          formatSignature={up.formatSignature}
+                          compact
+                          throttleMs={220}
+                        />
+                      )
+                    })()}
+                  </span>
                   <span aria-hidden="true">·</span>
-                  <span className="min-w-[44px] flex-none">{traffic.totalConnections} 连接</span>
+                  <span className="min-w-[44px] flex-none">
+                    <RbCounter value={traffic.totalConnections} decimals={0} suffix=" 连接" compact throttleMs={220} />
+                  </span>
                 </span>
               </div>
-              <span
-                className={`min-w-[74px] flex-none text-right font-mono text-meta font-medium text-success tabular-nums transition-opacity duration-150 ${
-                  liveDownloadBps > 0 ? 'opacity-100' : 'opacity-0'
-                }`}
-                aria-hidden={liveDownloadBps <= 0}
-              >
-                {liveDownloadBps > 0 ? `↓${formatDownloadSpeed(liveDownloadBps)}` : '↓0 B/s'}
-              </span>
+              <div className="flex flex-none flex-col items-end justify-center leading-tight">
+                <span
+                  className={`min-w-[74px] flex-none text-right font-mono text-meta font-medium text-success tabular-nums transition-opacity duration-150 ${
+                    liveDownloadBps > 0 ? 'opacity-100' : 'opacity-0'
+                  }`}
+                  aria-hidden={liveDownloadBps <= 0}
+                  title={`实时下行 ${formatDownloadSpeed(liveDownloadBps)}`}
+                >
+                  {(() => {
+                    const speed = splitSpeedMetric(liveDownloadBps > 0 ? liveDownloadBps : 0, true)
+                    return (
+                      <RbCounter
+                        prefix="↓"
+                        value={speed.value}
+                        decimals={speed.decimals}
+                        suffix={speed.suffix}
+                        formatSignature={speed.formatSignature}
+                        compact
+                        throttleMs={220}
+                      />
+                    )
+                  })()}
+                </span>
+                {peakDownloadBps > 0 ? (
+                  <span
+                    className="min-w-[74px] flex-none text-right font-mono text-2xs text-ink-3 tabular-nums"
+                    title={`会话峰值下行 ${formatDownloadSpeed(peakDownloadBps)}`}
+                  >
+                    {(() => {
+                      const peak = splitSpeedMetric(peakDownloadBps, true)
+                      return (
+                        <RbCounter
+                          prefix="峰值 "
+                          value={peak.value}
+                          decimals={peak.decimals}
+                          suffix={peak.suffix}
+                          formatSignature={peak.formatSignature}
+                          compact
+                          throttleMs={260}
+                        />
+                      )
+                    })()}
+                  </span>
+                ) : null}
+              </div>
             </>
           )}
         </div>

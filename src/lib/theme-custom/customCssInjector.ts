@@ -126,15 +126,27 @@ html[data-theme="custom"] [data-dhl-part="island-shell"][data-shape="notch"] {
   box-shadow: none !important;
   border-radius: 0 !important;
 }
-/* 复合搜索框内层输入框透明护盾：杜绝外圆胶囊内部套直角方框 */
-html[data-theme="custom"] :is(.lg-glass-input, .lg-glass-trough, .clip-popup-search, .ql-sheet-search-box, [data-dhl-part="input"]) :is(input, textarea, select),
-html[data-theme="custom"] :is(.lg-glass-input, .lg-glass-trough, .clip-popup-search, .ql-sheet-search-box, [data-dhl-part="input"]) :is(input, textarea, select):is(:hover, :focus, :focus-visible) {
+/* 复合搜索框内层输入框透明护盾：高权重锁死，杜绝外圆胶囊内部套直角方框或绿框 */
+:root:root #app :is(.lg-glass-input, .lg-glass-trough, .clip-popup-search, .ql-sheet-search-box, [data-dhl-part="input"]) :is(input, textarea, select, input.dhl-bare-input),
+:root:root #app :is(.lg-glass-input, .lg-glass-trough, .clip-popup-search, .ql-sheet-search-box, [data-dhl-part="input"]) :is(input, textarea, select, input.dhl-bare-input):is(:hover, :focus, :focus-visible, :active) {
+  appearance: none !important;
+  -webkit-appearance: none !important;
   border: 0 !important;
+  border-width: 0 !important;
   outline: none !important;
+  outline-offset: 0 !important;
   box-shadow: none !important;
   background: transparent !important;
+  background-color: transparent !important;
   background-image: none !important;
   border-radius: 0 !important;
+}
+/* 独立透明副窗根容器透明护盾：严禁外部 CSS 给透明窗根层涂实底或加外扩阴影导致矩形切齐灰方底 */
+html, body, #app,
+html[data-theme="custom"] :is(.clip-popup-root, .sticky-win-root, .settings-ui.is-standalone, .translation-window, .ql-window-root, .imgprev-root, .pin-root, .pop-root, .alttab-switcher-root) {
+  background: transparent !important;
+  background-image: none !important;
+  box-shadow: none !important;
 }
 /* Alt+Tab 外层透视容器透明护盾：仅允许内部圆角画框描边与阴影，杜绝直角外框穿帮 */
 html[data-theme="custom"] .alttab-switcher-root :is(.alttab-cf-card, .alttab-sp-item) {

@@ -593,6 +593,12 @@ pub async fn open_sticky_note_window(
             format!("无法创建独立便利贴窗口：{error}")
         })?;
     crate::windows::apply_low_memory_target(&window);
+    let _ = window.set_background_color(Some(tauri::window::Color(0, 0, 0, 0)));
+    #[cfg(windows)]
+    {
+        crate::windows::disable_transparent_window_dwm_frame(&window);
+        crate::windows::install_transparent_popup_guard(&window, false);
+    }
 
     // 同步会议/录屏隐身状态后再显示，避免共享屏幕时泄露首帧。
     if let Err(error) = crate::capture_privacy::sync_new_window(&app, &window) {

@@ -419,6 +419,12 @@ pub async fn open_pin_image(
         })?;
     crate::windows::apply_low_memory_target(&window);
     crate::windows::disable_webview_default_context_menus(&window);
+    let _ = window.set_background_color(Some(tauri::window::Color(0, 0, 0, 0)));
+    #[cfg(windows)]
+    {
+        crate::windows::disable_transparent_window_dwm_frame(&window);
+        crate::windows::install_transparent_popup_guard(&window, false);
+    }
 
     // 显示前先同步会议/录屏隐身状态，杜绝共享屏幕时首帧泄露。
     if let Err(error) = crate::capture_privacy::sync_new_window(&app, &window) {

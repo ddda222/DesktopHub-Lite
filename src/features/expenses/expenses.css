@@ -5,8 +5,7 @@
 }
 
 .expenses-day-group {
-  content-visibility: auto;
-  contain-intrinsic-size: auto 92px;
+  contain: layout style;
 }
 
 .expenses-trend-bar {

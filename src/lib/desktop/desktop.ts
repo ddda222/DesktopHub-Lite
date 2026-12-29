@@ -71,6 +71,8 @@ export interface IslandAppearance {
   startupSplash: boolean
   /** 是否在收起态时钟前显示今日天气图标与温度 */
   showWeather: boolean
+  /** 是否在收起态显示时钟 */
+  showClock: boolean
   /** 手动指定的天气城市名（空串表示自动定位） */
   weatherCity: string
   /** 手动指定的天气纬度 */
@@ -216,6 +218,7 @@ export function defaultIslandAppearance(): IslandAppearance {
     particleEffects: false,
     startupSplash: true,
     showWeather: true,
+    showClock: true,
     weatherCity: '',
     weatherLat: null,
     weatherLon: null

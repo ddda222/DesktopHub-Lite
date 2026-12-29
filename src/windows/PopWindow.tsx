@@ -96,7 +96,7 @@ export function PopWindow() {
 
   return (
     <HubMotionConfig>
-      <div className="pop-root relative w-full h-full flex items-start justify-center bg-transparent overflow-visible">
+      <div className="pop-root relative w-full h-full flex items-start justify-center p-3 box-border bg-transparent overflow-visible">
         {effectivePanel ? <LiquidAmbientBackdrop radius={20} /> : null}
         <div ref={shellRef} className="pop-shell relative z-10 w-fit max-w-full inline-flex flex-col">
           <LiquidSurface

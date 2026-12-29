@@ -1,5 +1,6 @@
 import { Fragment } from 'react'
 import { Icon } from '@/components/Icon'
+import { RbCounter } from '@/components/rb'
 import '../styles/island-subcomponents.css'
 
 export interface PeripheralBatteryChipProps {
@@ -96,7 +97,7 @@ export function PeripheralBatteryStrip({
                 )}
               </span>
               <span className="periph-strip-pct inline-flex h-[14px] flex-none items-center font-mono text-[10.5px] font-semibold leading-none tracking-[-0.02em] tabular-nums">
-                {clampedPercent}%
+                <RbCounter value={clampedPercent} decimals={0} suffix="%" compact throttleMs={220} />
               </span>
             </span>
           </Fragment>
@@ -165,7 +166,7 @@ export function PeripheralBatteryChip({
           compact ? 'min-w-[3.4ch] text-[11px]' : 'min-w-[3.6ch] text-[11.5px]'
         }`}
       >
-        {clampedPercent}%
+        <RbCounter value={clampedPercent} decimals={0} suffix="%" compact throttleMs={220} />
       </span>
       {charging && (
         <svg

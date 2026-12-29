@@ -28,6 +28,7 @@ export const DESKTOP_APPEARANCE_OWNED_KEYS = [
   'particleEffects',
   'startupSplash',
   'showWeather',
+  'showClock',
   'weatherCity',
   'weatherLat',
   'weatherLon'
@@ -59,6 +60,7 @@ export function pickDesktopOwnedAppearancePatch(
     particleEffects: draft.particleEffects === true,
     startupSplash: draft.startupSplash !== false,
     showWeather: draft.showWeather !== false,
+    showClock: draft.showClock !== false,
     weatherCity: typeof draft.weatherCity === 'string' ? draft.weatherCity : '',
     weatherLat: typeof draft.weatherLat === 'number' && Number.isFinite(draft.weatherLat) ? draft.weatherLat : null,
     weatherLon: typeof draft.weatherLon === 'number' && Number.isFinite(draft.weatherLon) ? draft.weatherLon : null

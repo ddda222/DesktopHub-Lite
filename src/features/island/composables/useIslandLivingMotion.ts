@@ -29,6 +29,7 @@ import type {
 } from '@/features/routing/types'
 import { evaluateCapsuleRoutingAlert } from '@/features/routing/routingHealth'
 import { applyRoutingHealthSnapshot } from '@/features/routing/routingHealthStore'
+import { emitIslandSoundEvent } from '@/lib/islandSoundEvents'
 import { useHubStore } from '@/store'
 import {
   formatStopwatch,
@@ -320,6 +321,11 @@ export function useIslandLivingMotion(options: UseIslandLivingMotionOptions) {
 
   const triggerTakeoverNotificationReceipt = useCallback(
     (item: { id: number; appName: string; title: string; body: string }) => {
+      emitIslandSoundEvent('notification-received', {
+        summary: `${item.appName || '系统通知'} · ${item.title || item.body || ''}`.trim(),
+        source: 'takeover',
+        expanded: optsRef.current.expanded
+      })
       optsRef.current.onClearQuickOcr?.()
       optsRef.current.onClearFeedback?.()
       showLivingReceipt(
@@ -342,6 +348,11 @@ export function useIslandLivingMotion(options: UseIslandLivingMotionOptions) {
       const cur = optsRef.current
       const trimmed = text.trim()
       if (!trimmed) return
+      emitIslandSoundEvent('copy-success', {
+        summary: trimmed.slice(0, 32),
+        source: 'clipboard',
+        expanded: cur.expanded
+      })
       cur.onClearQuickOcr?.()
       cur.onClearFeedback?.()
       const charCount = Array.from(trimmed).length
@@ -369,6 +380,11 @@ export function useIslandLivingMotion(options: UseIslandLivingMotionOptions) {
     (code: string) => {
       const clean = code.trim()
       if (!clean) return
+      emitIslandSoundEvent('copy-success', {
+        summary: `验证码 ${clean}`,
+        source: 'mail-code',
+        expanded: optsRef.current.expanded
+      })
       optsRef.current.onClearQuickOcr?.()
       optsRef.current.onClearFeedback?.()
       showLivingReceipt(
@@ -389,6 +405,11 @@ export function useIslandLivingMotion(options: UseIslandLivingMotionOptions) {
 
   const triggerRouteReceipt = useCallback(
     (domain: string, target: string, closedCount = 0) => {
+      emitIslandSoundEvent('route-switched', {
+        summary: `${domain} → ${target}`,
+        source: 'routing',
+        expanded: optsRef.current.expanded
+      })
       showLivingReceipt(
         { kind: 'route', key: `route-${Date.now()}`, domain, target, closedCount },
         1850
@@ -399,6 +420,11 @@ export function useIslandLivingMotion(options: UseIslandLivingMotionOptions) {
 
   const triggerOrcaDoneReceipt = useCallback(
     (subtitle = '后台任务已收工') => {
+      emitIslandSoundEvent('orca-done', {
+        summary: subtitle,
+        source: 'orca',
+        expanded: optsRef.current.expanded
+      })
       showLivingReceipt(
         { kind: 'done', key: `done-${Date.now()}`, title: 'Orca 任务已完成', subtitle },
         2200

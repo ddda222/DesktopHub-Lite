@@ -1,9 +1,12 @@
 import { Fragment, memo, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { CSSProperties } from 'react'
+import { RbCounter } from '@/components/rb'
+import { parseSpeedForRolling } from '@/components/rb/rollingFormat'
 import { gsap } from '@/lib/gsapMotion'
 import {
   areTelemetryReadoutsVisuallyEqual,
   getTelemetrySegmentSlotWidth,
+  resolveTelemetryLoadLevel,
   type TelemetryReadout,
   type TelemetryStyle
 } from './telemetryReadout'
@@ -69,11 +72,9 @@ function tickLitCount(percent: number | null | undefined): number {
 }
 
 function loadLevel(percent: number | null | undefined): 'normal' | 'warm' | 'hot' {
-  if (percent === null || percent === undefined) return 'normal'
-  if (percent >= 85) return 'hot'
-  if (percent >= 65) return 'warm'
-  return 'normal'
+  return resolveTelemetryLoadLevel(percent)
 }
+void loadLevel
 
 function activeBarsCount(percent: number | null | undefined): number {
   if (percent === null || percent === undefined) return 0
@@ -274,7 +275,7 @@ function TelemetryCapsuleReadoutInner({
           'tel-seg inline-flex flex-none items-center justify-start gap-[2px]',
           seg.metric ? `metric-${seg.metric}` : '',
           seg.metric && seg.metric !== 'net'
-            ? `level-${seg.alertLevel ?? loadLevel(seg.percent)}`
+            ? `level-${resolveTelemetryLoadLevel(seg.percent, seg.alertLevel)}`
             : '',
           seg.thermalAlert ? 'is-thermal-alert' : ''
         ]
@@ -443,12 +444,36 @@ function TelemetryCapsuleReadoutInner({
                   ) : null}
 
                   <span className="tel-val inline-flex h-[14px] flex-none items-center font-mono text-[11px] font-semibold leading-none tabular-nums text-ink">
-                    {formattedPercent(seg.metric as PercentMetric, seg.value)}
+                    {metricDisplayValue(seg.metric as PercentMetric) !== null ? (
+                      <RbCounter
+                        value={metricDisplayValue(seg.metric as PercentMetric)}
+                        decimals={0}
+                        suffix="%"
+                        compact
+                        throttleMs={220}
+                      />
+                    ) : (
+                      formattedPercent(seg.metric as PercentMetric, seg.value)
+                    )}
                   </span>
                 </>
               ) : (
                 <span className="tel-val inline-flex h-[14px] flex-none items-center font-mono text-[11px] font-semibold leading-none tabular-nums text-ink">
-                  {seg.value}
+                  {(() => {
+                    const parsedSpeed = isNetMetric ? parseSpeedForRolling(seg.value) : null
+                    return parsedSpeed ? (
+                      <RbCounter
+                        value={parsedSpeed.value}
+                        decimals={parsedSpeed.decimals}
+                        suffix={parsedSpeed.suffix}
+                        formatSignature={parsedSpeed.formatSignature}
+                        compact
+                        throttleMs={220}
+                      />
+                    ) : (
+                      seg.value
+                    )
+                  })()}
                 </span>
               )}
             </span>

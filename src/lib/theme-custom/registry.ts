@@ -314,6 +314,7 @@ export const THEME_PARAM_REGISTRY: { [K in keyof ThemeCustomVars]: ThemeParamMet
     step: 5,
     cssVars: [
       '--custom-shell-shadow', '--custom-shell-shadow-collapsed', '--glass-outer-shadow',
+      '--subwin-outer-shadow',
       '--island-drop-shadow', '--bar-shadow', '--pop-shadow',
     ],
     usedIn: '控制悬浮灵动岛、设置窗口、弹出菜单、右键菜单及各独立窗口的外层投影浓淡与立体感',

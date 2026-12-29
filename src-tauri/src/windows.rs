@@ -1462,7 +1462,10 @@ pub fn ensure_pop(app: &AppHandle) -> Result<WebviewWindow, String> {
     apply_low_memory_target(&window);
     let _ = window.set_background_color(Some(tauri::window::Color(0, 0, 0, 0)));
     #[cfg(windows)]
-    disable_transparent_window_dwm_frame(&window);
+    {
+        disable_transparent_window_dwm_frame(&window);
+        install_transparent_popup_guard(&window, false);
+    }
     if let Err(error) = crate::capture_privacy::sync_new_window(app, &window) {
         let _ = window.hide();
         let _ = window.destroy();
@@ -1495,7 +1498,10 @@ pub fn ensure_settings(app: &AppHandle) -> Result<WebviewWindow, String> {
     apply_low_memory_target(&window);
     let _ = window.set_background_color(Some(tauri::window::Color(0, 0, 0, 0)));
     #[cfg(windows)]
-    disable_transparent_window_dwm_frame(&window);
+    {
+        disable_transparent_window_dwm_frame(&window);
+        install_transparent_popup_guard(&window, false);
+    }
     if let Err(error) = crate::capture_privacy::sync_new_window(app, &window) {
         let _ = window.hide();
         let _ = window.destroy();
@@ -1652,8 +1658,12 @@ pub fn ensure_translation(app: &AppHandle) -> Result<WebviewWindow, String> {
         .build()
         .map_err(|error| format!("无法打开翻译窗口：{error}"))?;
     apply_low_memory_target(&window);
+    let _ = window.set_background_color(Some(tauri::window::Color(0, 0, 0, 0)));
     #[cfg(windows)]
-    disable_transparent_window_dwm_frame(&window);
+    {
+        disable_transparent_window_dwm_frame(&window);
+        install_transparent_popup_guard(&window, false);
+    }
     if let Err(error) = crate::capture_privacy::sync_new_window(app, &window) {
         let _ = window.hide();
         let _ = window.destroy();

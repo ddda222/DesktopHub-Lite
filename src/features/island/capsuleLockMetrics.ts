@@ -31,6 +31,8 @@ export interface CapsuleLockConfig {
   hasWeather?: boolean
   /** 是否启用收起态时钟。 */
   hasClock?: boolean
+  /** 是否启用会议/录屏隐身状态微指示。 */
+  hasMeetingMode?: boolean
   /** 是否启用遥测显示（smart / always 模式下预留全部已勾选指标）。 */
   telemetryEnabled?: boolean
   telemetryNet?: boolean
@@ -106,6 +108,7 @@ export const CAPSULE_RIGID_METRICS = {
   wechatIconWidth: 16,
   mailIconWidth: 16,
   orcaIconWidth: 18,
+  meetingIconWidth: 18,
   statusIconGap: 3,
   rightItemGap: 4,
   peripheralItemWidth: 43,
@@ -187,8 +190,9 @@ export function computeStaticCapsuleLogicalWidth(
   const inset = shape === 'floating' ? CAPSULE_FLOATING_HORIZONTAL_INSET : CAPSULE_NOTCH_HORIZONTAL_INSET
   const minFloor = CAPSULE_LOCK_BY_VARIANT[variant] ?? CAPSULE_LOCK_BASE_WIDTH
 
-  // 左区：天气 + 时钟（已彻底移除收起态音乐播放声波图标预留）
+  // 左区：天气 + 时钟 + 会议模式微指示（已彻底移除收起态音乐播放声波图标预留）
   const leftParts: number[] = []
+  if (config.hasMeetingMode) leftParts.push(m.meetingIconWidth)
   if (config.hasWeather) leftParts.push(m.weatherWidth)
   if (config.hasClock) leftParts.push(m.clockWidth)
   const leftBase = leftParts.length

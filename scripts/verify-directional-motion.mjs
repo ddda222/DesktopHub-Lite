@@ -410,7 +410,12 @@ test('OverflowChipBar 无框选中态统一与全仓九大页逐行错峰查缺�
   const appSrc = read('src/features/island/components/IslandAppLauncher.tsx')
   assert.ok(appSrc.includes('appStageRef') && appSrc.includes('appPager.pageTurnSeq') && appSrc.includes('categoryDir'))
   const dfSrc = read('src/features/island/components/DesktopFilesTab.tsx')
-  assert.ok(dfSrc.includes('filesPager.pageTurnSeq') && dfSrc.includes('useListDirectionalSignal'))
+  assert.ok(
+    dfSrc.includes('useDirectionalStagger') &&
+      dfSrc.includes('useDirectionalTabDir') &&
+      dfSrc.includes('OverlayScrollbarRail') &&
+      dfSrc.includes('overflow-y-auto')
+  )
   const shelfSrc = read('src/features/files/FileShelf.tsx')
   assert.ok(
     shelfSrc.includes('stackDeckRef') &&

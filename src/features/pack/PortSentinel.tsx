@@ -87,7 +87,8 @@ export const PortSentinel = forwardRef<PortSentinelHandle, PortSentinelProps>(
       8,
       4,
       12,
-      `${devOnly}:${query}:${filteredPorts.length > 0}`
+      `${devOnly}:${query}:${filteredPorts.length > 0}`,
+      true
     )
     const portPager = usePagedItems(filteredPorts, portPageSize, `${devOnly}::${query}`)
     const portMotion = useListDirectionalSignal(

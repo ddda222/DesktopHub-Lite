@@ -129,6 +129,9 @@ pub struct IslandAppearance {
     /// 是否在收起态时钟前显示今日天气图标与温度，默认开启。
     #[serde(default = "IslandAppearance::default_show_weather")]
     pub show_weather: bool,
+    /// 是否在收起态显示时钟，默认开启。
+    #[serde(default = "IslandAppearance::default_show_clock")]
+    pub show_clock: bool,
     /// 手动指定的天气城市名称（空串表示自动定位）。
     #[serde(default)]
     pub weather_city: String,
@@ -166,6 +169,7 @@ impl Default for IslandAppearance {
             particle_effects: false,
             startup_splash: true,
             show_weather: true,
+            show_clock: true,
             weather_city: String::new(),
             weather_lat: None,
             weather_lon: None,
@@ -206,6 +210,11 @@ impl IslandAppearance {
 
     /// 默认开启收起态今日天气显示。
     pub fn default_show_weather() -> bool {
+        true
+    }
+
+    /// 默认开启收起态时钟显示。
+    pub fn default_show_clock() -> bool {
         true
     }
 
@@ -264,10 +273,6 @@ impl IslandAppearance {
         }
     }
 
-    pub fn has_any_telemetry_metric(&self) -> bool {
-        self.telemetry_net || self.telemetry_cpu || self.telemetry_gpu || self.telemetry_memory
-    }
-
     pub fn normalized_on_load(mut self) -> Self {
         self = self.solid();
         self.motion = Self::normalize_motion_mode(&self.motion);
@@ -279,9 +284,6 @@ impl IslandAppearance {
         }
         if !Self::valid_telemetry_style(&self.telemetry_style) {
             self.telemetry_style = "bar".into();
-        }
-        if self.telemetry_mode != "off" && !self.has_any_telemetry_metric() {
-            self.telemetry_mode = "off".into();
         }
         self.orca_tracked_account_ids =
             crate::orca_accounts::normalize_tracked_account_ids(&self.orca_tracked_account_ids);
@@ -321,9 +323,6 @@ pub fn save_island_appearance(
     }
     if !IslandAppearance::valid_telemetry_style(&appearance.telemetry_style) {
         return Err("无效的微读数样式".into());
-    }
-    if appearance.telemetry_mode != "off" && !appearance.has_any_telemetry_metric() {
-        return Err("开启胶囊微读数时，请至少勾选一项系统指标".into());
     }
     let state = app.state::<AppState>();
     let (anchor_changed, weather_changed, prev_capture_error, capture_hold_error) = {
@@ -1984,14 +1983,29 @@ mod tests {
     fn weather_appearance_fields_default_and_normalize() {
         let def = IslandAppearance::default();
         assert!(def.show_weather);
+        assert!(def.show_clock);
         assert!(def.weather_city.is_empty());
         assert_eq!(def.weather_lat, None);
         assert_eq!(def.weather_lon, None);
 
-        // 旧配置缺少天气字段时平滑回退默认开启与自动定位
+        // 旧配置缺少天气与时间字段时平滑回退默认开启与自动定位
         let legacy: IslandAppearance = serde_json::from_str(r#"{"scale":100}"#).unwrap();
         assert!(legacy.show_weather);
+        assert!(legacy.show_clock);
         assert!(legacy.weather_city.is_empty());
+
+        // 允许全部 4 项系统指标取消勾选（收起态 7 项自由勾选）
+        let mut all_off = IslandAppearance::default();
+        all_off.telemetry_net = false;
+        all_off.telemetry_cpu = false;
+        all_off.telemetry_gpu = false;
+        all_off.telemetry_memory = false;
+        all_off.show_weather = false;
+        all_off.show_clock = false;
+        all_off.telemetry_peripherals = false;
+        let all_off_norm = all_off.normalized_on_load();
+        assert_eq!(all_off_norm.telemetry_mode, "smart");
+        assert!(!all_off_norm.show_clock && !all_off_norm.show_weather);
 
         // 非法或单边经纬度自动清零，城市名裁剪空白与超长部分
         let mut custom = IslandAppearance::default();

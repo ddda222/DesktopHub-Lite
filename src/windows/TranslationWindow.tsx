@@ -86,8 +86,8 @@ export function TranslationWindow() {
 
   return (
     <HubMotionConfig>
-      <main className="translation-window flex flex-col w-screen h-screen bg-transparent text-ink overflow-hidden relative p-1.5 box-border">
-        <LiquidAmbientBackdrop intensity="vivid" inset={6} radius={18} />
+      <main className="translation-window flex flex-col w-screen h-screen bg-transparent text-ink overflow-hidden relative p-3 box-border">
+        <LiquidAmbientBackdrop intensity="vivid" inset={12} radius={18} />
         <LiquidSurface variant="shell" data-dhl-part="translation-window-shell" className="relative z-10 flex flex-col flex-1 min-h-0 w-full rounded-shell overflow-hidden">
           <header
             className="translation-win-chrome dhl-subwin-chrome bg-transparent"

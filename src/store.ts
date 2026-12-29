@@ -931,6 +931,7 @@ export function applyUiState(ui: UiState): void {
         particleEffects: ui.islandAppearance.particleEffects === true,
         startupSplash: ui.islandAppearance.startupSplash !== false,
         showWeather: ui.islandAppearance.showWeather !== false,
+        showClock: ui.islandAppearance.showClock !== false,
         weatherCity: typeof ui.islandAppearance.weatherCity === 'string' ? ui.islandAppearance.weatherCity.trim() : '',
         weatherLat:
           typeof ui.islandAppearance.weatherLat === 'number' && Number.isFinite(ui.islandAppearance.weatherLat)

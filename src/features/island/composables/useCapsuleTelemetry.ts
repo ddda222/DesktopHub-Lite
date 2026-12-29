@@ -23,6 +23,10 @@ import {
   type WeatherSnapshot
 } from '@/lib/desktop/desktop'
 import { animateScrambleText } from '@/lib/gsapMotion'
+import {
+  emitIslandSoundEvent,
+  type IslandSoundEventKind
+} from '@/lib/islandSoundEvents'
 import { pushToast, useHubStore } from '@/store'
 import { HIGH_SPEED_DOWNLOAD_BPS } from '../livingMotion'
 import type { NotificationPulseItem } from '../notificationPulse'
@@ -200,10 +204,31 @@ export function useCapsuleTelemetry(options: UseCapsuleTelemetryOptions) {
       const resolvedLabel =
         customLabel ??
         (kind === 'copied' ? '已复制' : kind === 'translated' ? '翻译完成' : '翻译失败')
+      const mapFeedbackToSoundKind = (k: string, errFlag: boolean): IslandSoundEventKind => {
+        if (k === 'copied') return 'copy-success'
+        if (k === 'translated') return 'translated'
+        if (k === 'translation-error') return 'translation-error'
+        if (k === 'task-done') return 'pack-done'
+        if (k === 'task-error' || k === 'task-cancelled') return 'pack-error'
+        if (k === 'battery-low' || k === 'battery-critical' || k === 'gpu-overheat') {
+          return k === 'battery-low' ? 'alert-warning' : 'alert-error'
+        }
+        return errFlag ? 'alert-error' : 'notification-received'
+      }
       if (cur.expanded) {
-        pushToast(resolvedLabel, isError ? 'error' : 'success')
+        // 展开态严禁把反馈转成遮挡顶栏 9 分类的浮条，改为发射音效事件供批次 2 提示音引擎订阅
+        emitIslandSoundEvent(mapFeedbackToSoundKind(kind, isError), {
+          summary: resolvedLabel,
+          source: kind,
+          expanded: true
+        })
         return
       }
+      emitIslandSoundEvent(mapFeedbackToSoundKind(kind, isError), {
+        summary: resolvedLabel,
+        source: kind,
+        expanded: false
+      })
       clearTimeout(feedbackTimerRef.current)
       cur.setUrgentFeedback(isUrgent && !cur.expanded)
       setFeedbackIsError(isError)
@@ -234,15 +259,15 @@ export function useCapsuleTelemetry(options: UseCapsuleTelemetryOptions) {
       const cur = optsRef.current
       if (typeof payload === 'string') {
         if (cur.expanded) {
-          const label =
+          const soundKind: IslandSoundEventKind =
             payload === 'copied'
-              ? '已复制'
+              ? 'copy-success'
               : payload === 'translated'
-                ? '翻译完成'
+                ? 'translated'
                 : payload === 'translation-error'
-                  ? '翻译失败'
-                  : ''
-          if (label) pushToast(label, payload === 'translation-error' ? 'error' : 'success')
+                  ? 'translation-error'
+                  : 'notification-received'
+          emitIslandSoundEvent(soundKind, { source: payload, expanded: true })
         } else {
           showFeedback(payload)
         }
@@ -259,7 +284,25 @@ export function useCapsuleTelemetry(options: UseCapsuleTelemetryOptions) {
         kind === 'battery-critical' ||
         kind === 'gpu-overheat'
       if (cur.expanded && payload.label) {
-        pushToast(payload.label, isError ? 'error' : 'success')
+        const soundKind: IslandSoundEventKind =
+          kind === 'copied'
+            ? 'copy-success'
+            : kind === 'translated'
+              ? 'translated'
+              : kind === 'translation-error'
+                ? 'translation-error'
+                : kind === 'task-done'
+                  ? 'pack-done'
+                  : kind === 'task-error' || kind === 'task-cancelled'
+                    ? 'pack-error'
+                    : isError
+                      ? 'alert-error'
+                      : 'notification-received'
+        emitIslandSoundEvent(soundKind, {
+          summary: payload.label,
+          source: kind,
+          expanded: true
+        })
       } else {
         showFeedback(kind, payload.label, payload.tooltip, !!payload.urgent)
       }
@@ -267,12 +310,24 @@ export function useCapsuleTelemetry(options: UseCapsuleTelemetryOptions) {
     [showFeedback]
   )
 
-  // 收起态消费 store.toasts 转为胶囊原位反馈
+  // 展开态静默消费 store.toasts 转为音效事件（绝不积压到收起后补弹遮挡条）；收起态转为胶囊原位反馈
   useEffect(() => {
-    if (options.expanded || !toasts.length) return
+    if (!toasts.length) return
     const latest = toasts[toasts.length - 1]
     if (!latest || latest.id === lastHandledToastIdRef.current) return
     lastHandledToastIdRef.current = latest.id
+    if (options.expanded) {
+      emitIslandSoundEvent(
+        latest.kind === 'error'
+          ? 'alert-error'
+          : latest.kind === 'success'
+            ? 'copy-success'
+            : 'notification-received',
+        { summary: latest.text, source: 'toast', expanded: true }
+      )
+      useHubStore.setState({ toasts: [] })
+      return
+    }
     const kind =
       latest.kind === 'error' ? 'app-error' : latest.kind === 'success' ? 'copied' : 'app-launched'
     showFeedback(kind, latest.text, latest.text, latest.kind === 'error')
@@ -390,6 +445,8 @@ export function useCapsuleTelemetry(options: UseCapsuleTelemetryOptions) {
     return runLatestLog || packPhase.label || '准备中'
   }, [options.runTask.stage, options.runTask.kind, runLatestLog, runDurationMinuteText, packPhase.label])
 
+  const showClock = appearance.showClock !== false
+  const visibleClockText = showClock ? clockText : ''
   const showWeather = appearance.showWeather !== false
   const visibleWeather =
     showWeather && weatherSnapshot.available && weatherSnapshot.temperatureC !== null
@@ -546,7 +603,7 @@ export function useCapsuleTelemetry(options: UseCapsuleTelemetryOptions) {
         kind: 'telemetry'
       }
     }
-    return { text: clockText, icon: null, kind: 'idle' }
+    return { text: visibleClockText, icon: null, kind: 'idle' }
   }, [
     options.blockingApproval,
     options.expanded,
@@ -569,7 +626,7 @@ export function useCapsuleTelemetry(options: UseCapsuleTelemetryOptions) {
     options.quickMailCode,
     showQuickOcr,
     telemetryReadout,
-    clockText
+    visibleClockText
   ])
 
   const capsuleBadges = useMemo<CapsuleBadgeItem[]>(() => {
@@ -827,7 +884,8 @@ export function useCapsuleTelemetry(options: UseCapsuleTelemetryOptions) {
 
   return {
     appearance,
-    clockText,
+    clockText: visibleClockText,
+    showClock,
     feedbackText,
     feedbackTooltip,
     feedbackIsError,

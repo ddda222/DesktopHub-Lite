@@ -1,7 +1,11 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { type MailNotice } from '@/features/mail/mail'
 import { listenHost, type OrcaPulseNotice } from '@/lib/desktop/desktop'
-import { pushToast, useHubStore } from '@/store'
+import {
+  emitIslandSoundEvent,
+  type IslandSoundEventKind
+} from '@/lib/islandSoundEvents'
+import { useHubStore } from '@/store'
 import {
   advanceNotificationPulse,
   clearNotificationPulse,
@@ -90,10 +94,30 @@ export function useNotificationPulse(options: UseNotificationPulseOptions) {
     }, 100)
   }, [stopPulseTicker])
 
+  const mapPulseToSoundKind = useCallback(
+    (input: NotificationPulseInput): IslandSoundEventKind => {
+      if (input.source === 'orca') {
+        if (input.tone === 'warning') return 'orca-blocked'
+        if (input.tone === 'accent') return 'orca-waiting'
+        return 'orca-done'
+      }
+      if (input.source === 'wechat') return 'wechat-attention'
+      if (input.source === 'mail') return 'mail-received'
+      return 'notification-received'
+    },
+    []
+  )
+
   const pushNotificationPulse = useCallback(
     (input: NotificationPulseInput) => {
+      const soundKind = mapPulseToSoundKind(input)
+      // 展开态严禁弹任何遮挡顶栏 9 分类的提示条或药丸，仅发射音效事件供批次 2 提示音引擎订阅
+      emitIslandSoundEvent(soundKind, {
+        summary: input.summary,
+        source: input.source,
+        expanded: optsRef.current.expanded
+      })
       if (optsRef.current.expanded) {
-        pushToast(input.summary, input.tone === 'warning' ? 'info' : 'success')
         return
       }
       const { next } = triggerNotificationPulse(
@@ -106,7 +130,7 @@ export function useNotificationPulse(options: UseNotificationPulseOptions) {
       setNotificationPulse(next)
       ensurePulseTicker()
     },
-    [ensurePulseTicker]
+    [ensurePulseTicker, mapPulseToSoundKind]
   )
 
   const pausePulseCountdown = useCallback((paused: boolean) => {

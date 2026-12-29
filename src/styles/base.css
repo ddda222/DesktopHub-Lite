@@ -277,15 +277,18 @@ input.dhl-bare-input:focus-visible {
   box-shadow: none !important;
 }
 
-:is(.lg-glass-input, .lg-glass-trough, .clip-popup-search, .ql-sheet-search-box, [data-dhl-part='input']) :is(input, textarea, select),
-:is(.lg-glass-input, .lg-glass-trough, .clip-popup-search, .ql-sheet-search-box, [data-dhl-part='input']) :is(input, textarea, select):hover,
-:is(.lg-glass-input, .lg-glass-trough, .clip-popup-search, .ql-sheet-search-box, [data-dhl-part='input']) :is(input, textarea, select):focus,
-:is(.lg-glass-input, .lg-glass-trough, .clip-popup-search, .ql-sheet-search-box, [data-dhl-part='input']) :is(input, textarea, select):focus-visible,
+:is(.lg-glass-input, .lg-glass-trough, .clip-popup-search, .ql-sheet-search-box, [data-dhl-part='input']) :is(input, textarea, select, input.dhl-bare-input),
+:is(.lg-glass-input, .lg-glass-trough, .clip-popup-search, .ql-sheet-search-box, [data-dhl-part='input']) :is(input, textarea, select, input.dhl-bare-input):is(:hover, :focus, :focus-visible, :active),
 .lg-glass-chip :is(input, textarea, select):focus-visible {
+  appearance: none !important;
+  -webkit-appearance: none !important;
   border: 0 !important;
+  border-width: 0 !important;
   outline: none !important;
+  outline-offset: 0 !important;
   box-shadow: none !important;
   background: transparent !important;
+  background-color: transparent !important;
   background-image: none !important;
   border-radius: 0 !important;
 }

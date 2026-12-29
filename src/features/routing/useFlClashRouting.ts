@@ -81,6 +81,7 @@ export function useFlClashRouting(active = true) {
   const [rulesKind, setRulesKind] = useState<RulesKind>('domains')
   const [snapshot, setSnapshot] = useState<FlClashSnapshot>(EMPTY_SNAPSHOT)
   const [traffic, setTraffic] = useState<FlClashTrafficSnapshot>(EMPTY_TRAFFIC)
+  const [peakDownloadBps, setPeakDownloadBps] = useState(0)
   const [trafficDim, setTrafficDim] = useState<TrafficDimension>('outlets')
   const [loading, setLoading] = useState(false)
   const [statusPopoverOpen, setStatusPopoverOpen] = useState(false)
@@ -453,6 +454,7 @@ export function useFlClashRouting(active = true) {
     try {
       const data = await invokeHost<FlClashTrafficSnapshot>('flclash_reset_traffic_stats')
       setTraffic(data)
+      setPeakDownloadBps(0)
       setFeedback('已清空累计流量', 'ok')
     } catch (err) {
       setFeedback(`清空流量失败：${String(err)}`, 'err')
@@ -532,6 +534,12 @@ export function useFlClashRouting(active = true) {
     storeDownloadsUpdatedAt >= (traffic.lastSampleAtMs ?? 0) && storeDownloadsUpdatedAt > 0
       ? storeDownBps
       : (traffic.currentDownloadBps ?? storeDownBps)
+
+  useEffect(() => {
+    if (liveDownloadBps > 0) {
+      setPeakDownloadBps((prev) => (liveDownloadBps > prev ? liveDownloadBps : prev))
+    }
+  }, [liveDownloadBps])
 
   /** 统一收敛返回 FlClashMutationResult 的配置变更 IPC 模板。 */
   const runConfigMutation = useCallback(
@@ -1103,6 +1111,7 @@ export function useFlClashRouting(active = true) {
     selectableActiveProcesses,
     liveActiveDownloads,
     liveDownloadBps,
+    peakDownloadBps,
     refreshSnapshot,
     refreshAll,
     toggleTrafficRecording,

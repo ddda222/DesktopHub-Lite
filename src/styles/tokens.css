@@ -215,6 +215,8 @@
   --glass-outer-blur: none;
   --glass-outer-border: rgba(255, 255, 255, 0.11);
   --glass-outer-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.09), 0 20px 48px rgba(0, 0, 0, 0.54), 0 4px 16px rgba(0, 0, 0, 0.36);
+  /* 独立透明副窗有界安全阴影（|y|+blur <= 10px，严格衰减在 12–14px 透明留白内，杜绝窗口矩形切齐灰方底） */
+  --subwin-outer-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.10), 0 0 0 1px var(--glass-outer-border), 0 2px 8px rgba(0, 0, 0, 0.34), 0 1px 3px rgba(0, 0, 0, 0.22);
   --glass-outer-highlight: rgba(255, 255, 255, 0.09);
   --glass-surface-bg: #212126;
   --glass-surface-border: rgba(255, 255, 255, 0.08);

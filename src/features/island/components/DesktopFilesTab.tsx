@@ -10,12 +10,12 @@ import {
 import type { KeyboardEvent as ReactKeyboardEvent } from 'react'
 import {
   useDirectionalStagger,
-  useDirectionalTabDir,
-  useListDirectionalSignal
+  useDirectionalTabDir
 } from '@/components/DirectionalPane'
 import Icon from '@/components/Icon'
+import { OverlayScrollbarRail } from '@/components/OverlayScrollbar'
 import { OverflowTooltip } from '@/components/OverflowTooltip'
-import { PagedStrip, useContainerPageSize, usePagedItems } from '@/components/PagedStrip'
+import { RbGradualBlur } from '@/components/rb'
 import { smartTruncateFilename, smartTruncatePath } from '@/lib/smartTruncate'
 import UiButton from '@/components/UiButton'
 import { LiquidSurface } from '@/components/liquid-glass'
@@ -187,38 +187,9 @@ const DesktopFilesTab = forwardRef<DesktopFilesTabHandle, DesktopFilesTabProps>(
       return files.filter((item) => matchTextQuery(item.name, q))
     }, [files, searchQuery])
 
-    const listPageSize = useContainerPageSize(
-      listRef,
-      40,
-      0,
-      7,
-      3,
-      10,
-      `${viewMode}:${filteredFiles.length > 0}`
-    )
-    const gridRowsPerPage = useContainerPageSize(
-      gridRef,
-      72,
-      8,
-      4,
-      2,
-      6,
-      `${viewMode}:${filteredFiles.length > 0}`
-    )
-    const filesPager = usePagedItems(
-      filteredFiles,
-      viewMode === 'grid' ? gridRowsPerPage * 2 : listPageSize,
-      `${viewMode}::${searchQuery.trim()}`
-    )
-    const dfMotion = useListDirectionalSignal(
-      viewMode,
-      viewDir,
-      filesPager.pageTurnSeq,
-      filesPager.pageTurnDir
-    )
     useDirectionalStagger(dfBodyRef, {
-      activeKey: dfMotion.activeKey,
-      dir: dfMotion.dir,
+      activeKey: viewMode,
+      dir: viewDir,
       reducedMotion: effectiveReduced
     })
 
@@ -231,8 +202,8 @@ const DesktopFilesTab = forwardRef<DesktopFilesTabHandle, DesktopFilesTabProps>(
     }, [files.length, filteredFiles.length, loading, onCountsChange])
 
     const selectedItem = useMemo(
-      () => filesPager.pageItems.find((f) => f.path === selectedPath) ?? filesPager.pageItems[0] ?? null,
-      [filesPager.pageItems, selectedPath]
+      () => filteredFiles.find((f) => f.path === selectedPath) ?? filteredFiles[0] ?? null,
+      [filteredFiles, selectedPath]
     )
 
     const releaseItemDrag = useCallback(() => {
@@ -401,15 +372,15 @@ const DesktopFilesTab = forwardRef<DesktopFilesTabHandle, DesktopFilesTabProps>(
           <div
             ref={dfBodyRef}
             className="flex min-h-0 flex-1 flex-col gap-1 overflow-hidden"
-            onWheel={filesPager.onWheel}
           >
             {viewMode === 'grid' ? (
-              <ul
-                ref={gridRef}
-                className="df-list is-grid m-0 grid min-h-0 flex-1 list-none grid-cols-2 content-start gap-2 overflow-hidden p-0.5"
-                aria-label="桌面临时文件网格"
-              >
-                {filesPager.pageItems.map((item) => {
+              <div className="relative flex min-h-0 flex-1 flex-col overflow-hidden">
+                <ul
+                  ref={gridRef}
+                  className="df-list is-grid scroll-y dhl-overlay-scroll-hide overscroll-contain m-0 grid min-h-0 flex-1 list-none grid-cols-2 content-start gap-2 overflow-y-auto overflow-x-hidden p-0.5 pr-3.5"
+                  aria-label="桌面临时文件网格"
+                >
+                  {filteredFiles.map((item) => {
                   const htmlFile = isHtmlDesktopFile(item)
                   const tint = badgeTintStyle(item)
                   return (
@@ -510,15 +481,19 @@ const DesktopFilesTab = forwardRef<DesktopFilesTabHandle, DesktopFilesTabProps>(
                     </li>
                   )
                 })}
-              </ul>
+                </ul>
+                <OverlayScrollbarRail scrollRef={gridRef} />
+                <RbGradualBlur scrollRef={gridRef} />
+              </div>
             ) : (
               <div className="flex min-h-0 flex-1 gap-2 overflow-hidden">
-                <ul
-                  ref={listRef}
-                  className="df-list m-0 flex w-[54%] flex-none list-none flex-col gap-0 overflow-hidden p-0"
-                  aria-label="桌面临时文件列表"
-                >
-                  {filesPager.pageItems.map((item) => {
+                <div className="relative flex w-[54%] min-h-0 flex-none flex-col overflow-hidden">
+                  <ul
+                    ref={listRef}
+                    className="df-list scroll-y dhl-overlay-scroll-hide overscroll-contain m-0 flex min-h-0 flex-1 list-none flex-col gap-0 overflow-y-auto overflow-x-hidden p-0 pr-3"
+                    aria-label="桌面临时文件列表"
+                  >
+                    {filteredFiles.map((item) => {
                     const htmlFile = isHtmlDesktopFile(item)
                     const tint = badgeTintStyle(item)
                     const isSelected = selectedItem?.path === item.path
@@ -577,7 +552,10 @@ const DesktopFilesTab = forwardRef<DesktopFilesTabHandle, DesktopFilesTabProps>(
                       </li>
                     )
                   })}
-                </ul>
+                  </ul>
+                  <OverlayScrollbarRail scrollRef={listRef} />
+                  <RbGradualBlur scrollRef={listRef} />
+                </div>
 
                 {selectedItem && (
                   <aside
@@ -662,13 +640,6 @@ const DesktopFilesTab = forwardRef<DesktopFilesTabHandle, DesktopFilesTabProps>(
                 )}
               </div>
             )}
-            <PagedStrip
-              page={filesPager.page}
-              totalPages={filesPager.totalPages}
-              totalItems={filteredFiles.length}
-              onPageChange={filesPager.setPage}
-              ariaLabel="桌面文件分页导航"
-            />
           </div>
         )}
       </div>

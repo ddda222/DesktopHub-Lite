@@ -8,6 +8,8 @@ export interface RbCounterProps {
   suffix?: string
   decimals?: number
   minDigits?: number
+  /** 便捷补零位数（等价于 minDigits，如时钟分钟传 padTo={2}） */
+  padTo?: number
   locale?: string
   format?: Intl.NumberFormatOptions
   /** 无有效数值时的占位文案（如 "--" / "超时"） */
@@ -20,6 +22,8 @@ export interface RbCounterProps {
   stagger?: number
   bounce?: number
   tabular?: boolean
+  /** 紧凑锁宽模式：用于收起态胶囊与高密度读数（禁文本 I-beam 光标、line-height: 1、数字位变化不做 JS 扩宽抖动） */
+  compact?: boolean
   className?: string
   style?: CSSProperties
 }
@@ -155,6 +159,7 @@ export function RbCounter({
   suffix,
   decimals,
   minDigits = 1,
+  padTo,
   locale = 'en-US',
   format,
   placeholder,
@@ -164,9 +169,11 @@ export function RbCounter({
   stagger = 0.03,
   bounce = 0.14,
   tabular = true,
+  compact = false,
   className = '',
   style
 }: RbCounterProps) {
+  const effectiveMinDigits = padTo !== undefined ? padTo : minDigits
   const isValidNumber = typeof value === 'number' && Number.isFinite(value)
   const safeInput = isValidNumber ? (Object.is(value, -0) ? 0 : value) : 0
   const showPlaceholder = !isValidNumber && placeholder !== undefined
@@ -235,9 +242,9 @@ export function RbCounter({
       options.minimumFractionDigits = fixed
       options.maximumFractionDigits = fixed
     }
-    if (minDigits > 1) options.minimumIntegerDigits = clamp(Math.round(minDigits), 1, 21)
+    if (effectiveMinDigits > 1) options.minimumIntegerDigits = clamp(Math.round(effectiveMinDigits), 1, 21)
     return createFormatter(locale, options)
-  }, [locale, formatKey, decimals, minDigits])
+  }, [locale, formatKey, decimals, effectiveMinDigits])
 
   const digits = useMemo(() => digitsFor(formatter), [formatter])
   const slots = useMemo(() => buildSlots(formatter, digits, displayValue), [formatter, digits, displayValue])
@@ -253,8 +260,8 @@ export function RbCounter({
     widths: number[]
   }>({ items: new Map(), raf: 0, last: 0, ready: false, value: displayValue, widths: [] })
 
-  const cfgRef = useRef({ duration: Math.max(0.08, duration), bounce: clamp(bounce, 0, 0.8), stagger: Math.max(0, stagger), tabular })
-  cfgRef.current = { duration: Math.max(0.08, duration), bounce: clamp(bounce, 0, 0.8), stagger: Math.max(0, stagger), tabular }
+  const cfgRef = useRef({ duration: Math.max(0.08, duration), bounce: clamp(bounce, 0, 0.8), stagger: Math.max(0, stagger), tabular, compact })
+  cfgRef.current = { duration: Math.max(0.08, duration), bounce: clamp(bounce, 0, 0.8), stagger: Math.max(0, stagger), tabular, compact }
 
   const paint = (item: EngineItem) => {
     const el = item.el
@@ -267,7 +274,7 @@ export function RbCounter({
       item.numerals?.forEach((numeral, n) => {
         numeral.style.transform = `translateY(${(wrap(n - item.pos) * 100).toFixed(3)}%)`
       })
-      if (shown >= 1 && (s.tabular || resting)) {
+      if (s.compact || (shown >= 1 && (s.tabular || resting))) {
         el.style.width = ''
       } else {
         const at = mod(item.pos, 10)
@@ -277,7 +284,7 @@ export function RbCounter({
         el.style.width = `${((from + (to - from) * (at - low)) * shown).toFixed(2)}px`
       }
     } else {
-      el.style.width = shown >= 1 ? '' : `${(item.natural * shown).toFixed(2)}px`
+      el.style.width = s.compact || shown >= 1 ? '' : `${(item.natural * shown).toFixed(2)}px`
     }
     el.style.setProperty('--rb-counter-shown', shown >= 1 ? '' : shown.toFixed(3))
   }
@@ -392,6 +399,11 @@ export function RbCounter({
     })
     e.items.forEach((item, key) => {
       if (nextKeys.has(key) || item.exiting) return
+      if (s.compact) {
+        // 紧凑锁宽模式下立即卸下多余旧位，确保位数缩减时不留幽灵空隙且零扩宽重排
+        e.items.delete(key)
+        return
+      }
       item.exiting = true
       item.shownTarget = 0
       if (item.kind !== 'digit') return
@@ -411,9 +423,11 @@ export function RbCounter({
     setList((prev) => {
       const known = new Map(prev.map((slot) => [slot.key, slot]))
       const merged: CounterSlot[] = slots.map((slot) => ({ ...slot, start: known.get(slot.key)?.start ?? 0 }))
-      prev.forEach((slot) => {
-        if (!nextKeys.has(slot.key)) merged.push(slot)
-      })
+      if (!s.compact) {
+        prev.forEach((slot) => {
+          if (!nextKeys.has(slot.key)) merged.push(slot)
+        })
+      }
       merged.sort((a, b) => a.rank - b.rank)
       const same =
         merged.length === prev.length &&
@@ -483,7 +497,7 @@ export function RbCounter({
   if (showPlaceholder) {
     return (
       <span
-        className={`rb-counter${morphing ? ' is-morphing' : ''} ${className}`.trim()}
+        className={`rb-counter${compact ? ' is-compact' : ''}${morphing ? ' is-morphing' : ''} ${className}`.trim()}
         style={{
           fontVariantNumeric: tabular ? 'tabular-nums lining-nums' : undefined,
           ...style
@@ -496,7 +510,7 @@ export function RbCounter({
 
   return (
     <span
-      className={`rb-counter${morphing ? ' is-morphing' : ''} ${className}`.trim()}
+      className={`rb-counter${compact ? ' is-compact' : ''}${morphing ? ' is-morphing' : ''} ${className}`.trim()}
       style={{
         fontVariantNumeric: tabular ? 'tabular-nums lining-nums' : undefined,
         ...style

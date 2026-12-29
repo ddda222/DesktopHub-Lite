@@ -10,7 +10,6 @@ import {
   type CSSProperties
 } from 'react'
 import { useShallow } from 'zustand/react/shallow'
-import GsapPresence from '@/components/GsapPresence'
 import { providerName, useMailList, type MailNotice } from '@/features/mail/mail'
 import { formatMailSenderLabel, splitMailNotices } from '@/features/mail/mailFormat'
 import {
@@ -31,6 +30,7 @@ import type { NotificationsTab } from '@/features/notifications/notificationForm
 import { useRoutingHealthStore } from '@/features/routing/routingHealthStore'
 import { clock, useTaskRunner } from '@/features/pack/useTaskRunner'
 import { invokeHost, listenHost, type NotificationItem, type TakeoverOpenSectionPayload } from '@/lib/desktop/desktop'
+import { emitIslandSoundEvent } from '@/lib/islandSoundEvents'
 import {
   runNanoArmorCoalesce,
   type NanoArmorCoalesceHandle,
@@ -42,6 +42,7 @@ import {
   openSettings,
   pushToast,
   releaseClipImageCache,
+  saveIslandAppearancePatch,
   selectIslandPage,
   selectVisibleApps,
   setCategory,
@@ -461,6 +462,15 @@ export default function IslandEntry() {
   )
   const motionReduced = islandReducedMotion || reducedMotion
   const keepCapsuleVisible = Boolean(islandAppearance.keepCapsuleVisible)
+  const hideFromCapture = Boolean(islandAppearance.hideFromCapture)
+  const prevHideFromCaptureRef = useRef(hideFromCapture)
+
+  const toggleHideFromCapture = useCallback(() => {
+    const next = !Boolean(useHubStore.getState().ui.islandAppearance.hideFromCapture)
+    void saveIslandAppearancePatch({ hideFromCapture: next }).catch((error) => {
+      pushToast(`切换会议隐身失败：${String(error)}`, 'error')
+    })
+  }, [])
 
   const clearDirectJumpHold = useCallback(() => {
     clearTimeout(directJumpHoldTimerRef.current)
@@ -683,6 +693,16 @@ export default function IslandEntry() {
     directJumpHold
   })
 
+  useEffect(() => {
+    if (prevHideFromCaptureRef.current !== hideFromCapture) {
+      prevHideFromCaptureRef.current = hideFromCapture
+      emitIslandSoundEvent(hideFromCapture ? 'meeting-mode-on' : 'meeting-mode-off', {
+        source: 'meeting-mode',
+        expanded
+      })
+    }
+  }, [hideFromCapture, expanded])
+
   const [readingExplanation, setReadingExplanationState] = useState(false)
   const readingSyncRef = useRef(Promise.resolve())
   const setReadingExplanation = useCallback((active: boolean) => {
@@ -820,8 +840,7 @@ export default function IslandEntry() {
     page
   })
 
-  /** 胶囊瞬态回执同步：收起态驱动胶囊平滑形变与 HRGN 扩展，展开态直接在顶壳呈现药丸回执。 */
-  const hasExpandedReceipt = expanded && Boolean(activeReceipt)
+  /** 胶囊瞬态回执同步：仅收起态驱动胶囊形变；展开态严禁渲染遮挡顶栏 9 分类的浮条。 */
   const receiptFeedbackOwnedRef = useRef(false)
 
   useEffect(() => {
@@ -2317,7 +2336,7 @@ export default function IslandEntry() {
               motionReduced={motionReduced}
               scale={layout.scale}
               capsuleReceipt={activeReceipt}
-              hasExpandedReceipt={hasExpandedReceipt}
+              hideFromCapture={hideFromCapture}
               isNoticeStatus={capsule.isNoticeStatus}
               capsuleStatus={capsule.capsuleStatus}
               blockingApprovalTitle={null}
@@ -2409,60 +2428,6 @@ export default function IslandEntry() {
               motionReduced={motionReduced}
             />
 
-
-            {/* 展开态顶部原生胶囊回执药丸 */}
-            <GsapPresence
-              initial={motionReduced ? false : { opacity: 0, y: -4, scale: 0.92 }}
-              animate={{ opacity: 1, y: 0, scale: 1 }}
-              exit={motionReduced ? { opacity: 0 } : { opacity: 0, y: -3, scale: 0.94 }}
-              transition={layout.pillTransition}
-            >
-              {hasExpandedReceipt && activeReceipt ? (
-                <div
-                  key={activeReceipt.id}
-                  className="capsule-receipt-stage"
-                  role="status"
-                  aria-live="polite"
-                >
-                  <div className={`capsule-receipt-pill is-${activeReceipt.kind} inline-flex items-center gap-1.5 rounded-full border border-line bg-surface px-2.5 py-1 text-xs font-medium text-ink shadow-card`}>
-                    <svg
-                      className={`capsule-receipt-svg is-${activeReceipt.kind}${
-                        motionReduced ? ' is-reduced' : ''
-                      }`}
-                      width="13"
-                      height="13"
-                      viewBox="0 0 24 24"
-                      fill="none"
-                      stroke="currentColor"
-                      strokeWidth="2.2"
-                      strokeLinecap="round"
-                      strokeLinejoin="round"
-                      aria-hidden="true"
-                    >
-                      {activeReceipt.kind === 'success' ? (
-                        <>
-                          <circle className="receipt-ring" cx="12" cy="12" r="9" />
-                          <path className="receipt-mark" d="M8 12.4 L10.8 15.2 L16.4 9.2" />
-                        </>
-                      ) : activeReceipt.kind === 'error' ? (
-                        <>
-                          <circle className="receipt-ring" cx="12" cy="12" r="9" />
-                          <path className="receipt-mark" d="M12 8.2 V12.8" />
-                          <circle cx="12" cy="16.2" r="0.9" fill="currentColor" stroke="none" />
-                        </>
-                      ) : (
-                        <>
-                          <circle className="receipt-ring" cx="12" cy="12" r="9" />
-                          <path className="receipt-mark" d="M12 11.2 V16" />
-                          <circle cx="12" cy="8" r="0.9" fill="currentColor" stroke="none" />
-                        </>
-                      )}
-                    </svg>
-                    <span className="capsule-receipt-text max-w-[260px] truncate">{activeReceipt.text}</span>
-                  </div>
-                </div>
-              ) : null}
-            </GsapPresence>
 
             <IslandPackStrip
               show={capsule.showPackStrip}
@@ -2564,6 +2529,7 @@ export default function IslandEntry() {
               ocrShortcut={ocrShortcut}
               togglingKeepCapsule={ctx.togglingKeepCapsule}
               keepCapsuleVisible={keepCapsuleVisible}
+              hideFromCapture={hideFromCapture}
               pinned={pinned}
               actionTapPose={layout.actionTapPose}
               bindChromeEl={bindTopChromeEl}
@@ -2589,6 +2555,7 @@ export default function IslandEntry() {
                 void startScreenOcr()
               }}
               onToggleKeepCapsule={ctx.toggleKeepCapsuleVisible}
+              onToggleHideFromCapture={toggleHideFromCapture}
               onTogglePinned={() => setPinned((p) => !p)}
               onOpenSettings={() => {
                 void openSettings()

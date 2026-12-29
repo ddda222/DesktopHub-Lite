@@ -1,3 +1,4 @@
+import { RbCounter } from '@/components/rb'
 import type { WeatherSnapshot } from '@/lib/desktop/desktop'
 import { classifyWeatherCode, formatTemperature, weatherConditionLabel, type WeatherKind } from '../weatherFormat'
 
@@ -87,7 +88,13 @@ export default function WeatherBadge({ snapshot }: WeatherBadgeProps) {
   return (
     <span className={`capsule-weather kind-${kind}${snapshot.stale ? ' is-stale' : ''}`} title={title} aria-label={title}>
       <WeatherGlyph kind={kind} />
-      <span className="capsule-weather-temp tnum">{tempText}</span>
+      <span className="capsule-weather-temp tnum">
+        {snapshot.temperatureC !== null && Number.isFinite(snapshot.temperatureC) ? (
+          <RbCounter value={Math.round(snapshot.temperatureC)} decimals={0} suffix="°" compact throttleMs={180} />
+        ) : (
+          tempText
+        )}
+      </span>
     </span>
   )
 }

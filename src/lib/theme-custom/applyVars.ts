@@ -862,6 +862,8 @@ function applyBordersAndElevation(root: HTMLElement, sink: CssVarSink, vars: The
   const glowPrefix = innerGlowCss !== 'none' ? `${innerGlowCss}, ` : ''
 
   const baseOuterShadow = `${glowPrefix}inset 0 1px 0 ${highlight}, 0 0 0 1px ${shellBorder}, 0 22px 48px rgba(0, 0, 0, ${shadowAlpha.toFixed(3)}), 0 6px 16px rgba(0, 0, 0, ${(shadowAlpha * 0.62).toFixed(3)})`
+  const subwinShadowAlpha = Math.min(0.42, shadowAlpha * 0.65)
+  const subwinOuterShadow = `${glowPrefix}inset 0 1px 0 ${highlight}, 0 0 0 1px ${shellBorder}, 0 2px 8px rgba(0, 0, 0, ${subwinShadowAlpha.toFixed(3)}), 0 1px 2px rgba(0, 0, 0, ${(subwinShadowAlpha * 0.65).toFixed(3)})`
   const outerShadow =
     elev.shellShadowCss !== 'auto'
       ? elev.shellShadowCss
@@ -942,6 +944,7 @@ function applyBordersAndElevation(root: HTMLElement, sink: CssVarSink, vars: The
   sink.setProperty('--custom-shell-shadow', outerShadow)
   sink.setProperty('--custom-shell-shadow-collapsed', collapsedShadow)
   sink.setProperty('--glass-outer-shadow', outerShadow)
+  sink.setProperty('--subwin-outer-shadow', subwinOuterShadow)
   sink.setProperty('--island-drop-shadow', outerShadow)
   sink.setProperty('--bar-shadow', outerShadow)
   sink.setProperty('--pop-shadow', popShadow)

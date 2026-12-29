@@ -160,7 +160,8 @@ export const FileShelf = forwardRef<FileShelfHandle, FileShelfProps>(function Fi
     6,
     3,
     10,
-    `${viewMode}:${entries.length > 0}`
+    `${viewMode}:${entries.length > 0}`,
+    true
   )
   const shelfPager = usePagedItems(entries, viewMode === 'list' ? listPageSize : 4, viewMode)
   useDirectionalStagger(stackDeckRef, {

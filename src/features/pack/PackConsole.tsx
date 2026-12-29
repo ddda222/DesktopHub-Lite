@@ -17,7 +17,8 @@ import { GlassSearch, LiquidSurface } from '@/components/liquid-glass'
 import MotionSwitch from '@/components/MotionSwitch'
 import ThemedSelect from '@/components/ThemedSelect'
 import { UiButton } from '@/components/UiButton'
-import { RbStatusMark } from '@/components/rb'
+import { RbCounter, RbStatusMark } from '@/components/rb'
+import { parseCountdownParts } from '@/components/rb/rollingFormat'
 import PortSentinel, { type PortSentinelHandle } from './PortSentinel'
 import { gsap } from '@/lib/gsapMotion'
 import { INSTANT_TRANSITION } from '@/lib/motionPresets'
@@ -136,7 +137,8 @@ export function PackConsole() {
     showRunCard ? 3 : 6,
     2,
     10,
-    `${showRunCard}:${scripts.length > 0}:${Boolean(editing)}`
+    `${showRunCard}:${scripts.length > 0}:${Boolean(editing)}`,
+    true
   )
   const scriptPager = usePagedItems(scripts, scriptPageSize, showRunCard)
   useDirectionalStagger(scriptListRef, {
@@ -802,9 +804,29 @@ export function PackConsole() {
                 </div>
                 <div className="run-right flex-none inline-flex items-center gap-1.5">
                   <span className="run-time tnum min-w-[92px] text-right whitespace-nowrap text-ctrl font-mono text-ink-2 tabular-nums">
-                    {running
-                      ? remainText || `已用 ${elapsedText}`
-                      : `总耗时 ${doneDurationText}`}
+                    {(() => {
+                      const raw = running
+                        ? remainText || `已用 ${elapsedText}`
+                        : `总耗时 ${doneDurationText}`
+                      const match = raw.match(/^(.*?)(\d+:\d{2}(?::\d{2})?)(.*)$/)
+                      const parts = match ? parseCountdownParts(match[2]!) : null
+                      if (!match || !parts) return raw
+                      return (
+                        <span className="inline-flex items-center justify-end gap-0">
+                          {match[1] ? <span>{match[1]}</span> : null}
+                          {parts.hours !== null ? (
+                            <>
+                              <RbCounter value={parts.hours} compact throttleMs={120} />
+                              <span>:</span>
+                            </>
+                          ) : null}
+                          <RbCounter value={parts.minutes} padTo={2} compact throttleMs={120} />
+                          <span>:</span>
+                          <RbCounter value={parts.seconds} padTo={2} compact throttleMs={120} />
+                          {match[3] ? <span>{match[3]}</span> : null}
+                        </span>
+                      )
+                    })()}
                   </span>
                   {running ? (
                     <UiButton
@@ -903,38 +925,45 @@ export function PackConsole() {
                 </ol>
               ) : null}
 
-              <div
-                className={`progress relative h-1.5 w-full rounded-full bg-[var(--capsule-track)] overflow-hidden${
-                  running && progress === null ? ' is-indeterminate' : ''
-                }${task.stage === 'done' ? ' is-done' : ''}${
-                  task.stage === 'error' ? ' is-error' : ''
-                }${task.stage === 'cancelled' ? ' is-cancelled' : ''}`}
-                role="progressbar"
-                aria-valuemin={0}
-                aria-valuemax={100}
-                aria-valuenow={
-                  displayProgress !== null ? Math.round(displayProgress * 100) : undefined
-                }
-              >
-                <span
-                  ref={progressFillRef}
-                  className={`block h-full rounded-full ${
-                    displayProgress !== null ? 'w-full origin-left ' : ''
-                  }${
-                    task.stage === 'done'
-                      ? 'bg-success'
-                      : task.stage === 'error'
-                        ? 'bg-danger'
-                        : task.stage === 'cancelled'
-                          ? 'bg-ink-3'
-                          : 'bg-accent'
-                  }`}
-                  style={
-                    displayProgress !== null
-                      ? { transformOrigin: 'left center' }
-                      : undefined
+              <div className="flex items-center gap-2">
+                <div
+                  className={`progress relative h-1.5 flex-1 min-w-0 rounded-full bg-[var(--capsule-track)] overflow-hidden${
+                    running && progress === null ? ' is-indeterminate' : ''
+                  }${task.stage === 'done' ? ' is-done' : ''}${
+                    task.stage === 'error' ? ' is-error' : ''
+                  }${task.stage === 'cancelled' ? ' is-cancelled' : ''}`}
+                  role="progressbar"
+                  aria-valuemin={0}
+                  aria-valuemax={100}
+                  aria-valuenow={
+                    displayProgress !== null ? Math.round(displayProgress * 100) : undefined
                   }
-                />
+                >
+                  <span
+                    ref={progressFillRef}
+                    className={`block h-full rounded-full ${
+                      displayProgress !== null ? 'w-full origin-left ' : ''
+                    }${
+                      task.stage === 'done'
+                        ? 'bg-success'
+                        : task.stage === 'error'
+                          ? 'bg-danger'
+                          : task.stage === 'cancelled'
+                            ? 'bg-ink-3'
+                            : 'bg-accent'
+                    }`}
+                    style={
+                      displayProgress !== null
+                        ? { transformOrigin: 'left center' }
+                        : undefined
+                    }
+                  />
+                </div>
+                {displayProgress !== null ? (
+                  <span className="w-[34px] flex-none text-right font-mono text-meta font-semibold text-ink-2 tabular-nums">
+                    <RbCounter value={Math.round(displayProgress * 100)} decimals={0} suffix="%" compact throttleMs={140} />
+                  </span>
+                ) : null}
               </div>
 
               <div

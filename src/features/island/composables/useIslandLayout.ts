@@ -256,9 +256,9 @@ export function useIslandLayout(options: UseIslandLayoutOptions) {
   }, [options.motionReduced, options.expanded, collapseMs])
 
   const contentHiddenPose = useMemo(() => {
-    // 禁止归零透明度与模糊，避免展开或反向打断初段闪出纯灰空壳
+    // 与展开起始/收起终态保持一致，杜绝首帧亮→暗→亮闪烁
     return {
-      opacity: 0.78,
+      opacity: 0,
       y: 3,
       scaleX: 1,
       scaleY: 1
@@ -298,7 +298,8 @@ export function useIslandLayout(options: UseIslandLayoutOptions) {
     () => ({
       shape: islandShape,
       hasWeather: appearance.showWeather !== false,
-      hasClock: true,
+      hasClock: appearance.showClock !== false,
+      hasMeetingMode: Boolean(appearance.hideFromCapture),
       telemetryEnabled: options.telemetryPrefs.telemetryMode !== 'off',
       telemetryNet: options.telemetryPrefs.telemetryNet,
       telemetryCpu: options.telemetryPrefs.telemetryCpu,
@@ -315,6 +316,8 @@ export function useIslandLayout(options: UseIslandLayoutOptions) {
     [
       islandShape,
       appearance.showWeather,
+      appearance.showClock,
+      appearance.hideFromCapture,
       appearance.telemetryPeripherals,
       options.telemetryPrefs,
       options.telemetryStyle

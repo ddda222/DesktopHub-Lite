@@ -69,6 +69,10 @@ pub struct PortablePreferences {
     #[serde(default = "default_true")]
     pub telemetry_peripherals: bool,
     #[serde(default = "default_true")]
+    pub show_weather: bool,
+    #[serde(default = "default_true")]
+    pub show_clock: bool,
+    #[serde(default = "default_true")]
     pub show_app_names: bool,
     #[serde(default)]
     pub keep_capsule_visible: bool,
@@ -95,6 +99,8 @@ impl PortablePreferences {
             telemetry_gpu: ui.island_appearance.telemetry_gpu,
             telemetry_memory: ui.island_appearance.telemetry_memory,
             telemetry_peripherals: ui.island_appearance.telemetry_peripherals,
+            show_weather: ui.island_appearance.show_weather,
+            show_clock: ui.island_appearance.show_clock,
             show_app_names: ui.island_appearance.show_app_names,
             keep_capsule_visible: ui.island_appearance.keep_capsule_visible,
         }
@@ -116,6 +122,8 @@ impl PortablePreferences {
         ui.island_appearance.telemetry_gpu = self.telemetry_gpu;
         ui.island_appearance.telemetry_memory = self.telemetry_memory;
         ui.island_appearance.telemetry_peripherals = self.telemetry_peripherals;
+        ui.island_appearance.show_weather = self.show_weather;
+        ui.island_appearance.show_clock = self.show_clock;
         ui.island_appearance.show_app_names = self.show_app_names;
         ui.island_appearance.keep_capsule_visible = self.keep_capsule_visible;
         if ui.island_expanded { ui.panel = if self.island_page == "applications" { None } else { Some(self.island_page.clone()) }; }
@@ -213,7 +221,6 @@ pub fn validate(backup: &ConfigurationBackup) -> Result<(), String> {
         || !crate::desktop_features::IslandAppearance::valid_motion_mode(&p.motion)
         || !crate::desktop_features::IslandAppearance::valid_telemetry_mode(&p.telemetry_mode)
         || !crate::desktop_features::IslandAppearance::valid_telemetry_style(&p.telemetry_style)
-        || (p.telemetry_mode != "off" && !p.telemetry_net && !p.telemetry_cpu && !p.telemetry_gpu && !p.telemetry_memory)
     {
         return Err("显示偏好包含无效主题、页面、分类、比例、延时或胶囊微读数设置".into());
     }
@@ -251,7 +258,7 @@ pub fn describe(before: &ConfigurationBackup, after: &ConfigurationBackup) -> Ch
     let categories=counts(&before.applications.categories,&after.applications.categories,|v| &v.id);
     let mut preferences=Vec::new();
     let a=serde_json::to_value(&before.preferences).unwrap_or_default();let b=serde_json::to_value(&after.preferences).unwrap_or_default();
-    for (key,label) in [("theme","显示主题"),("motion","动态效果"),("islandShape","灵动岛形态"),("islandNavLayout","导航形态"),("activeCategoryId","当前分类"),("islandAnchor","停靠位置"),("islandPage","灵动岛页面"),("islandHoverMs","展开延时"),("islandLeaveMs","收起延时"),("islandReducedMotion","减少动画"),("scale","显示大小"),("webgl","边缘光效"),("keepCapsuleVisible","收起态胶囊常驻"),("telemetryMode","胶囊微读数"),("telemetryStyle","微读数样式"),("telemetryNet","微读数·网速"),("telemetryCpu","微读数·处理器"),("telemetryGpu","微读数·显卡"),("telemetryMemory","微读数·内存"),("telemetryPeripherals","键鼠电量显示")] {
+    for (key,label) in [("theme","显示主题"),("motion","动态效果"),("islandShape","灵动岛形态"),("islandNavLayout","导航形态"),("activeCategoryId","当前分类"),("islandAnchor","停靠位置"),("islandPage","灵动岛页面"),("islandHoverMs","展开延时"),("islandLeaveMs","收起延时"),("islandReducedMotion","减少动画"),("scale","显示大小"),("webgl","边缘光效"),("keepCapsuleVisible","收起态胶囊常驻"),("telemetryMode","胶囊微读数"),("telemetryStyle","微读数样式"),("telemetryNet","微读数·网速"),("telemetryCpu","微读数·处理器"),("telemetryGpu","微读数·显卡"),("telemetryMemory","微读数·内存"),("telemetryPeripherals","键鼠电量显示"),("showWeather","收起态·天气"),("showClock","收起态·时间")] {
         if a[key]!=b[key] { preferences.push(PreferenceChange{label:label.into(),before:a[key].as_str().map(str::to_owned).unwrap_or_else(||a[key].to_string()),after:b[key].as_str().map(str::to_owned).unwrap_or_else(||b[key].to_string())}); }
     }
     let mut app_details=Vec::new();
@@ -422,10 +429,25 @@ mod tests {
 
         let mut empty_metrics=custom.clone();
         empty_metrics.preferences.telemetry_net=false;
-        assert!(parse(&bytes(&empty_metrics)).is_err());
+        assert!(parse(&bytes(&empty_metrics)).is_ok());
 
         empty_metrics.preferences.telemetry_mode="off".into();
         assert!(parse(&bytes(&empty_metrics)).is_ok());
+
+        let mut no_clock = sample();
+        no_clock.preferences.show_clock = false;
+        no_clock.preferences.show_weather = false;
+        let round_clock = parse(&bytes(&no_clock)).unwrap();
+        assert!(!round_clock.preferences.show_clock && !round_clock.preferences.show_weather);
+        let mut target_ui = UiState::default();
+        round_clock.preferences.apply(&mut target_ui);
+        assert!(!target_ui.island_appearance.show_clock && !target_ui.island_appearance.show_weather);
+
+        let mut legacy_clock = serde_json::to_value(sample()).unwrap();
+        legacy_clock["preferences"].as_object_mut().unwrap().remove("showClock");
+        legacy_clock["preferences"].as_object_mut().unwrap().remove("showWeather");
+        let legacy_clock_restored = parse(&serde_json::to_vec(&legacy_clock).unwrap()).unwrap();
+        assert!(legacy_clock_restored.preferences.show_clock && legacy_clock_restored.preferences.show_weather);
 
         let mut bad_mode=sample();
         bad_mode.preferences.telemetry_mode="floating".into();

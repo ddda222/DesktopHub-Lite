@@ -106,6 +106,7 @@ function cloneAppearanceDraftFrom(src: IslandAppearance): IslandAppearance {
   base.particleEffects = base.particleEffects === true
   base.startupSplash = base.startupSplash !== false
   base.showWeather = base.showWeather !== false
+  base.showClock = base.showClock !== false
   base.weatherCity = typeof base.weatherCity === 'string' ? base.weatherCity.trim() : ''
   base.weatherLat =
     typeof base.weatherLat === 'number' && Number.isFinite(base.weatherLat)
@@ -200,20 +201,8 @@ const DesktopFeatures = forwardRef<DesktopFeaturesHandle, DesktopFeaturesProps>(
     const validTelemetry = useMemo(
       () =>
         ['off', 'smart', 'always'].includes(appearance.telemetryMode) &&
-        TELEMETRY_STYLES.includes(normalizeTelemetryStyle(appearance.telemetryStyle)) &&
-        (appearance.telemetryMode === 'off' ||
-          appearance.telemetryNet ||
-          appearance.telemetryCpu ||
-          appearance.telemetryGpu ||
-          appearance.telemetryMemory),
-      [
-        appearance.telemetryMode,
-        appearance.telemetryStyle,
-        appearance.telemetryNet,
-        appearance.telemetryCpu,
-        appearance.telemetryGpu,
-        appearance.telemetryMemory,
-      ],
+        TELEMETRY_STYLES.includes(normalizeTelemetryStyle(appearance.telemetryStyle)),
+      [appearance.telemetryMode, appearance.telemetryStyle],
     )
 
     const validSettings = validTiming && validTelemetry
@@ -708,6 +697,121 @@ const DesktopFeatures = forwardRef<DesktopFeaturesHandle, DesktopFeaturesProps>(
         <div className="sec-group flex flex-col" role="region" aria-label="状态读数">
           <div className="sec-title flex items-baseline justify-between gap-2 text-sm font-semibold text-ink-3 mb-2 ml-1 tracking-[0.01em]">状态读数</div>
           <div className="list-box lg-glass-card rounded-card overflow-hidden">
+            <div data-setting-anchor="collapsed-items" className="row-block">
+              <div className="set-row relative min-h-[44px] py-2 px-3 flex items-center justify-between gap-3 flex-wrap">
+                <span className="set-label text-base font-medium text-ink whitespace-nowrap">收起态显示</span>
+                <div className="seg seg-wrap" role="group" aria-label="收起态显示项">
+                  <label className={`seg-item${appearance.showWeather ? ' is-on' : ''}`}>
+                    <input
+                      checked={appearance.showWeather}
+                      onChange={(e) =>
+                        setAppearance((prev) => ({ ...prev, showWeather: e.target.checked }))
+                      }
+                      className="sr-only"
+                      type="checkbox"
+                    />
+                    天气
+                  </label>
+                  <label className={`seg-item${appearance.showClock !== false ? ' is-on' : ''}`}>
+                    <input
+                      checked={appearance.showClock !== false}
+                      onChange={(e) =>
+                        setAppearance((prev) => ({ ...prev, showClock: e.target.checked }))
+                      }
+                      className="sr-only"
+                      type="checkbox"
+                    />
+                    时间
+                  </label>
+                  <label className={`seg-item${appearance.telemetryMode !== 'off' && appearance.telemetryNet ? ' is-on' : ''}`}>
+                    <input
+                      checked={appearance.telemetryMode !== 'off' && appearance.telemetryNet}
+                      onChange={(e) =>
+                        setAppearance((prev) => ({
+                          ...prev,
+                          telemetryNet: e.target.checked,
+                          telemetryMode:
+                            e.target.checked && prev.telemetryMode === 'off'
+                              ? 'smart'
+                              : prev.telemetryMode,
+                        }))
+                      }
+                      className="sr-only"
+                      type="checkbox"
+                    />
+                    网速
+                  </label>
+                  <label className={`seg-item${appearance.telemetryMode !== 'off' && appearance.telemetryCpu ? ' is-on' : ''}`}>
+                    <input
+                      checked={appearance.telemetryMode !== 'off' && appearance.telemetryCpu}
+                      onChange={(e) =>
+                        setAppearance((prev) => ({
+                          ...prev,
+                          telemetryCpu: e.target.checked,
+                          telemetryMode:
+                            e.target.checked && prev.telemetryMode === 'off'
+                              ? 'smart'
+                              : prev.telemetryMode,
+                        }))
+                      }
+                      className="sr-only"
+                      type="checkbox"
+                    />
+                    CPU
+                  </label>
+                  <label className={`seg-item${appearance.telemetryMode !== 'off' && appearance.telemetryGpu ? ' is-on' : ''}`}>
+                    <input
+                      checked={appearance.telemetryMode !== 'off' && appearance.telemetryGpu}
+                      onChange={(e) =>
+                        setAppearance((prev) => ({
+                          ...prev,
+                          telemetryGpu: e.target.checked,
+                          telemetryMode:
+                            e.target.checked && prev.telemetryMode === 'off'
+                              ? 'smart'
+                              : prev.telemetryMode,
+                        }))
+                      }
+                      className="sr-only"
+                      type="checkbox"
+                    />
+                    GPU
+                  </label>
+                  <label className={`seg-item${appearance.telemetryMode !== 'off' && appearance.telemetryMemory ? ' is-on' : ''}`}>
+                    <input
+                      checked={appearance.telemetryMode !== 'off' && appearance.telemetryMemory}
+                      onChange={(e) =>
+                        setAppearance((prev) => ({
+                          ...prev,
+                          telemetryMemory: e.target.checked,
+                          telemetryMode:
+                            e.target.checked && prev.telemetryMode === 'off'
+                              ? 'smart'
+                              : prev.telemetryMode,
+                        }))
+                      }
+                      className="sr-only"
+                      type="checkbox"
+                    />
+                    RAM
+                  </label>
+                  <label className={`seg-item${appearance.telemetryPeripherals ? ' is-on' : ''}`}>
+                    <input
+                      checked={appearance.telemetryPeripherals}
+                      onChange={(e) =>
+                        setAppearance((prev) => ({
+                          ...prev,
+                          telemetryPeripherals: e.target.checked,
+                        }))
+                      }
+                      className="sr-only"
+                      type="checkbox"
+                    />
+                    外设电量
+                  </label>
+                </div>
+              </div>
+            </div>
             <div data-setting-anchor="weather-panel" className="row-block">
               <label className="set-row switch-row relative min-h-[44px] py-2 px-3 flex items-center justify-between gap-3">
                 <span className="set-label text-base font-medium text-ink whitespace-nowrap">今日天气</span>
@@ -888,7 +992,7 @@ const DesktopFeatures = forwardRef<DesktopFeaturesHandle, DesktopFeaturesProps>(
 
               {!validTelemetry && (
                 <div className="sub-drawer-alert flex items-center justify-between gap-2 flex-wrap py-2 px-3 border-t border-line text-sm text-danger" role="alert">
-                  <span>开启硬件微读数时，请至少选择一项指标。</span>
+                  <span>硬件微读数参数无效。</span>
                   <UiButton
                     variant="secondary"
                     size="sm"

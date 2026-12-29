@@ -251,6 +251,9 @@
 :root[data-theme='custom'][data-theme-custom='1'] [data-surface-variant='shell'] {
   border-style: var(--shell-bs, solid) !important;
 }
+:root[data-theme='custom'][data-theme-custom='1'] .settings-ui.is-standalone .win {
+  box-shadow: var(--subwin-outer-shadow) !important;
+}
 :root[data-theme='custom'][data-theme-custom='1'] .settings-ui .win > .liquid-surface[data-surface-variant='shell'] {
   background: var(--z-settings-grad, var(--custom-shell-pop-grad)), var(--z-settings-bg, var(--custom-shell-pop-bg)) !important;
   backdrop-filter: none !important;
@@ -258,7 +261,7 @@
   border-width: var(--shell-bw, 1px) !important;
   border-style: var(--shell-bs, solid) !important;
   border-color: var(--custom-shell-border) !important;
-  box-shadow: var(--custom-shell-shadow) !important;
+  box-shadow: none !important;
   border-radius: var(--r-shell, var(--r-pop)) !important;
 }
 :root[data-theme='custom'][data-theme-custom='1'] .settings-ui .sidebar {
@@ -279,13 +282,14 @@
   border-width: var(--shell-bw, 1px) !important;
   border-style: var(--shell-bs, solid) !important;
   border-color: var(--custom-shell-border) !important;
-  box-shadow: var(--pop-shadow) !important;
+  box-shadow: var(--subwin-outer-shadow) !important;
   border-radius: var(--r-shell, var(--r-pop)) !important;
 }
 :root[data-theme='custom'][data-theme-custom='1'] .translation-window > .liquid-surface[data-surface-variant='shell'],
 :root[data-theme='custom'][data-theme-custom='1'] .sticky-win-root > .liquid-surface[data-surface-variant='shell'],
 :root[data-theme='custom'][data-theme-custom='1'] .ql-window-root > .liquid-surface[data-surface-variant='shell'],
 :root[data-theme='custom'][data-theme-custom='1'] .imgprev-root > .liquid-surface[data-surface-variant='shell'],
+:root[data-theme='custom'][data-theme-custom='1'] .pin-root > .liquid-surface[data-dhl-part='pin-window-shell'],
 :root[data-theme='custom'][data-theme-custom='1'] .clip-popup-root > .liquid-surface[data-surface-variant='shell'],
 :root[data-theme='custom'][data-theme-custom='1'] .alttab-switcher-root > .liquid-surface[data-surface-variant='shell'],
 :root[data-theme='custom'][data-theme-custom='1'] .alttab-switcher-root .alttab-cf-meta {
@@ -295,7 +299,7 @@
   border-width: var(--shell-bw, 1px) !important;
   border-style: var(--shell-bs, solid) !important;
   border-color: var(--custom-shell-border) !important;
-  box-shadow: var(--custom-shell-shadow) !important;
+  box-shadow: var(--subwin-outer-shadow) !important;
   border-radius: var(--r-shell, var(--r-pop)) !important;
 }
 :root[data-theme='custom'][data-theme-custom='1'][data-win-clip-custom='1'] .clip-popup-root > .liquid-surface[data-surface-variant='shell'] {
@@ -1882,4 +1886,27 @@
   .clip-popup-root
 ) :is(code, pre, .font-mono, .mono-val, .keycap) {
   font-size: var(--layout-fs-mono, revert-layer);
+}
+
+/* 末尾最高权重护盾：锁死复合搜索框内层输入框透明无框（压过全部输入框通用样式，根治 Win+V 绿方框） */
+:root:root[data-theme='custom'][data-theme-custom='1'] #app :is(.lg-glass-input, .lg-glass-trough, .clip-popup-search, .ql-sheet-search-box, [data-dhl-part='input']) :is(input, textarea, select, input.dhl-bare-input),
+:root:root[data-theme='custom'][data-theme-custom='1'] #app :is(.lg-glass-input, .lg-glass-trough, .clip-popup-search, .ql-sheet-search-box, [data-dhl-part='input']) :is(input, textarea, select, input.dhl-bare-input):is(:hover, :focus, :focus-visible, :active) {
+  appearance: none !important;
+  -webkit-appearance: none !important;
+  border: 0 !important;
+  border-width: 0 !important;
+  outline: none !important;
+  outline-offset: 0 !important;
+  box-shadow: none !important;
+  background: transparent !important;
+  background-color: transparent !important;
+  background-image: none !important;
+  border-radius: 0 !important;
+}
+
+/* 独立透明副窗根容器透明护盾：杜绝背景色或外投影溢出透明留白切出灰方底 */
+:root:root[data-theme='custom'][data-theme-custom='1'] :is(.clip-popup-root, .sticky-win-root, .settings-ui.is-standalone, .translation-window, .ql-window-root, .imgprev-root, .pin-root, .pop-root, .alttab-switcher-root) {
+  background: transparent !important;
+  background-image: none !important;
+  box-shadow: none !important;
 }

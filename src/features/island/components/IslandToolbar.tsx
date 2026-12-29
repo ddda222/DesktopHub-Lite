@@ -68,6 +68,7 @@ export interface IslandToolbarProps {
   ocrShortcut: string
   togglingKeepCapsule: boolean
   keepCapsuleVisible: boolean
+  hideFromCapture?: boolean
   pinned: boolean
   actionTapPose?: GsapPose
   bindChromeEl: (el: HTMLElement | null) => void
@@ -85,6 +86,7 @@ export interface IslandToolbarProps {
   onOcrClick?: () => void
   onOcrContextMenu?: () => void
   onToggleKeepCapsule?: () => void
+  onToggleHideFromCapture?: () => void
   onTogglePinned?: () => void
   onOpenSettings?: () => void
   onCollapse?: () => void
@@ -129,6 +131,7 @@ const IslandToolbar = forwardRef<IslandToolbarHandle, IslandToolbarProps>(functi
     ocrShortcut,
     togglingKeepCapsule,
     keepCapsuleVisible,
+    hideFromCapture = false,
     pinned,
     actionTapPose,
     bindChromeEl,
@@ -146,6 +149,7 @@ const IslandToolbar = forwardRef<IslandToolbarHandle, IslandToolbarProps>(functi
     onOcrClick,
     onOcrContextMenu,
     onToggleKeepCapsule,
+    onToggleHideFromCapture,
     onTogglePinned,
     onOpenSettings,
     onCollapse
@@ -329,6 +333,12 @@ const IslandToolbar = forwardRef<IslandToolbarHandle, IslandToolbarProps>(functi
     onTogglePinned?.()
   }
 
+  function chooseHideFromCapture(): void {
+    if (!moreMenuOpenRef.current) return
+    closeMoreMenu(true)
+    onToggleHideFromCapture?.()
+  }
+
   function chooseSettings(): void {
     if (!moreMenuOpenRef.current) return
     closeMoreMenu(true)
@@ -466,7 +476,8 @@ const IslandToolbar = forwardRef<IslandToolbarHandle, IslandToolbarProps>(functi
               ref={moreBtnRef}
               type="button"
               className={`d-item more-slot relative z-[1] inline-flex h-[26px] w-[40px] flex-none items-center justify-center rounded-full transition-colors ${moreMenuOpen ? 'is-open lg-glass-selected text-ink' : 'text-ink-2 hover:bg-[var(--glass-hover-bg)] hover:text-ink'}`}
-              aria-label="更多操作"
+              aria-label={hideFromCapture ? '更多操作（会议隐身已开启）' : '更多操作'}
+              title={hideFromCapture ? '会议/录屏隐身中（共享屏幕不可见）' : undefined}
               aria-haspopup="menu"
               aria-controls="island-more-menu"
               aria-expanded={moreMenuOpen}
@@ -475,7 +486,15 @@ const IslandToolbar = forwardRef<IslandToolbarHandle, IslandToolbarProps>(functi
                 toggleMoreMenu()
               }}
             >
-              <Icon name="more" size={14} stroke={1.75} />
+              <span className="relative inline-flex items-center justify-center">
+                <Icon name="more" size={14} stroke={1.75} />
+                {hideFromCapture && (
+                  <span
+                    className="meeting-mode-dot absolute -right-1.5 -top-0.5 h-1.5 w-1.5 rounded-full bg-success"
+                    aria-hidden="true"
+                  />
+                )}
+              </span>
             </button>
           </nav>
 
@@ -550,6 +569,21 @@ const IslandToolbar = forwardRef<IslandToolbarHandle, IslandToolbarProps>(functi
                 </span>
                 <span>钉住展开</span>
                 <span className={`tick ml-auto${pinned ? '' : ' invisible'}`}>
+                  <Icon name="check" size={15} stroke={1.75} />
+                </span>
+              </button>
+              <button
+                type="button"
+                className={`more-item relative z-[1] flex w-full items-center gap-2 rounded-control px-2.5 py-1.5 text-left text-xs transition-colors hover:bg-[var(--hover)] ${hideFromCapture ? 'on lg-glass-selected font-semibold text-ink' : 'text-ink'}`}
+                role="menuitemcheckbox"
+                aria-checked={hideFromCapture}
+                onClick={chooseHideFromCapture}
+              >
+                <span className="mi">
+                  <Icon name="eye-off" size={15} stroke={1.75} />
+                </span>
+                <span>会议隐身</span>
+                <span className={`tick ml-auto${hideFromCapture ? '' : ' invisible'}`}>
                   <Icon name="check" size={15} stroke={1.75} />
                 </span>
               </button>

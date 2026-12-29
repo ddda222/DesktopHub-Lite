@@ -23,8 +23,8 @@ interface ImagePreviewContent {
 const MIN_ZOOM = 1
 const MAX_ZOOM = 400
 const ZOOM_STEP = 25
-// 精确覆盖外层 p-1.5(12px) + LiquidSurface 边框(2px) + stage p-3(24px) + 4px 舍入余量，避免 100% 适应时出现多余滚动条。
-const STAGE_CHROME_PAD = 42
+// 精确覆盖外层 p-3(24px) + LiquidSurface 边框(2px) + stage p-3(24px) + 4px 舍入余量，避免 100% 适应时出现多余滚动条。
+const STAGE_CHROME_PAD = 54
 
 function clampZoom(v: number): number {
   return Math.max(MIN_ZOOM, Math.min(MAX_ZOOM, Math.round(v)))
@@ -246,8 +246,8 @@ export function ImagePreviewWindow() {
 
   return (
     <HubMotionConfig>
-      <div className="imgprev-root relative flex flex-col w-screen h-screen bg-transparent text-ink p-1.5 box-border overflow-hidden">
-        <LiquidAmbientBackdrop intensity="vivid" inset={6} radius={18} />
+      <div className="imgprev-root relative flex flex-col w-screen h-screen bg-transparent text-ink p-3 box-border overflow-hidden">
+        <LiquidAmbientBackdrop intensity="vivid" inset={12} radius={18} />
         <LiquidSurface
           variant="shell"
           data-dhl-part="preview-window-shell"

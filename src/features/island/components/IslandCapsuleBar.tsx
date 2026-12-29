@@ -10,6 +10,8 @@ import {
 import GsapPresence from '@/components/GsapPresence'
 
 import Icon from '@/components/Icon'
+import { RbCounter } from '@/components/rb'
+import { parseClockParts } from '@/components/rb/rollingFormat'
 import type { MailNotice } from '@/features/mail/mail'
 import type { TaskState } from '@/features/pack/useTaskRunner'
 import type { WeatherSnapshot } from '@/lib/desktop/desktop'
@@ -57,8 +59,8 @@ export interface IslandCapsuleBarProps {
   scale?: number
   /** 胶囊瞬态回执（普通/成功 1600ms，错误 2800ms），供收起态区分布局与信息图标描边动画 */
   capsuleReceipt?: CapsuleReceipt | null
-  /** 展开态顶部内联回执激活时隐去抓手横线，避免重叠 */
-  hasExpandedReceipt?: boolean
+  /** 是否开启会议/录屏隐身模式 */
+  hideFromCapture?: boolean
   isNoticeStatus: boolean
   capsuleStatus: CapsuleStatusView
   blockingApprovalTitle: string | null
@@ -155,7 +157,7 @@ export default function IslandCapsuleBar(props: IslandCapsuleBarProps) {
     motionReduced,
     scale = 1,
     capsuleReceipt,
-    hasExpandedReceipt,
+    hideFromCapture = false,
     isNoticeStatus,
     capsuleStatus,
     blockingApprovalTitle,
@@ -265,6 +267,7 @@ export default function IslandCapsuleBar(props: IslandCapsuleBarProps) {
         !expanded && capsuleStatus.kind === 'telemetry' ? telemetryReadout?.segments : undefined,
       hasWeather: Boolean(weather),
       weatherText: weatherTempText,
+      hasMeetingMode: Boolean(!expanded && hideFromCapture),
       hasClock: Boolean(clockText),
       hasWechat: Boolean(!expanded && showInlineWechatAttention),
       hasMail: Boolean(!expanded && showInlineMailAttention),
@@ -288,6 +291,7 @@ export default function IslandCapsuleBar(props: IslandCapsuleBarProps) {
     telemetryReadout,
     weather,
     weatherTempText,
+    hideFromCapture,
     clockText,
     showInlineWechatAttention,
     showInlineMailAttention,
@@ -332,6 +336,7 @@ export default function IslandCapsuleBar(props: IslandCapsuleBarProps) {
       compactFit: capsuleBudget.telemetryCompact,
       hasWeather: Boolean(weather),
       weatherText: weatherTempText,
+      hasMeetingMode: Boolean(!expanded && hideFromCapture),
       hasClock: Boolean(clockText),
       hasWechat: Boolean(showBudgetedWechat),
       hasMail: Boolean(showBudgetedMail),
@@ -356,6 +361,7 @@ export default function IslandCapsuleBar(props: IslandCapsuleBarProps) {
     capsuleBudget.visibleTelemetryCount,
     weather,
     weatherTempText,
+    hideFromCapture,
     clockText,
     showBudgetedWechat,
     showBudgetedMail,
@@ -394,8 +400,7 @@ export default function IslandCapsuleBar(props: IslandCapsuleBarProps) {
 
   const barClassName = [
     'capsule-bar',
-    showQuickOcr || showQuickCode ? 'has-quick-code' : '',
-    expanded && hasExpandedReceipt ? 'has-expanded-receipt' : ''
+    showQuickOcr || showQuickCode ? 'has-quick-code' : ''
   ]
     .filter(Boolean)
     .join(' ')
@@ -512,14 +517,36 @@ export default function IslandCapsuleBar(props: IslandCapsuleBarProps) {
                 <span className={restingLayerClassName} aria-hidden={hasLivingReceipt}>
                   {isThreeZone ? (
                     <>
-                      {/* 左区：今日天气 + 时钟（均匀分布下移除偏置竖线分隔） */}
+                      {/* 左区：会议隐身微指示 + 今日天气 + 时钟（均匀分布下移除偏置竖线分隔） */}
                       <span className="capsule-zone-left">
                         {telemetry && (
                           <span className={`telemetry-led ${capsuleStatus.kind}`} />
                         )}
+                        {hideFromCapture && (
+                          <span
+                            className={`capsule-meeting-badge${motionReduced ? ' is-reduced' : ''}`}
+                            title="会议/录屏隐身中（共享屏幕不可见）"
+                            aria-label="会议模式已开启"
+                          >
+                            <Icon name="eye-off" size={11} stroke={1.9} />
+                          </span>
+                        )}
                         {weather && <WeatherBadge snapshot={weather} />}
                         {clockText && (
-                          <span className="capsule-pinned-clock tnum">{clockText}</span>
+                          <span className="capsule-pinned-clock tnum">
+                            {(() => {
+                              const parts = parseClockParts(clockText)
+                              return parts ? (
+                                <span className="inline-flex items-center justify-center gap-0">
+                                  <RbCounter value={parts.hours} padTo={2} compact />
+                                  <span>:</span>
+                                  <RbCounter value={parts.minutes} padTo={2} compact />
+                                </span>
+                              ) : (
+                                clockText
+                              )
+                            })()}
+                          </span>
                         )}
                       </span>
 
@@ -533,14 +560,13 @@ export default function IslandCapsuleBar(props: IslandCapsuleBarProps) {
                                 styleMode={telemetryStyle}
                                 reduced={motionReduced}
                               />
-                            ) : (
+                            ) : !weather && !clockText && !hideFromCapture && !hasRightZone ? (
                               <span
                                 ref={bindCapsuleStatusLabelEl}
-                                className="capsule-status-text truncate text-xs font-medium text-ink"
-                              >
-                                就绪
-                              </span>
-                            )}
+                                className="capsule-minimal-rest-dot"
+                                aria-label="灵动岛已就绪"
+                              />
+                            ) : null}
                           </span>
                         </span>
                       )}
@@ -857,11 +883,33 @@ export default function IslandCapsuleBar(props: IslandCapsuleBarProps) {
                         )
                       ) : null}
 
-                      {(weather || clockText) && capsuleStatus.kind === 'idle' && (
+                      {(weather || clockText || hideFromCapture) && capsuleStatus.kind === 'idle' && (
                         <>
+                          {hideFromCapture && (
+                            <span
+                              className={`capsule-meeting-badge${motionReduced ? ' is-reduced' : ''}`}
+                              title="会议/录屏隐身中（共享屏幕不可见）"
+                              aria-label="会议模式已开启"
+                            >
+                              <Icon name="eye-off" size={11} stroke={1.9} />
+                            </span>
+                          )}
                           {weather && <WeatherBadge snapshot={weather} />}
                           {clockText && (
-                            <span className="capsule-pinned-clock tnum">{clockText}</span>
+                            <span className="capsule-pinned-clock tnum">
+                              {(() => {
+                                const parts = parseClockParts(clockText)
+                                return parts ? (
+                                  <span className="inline-flex items-center justify-center gap-0">
+                                    <RbCounter value={parts.hours} padTo={2} compact />
+                                    <span>:</span>
+                                    <RbCounter value={parts.minutes} padTo={2} compact />
+                                  </span>
+                                ) : (
+                                  clockText
+                                )
+                              })()}
+                            </span>
                           )}
                           <span className="capsule-clock-sep" aria-hidden="true" />
                         </>
@@ -876,7 +924,14 @@ export default function IslandCapsuleBar(props: IslandCapsuleBarProps) {
 
                       {runTaskStage === 'running' && runPercentText && (
                         <span className="capsule-pct flex-none font-mono text-2xs font-semibold tabular-nums text-accent">
-                          {runPercentText}
+                          {(() => {
+                            const pct = Number.parseFloat(runPercentText)
+                            return Number.isFinite(pct) ? (
+                              <RbCounter value={Math.round(pct)} decimals={0} suffix="%" compact throttleMs={160} />
+                            ) : (
+                              runPercentText
+                            )
+                          })()}
                         </span>
                       )}
                     </>
