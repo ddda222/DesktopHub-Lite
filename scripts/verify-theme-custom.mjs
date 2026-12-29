@@ -82,17 +82,104 @@ function extractInterfaceKeys(fileRel, interfaceName) {
 }
 
 function createFakeDocument() {
-  const props = new Map()
+  const inlineProps = new Map()
+  const injectedProps = new Map()
   const dataset = {}
-  const rootEl = {
-    dataset,
-    style: {
-      setProperty: (k, v) => props.set(k, String(v)),
-      removeProperty: (k) => props.delete(k),
-      getPropertyValue: (k) => props.get(k) ?? '',
+  const byId = new Map()
+  const makeStyleNode = (tag) => {
+    let text = ''
+    const node = {
+      tagName: tag.toUpperCase(),
+      id: '',
+      parentNode: null,
+      attributes: new Map(),
+      children: [],
+      setAttribute: (k, v) => {
+        node.attributes.set(k, String(v))
+        if (k === 'id') {
+          node.id = String(v)
+          byId.set(node.id, node)
+        }
+      },
+      getAttribute: (k) => (k === 'id' ? node.id || null : node.attributes.get(k) ?? null),
+      get textContent() {
+        return text
+      },
+      set textContent(v) {
+        text = String(v)
+        if (node.id === 'dhl-custom-theme-vars') {
+          injectedProps.clear()
+          for (const m of text.matchAll(/^\s*(--[a-z0-9-]+)\s*:\s*(.+);\s*$/gm)) {
+            injectedProps.set(m[1], m[2].trim())
+          }
+        }
+      },
+      getContext: () => null,
+      appendChild: (child) => {
+        const idx = node.children.indexOf(child)
+        if (idx >= 0) node.children.splice(idx, 1)
+        node.children.push(child)
+        child.parentNode = node
+        if (child.id) byId.set(child.id, child)
+        return child
+      },
+      insertBefore: (child, ref) => {
+        const oldIdx = node.children.indexOf(child)
+        if (oldIdx >= 0) node.children.splice(oldIdx, 1)
+        const refIdx = ref ? node.children.indexOf(ref) : -1
+        if (refIdx >= 0) node.children.splice(refIdx, 0, child)
+        else node.children.push(child)
+        child.parentNode = node
+        if (child.id) byId.set(child.id, child)
+        return child
+      },
+      removeChild: (child) => {
+        const idx = node.children.indexOf(child)
+        if (idx >= 0) node.children.splice(idx, 1)
+        child.parentNode = null
+        if (child.id) byId.delete(child.id)
+        if (child.id === 'dhl-custom-theme-vars') injectedProps.clear()
+        return child
+      },
+      get lastElementChild() {
+        return node.children.length > 0 ? node.children[node.children.length - 1] : null
+      },
+    }
+    return node
+  }
+  const head = makeStyleNode('head')
+  const props = {
+    get: (k) => injectedProps.get(k) ?? inlineProps.get(k),
+    has: (k) => injectedProps.has(k) || inlineProps.has(k),
+    keys: () => new Set([...injectedProps.keys(), ...inlineProps.keys()]).keys(),
+    clear: () => {
+      inlineProps.clear()
+      injectedProps.clear()
+    },
+    get size() {
+      return new Set([...injectedProps.keys(), ...inlineProps.keys()]).size
     },
   }
-  return { doc: { documentElement: rootEl }, props, dataset }
+  const rootEl = {
+    dataset,
+    ownerDocument: null,
+    style: {
+      setProperty: (k, v) => inlineProps.set(k, String(v)),
+      removeProperty: (k) => inlineProps.delete(k),
+      getPropertyValue: (k) => inlineProps.get(k) ?? '',
+    },
+  }
+  const doc = {
+    head,
+    documentElement: rootEl,
+    createElement: (tag) => makeStyleNode(tag),
+    getElementById: (id) => {
+      const node = byId.get(id)
+      return node && node.parentNode ? node : null
+    },
+  }
+  rootEl.ownerDocument = doc
+  return { doc, head, props, inlineProps, injectedProps, dataset }
 }
 
 // 合法 16 字节最小 PNG 头与 WebP 头，供资产校验与去重测试使用
@@ -448,16 +535,20 @@ test('导出 v3 图片去重仅存一份、校验魔数与 SHA-256 防篡改，�
   assert.deepEqual(Object.keys(exported.assets), [parsedPng.id], '多分区复用同图只应写入 1 条资产')
   assert.equal(exportedText.split(SAMPLE_PNG_B64).length - 1, 1, '导出 JSON 中图片 base64 只能出现 1 次')
 
-  // 手改 groups.value 仍可覆盖还原
-  exported.groups.surface.items.bgColor.value = '#2a2433'
-  exported.groups.surface.items.popBgOpacity.value = 72
+  // 历史兼容：params 优先级严格高于旧 groups（仅当 params 缺键时才回退 groups），彻底根治 AI 改了 params 被旧 groups 反杀
+  exported.groups.surface.items.bgColor.value = '#ff0000'
+  exported.params.bgColor = '#2a2433'
+  exported.params.popBgOpacity = 72
   exported.groups.border.items.shadowStrength.value = 80
-  exported.groups.semantic.items.volumeFillColor.value = '#34d399'
-  exported.groups.radius.items.radiusPop.value = 24
+  exported.params.volumeFillColor = '#34d399'
+  exported.params.radiusPop = 24
+  // 删除 params 中的 shadowStrength 以验证缺键回退旧 groups
+  delete exported.params.shadowStrength
   const parsedV3 = parseImportedThemeDocument(JSON.stringify(exported))
   assert.equal(parsedV3.schemaVersion, 3)
-  assert.equal(parsedV3.vars.bgColor, '#2a2433')
+  assert.equal(parsedV3.vars.bgColor, '#2a2433', 'params 优先级必须高于旧 groups')
   assert.equal(parsedV3.vars.popBgOpacity, 72)
+  assert.equal(parsedV3.vars.shadowStrength, 80, 'params 缺失某键时应回退旧 groups')
   assert.equal(parsedV3.vars.radiusPop, 24)
   assert.equal(parsedV3.vars.bgImageDataUrl, SAMPLE_PNG_DATA_URL)
   assert.equal(parsedV3.v3.backdropAssetId, parsedPng.id)
@@ -698,14 +789,26 @@ test('批次1回归：fontWeightBase/Strong 永不为 NaN、导出零 null、同
     assert.equal(props.get('--r-shell'), '18px')
     assert.equal(props.get('--r-pop'), 'var(--r-shell)')
     assert.ok(props.get('--r-sheet')?.includes('max(6px, calc(var(--r-shell) -'))
-    assert.ok(props.get('--r-card')?.includes('min(var(--r-card-base, 12px), max(6px, calc(var(--r-shell) - 6px)))'))
-    assert.equal(props.get('--r-menu'), 'var(--r-card)')
-    assert.ok(props.get('--r-control')?.includes('min(var(--btn-radius-base, 8px), max(4px, calc(var(--r-card) - 4px)))'))
-    assert.equal(props.get('--r-inner'), 'max(4px, calc(var(--r-control) - 2px))')
+    // 默认 lockConcentric=false：直接输出真实圆角值，不再强钳死在 8px/12px
+    assert.equal(props.get('--r-card'), '12px')
+    assert.equal(props.get('--r-menu'), '12px')
+    assert.equal(props.get('--r-control'), '8px')
+    assert.equal(props.get('--btn-radius'), '8px')
+    assert.equal(props.get('--r-inner'), '6px')
     assert.equal(props.get('--r-badge'), '4px')
     assert.equal(props.get('--r-pill'), '9999px')
     assert.equal(props.get('--btn-press-scale'), '0.97')
     assert.equal(props.get('--btn-press-transform'), 'scale(0.97)')
+
+    // 开启 lockConcentric=true 时仍按同心公式自动钳位
+    applyThemeCustomVars(
+      { ...DEFAULT_THEME_CUSTOM_VARS, enabled: true, radiusPop: 18, radiusCard: 12, radiusChip: 18 },
+      normalizeThemeCustomV3({ radius: { lockConcentric: true } })
+    )
+    assert.ok(props.get('--r-card')?.includes('min(var(--r-card-base, 12px), max(6px, calc(var(--r-shell) - 6px)))'))
+    assert.ok(props.get('--r-control')?.includes('min(var(--btn-radius-base, 8px), max(4px, calc(var(--r-card) - 4px)))'))
+    assert.equal(props.get('--btn-radius-base'), '18px')
+    assert.equal(props.get('--r-inner'), 'max(4px, calc(var(--r-control) - 2px))')
 
     applyThemeCustomVars({ ...DEFAULT_THEME_CUSTOM_VARS, enabled: false })
     assert.equal(props.size, 0, `禁用后同心圆角与新增变量应全部清理，残留: ${[...props.keys()].join(', ')}`)
@@ -792,7 +895,7 @@ test('批次1回归：像素底座 Token、UiButton/ui-primitives、12项 v3 断
   assert.ok(customCss.includes(':is(.dhl-btn-pill, .rounded-full)') && customCss.includes('var(--r-pill, 9999px) !important'))
   assert.ok(customCss.includes('acrylic-sheet .island-content') && customCss.includes('margin-left: 0;'))
   assert.ok(customCss.includes(".lg-glass-card:not([data-surface-variant='shell'])"))
-  assert.ok(customCss.includes("[data-surface-variant='shell']") && customCss.includes('border-style: solid !important;'))
+  assert.ok(customCss.includes("[data-surface-variant='shell']") && customCss.includes('border-style: var(--shell-bs, solid) !important;'))
   assert.ok(customCss.includes(':is(.seg, .dhl-seg) > .glass-lens-host') && !customCss.includes('.seg:not(:has(> .glass-lens-host)) .seg-thumb'))
   for (const target of [
     '.translation-window',
@@ -1468,5 +1571,147 @@ test('跨窗口 inlineAssets 0ms 同步、localStorage 配额隔离、hydrate �
     globalThis.__mockTauriEmit = prevEmit
     globalThis.__mockTauriInvoke = prevInvoke
     clearThemeAssetMemoryCache()
+  }
+})
+
+test('Item #195：单文件 AI 语义 JSON、宽容颜色解析、8 大隐形门控自动激活、style 标签注入与零排版字段', async () => {
+  const {
+    CUSTOM_CSS_STYLE_ID,
+    CUSTOM_THEME_VARS_STYLE_ID,
+    DEFAULT_THEME_CUSTOM_VARS,
+    applyThemeCustomVars,
+    createDefaultThemeCustomV3,
+    exportAiThemeJson,
+    parseFlexibleColor,
+    parseImportedThemeDocument,
+  } = await loadTsModule('src/lib/themeCustomVars.ts')
+
+  // 1) 新导出 AI JSON 无 groups 重复块、无 base64 assets、含 _aiGuide 与全量中文 _docs、体积精简
+  const aiText = exportAiThemeJson(
+    {
+      ...DEFAULT_THEME_CUSTOM_VARS,
+      enabled: true,
+      bgMode: 'image',
+      bgImageDataUrl: SAMPLE_PNG_DATA_URL,
+    },
+    { presetName: '暖砂测试', v3: createDefaultThemeCustomV3() }
+  )
+  const aiDoc = JSON.parse(aiText)
+  assert.equal('groups' in aiDoc, false, 'AI 模板严禁双写 groups')
+  assert.equal('assets' in aiDoc, false, 'AI 模板严禁内嵌 base64 assets')
+  assert.equal(aiDoc.params.bgImageDataUrl, '')
+  assert.ok(!aiText.includes(SAMPLE_PNG_B64), 'AI 模板不得包含图片 base64')
+  assert.ok(aiDoc._aiGuide && Array.isArray(aiDoc._aiGuide.strictRules))
+  assert.ok(aiDoc._docs && aiDoc._docs.params && aiDoc._docs.v3)
+  assert.ok(aiText.length >= 5_000 && aiText.length <= 26_000, `AI JSON 应精简在 5–26KB，实际 ${aiText.length}B`)
+  for (const [k, desc] of Object.entries(aiDoc._docs.params)) {
+    assert.ok(/[\u4e00-\u9fa5]/.test(desc), `_docs.params.${k} 应含中文说明`)
+  }
+  for (const [k, desc] of Object.entries(aiDoc._docs.v3)) {
+    assert.ok(/[\u4e00-\u9fa5]/.test(desc), `_docs.v3.${k} 应含中文说明`)
+  }
+
+  // 2) 零排版布局字段守卫（仅允许视觉描边/滚动条/焦点环粗细及图表网格线/顶部高光透明度）
+  const forbiddenLayoutRe = /^(?:padding|margin|gap|grid|flex|width|height|top|left|right|bottom)/i
+  const allowedWidthKeys = new Set(['borderWidth', 'shellBorderWidth', 'cardBorderWidth', 'scrollbarWidth', 'focusRingWidth', 'tabIndicatorHeight'])
+  const allowedVisualPaths = [
+    /^v3\.elevation\.topSheenOpacity$/,
+    /^v3\.borders\.[^.]+\.width$/,
+    /^v3\.charts\.grid$/,
+  ]
+  const collectKeys = (obj, prefix = '', out = []) => {
+    if (!obj || typeof obj !== 'object') return out
+    if (Array.isArray(obj)) {
+      for (const item of obj) collectKeys(item, prefix, out)
+      return out
+    }
+    for (const [k, v] of Object.entries(obj)) {
+      if (k.startsWith('_')) continue
+      const fullPath = prefix ? `${prefix}.${k}` : k
+      out.push({ key: k, path: fullPath })
+      collectKeys(v, fullPath, out)
+    }
+    return out
+  }
+  const leakedLayoutKeys = collectKeys(aiDoc)
+    .filter(({ key, path }) => (
+      forbiddenLayoutRe.test(key)
+      && !allowedWidthKeys.has(key)
+      && !allowedVisualPaths.some((re) => re.test(path))
+    ))
+    .map(({ path }) => path)
+  assert.deepEqual(leakedLayoutKeys, [], `AI JSON 严禁暴露排版布局字段: ${leakedLayoutKeys.join(', ')}`)
+
+  // 3) 宽容颜色解析器：#RGB / #RGBA / #RRGGBBAA / rgb() / rgba() / transparent
+  assert.equal(parseFlexibleColor('#f80')?.hex, '#ff8800')
+  assert.equal(parseFlexibleColor('#ff880080')?.hasAlpha, true)
+  assert.equal(parseFlexibleColor('rgb(16, 32, 48)')?.hex, '#102030')
+  assert.equal(parseFlexibleColor('rgba(255, 128, 0, 0.5)')?.alpha, 0.5)
+  assert.equal(parseFlexibleColor('rgb(255 0 128 / 40%)')?.alpha, 0.4)
+  assert.equal(parseFlexibleColor('transparent')?.isTransparent, true)
+  assert.equal(parseFlexibleColor('#fff; background:url(x)'), null)
+
+  // 4) 递归忽略 _* 注释键 + 8 大隐形门控自动激活 + 透明色智能拆分
+  const aiEdited = structuredClone(aiDoc)
+  aiEdited._note = '顶层自定义注释'
+  aiEdited.params._paramComment = '参数内注释'
+  aiEdited.params.bgColor = '#1c181699' // ~60% alpha → 自动拆 bgOpacity=60 并触发透底门控 1
+  delete aiEdited.params.bgOpacity
+  aiEdited.params.textPrimary = 'rgba(245, 240, 232, 0.92)'
+  aiEdited.v3.buttons.radius = 18
+  aiEdited.v3.buttons.kinds.primary.rest.shadow = { x: 0, y: 2, blur: 14, spread: 0, color: '#000000', opacity: 32 } // 门控 2
+  aiEdited.v3.buttons.kinds.primary.rest.textShadow = 'none'
+  aiEdited.v3.buttons.kinds.verb.hover.bg = 'rgba(214, 180, 124, 0.22)'
+  aiEdited.v3.typography.textShadow.heading.blur = 9 // 门控 3（自动 custom + headingSync=false）
+  aiEdited.v3.elevation.cardShadowLayers = [
+    { enabled: true, x: 0, y: 8, blur: 20, spread: 0, color: '#000000', opacity: 45, inset: false },
+  ] // 门控 4
+  aiEdited.v3.globalGradient.stops = [
+    { color: '#2b221e', alpha: 92, pos: 0 },
+    { color: '#171412', alpha: 95, pos: 100 },
+  ] // 门控 5
+  aiEdited.v3.zones.settings.color = '#201c19' // 门控 6
+  aiEdited.v3.textures[0].kind = 'paper' // 门控 7（自动给 intensity=18）
+  aiEdited.v3.customCss.css = 'html[data-theme="custom"] { --accent: #d6b47c; }' // 门控 8
+  aiEdited.v3.controls.select.bg = 'rgba(40, 34, 30, 0.9)'
+  aiEdited.v3.controls.select.menuRadius = 16
+  aiEdited.v3.controls.checkboxAccent = '#d6b47c'
+  aiEdited.v3.elevation.shellBorderStyle = 'dashed'
+
+  const parsed = parseImportedThemeDocument(JSON.stringify(aiEdited))
+  assert.equal(parsed.vars.bgColor, '#1c1816')
+  assert.equal(parsed.vars.bgOpacity, 60)
+  assert.equal(parsed.vars.textPrimary, 'rgba(245, 240, 232, 0.920)')
+  assert.equal(parsed.v3.glass.allowSeeThrough, true, '门控 1：bgOpacity<96 自动开启透底')
+  assert.ok(parsed.v3.glass.opacityFloor <= 60, '门控 1：opacityFloor 下调至 <=60')
+  assert.equal(parsed.v3.buttons.kinds.primary.rest.shadow.preset, 'custom', '门控 2：按钮阴影自动升 custom')
+  assert.equal(parsed.v3.typography.textShadow.preset, 'custom', '门控 3：文字阴影自动升 custom')
+  assert.equal(parsed.v3.typography.textShadow.headingSync, false, '门控 3：改 heading 自动解除 sync')
+  assert.equal(parsed.v3.elevation.cardShadowCustom, true, '门控 4：卡片多层阴影自动开启')
+  assert.equal(parsed.v3.globalGradient.enabled, true, '门控 5：全局渐变自动开启')
+  assert.equal(parsed.v3.zones.settings.source, 'solid', '门控 6：分区填色自动切 solid')
+  assert.equal(parsed.v3.textures[0].intensity, 18, '门控 7：非 none 纹理自动给可见度')
+  assert.equal(parsed.v3.customCss.enabled, true, '门控 8：customCss 非空自动开启')
+
+  // 5) 验证 <style id="dhl-custom-theme-vars"> 注入位置与零内联压制 + 新视觉变量真实生效
+  const { doc, head, inlineProps, injectedProps, dataset } = createFakeDocument()
+  const prevDoc = globalThis.document
+  globalThis.document = doc
+  dataset.theme = 'custom'
+  try {
+    applyThemeCustomVars(parsed.vars, parsed.v3)
+    assert.equal(inlineProps.size, 0, '变量必须通过 <style> 注入而非 root.style 内联压制')
+    const varsIdx = head.children.findIndex((c) => c.id === CUSTOM_THEME_VARS_STYLE_ID)
+    const userIdx = head.children.findIndex((c) => c.id === CUSTOM_CSS_STYLE_ID)
+    assert.ok(varsIdx >= 0 && userIdx > varsIdx, '#dhl-custom-theme-vars 必须严格位于 #dhl-custom-user-css 之前')
+    assert.equal(injectedProps.get('--btn-radius'), '18px', '按钮圆角 18px 不得被强钳回 8px')
+    assert.equal(injectedProps.get('--btn-primary-rest-tsh'), 'none')
+    assert.equal(injectedProps.get('--btn-verb-hover-bg'), 'rgba(214, 180, 124, 0.220)')
+    assert.equal(injectedProps.get('--select-bg'), 'rgba(40, 34, 30, 0.900)')
+    assert.equal(injectedProps.get('--select-menu-radius'), '16px')
+    assert.equal(injectedProps.get('--checkbox-accent'), '#d6b47c')
+    assert.equal(injectedProps.get('--shell-bs'), 'dashed')
+  } finally {
+    globalThis.document = prevDoc
   }
 })

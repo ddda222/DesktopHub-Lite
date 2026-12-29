@@ -427,7 +427,7 @@ export function PagedStrip({
         <button
           type="button"
           data-expanded-hit-target="true"
-          className="relative inline-flex items-center justify-center w-[18px] h-[16px] rounded-full border-0 bg-transparent text-ink-2 hover:bg-[var(--hover)] hover:text-ink disabled:opacity-30 disabled:pointer-events-none cursor-pointer transition-[background-color,color,transform] duration-[var(--dur-fast)] ease-[var(--ease-out)] active:enabled:scale-[0.97] before:content-[''] before:absolute before:-top-[6px] before:-bottom-[6px] before:-left-[8px] before:-right-[2px]"
+          className="paged-strip-btn relative inline-flex items-center justify-center w-[18px] h-[16px] rounded-full border-0 bg-transparent text-ink-2 hover:bg-[var(--hover)] hover:text-ink disabled:opacity-30 disabled:pointer-events-none cursor-pointer transition-[background-color,color,transform] duration-[var(--dur-fast)] ease-[var(--ease-out)] active:enabled:scale-[0.97] before:content-[''] before:absolute before:-top-[6px] before:-bottom-[6px] before:-left-[8px] before:-right-[2px]"
           disabled={page <= 0}
           aria-label="上一页"
           title="上一页（支持滚轮翻页）"
@@ -477,7 +477,7 @@ export function PagedStrip({
         <button
           type="button"
           data-expanded-hit-target="true"
-          className="relative inline-flex items-center justify-center w-[18px] h-[16px] rounded-full border-0 bg-transparent text-ink-2 hover:bg-[var(--hover)] hover:text-ink disabled:opacity-30 disabled:pointer-events-none cursor-pointer transition-[background-color,color,transform] duration-[var(--dur-fast)] ease-[var(--ease-out)] active:enabled:scale-[0.97] before:content-[''] before:absolute before:-top-[6px] before:-bottom-[6px] before:-left-[2px] before:-right-[8px]"
+          className="paged-strip-btn relative inline-flex items-center justify-center w-[18px] h-[16px] rounded-full border-0 bg-transparent text-ink-2 hover:bg-[var(--hover)] hover:text-ink disabled:opacity-30 disabled:pointer-events-none cursor-pointer transition-[background-color,color,transform] duration-[var(--dur-fast)] ease-[var(--ease-out)] active:enabled:scale-[0.97] before:content-[''] before:absolute before:-top-[6px] before:-bottom-[6px] before:-left-[2px] before:-right-[8px]"
           disabled={page >= totalPages - 1}
           aria-label="下一页"
           title="下一页（支持滚轮翻页）"

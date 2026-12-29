@@ -113,7 +113,7 @@ export interface ThemeZoneSpec {
   tintOpacity: number
 }
 
-export type ThemeButtonKind = 'primary' | 'secondary' | 'ghost' | 'danger'
+export type ThemeButtonKind = 'primary' | 'secondary' | 'ghost' | 'danger' | 'verb' | 'icon'
 export type ThemeButtonState = 'rest' | 'hover' | 'active' | 'disabled'
 export type ThemeButtonShadowPreset =
   | 'auto'
@@ -124,6 +124,52 @@ export type ThemeButtonShadowPreset =
   | 'neon'
   | 'custom'
 
+export type ThemeBorderStyle = 'solid' | 'dashed' | 'dotted' | 'double' | 'none'
+
+export interface ThemeBorderSpec {
+  color: string
+  width: number | 'auto'
+  style: ThemeBorderStyle | 'auto'
+}
+
+export interface ThemeBordersV3 {
+  shell: ThemeBorderSpec
+  card: ThemeBorderSpec
+  input: ThemeBorderSpec
+  select: ThemeBorderSpec
+  menu: ThemeBorderSpec
+  segmented: ThemeBorderSpec
+}
+
+export interface ThemeRadiusV3 {
+  lockConcentric: boolean
+  shell: number | 'auto'
+  bar: number | 'auto'
+  card: number | 'auto'
+  tile: number | 'auto'
+  button: number | 'auto'
+  input: number | 'auto'
+  select: number | 'auto'
+  menu: number | 'auto'
+  chip: number | 'auto'
+  badge: number | 'auto'
+  checkbox: number | 'auto'
+  segmented: number | 'auto'
+  scrollbar: number | 'auto'
+}
+
+export interface ThemeSurfacesV3 {
+  islandTopbarBg: string
+  islandTopbarBorder: string
+  settingsSidebarBg: string
+  settingsHeaderBg: string
+  settingsHeaderBorder: string
+  clipboardPopupBg: string
+  altTabBg: string
+  stickyBg: string
+  previewBg: string
+}
+
 export interface ThemeButtonShadowSpec {
   preset: ThemeButtonShadowPreset
   x: number
@@ -133,7 +179,10 @@ export interface ThemeButtonShadowSpec {
   color: string
   opacity: number
   inset?: boolean
+  css?: string
 }
+
+export type ThemeButtonTextShadowSpec = 'auto' | 'none' | ThemeTextShadowLayer | string
 
 export interface ThemeButtonStateSpec {
   bg: string
@@ -142,11 +191,18 @@ export interface ThemeButtonStateSpec {
   border: string
   borderOpacity: number | 'auto'
   shadow: ThemeButtonShadowSpec
+  textShadow: ThemeButtonTextShadowSpec
 }
 
 export interface ThemeButtonsConfig {
   borderWidth: number
   radius: number | 'auto'
+  activeBg: string
+  activeFg: string
+  activeBorder: string
+  specularColor: string
+  holdFillColor: string
+  holdFillFg: string
   kinds: Record<ThemeButtonKind, Record<ThemeButtonState, ThemeButtonStateSpec>>
 }
 
@@ -190,6 +246,15 @@ export interface ThemeTypographyV3 {
   numericTabular: boolean
   textOnAccent: string
   textLink: string
+  headingColor: string
+  tabColor: string
+  tabHoverColor: string
+  tabActiveColor: string
+  tabIndicatorColor: string
+  tabIndicatorHeight: number | 'auto'
+  badgeBg: string
+  badgeColor: string
+  inputTextColor: string
   textShadow: ThemeTextShadowConfig
 }
 
@@ -206,8 +271,9 @@ export interface ThemeShadowLayer {
 
 export interface ThemeElevationV3 {
   shellBorderWidth: number
+  shellBorderStyle: ThemeBorderStyle
   cardBorderWidth: number
-  cardBorderStyle: 'solid' | 'dashed' | 'double'
+  cardBorderStyle: ThemeBorderStyle
   shellShadowCustom: boolean
   shellShadowLayers: ThemeShadowLayer[]
   cardShadowCustom: boolean
@@ -228,6 +294,34 @@ export interface ThemeGlassV3 {
   allowSeeThrough: boolean
   opacityFloor: number
   innerBlur: number | 'auto'
+}
+
+export interface ThemeSelectControlV3 {
+  bg: string
+  hoverBg: string
+  openBg: string
+  fg: string
+  textShadow: ThemeButtonTextShadowSpec
+  border: string
+  openBorder: string
+  borderWidth: number | 'auto'
+  borderStyle: ThemeBorderStyle | 'auto'
+  radius: number | 'auto'
+  shadow: string
+  chevronColor: string
+  menuBg: string
+  menuBorder: string
+  menuBorderWidth: number | 'auto'
+  menuBorderStyle: ThemeBorderStyle | 'auto'
+  menuRadius: number | 'auto'
+  menuShadow: string
+  optionHoverBg: string
+  optionHoverBorder: string
+  optionHoverRadius: number | 'auto'
+  optionSelectedBg: string
+  optionSelectedFg: string
+  optionSelectedRing: string
+  optionCheckColor: string
 }
 
 export interface ThemeControlsV3 {
@@ -262,6 +356,7 @@ export interface ThemeControlsV3 {
   selectionBg: string
   selectionBgOpacity: number | 'auto'
   selectionFg: string
+  select: ThemeSelectControlV3
 }
 
 export interface ThemeSemanticV3 {
@@ -337,6 +432,9 @@ export interface ThemeCustomV3 {
   buttons: ThemeButtonsConfig
   typography: ThemeTypographyV3
   elevation: ThemeElevationV3
+  radius: ThemeRadiusV3
+  borders: ThemeBordersV3
+  surfaces: ThemeSurfacesV3
   glass: ThemeGlassV3
   controls: ThemeControlsV3
   semantic: ThemeSemanticV3
@@ -367,6 +465,8 @@ export const THEME_BUTTON_KINDS: readonly ThemeButtonKind[] = [
   'secondary',
   'ghost',
   'danger',
+  'verb',
+  'icon',
 ] as const
 
 export const THEME_BUTTON_KIND_LABELS: Record<ThemeButtonKind, string> = {
@@ -374,6 +474,8 @@ export const THEME_BUTTON_KIND_LABELS: Record<ThemeButtonKind, string> = {
   secondary: '次按钮',
   ghost: '幽灵/图标',
   danger: '危险按钮',
+  verb: '动词轻按钮',
+  icon: '纯图标按钮',
 }
 
 export const THEME_BUTTON_STATES: readonly ThemeButtonState[] = [
@@ -612,6 +714,84 @@ export function createDefaultButtonShadowSpec(): ThemeButtonShadowSpec {
   }
 }
 
+export function createDefaultBorderSpec(): ThemeBorderSpec {
+  return { color: 'auto', width: 'auto', style: 'auto' }
+}
+
+export function createDefaultBordersV3(): ThemeBordersV3 {
+  return {
+    shell: createDefaultBorderSpec(),
+    card: createDefaultBorderSpec(),
+    input: createDefaultBorderSpec(),
+    select: createDefaultBorderSpec(),
+    menu: createDefaultBorderSpec(),
+    segmented: createDefaultBorderSpec(),
+  }
+}
+
+export function createDefaultRadiusV3(): ThemeRadiusV3 {
+  return {
+    lockConcentric: false,
+    shell: 'auto',
+    bar: 'auto',
+    card: 'auto',
+    tile: 'auto',
+    button: 'auto',
+    input: 'auto',
+    select: 'auto',
+    menu: 'auto',
+    chip: 'auto',
+    badge: 'auto',
+    checkbox: 'auto',
+    segmented: 'auto',
+    scrollbar: 'auto',
+  }
+}
+
+export function createDefaultSurfacesV3(): ThemeSurfacesV3 {
+  return {
+    islandTopbarBg: 'auto',
+    islandTopbarBorder: 'auto',
+    settingsSidebarBg: 'auto',
+    settingsHeaderBg: 'auto',
+    settingsHeaderBorder: 'auto',
+    clipboardPopupBg: 'auto',
+    altTabBg: 'auto',
+    stickyBg: 'auto',
+    previewBg: 'auto',
+  }
+}
+
+export function createDefaultSelectControlV3(): ThemeSelectControlV3 {
+  return {
+    bg: 'auto',
+    hoverBg: 'auto',
+    openBg: 'auto',
+    fg: 'auto',
+    textShadow: 'auto',
+    border: 'auto',
+    openBorder: 'auto',
+    borderWidth: 'auto',
+    borderStyle: 'auto',
+    radius: 'auto',
+    shadow: 'auto',
+    chevronColor: 'auto',
+    menuBg: 'auto',
+    menuBorder: 'auto',
+    menuBorderWidth: 'auto',
+    menuBorderStyle: 'auto',
+    menuRadius: 'auto',
+    menuShadow: 'auto',
+    optionHoverBg: 'auto',
+    optionHoverBorder: 'auto',
+    optionHoverRadius: 'auto',
+    optionSelectedBg: 'auto',
+    optionSelectedFg: 'auto',
+    optionSelectedRing: 'auto',
+    optionCheckColor: 'auto',
+  }
+}
+
 function createDefaultButtonStateSpec(): ThemeButtonStateSpec {
   return {
     bg: 'auto',
@@ -620,6 +800,7 @@ function createDefaultButtonStateSpec(): ThemeButtonStateSpec {
     border: 'auto',
     borderOpacity: 'auto',
     shadow: createDefaultButtonShadowSpec(),
+    textShadow: 'auto',
   }
 }
 
@@ -737,11 +918,19 @@ export function createDefaultThemeCustomV3(): ThemeCustomV3 {
     buttons: {
       borderWidth: 1,
       radius: 'auto',
+      activeBg: 'auto',
+      activeFg: 'auto',
+      activeBorder: 'auto',
+      specularColor: 'auto',
+      holdFillColor: 'auto',
+      holdFillFg: 'auto',
       kinds: {
         primary: createDefaultButtonKindStates(),
         secondary: createDefaultButtonKindStates(),
         ghost: createDefaultButtonKindStates(),
         danger: createDefaultButtonKindStates(),
+        verb: createDefaultButtonKindStates(),
+        icon: createDefaultButtonKindStates(),
       },
     },
     typography: {
@@ -755,6 +944,15 @@ export function createDefaultThemeCustomV3(): ThemeCustomV3 {
       numericTabular: true,
       textOnAccent: 'auto',
       textLink: 'auto',
+      headingColor: 'auto',
+      tabColor: 'auto',
+      tabHoverColor: 'auto',
+      tabActiveColor: 'auto',
+      tabIndicatorColor: 'auto',
+      tabIndicatorHeight: 'auto',
+      badgeBg: 'auto',
+      badgeColor: 'auto',
+      inputTextColor: 'auto',
       textShadow: {
         preset: 'none',
         body: { x: 0, y: 1, blur: 2, color: '#000000', opacity: 55 },
@@ -766,6 +964,7 @@ export function createDefaultThemeCustomV3(): ThemeCustomV3 {
     },
     elevation: {
       shellBorderWidth: 1,
+      shellBorderStyle: 'solid',
       cardBorderWidth: 1,
       cardBorderStyle: 'solid',
       shellShadowCustom: false,
@@ -790,6 +989,9 @@ export function createDefaultThemeCustomV3(): ThemeCustomV3 {
       sheetColor: 'auto',
       sheetOpacity: 0,
     },
+    radius: createDefaultRadiusV3(),
+    borders: createDefaultBordersV3(),
+    surfaces: createDefaultSurfacesV3(),
     glass: {
       allowSeeThrough: false,
       opacityFloor: 96,
@@ -827,6 +1029,7 @@ export function createDefaultThemeCustomV3(): ThemeCustomV3 {
       selectionBg: 'auto',
       selectionBgOpacity: 'auto',
       selectionFg: 'auto',
+      select: createDefaultSelectControlV3(),
     },
     semantic: {
       tintSky: 'auto',
@@ -889,25 +1092,150 @@ function clampAutoNum(
   return clampNum(value, min, max, typeof fallback === 'number' ? fallback : min, step)
 }
 
-function normalizeHexStrict(value: unknown, fallback: string): string {
-  if (typeof value !== 'string') return fallback
-  const trimmed = value.trim()
-  if (/^#[0-9a-fA-F]{6}$/.test(trimmed)) return trimmed.toLowerCase()
-  if (/^[0-9a-fA-F]{6}$/.test(trimmed)) return `#${trimmed.toLowerCase()}`
-  if (/^#[0-9a-fA-F]{3}$/.test(trimmed)) {
-    const [, r, g, b] = trimmed
-    return `#${r}${r}${g}${g}${b}${b}`.toLowerCase()
-  }
-  return fallback
+export interface ParsedFlexibleColor {
+  hex: string
+  alpha: number
+  hasAlpha: boolean
+  isTransparent: boolean
 }
 
-function normalizeColorOrAuto(value: unknown, fallback = 'auto', allowTransparent = false): string {
+function clampByte(n: number): number {
+  return Math.max(0, Math.min(255, Math.round(n)))
+}
+
+function rgbToHex(r: number, g: number, b: number): string {
+  return `#${[clampByte(r), clampByte(g), clampByte(b)].map((v) => v.toString(16).padStart(2, '0')).join('')}`
+}
+
+function parseAlphaToken(raw: string): number | null {
+  const s = raw.trim()
+  if (!s) return null
+  if (s.endsWith('%')) {
+    const pct = Number(s.slice(0, -1))
+    if (!Number.isFinite(pct)) return null
+    return Math.max(0, Math.min(1, pct / 100))
+  }
+  const n = Number(s)
+  if (!Number.isFinite(n)) return null
+  return Math.max(0, Math.min(1, n))
+}
+
+function parseChannelToken(raw: string): number | null {
+  const s = raw.trim()
+  if (!s) return null
+  if (s.endsWith('%')) {
+    const pct = Number(s.slice(0, -1))
+    if (!Number.isFinite(pct)) return null
+    return clampByte((pct / 100) * 255)
+  }
+  const n = Number(s)
+  if (!Number.isFinite(n)) return null
+  return clampByte(n)
+}
+
+/** 宽容颜色解析器：完整支持 #RGB/#RGBA/#RRGGBB/RRGGBB/#RRGGBBAA、rgb()/rgba() 与 transparent，严格拦截 CSS 注入。 */
+export function parseFlexibleColor(value: unknown): ParsedFlexibleColor | null {
+  if (typeof value !== 'string') return null
+  const trimmed = value.trim()
+  if (!trimmed || trimmed.length > 96) return null
+  if (/[;{}<>@\\]|url\s*\(|var\s*\(/i.test(trimmed)) return null
+  const lower = trimmed.toLowerCase()
+  if (lower === 'transparent') {
+    return { hex: '#000000', alpha: 0, hasAlpha: true, isTransparent: true }
+  }
+  if (/^#[0-9a-f]{6}$/.test(lower)) {
+    return { hex: lower, alpha: 1, hasAlpha: false, isTransparent: false }
+  }
+  if (/^[0-9a-f]{6}$/.test(lower)) {
+    return { hex: `#${lower}`, alpha: 1, hasAlpha: false, isTransparent: false }
+  }
+  if (/^#[0-9a-f]{3}$/.test(lower)) {
+    const [, r, g, b] = lower
+    return { hex: `#${r}${r}${g}${g}${b}${b}`, alpha: 1, hasAlpha: false, isTransparent: false }
+  }
+  if (/^#[0-9a-f]{4}$/.test(lower)) {
+    const [, r, g, b, a] = lower
+    const alpha = Math.max(0, Math.min(1, parseInt(`${a}${a}`, 16) / 255))
+    return { hex: `#${r}${r}${g}${g}${b}${b}`, alpha, hasAlpha: true, isTransparent: alpha === 0 }
+  }
+  if (/^#[0-9a-f]{8}$/.test(lower)) {
+    const hex = lower.slice(0, 7)
+    const alpha = Math.max(0, Math.min(1, parseInt(lower.slice(7, 9), 16) / 255))
+    return { hex, alpha, hasAlpha: true, isTransparent: alpha === 0 }
+  }
+  const fnMatch = lower.match(/^rgba?\(([^)]+)\)$/)
+  if (fnMatch) {
+    const inner = fnMatch[1].trim()
+    let rgbParts: string[]
+    let alphaPart: string | null = null
+    if (inner.includes(',')) {
+      const cols = inner.split(',').map((s) => s.trim())
+      if (cols.length !== 3 && cols.length !== 4) return null
+      rgbParts = cols.slice(0, 3)
+      alphaPart = cols.length === 4 ? cols[3] : null
+    } else {
+      const slashSplit = inner.split('/')
+      if (slashSplit.length > 2) return null
+      rgbParts = slashSplit[0].trim().split(/\s+/)
+      if (rgbParts.length !== 3) return null
+      if (slashSplit.length === 2) alphaPart = slashSplit[1].trim()
+    }
+    const r = parseChannelToken(rgbParts[0])
+    const g = parseChannelToken(rgbParts[1])
+    const b = parseChannelToken(rgbParts[2])
+    if (r === null || g === null || b === null) return null
+    let alpha = 1
+    let hasAlpha = false
+    if (alphaPart !== null) {
+      const parsedAlpha = parseAlphaToken(alphaPart)
+      if (parsedAlpha === null) return null
+      alpha = parsedAlpha
+      hasAlpha = true
+    }
+    return { hex: rgbToHex(r, g, b), alpha, hasAlpha, isTransparent: alpha === 0 }
+  }
+  return null
+}
+
+/** 将已解析颜色格式化为标准安全 CSS 颜色字符串（不透明保留 #rrggbb，带透明输出 rgba(...)）。 */
+export function formatNormalizedColor(parsed: ParsedFlexibleColor, allowTransparent = true): string {
+  if (parsed.isTransparent) {
+    return allowTransparent ? 'transparent' : `rgba(${parseInt(parsed.hex.slice(1, 3), 16)}, ${parseInt(parsed.hex.slice(3, 5), 16)}, ${parseInt(parsed.hex.slice(5, 7), 16)}, 0.000)`
+  }
+  if (!parsed.hasAlpha || parsed.alpha >= 0.999) {
+    return parsed.hex
+  }
+  const r = parseInt(parsed.hex.slice(1, 3), 16)
+  const g = parseInt(parsed.hex.slice(3, 5), 16)
+  const b = parseInt(parsed.hex.slice(5, 7), 16)
+  return `rgba(${r}, ${g}, ${b}, ${parsed.alpha.toFixed(3)})`
+}
+
+/** 校验并放行合法单/多层 CSS box-shadow / text-shadow 字符串（严格拦截注入）。 */
+export function sanitizeCssShadowString(raw: unknown): string | null {
+  if (typeof raw !== 'string') return null
+  const cleaned = raw.trim().replace(/\s+/g, ' ')
+  if (!cleaned || cleaned.length > 240) return null
+  if (/[;{}<>@\\]|url\s*\(|expression\s*\(|var\s*\(/i.test(cleaned)) return null
+  if (!/^[0-9a-zA-Z#%(),.\s/+-]+$/.test(cleaned)) return null
+  return cleaned
+}
+
+export function normalizeHexStrict(value: unknown, fallback: string): string {
+  const parsed = parseFlexibleColor(value)
+  if (!parsed || parsed.isTransparent) return fallback
+  return parsed.hex
+}
+
+export function normalizeColorOrAuto(value: unknown, fallback = 'auto', allowTransparent = true): string {
   if (value === 'auto' || value === undefined || value === null || value === '') return fallback
   if (typeof value !== 'string') return fallback
   const trimmed = value.trim().toLowerCase()
   if (trimmed === 'auto') return 'auto'
-  if (allowTransparent && trimmed === 'transparent') return 'transparent'
-  return normalizeHexStrict(trimmed, fallback)
+  if (trimmed === 'transparent') return allowTransparent ? 'transparent' : fallback
+  const parsed = parseFlexibleColor(trimmed)
+  if (!parsed) return fallback
+  return formatNormalizedColor(parsed, allowTransparent)
 }
 
 function sanitizeCustomFontFamily(raw: unknown): string {
@@ -1103,7 +1431,77 @@ function normalizeZoneSpec(raw: unknown, fallback: ThemeZoneSpec): ThemeZoneSpec
   }
 }
 
+function normalizeBorderStyle(value: unknown, fallback: ThemeBorderStyle): ThemeBorderStyle {
+  return value === 'solid' ||
+    value === 'dashed' ||
+    value === 'dotted' ||
+    value === 'double' ||
+    value === 'none'
+    ? value
+    : fallback
+}
+
+function normalizeBorderStyleOrAuto(value: unknown): ThemeBorderStyle | 'auto' {
+  if (value === 'auto' || value === undefined || value === null || value === '') return 'auto'
+  return value === 'solid' ||
+    value === 'dashed' ||
+    value === 'dotted' ||
+    value === 'double' ||
+    value === 'none'
+    ? value
+    : 'auto'
+}
+
+function normalizeBorderSpec(raw: unknown): ThemeBorderSpec {
+  const src = raw && typeof raw === 'object' ? (raw as Record<string, unknown>) : {}
+  return {
+    color: normalizeColorOrAuto(src.color, 'auto', true),
+    width: clampAutoNum(src.width, 0, 4, 'auto', 0.5),
+    style: normalizeBorderStyleOrAuto(src.style),
+  }
+}
+
+function normalizeShadowOrAuto(raw: unknown): string {
+  if (raw === 'auto' || raw === undefined || raw === null || raw === '') return 'auto'
+  if (typeof raw !== 'string') return 'auto'
+  const lower = raw.trim().toLowerCase()
+  if (lower === 'auto') return 'auto'
+  if (lower === 'none') return 'none'
+  return sanitizeCssShadowString(raw) ?? 'auto'
+}
+
+function normalizeButtonTextShadowSpec(raw: unknown): ThemeButtonTextShadowSpec {
+  if (raw === 'auto' || raw === undefined || raw === null || raw === '') return 'auto'
+  if (typeof raw === 'string') {
+    const lower = raw.trim().toLowerCase()
+    if (lower === 'auto') return 'auto'
+    if (lower === 'none') return 'none'
+    return sanitizeCssShadowString(raw) ?? 'auto'
+  }
+  if (typeof raw === 'object' && !Array.isArray(raw)) {
+    const rec = raw as Record<string, unknown>
+    return {
+      x: clampNum(rec.x, -4, 4, 0),
+      y: clampNum(rec.y, -4, 4, 1),
+      blur: clampNum(rec.blur, 0, 16, 2),
+      color: normalizeHexStrict(rec.color, '#000000'),
+      opacity: clampNum(rec.opacity, 0, 100, 50),
+    }
+  }
+  return 'auto'
+}
+
 function normalizeButtonShadowSpec(raw: unknown): ThemeButtonShadowSpec {
+  if (typeof raw === 'string') {
+    const lower = raw.trim().toLowerCase()
+    if (lower === 'none') {
+      return { ...createDefaultButtonShadowSpec(), preset: 'none' }
+    }
+    const safeCss = sanitizeCssShadowString(raw)
+    if (safeCss) {
+      return { ...createDefaultButtonShadowSpec(), preset: 'custom', css: safeCss }
+    }
+  }
   const src = raw && typeof raw === 'object' ? (raw as Record<string, unknown>) : {}
   const preset: ThemeButtonShadowPreset =
     src.preset === 'none' ||
@@ -1114,6 +1512,15 @@ function normalizeButtonShadowSpec(raw: unknown): ThemeButtonShadowSpec {
     src.preset === 'custom'
       ? src.preset
       : 'auto'
+  const parsedColor = parseFlexibleColor(src.color)
+  const rawOpacity = src.opacity
+  const derivedOpacity =
+    rawOpacity !== undefined && rawOpacity !== null && rawOpacity !== ''
+      ? clampNum(rawOpacity, 0, 100, 32)
+      : parsedColor?.hasAlpha
+        ? clampNum(Math.round(parsedColor.alpha * 100), 0, 100, 32)
+        : 32
+  const safeCss = sanitizeCssShadowString(src.css)
   return {
     preset,
     x: clampNum(src.x, -16, 16, 0),
@@ -1121,20 +1528,127 @@ function normalizeButtonShadowSpec(raw: unknown): ThemeButtonShadowSpec {
     blur: clampNum(src.blur, 0, 32, 8),
     spread: clampNum(src.spread, -8, 16, 0),
     color: normalizeHexStrict(src.color, '#000000'),
-    opacity: clampNum(src.opacity, 0, 100, 32),
+    opacity: derivedOpacity,
     inset: src.inset === true,
+    ...(safeCss ? { css: safeCss } : {}),
   }
 }
 
 function normalizeButtonStateSpec(raw: unknown): ThemeButtonStateSpec {
   const src = raw && typeof raw === 'object' ? (raw as Record<string, unknown>) : {}
+  const bgParsed = parseFlexibleColor(src.bg)
+  const bdParsed = parseFlexibleColor(src.border)
+  const bgOpacity =
+    src.bgOpacity !== undefined && src.bgOpacity !== null && src.bgOpacity !== '' && src.bgOpacity !== 'auto'
+      ? clampAutoNum(src.bgOpacity, 0, 100, 'auto')
+      : bgParsed?.hasAlpha && !bgParsed.isTransparent
+        ? clampNum(Math.round(bgParsed.alpha * 100), 0, 100, 100)
+        : 'auto'
+  const borderOpacity =
+    src.borderOpacity !== undefined &&
+    src.borderOpacity !== null &&
+    src.borderOpacity !== '' &&
+    src.borderOpacity !== 'auto'
+      ? clampAutoNum(src.borderOpacity, 0, 100, 'auto')
+      : bdParsed?.hasAlpha && !bdParsed.isTransparent
+        ? clampNum(Math.round(bdParsed.alpha * 100), 0, 100, 100)
+        : 'auto'
+  return {
+    bg:
+      bgParsed?.isTransparent
+        ? 'transparent'
+        : bgParsed
+          ? bgParsed.hex
+          : normalizeColorOrAuto(src.bg, 'auto', true),
+    bgOpacity,
+    fg: normalizeColorOrAuto(src.fg, 'auto', true),
+    border:
+      bdParsed?.isTransparent
+        ? 'transparent'
+        : bdParsed
+          ? bdParsed.hex
+          : normalizeColorOrAuto(src.border, 'auto', true),
+    borderOpacity,
+    shadow: normalizeButtonShadowSpec(src.shadow),
+    textShadow: normalizeButtonTextShadowSpec(src.textShadow),
+  }
+}
+
+function normalizeSelectControlV3(raw: unknown): ThemeSelectControlV3 {
+  const src = raw && typeof raw === 'object' ? (raw as Record<string, unknown>) : {}
   return {
     bg: normalizeColorOrAuto(src.bg, 'auto', true),
-    bgOpacity: clampAutoNum(src.bgOpacity, 0, 100, 'auto'),
-    fg: normalizeColorOrAuto(src.fg, 'auto'),
+    hoverBg: normalizeColorOrAuto(src.hoverBg, 'auto', true),
+    openBg: normalizeColorOrAuto(src.openBg, 'auto', true),
+    fg: normalizeColorOrAuto(src.fg, 'auto', true),
+    textShadow: normalizeButtonTextShadowSpec(src.textShadow),
     border: normalizeColorOrAuto(src.border, 'auto', true),
-    borderOpacity: clampAutoNum(src.borderOpacity, 0, 100, 'auto'),
-    shadow: normalizeButtonShadowSpec(src.shadow),
+    openBorder: normalizeColorOrAuto(src.openBorder, 'auto', true),
+    borderWidth: clampAutoNum(src.borderWidth, 0, 3, 'auto', 0.5),
+    borderStyle: normalizeBorderStyleOrAuto(src.borderStyle),
+    radius: clampAutoNum(src.radius, 0, 999, 'auto'),
+    shadow: normalizeShadowOrAuto(src.shadow),
+    chevronColor: normalizeColorOrAuto(src.chevronColor, 'auto', true),
+    menuBg: normalizeColorOrAuto(src.menuBg, 'auto', true),
+    menuBorder: normalizeColorOrAuto(src.menuBorder, 'auto', true),
+    menuBorderWidth: clampAutoNum(src.menuBorderWidth, 0, 3, 'auto', 0.5),
+    menuBorderStyle: normalizeBorderStyleOrAuto(src.menuBorderStyle),
+    menuRadius: clampAutoNum(src.menuRadius, 0, 28, 'auto'),
+    menuShadow: normalizeShadowOrAuto(src.menuShadow),
+    optionHoverBg: normalizeColorOrAuto(src.optionHoverBg, 'auto', true),
+    optionHoverBorder: normalizeColorOrAuto(src.optionHoverBorder, 'auto', true),
+    optionHoverRadius: clampAutoNum(src.optionHoverRadius, 0, 24, 'auto'),
+    optionSelectedBg: normalizeColorOrAuto(src.optionSelectedBg, 'auto', true),
+    optionSelectedFg: normalizeColorOrAuto(src.optionSelectedFg, 'auto', true),
+    optionSelectedRing: normalizeColorOrAuto(src.optionSelectedRing, 'auto', true),
+    optionCheckColor: normalizeColorOrAuto(src.optionCheckColor, 'auto', true),
+  }
+}
+
+function normalizeRadiusV3(raw: unknown): ThemeRadiusV3 {
+  const src = raw && typeof raw === 'object' ? (raw as Record<string, unknown>) : {}
+  return {
+    lockConcentric: src.lockConcentric === true,
+    shell: clampAutoNum(src.shell, 0, 32, 'auto'),
+    bar: clampAutoNum(src.bar, 0, 32, 'auto'),
+    card: clampAutoNum(src.card, 0, 28, 'auto'),
+    tile: clampAutoNum(src.tile, 0, 24, 'auto'),
+    button: clampAutoNum(src.button, 0, 999, 'auto'),
+    input: clampAutoNum(src.input, 0, 999, 'auto'),
+    select: clampAutoNum(src.select, 0, 999, 'auto'),
+    menu: clampAutoNum(src.menu, 0, 28, 'auto'),
+    chip: clampAutoNum(src.chip, 0, 999, 'auto'),
+    badge: clampAutoNum(src.badge, 0, 999, 'auto'),
+    checkbox: clampAutoNum(src.checkbox, 0, 12, 'auto'),
+    segmented: clampAutoNum(src.segmented, 0, 999, 'auto'),
+    scrollbar: clampAutoNum(src.scrollbar, 0, 999, 'auto'),
+  }
+}
+
+function normalizeBordersV3(raw: unknown): ThemeBordersV3 {
+  const src = raw && typeof raw === 'object' ? (raw as Record<string, unknown>) : {}
+  return {
+    shell: normalizeBorderSpec(src.shell),
+    card: normalizeBorderSpec(src.card),
+    input: normalizeBorderSpec(src.input),
+    select: normalizeBorderSpec(src.select),
+    menu: normalizeBorderSpec(src.menu),
+    segmented: normalizeBorderSpec(src.segmented),
+  }
+}
+
+function normalizeSurfacesV3(raw: unknown): ThemeSurfacesV3 {
+  const src = raw && typeof raw === 'object' ? (raw as Record<string, unknown>) : {}
+  return {
+    islandTopbarBg: normalizeColorOrAuto(src.islandTopbarBg, 'auto', true),
+    islandTopbarBorder: normalizeColorOrAuto(src.islandTopbarBorder, 'auto', true),
+    settingsSidebarBg: normalizeColorOrAuto(src.settingsSidebarBg, 'auto', true),
+    settingsHeaderBg: normalizeColorOrAuto(src.settingsHeaderBg, 'auto', true),
+    settingsHeaderBorder: normalizeColorOrAuto(src.settingsHeaderBorder, 'auto', true),
+    clipboardPopupBg: normalizeColorOrAuto(src.clipboardPopupBg, 'auto', true),
+    altTabBg: normalizeColorOrAuto(src.altTabBg, 'auto', true),
+    stickyBg: normalizeColorOrAuto(src.stickyBg, 'auto', true),
+    previewBg: normalizeColorOrAuto(src.previewBg, 'auto', true),
   }
 }
 
@@ -1290,7 +1804,13 @@ export function normalizeThemeCustomV3(raw: unknown): ThemeCustomV3 {
     zones,
     buttons: {
       borderWidth: clampNum(btnSrc.borderWidth, 0, 2, 1, 0.5),
-      radius: clampAutoNum(btnSrc.radius, 0, 24, 'auto'),
+      radius: clampAutoNum(btnSrc.radius, 0, 999, 'auto'),
+      activeBg: normalizeColorOrAuto(btnSrc.activeBg, 'auto', true),
+      activeFg: normalizeColorOrAuto(btnSrc.activeFg, 'auto', true),
+      activeBorder: normalizeColorOrAuto(btnSrc.activeBorder, 'auto', true),
+      specularColor: normalizeColorOrAuto(btnSrc.specularColor, 'auto', true),
+      holdFillColor: normalizeColorOrAuto(btnSrc.holdFillColor, 'auto', true),
+      holdFillFg: normalizeColorOrAuto(btnSrc.holdFillFg, 'auto', true),
       kinds,
     },
     typography: {
@@ -1302,8 +1822,17 @@ export function normalizeThemeCustomV3(raw: unknown): ThemeCustomV3 {
       letterSpacing: clampNum(typoSrc.letterSpacing, -2, 6, 0, 0.5),
       fontScale: clampNum(typoSrc.fontScale, 90, 115, 100, 1),
       numericTabular: typeof typoSrc.numericTabular === 'boolean' ? typoSrc.numericTabular : true,
-      textOnAccent: normalizeColorOrAuto(typoSrc.textOnAccent, 'auto'),
-      textLink: normalizeColorOrAuto(typoSrc.textLink, 'auto'),
+      textOnAccent: normalizeColorOrAuto(typoSrc.textOnAccent, 'auto', true),
+      textLink: normalizeColorOrAuto(typoSrc.textLink, 'auto', true),
+      headingColor: normalizeColorOrAuto(typoSrc.headingColor, 'auto', true),
+      tabColor: normalizeColorOrAuto(typoSrc.tabColor, 'auto', true),
+      tabHoverColor: normalizeColorOrAuto(typoSrc.tabHoverColor, 'auto', true),
+      tabActiveColor: normalizeColorOrAuto(typoSrc.tabActiveColor, 'auto', true),
+      tabIndicatorColor: normalizeColorOrAuto(typoSrc.tabIndicatorColor, 'auto', true),
+      tabIndicatorHeight: clampAutoNum(typoSrc.tabIndicatorHeight, 1, 4, 'auto'),
+      badgeBg: normalizeColorOrAuto(typoSrc.badgeBg, 'auto', true),
+      badgeColor: normalizeColorOrAuto(typoSrc.badgeColor, 'auto', true),
+      inputTextColor: normalizeColorOrAuto(typoSrc.inputTextColor, 'auto', true),
       textShadow: {
         preset: textShadowPreset,
         body: normalizeTextShadowLayer(tsSrc.body, d.typography.textShadow.body),
@@ -1315,11 +1844,9 @@ export function normalizeThemeCustomV3(raw: unknown): ThemeCustomV3 {
     },
     elevation: {
       shellBorderWidth: clampNum(elevSrc.shellBorderWidth, 0, 2, 1, 0.5),
+      shellBorderStyle: normalizeBorderStyle(elevSrc.shellBorderStyle, 'solid'),
       cardBorderWidth: clampNum(elevSrc.cardBorderWidth, 0, 2, 1, 0.5),
-      cardBorderStyle:
-        elevSrc.cardBorderStyle === 'dashed' || elevSrc.cardBorderStyle === 'double'
-          ? elevSrc.cardBorderStyle
-          : 'solid',
+      cardBorderStyle: normalizeBorderStyle(elevSrc.cardBorderStyle, 'solid'),
       shellShadowCustom: elevSrc.shellShadowCustom === true,
       shellShadowLayers: normalizeShadowLayers(
         elevSrc.shellShadowLayers,
@@ -1341,43 +1868,47 @@ export function normalizeThemeCustomV3(raw: unknown): ThemeCustomV3 {
       sheetColor: normalizeColorOrAuto(elevSrc.sheetColor, 'auto'),
       sheetOpacity: clampNum(elevSrc.sheetOpacity, 0, 100, 0),
     },
+    radius: normalizeRadiusV3(src.radius),
+    borders: normalizeBordersV3(src.borders),
+    surfaces: normalizeSurfacesV3(src.surfaces),
     glass: {
       allowSeeThrough: glassSrc.allowSeeThrough === true,
-      opacityFloor: clampNum(glassSrc.opacityFloor, 90, 100, 96),
+      opacityFloor: clampNum(glassSrc.opacityFloor, 10, 100, 96),
       innerBlur: clampAutoNum(glassSrc.innerBlur, 0, 24, 'auto'),
     },
     controls: {
-      switchTrackOff: normalizeColorOrAuto(ctrlSrc.switchTrackOff, 'auto'),
+      switchTrackOff: normalizeColorOrAuto(ctrlSrc.switchTrackOff, 'auto', true),
       switchTrackOffOpacity: clampAutoNum(ctrlSrc.switchTrackOffOpacity, 0, 100, 'auto'),
-      switchTrackOn: normalizeColorOrAuto(ctrlSrc.switchTrackOn, 'auto'),
-      switchKnobOff: normalizeColorOrAuto(ctrlSrc.switchKnobOff, 'auto'),
-      switchKnobOn: normalizeColorOrAuto(ctrlSrc.switchKnobOn, 'auto'),
+      switchTrackOn: normalizeColorOrAuto(ctrlSrc.switchTrackOn, 'auto', true),
+      switchKnobOff: normalizeColorOrAuto(ctrlSrc.switchKnobOff, 'auto', true),
+      switchKnobOn: normalizeColorOrAuto(ctrlSrc.switchKnobOn, 'auto', true),
       switchGlow: clampNum(ctrlSrc.switchGlow, 0, 100, 0),
-      sliderTrack: normalizeColorOrAuto(ctrlSrc.sliderTrack, 'auto'),
-      sliderFill: normalizeColorOrAuto(ctrlSrc.sliderFill, 'auto'),
-      sliderThumbBg: normalizeColorOrAuto(ctrlSrc.sliderThumbBg, 'auto'),
-      sliderThumbBorder: normalizeColorOrAuto(ctrlSrc.sliderThumbBorder, 'auto'),
+      sliderTrack: normalizeColorOrAuto(ctrlSrc.sliderTrack, 'auto', true),
+      sliderFill: normalizeColorOrAuto(ctrlSrc.sliderFill, 'auto', true),
+      sliderThumbBg: normalizeColorOrAuto(ctrlSrc.sliderThumbBg, 'auto', true),
+      sliderThumbBorder: normalizeColorOrAuto(ctrlSrc.sliderThumbBorder, 'auto', true),
       sliderGlow: clampNum(ctrlSrc.sliderGlow, 0, 100, 32),
-      segTrack: normalizeColorOrAuto(ctrlSrc.segTrack, 'auto'),
-      segThumb: normalizeColorOrAuto(ctrlSrc.segThumb, 'auto'),
-      segThumbText: normalizeColorOrAuto(ctrlSrc.segThumbText, 'auto'),
-      inputBg: normalizeColorOrAuto(ctrlSrc.inputBg, 'auto'),
-      inputBorder: normalizeColorOrAuto(ctrlSrc.inputBorder, 'auto'),
-      inputBorderFocus: normalizeColorOrAuto(ctrlSrc.inputBorderFocus, 'auto'),
-      placeholderColor: normalizeColorOrAuto(ctrlSrc.placeholderColor, 'auto'),
-      caretColor: normalizeColorOrAuto(ctrlSrc.caretColor, 'auto'),
-      checkboxAccent: normalizeColorOrAuto(ctrlSrc.checkboxAccent, 'auto'),
-      scrollbarThumb: normalizeColorOrAuto(ctrlSrc.scrollbarThumb, 'auto'),
+      segTrack: normalizeColorOrAuto(ctrlSrc.segTrack, 'auto', true),
+      segThumb: normalizeColorOrAuto(ctrlSrc.segThumb, 'auto', true),
+      segThumbText: normalizeColorOrAuto(ctrlSrc.segThumbText, 'auto', true),
+      inputBg: normalizeColorOrAuto(ctrlSrc.inputBg, 'auto', true),
+      inputBorder: normalizeColorOrAuto(ctrlSrc.inputBorder, 'auto', true),
+      inputBorderFocus: normalizeColorOrAuto(ctrlSrc.inputBorderFocus, 'auto', true),
+      placeholderColor: normalizeColorOrAuto(ctrlSrc.placeholderColor, 'auto', true),
+      caretColor: normalizeColorOrAuto(ctrlSrc.caretColor, 'auto', true),
+      checkboxAccent: normalizeColorOrAuto(ctrlSrc.checkboxAccent, 'auto', true),
+      scrollbarThumb: normalizeColorOrAuto(ctrlSrc.scrollbarThumb, 'auto', true),
       scrollbarThumbOpacity: clampAutoNum(ctrlSrc.scrollbarThumbOpacity, 5, 100, 'auto'),
-      scrollbarThumbHover: normalizeColorOrAuto(ctrlSrc.scrollbarThumbHover, 'auto'),
+      scrollbarThumbHover: normalizeColorOrAuto(ctrlSrc.scrollbarThumbHover, 'auto', true),
       scrollbarThumbHoverOpacity: clampAutoNum(ctrlSrc.scrollbarThumbHoverOpacity, 5, 100, 'auto'),
       scrollbarWidth: clampNum(ctrlSrc.scrollbarWidth, 3, 8, 5),
-      focusRingColor: normalizeColorOrAuto(ctrlSrc.focusRingColor, 'auto'),
+      focusRingColor: normalizeColorOrAuto(ctrlSrc.focusRingColor, 'auto', true),
       focusRingWidth: clampNum(ctrlSrc.focusRingWidth, 1, 3, 1.5, 0.5),
       focusRingOffset: clampNum(ctrlSrc.focusRingOffset, 0, 3, 1),
-      selectionBg: normalizeColorOrAuto(ctrlSrc.selectionBg, 'auto'),
+      selectionBg: normalizeColorOrAuto(ctrlSrc.selectionBg, 'auto', true),
       selectionBgOpacity: clampAutoNum(ctrlSrc.selectionBgOpacity, 5, 100, 'auto'),
-      selectionFg: normalizeColorOrAuto(ctrlSrc.selectionFg, 'auto'),
+      selectionFg: normalizeColorOrAuto(ctrlSrc.selectionFg, 'auto', true),
+      select: normalizeSelectControlV3(ctrlSrc.select),
     },
     semantic: {
       tintSky: normalizeColorOrAuto(semSrc.tintSky, 'auto'),
@@ -1503,14 +2034,26 @@ export function buildButtonShadowCss(
     case 'neon':
       return `0 0 12px ${toRgba(tint, 0.46)}, 0 0 4px ${toRgba(tint, 0.62)}, inset 0 1px 0 ${toRgba(highlightHex, 0.22)}`
     case 'custom': {
+      if (spec.css) return spec.css
       const prefix = spec.inset ? 'inset ' : ''
       return `${prefix}${spec.x}px ${spec.y}px ${spec.blur}px ${spec.spread}px ${toRgba(spec.color, spec.opacity / 100)}`
     }
     case 'auto':
     default:
-      if (kind === 'ghost') return 'none'
+      if (kind === 'ghost' || kind === 'verb' || kind === 'icon') return 'none'
       return `inset 0 1px 0 ${toRgba(highlightHex, Math.min(0.24, highlightAlpha * 0.9))}`
   }
+}
+
+/** 构造按钮文字阴影 CSS（独立于全局文字阴影，解决浅色主按钮被全局阴影污染）。 */
+export function buildButtonTextShadowCss(spec: ThemeButtonTextShadowSpec): string {
+  if (!spec || spec === 'auto') return 'inherit'
+  if (spec === 'none') return 'none'
+  if (typeof spec === 'string') {
+    const safe = sanitizeCssShadowString(spec)
+    return safe ?? 'inherit'
+  }
+  return formatTextShadowLayer(spec)
 }
 
 function formatTextShadowLayer(layer: ThemeTextShadowLayer): string {
@@ -1662,17 +2205,86 @@ export const V3_CUSTOM_CSS_KEYS: readonly string[] = [
     `--z-${z}-img-scale`,
     `--z-${z}-tint`,
   ]),
-  /* 按钮共享与四类四态（66 个） */
+  /* 按钮共享与六类四态 */
   '--btn-bw',
   '--btn-radius',
+  '--btn-active-bg',
+  '--btn-active-fg',
+  '--btn-active-bd',
+  '--btn-specular-color',
+  '--btn-hold-fill',
+  '--btn-hold-fill-fg',
   ...THEME_BUTTON_KINDS.flatMap((k) =>
     THEME_BUTTON_STATES.flatMap((s) => [
       `--btn-${k}-${s}-bg`,
       `--btn-${k}-${s}-fg`,
       `--btn-${k}-${s}-bd`,
       `--btn-${k}-${s}-sh`,
+      `--btn-${k}-${s}-tsh`,
     ])
   ),
+  /* 细粒度独立圆角 */
+  '--r-input',
+  '--r-select',
+  '--r-checkbox',
+  '--r-segmented',
+  '--r-scrollbar',
+  /* 细粒度独立边框与表面 */
+  '--shell-bs',
+  '--card-bd',
+  '--input-bw',
+  '--input-bs',
+  '--input-fg',
+  '--menu-bd',
+  '--menu-bw',
+  '--menu-bs',
+  '--seg-bd',
+  '--seg-bw',
+  '--seg-bs',
+  '--island-topbar-bg',
+  '--island-topbar-bd',
+  '--settings-sidebar-bg',
+  '--settings-header-bg',
+  '--settings-header-bd',
+  '--win-clip-bg',
+  '--win-alttab-bg',
+  '--win-sticky-bg',
+  '--win-preview-bg',
+  /* 细粒度文字色与页签/徽章 */
+  '--text-heading',
+  '--tab-fg',
+  '--tab-hover-fg',
+  '--tab-active-fg',
+  '--tab-indicator-color',
+  '--tab-indicator-h',
+  '--badge-bg',
+  '--badge-fg',
+  /* 下拉框 & 弹层专属令牌 */
+  '--select-bg',
+  '--select-hover-bg',
+  '--select-open-bg',
+  '--select-fg',
+  '--select-tsh',
+  '--select-bd',
+  '--select-open-bd',
+  '--select-bw',
+  '--select-bs',
+  '--select-radius',
+  '--select-shadow',
+  '--select-chev-color',
+  '--select-menu-bg',
+  '--select-menu-bd',
+  '--select-menu-bw',
+  '--select-menu-bs',
+  '--select-menu-radius',
+  '--select-menu-shadow',
+  '--select-opt-hover-bg',
+  '--select-opt-hover-bd',
+  '--select-opt-hover-radius',
+  '--select-opt-selected-bg',
+  '--select-opt-selected-fg',
+  '--select-opt-selected-ring',
+  '--select-opt-check-color',
   /* 字体与文字阴影 */
   '--font-sans',
   '--font-mono',
@@ -1791,4 +2403,10 @@ export const V3_CUSTOM_DATASET_KEYS: readonly string[] = [
   'catAccent',
   'tabularNums',
   'customTone',
+  'headingColorCustom',
+  'badgeCustom',
+  'winClipCustom',
+  'winAlttabCustom',
+  'winStickyCustom',
+  'winPreviewCustom',
 ] as const

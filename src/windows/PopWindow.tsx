@@ -102,7 +102,7 @@ export function PopWindow() {
           <LiquidSurface
             variant="shell"
             data-dhl-part="pop-window-shell"
-            className={effectivePanel ? 'w-fit max-w-full rounded-[20px]' : 'pop-shell-empty w-fit max-w-full rounded-[20px] !border-0 !bg-transparent'}
+            className={effectivePanel ? 'w-fit max-w-full rounded-shell' : 'pop-shell-empty w-fit max-w-full rounded-shell !border-0 !bg-transparent'}
           >
             <GsapPresence
               presentKey={effectivePanel ?? 'empty'}

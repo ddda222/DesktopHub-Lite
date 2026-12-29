@@ -31,13 +31,14 @@ import {
   THEME_CUSTOM_VARS_STORAGE_KEY,
   THEME_GRADIENT_PRESETS,
   THEME_ZONE_LABELS,
+  buildAiThemeExportFileName,
   buildGradientCss,
-  buildThemeExportFileName,
   collectReferencedAssetIds,
+  copyThemeTextToClipboard,
   countOverriddenZones,
   deleteThemeCustomPreset,
   estimateDataUrlBytes,
-  exportThemeCustomVarsJson,
+  exportAiThemeJson,
   flushPendingThemeCustomVars,
   loadThemeCustomPresets,
   loadThemeCustomV3,
@@ -61,7 +62,7 @@ import {
   type ThemeCustomVars,
   type ThemeZoneId,
 } from '@/lib/themeCustomVars'
-import { useHubStore } from '@/store'
+import { setTheme, useHubStore } from '@/store'
 import SettingsDisclosure from './SettingsDisclosure'
 import { ThemeButtonsSection } from './theme-custom/ThemeButtonsSection'
 import {
@@ -431,8 +432,8 @@ export function ThemeCustomPanel() {
     if (exporting) return
     setExporting(true)
     try {
-      const defaultFileName = buildThemeExportFileName()
-      const content = exportThemeCustomVarsJson(vars, {
+      const defaultFileName = buildAiThemeExportFileName(activePreset?.name)
+      const content = exportAiThemeJson(vars, {
         baseTheme: currentTheme,
         presetName: activePreset?.name,
         v3,
@@ -443,7 +444,7 @@ export function ThemeCustomPanel() {
           content,
           defaultFileName,
         })
-        if (savedPath) flashStatus('info', `已保存：${savedPath}`)
+        if (savedPath) flashStatus('info', `已导出 AI 主题模板：${savedPath}`)
         else flashStatus('info', '已取消导出')
       } else {
         const blob = new Blob([content], { type: 'application/json;charset=utf-8' })
@@ -455,7 +456,7 @@ export function ThemeCustomPanel() {
         a.click()
         document.body.removeChild(a)
         URL.revokeObjectURL(url)
-        flashStatus('info', `已导出：${defaultFileName}`)
+        flashStatus('info', `已导出 AI 主题模板：${defaultFileName}`)
       }
     } catch (err) {
       flashStatus('error', err instanceof Error ? err.message : '导出失败')
@@ -464,19 +465,36 @@ export function ThemeCustomPanel() {
     }
   }
 
+  const handleCopyAiJson = async () => {
+    const content = exportAiThemeJson(vars, {
+      baseTheme: currentTheme,
+      presetName: activePreset?.name,
+      v3,
+    })
+    const ok = await copyThemeTextToClipboard(content)
+    flashStatus(ok ? 'info' : 'error', ok ? '已复制 AI 主题模板 JSON' : '复制失败，请使用导出功能')
+  }
+
   const handleImportJsonChange = async (e: ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0]
     e.target.value = ''
     if (!file) return
+    if (file.name.toLowerCase().endsWith('.dhtheme')) {
+      flashStatus('info', '请选择「导入 .dhtheme」以载入带图主题包')
+      return
+    }
     try {
       const text = await file.text()
       const res = await upsertImportedThemePresetAsync(text, file.name)
+      if (currentTheme !== 'custom') {
+        setTheme('custom')
+      }
       await refreshAssets()
       setPresetStore(res.store)
       setVars(res.vars)
       setV3(res.v3)
       if (res.storageWarning) flashStatus('error', res.storageWarning)
-      else flashStatus('info', `已导入预设：${res.preset.name}`)
+      else flashStatus('info', `已加载主题：${res.preset.name}`)
     } catch (err) {
       flashStatus('error', err instanceof Error ? err.message : '导入失败')
     }
@@ -549,11 +567,14 @@ export function ThemeCustomPanel() {
         return
       }
       await refreshAssets()
+      if (currentTheme !== 'custom') {
+        setTheme('custom')
+      }
       setPresetStore(res.store)
       setVars(res.vars)
       setV3(res.v3)
       if (res.storageWarning) flashStatus('error', res.storageWarning)
-      else flashStatus('info', `已导入主题包：${res.preset.name}（${res.assetCount} 张图）`)
+      else flashStatus('info', `已加载主题包：${res.preset.name}（${res.assetCount} 张图）`)
     } catch (err) {
       flashStatus('error', err instanceof Error ? err.message : '导入主题包失败')
     } finally {
@@ -584,13 +605,21 @@ export function ThemeCustomPanel() {
         <span>自定义预设与参数</span>
         <div className="flex items-center gap-1.5 flex-wrap justify-end">
           <UiButton
-            variant="secondary"
+            variant="primary"
             size="sm"
             loading={exporting}
             disabled={exporting || packBusy}
             onClick={() => void handleExportJson()}
           >
-            {exporting ? '导出中…' : '导出 JSON'}
+            {exporting ? '导出中…' : '导出 AI 主题模板 (.json)'}
+          </UiButton>
+          <UiButton
+            variant="secondary"
+            size="sm"
+            disabled={exporting || packBusy}
+            onClick={() => void handleCopyAiJson()}
+          >
+            复制 JSON
           </UiButton>
           <UiButton
             variant="secondary"
@@ -598,7 +627,7 @@ export function ThemeCustomPanel() {
             disabled={packBusy}
             onClick={() => jsonInputRef.current?.click()}
           >
-            导入 JSON
+            导入主题
           </UiButton>
           <UiButton
             variant="secondary"
@@ -607,7 +636,7 @@ export function ThemeCustomPanel() {
             disabled={packBusy || exporting}
             onClick={() => void handleExportPack()}
           >
-            导出 .dhtheme
+            导出主题包 (.dhtheme)
           </UiButton>
           <UiButton
             variant="secondary"
@@ -741,18 +770,7 @@ export function ThemeCustomPanel() {
         </div>
       </div>
 
-      {/* 原生自定义 CSS 工作区（含防写坏护盾、跨窗吸管与 AI 示例导出） */}
-      <ThemeCustomCssSection
-        vars={vars}
-        v3={v3}
-        presetName={activePreset?.name}
-        onUpdateCustomCss={(nextCustomCss, immediate = false) =>
-          commit(varsRef.current, { ...v3Ref.current, customCss: nextCustomCss }, immediate)
-        }
-        onStatus={flashStatus}
-      />
-
-      {/* 8 大简洁折叠分组（默认仅展开首组，保持设置窗流畅顺滑） */}
+      {/* 8 大简洁折叠分组（默认仅展开首组，高级 CSS 工具收进底部默认折叠区） */}
       <div className="flex flex-col gap-2">
         {/* 1. 背景与图片 */}
         <SettingsDisclosure
@@ -1275,6 +1293,82 @@ export function ThemeCustomPanel() {
             <RegistryRangeRow paramKey="radiusCard" value={vars.radiusCard} onChange={(radiusCard) => update({ radiusCard })} />
             <RegistryRangeRow paramKey="radiusTile" value={vars.radiusTile} onChange={(radiusTile) => update({ radiusTile })} />
             <RegistryRangeRow paramKey="radiusChip" value={vars.radiusChip} onChange={(radiusChip) => update({ radiusChip })} />
+            <div className="set-row min-h-[38px] py-1.5 flex items-center justify-between gap-3">
+              <span className="set-label text-sm font-medium text-ink whitespace-nowrap">同心圆角自动钳位</span>
+              <MotionSwitch
+                checked={v3.radius.lockConcentric}
+                label="同心圆角自动钳位"
+                onToggle={() =>
+                  updateV3({
+                    ...v3,
+                    radius: { ...v3.radius, lockConcentric: !v3.radius.lockConcentric },
+                  })
+                }
+              />
+            </div>
+            <RangeRow
+              id="radius-input"
+              label="输入框圆角"
+              value={v3.radius.input === 'auto' ? vars.radiusChip : v3.radius.input}
+              min={0}
+              max={28}
+              unit="px"
+              onChange={(input) => updateV3({ ...v3, radius: { ...v3.radius, input } })}
+            />
+            <RangeRow
+              id="radius-select"
+              label="下拉框圆角"
+              value={v3.radius.select === 'auto' ? vars.radiusChip : v3.radius.select}
+              min={0}
+              max={28}
+              unit="px"
+              onChange={(select) => updateV3({ ...v3, radius: { ...v3.radius, select } })}
+            />
+            <RangeRow
+              id="radius-menu"
+              label="弹出菜单圆角"
+              value={v3.radius.menu === 'auto' ? vars.radiusCard : v3.radius.menu}
+              min={0}
+              max={28}
+              unit="px"
+              onChange={(menu) => updateV3({ ...v3, radius: { ...v3.radius, menu } })}
+            />
+            <RangeRow
+              id="radius-badge"
+              label="徽标圆角"
+              value={v3.radius.badge === 'auto' ? 4 : v3.radius.badge}
+              min={0}
+              max={20}
+              unit="px"
+              onChange={(badge) => updateV3({ ...v3, radius: { ...v3.radius, badge } })}
+            />
+            <RangeRow
+              id="radius-checkbox"
+              label="复选框圆角"
+              value={v3.radius.checkbox === 'auto' ? 4 : v3.radius.checkbox}
+              min={0}
+              max={12}
+              unit="px"
+              onChange={(checkbox) => updateV3({ ...v3, radius: { ...v3.radius, checkbox } })}
+            />
+            <RangeRow
+              id="radius-segmented"
+              label="分段器圆角"
+              value={v3.radius.segmented === 'auto' ? vars.radiusChip : v3.radius.segmented}
+              min={0}
+              max={24}
+              unit="px"
+              onChange={(segmented) => updateV3({ ...v3, radius: { ...v3.radius, segmented } })}
+            />
+            <RangeRow
+              id="radius-scrollbar"
+              label="滚动条圆角"
+              value={v3.radius.scrollbar === 'auto' ? 99 : Math.min(99, v3.radius.scrollbar)}
+              min={0}
+              max={99}
+              unit="px"
+              onChange={(scrollbar) => updateV3({ ...v3, radius: { ...v3.radius, scrollbar } })}
+            />
             <ColorOpacityRow label="胶囊轨道" colorKey="capsuleTrackColor" opacityKey="capsuleTrackOpacity" colorValue={vars.capsuleTrackColor} opacityValue={vars.capsuleTrackOpacity} onColorChange={(capsuleTrackColor) => update({ capsuleTrackColor })} onOpacityChange={(capsuleTrackOpacity) => update({ capsuleTrackOpacity })} />
             <ColorOpacityRow label="胶囊微芯片" colorKey="capsuleChipColor" opacityKey="capsuleChipOpacity" colorValue={vars.capsuleChipColor} opacityValue={vars.capsuleChipOpacity} onColorChange={(capsuleChipColor) => update({ capsuleChipColor })} onOpacityChange={(capsuleChipOpacity) => update({ capsuleChipOpacity })} />
             <ColorOpacityRow label="胶囊分隔线" colorKey="capsuleDividerColor" opacityKey="capsuleDividerOpacity" colorValue={vars.capsuleDividerColor} opacityValue={vars.capsuleDividerOpacity} onColorChange={(capsuleDividerColor) => update({ capsuleDividerColor })} onOpacityChange={(capsuleDividerOpacity) => update({ capsuleDividerOpacity })} />
@@ -1288,6 +1382,23 @@ export function ThemeCustomPanel() {
             <RegistryRangeRow paramKey="panelEnterDurMs" value={vars.panelEnterDurMs} onChange={(panelEnterDurMs) => update({ panelEnterDurMs })} />
             <RegistryRangeRow paramKey="btnPressScale" value={vars.btnPressScale} onChange={(btnPressScale) => update({ btnPressScale })} />
           </div>
+        </SettingsDisclosure>
+
+        {/* 9. 高级专家工具（默认折叠，收纳自定义 CSS 编辑器与跨窗吸管） */}
+        <SettingsDisclosure
+          title="高级专家工具"
+          summary={v3.customCss.enabled ? '自定义 CSS 已开启' : '自定义 CSS · 吸管'}
+          defaultOpen={false}
+        >
+          <ThemeCustomCssSection
+            vars={vars}
+            v3={v3}
+            presetName={activePreset?.name}
+            onUpdateCustomCss={(nextCustomCss, immediate = false) =>
+              commit(varsRef.current, { ...v3Ref.current, customCss: nextCustomCss }, immediate)
+            }
+            onStatus={flashStatus}
+          />
         </SettingsDisclosure>
       </div>
     </div>

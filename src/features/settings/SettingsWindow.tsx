@@ -818,7 +818,7 @@ export default function SettingsWindow({ standalone = false }: SettingsWindowPro
         {/* 右侧主内容区 */}
         <main data-dhl-part="settings-content" className="main relative z-[1] flex flex-col h-full min-w-0 min-h-0 overflow-hidden bg-[var(--surface)]">
           <header
-            className="main-head shrink-0 h-11 pr-4 pl-5 bg-[rgba(255,255,255,0.015)] border-b border-line flex items-center justify-between gap-3 cursor-grab touch-none select-none"
+            className="main-head shrink-0 h-11 pr-4 pl-5 bg-[var(--settings-header-bg,rgba(255,255,255,0.015))] border-b border-[var(--settings-header-bd,var(--line))] flex items-center justify-between gap-3 cursor-grab touch-none select-none"
             data-tauri-drag-region
             onPointerDown={windowDrag.begin}
             onClick={windowDrag.consumeClick}

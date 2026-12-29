@@ -498,7 +498,7 @@ export function PinImageWindow() {
 
         {copyFeedback && (
           <div
-            className="pin-toast absolute bottom-2.5 left-1/2 -translate-x-1/2 px-2.5 py-1 rounded-full bg-[rgba(20,20,22,0.84)] text-white text-xs font-medium pointer-events-none"
+            className="pin-toast absolute bottom-2.5 left-1/2 -translate-x-1/2 px-2.5 py-1 rounded-full bg-[var(--pop-bg)] border border-[var(--pop-border)] shadow-[var(--pop-shadow)] text-ink text-xs font-medium pointer-events-none"
             role="status"
           >
             {copyFeedback}

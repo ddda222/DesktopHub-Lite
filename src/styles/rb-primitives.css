@@ -664,7 +664,7 @@
 .rb-folder__back {
   position: absolute;
   inset: 0;
-  border-radius: 5px;
+  border-radius: calc(var(--r-badge, 4px) + 1px);
   background: color-mix(in srgb, var(--rb-folder-accent) 26%, var(--surface-3));
   border: 1px solid color-mix(in srgb, var(--rb-folder-accent) 34%, var(--line));
 }
@@ -675,7 +675,7 @@
   left: 0;
   width: 42%;
   height: 5px;
-  border-radius: 3px 3px 0 0;
+  border-radius: var(--r-badge, 4px) var(--r-badge, 4px) 0 0;
   background: color-mix(in srgb, var(--rb-folder-accent) 34%, var(--surface-3));
   border: 1px solid color-mix(in srgb, var(--rb-folder-accent) 36%, var(--line));
   border-bottom: 0;
@@ -684,7 +684,7 @@
 .rb-folder.is-md .rb-folder__tab {
   top: -4px;
   height: 7px;
-  border-radius: 4px 4px 0 0;
+  border-radius: var(--r-badge, 4px) var(--r-badge, 4px) 0 0;
 }
 
 .rb-folder__papers {
@@ -704,7 +704,7 @@
   align-items: center;
   justify-content: flex-start;
   padding-top: 2px;
-  border-radius: 3px;
+  border-radius: max(2px, calc(var(--r-badge, 4px) - 1px));
   background: var(--surface-2);
   border: 1px solid var(--line-strong);
   box-shadow: 0 1px 3px color-mix(in srgb, var(--page-bg) 35%, transparent);
@@ -721,7 +721,7 @@
 .rb-folder.is-md .rb-folder__paper {
   padding-top: 4px;
   font-size: 8px;
-  border-radius: 4px;
+  border-radius: var(--r-badge, 4px);
 }
 
 .rb-folder__paper:nth-child(1) {
@@ -774,7 +774,7 @@
   right: 0;
   bottom: 0;
   height: 76%;
-  border-radius: 4px 4px 5px 5px;
+  border-radius: var(--r-badge, 4px) var(--r-badge, 4px) calc(var(--r-badge, 4px) + 1px) calc(var(--r-badge, 4px) + 1px);
   background: linear-gradient(
     to bottom,
     color-mix(in srgb, var(--rb-folder-accent) 42%, var(--surface-3)),
@@ -913,7 +913,7 @@
   flex: none;
   width: var(--rb-sc-size);
   height: var(--rb-sc-size);
-  border-radius: var(--r-badge, 4px);
+  border-radius: var(--r-checkbox, var(--r-badge, 4px));
   overflow: hidden;
   transition: transform var(--dur-fast, 120ms) var(--ease-out);
 }
@@ -940,7 +940,7 @@
   position: absolute;
   inset: 0;
   border-radius: inherit;
-  background: var(--accent);
+  background: var(--checkbox-accent, var(--accent));
   transform-origin: center;
 }
 
@@ -977,14 +977,14 @@
 /* ---------- 9. RbHoldButton：长按蓄力防误触按钮 ---------- */
 .rb-hold-btn {
   --rb-hb-p: 0;
-  --rb-hb-fill: var(--danger-solid);
-  --rb-hb-fill-fg: var(--danger-solid-text);
+  --rb-hb-fill: var(--btn-hold-fill, var(--danger-solid));
+  --rb-hb-fill-fg: var(--btn-hold-fill-fg, var(--danger-solid-text));
   position: relative;
   display: inline-grid;
   place-items: center;
   flex: none;
   overflow: hidden;
-  border-radius: var(--r-control, 8px);
+  border-radius: var(--btn-radius, var(--r-control, 8px));
   box-sizing: border-box;
   user-select: none;
   -webkit-user-select: none;
@@ -1199,9 +1199,9 @@
   left: 4px;
   right: 4px;
   z-index: 0;
-  border-radius: var(--r-control, 8px);
-  background: var(--hover);
-  box-shadow: inset 0 0 0 1px var(--line);
+  border-radius: var(--select-opt-hover-radius, var(--r-control, 8px));
+  background: var(--select-opt-hover-bg, var(--hover));
+  box-shadow: inset 0 0 0 1px var(--select-opt-hover-bd, var(--line));
   pointer-events: none;
   opacity: 0;
   transition:
@@ -1236,12 +1236,12 @@
   background:
     radial-gradient(
       96px circle at var(--rb-sx) var(--rb-sy),
-      color-mix(in srgb, var(--custom-highlight-color, var(--btn-primary-rest-fg, var(--accent-text))) 28%, transparent),
+      color-mix(in srgb, var(--btn-specular-color, var(--custom-highlight-color, var(--btn-primary-rest-fg, var(--accent-text)))) 28%, transparent),
       transparent 68%
     ),
     radial-gradient(
       44px circle at var(--rb-sx) var(--rb-sy),
-      color-mix(in srgb, var(--custom-highlight-color, var(--btn-primary-rest-fg, var(--accent-text))) 18%, transparent),
+      color-mix(in srgb, var(--btn-specular-color, var(--custom-highlight-color, var(--btn-primary-rest-fg, var(--accent-text)))) 18%, transparent),
       transparent 72%
     );
   transition: opacity 180ms var(--ease-out);

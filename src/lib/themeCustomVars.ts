@@ -17,6 +17,7 @@ export type {
   ThemeParamMeta,
   ThemeExportItem,
   ThemeExportGroup,
+  ThemeAiExportDocument,
   ThemeExportDocumentV3,
   ThemeExportDocumentV2,
   ThemeCustomPresetSource,
@@ -65,12 +66,16 @@ export {
 } from './theme-custom/runtimeState'
 
 export {
+  CUSTOM_THEME_VARS_STYLE_ID,
   buildGradientCss,
   applyThemeCustomVars,
 } from './theme-custom/applyVars'
 
 export {
   buildThemeExportFileName,
+  buildAiThemeExportFileName,
+  exportAiThemeDocument,
+  exportAiThemeJson,
   exportThemeCustomVarsDocument,
   exportThemeCustomVarsJson,
   parseImportedThemeDocument,

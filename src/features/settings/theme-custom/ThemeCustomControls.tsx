@@ -10,6 +10,7 @@ import {
   THEME_ZONE_IDS,
   buildAdvancedGradientCss,
   normalizeHex,
+  parseFlexibleColor,
   type ThemeCustomVars,
   type ThemeGradientFlow,
   type ThemeGradientShape,
@@ -50,7 +51,8 @@ export interface ColorHexControlProps {
 }
 
 export function ColorHexControl({ value, label, presets, onChange }: ColorHexControlProps) {
-  const safeVal = /^#[0-9a-fA-F]{6}$/.test(value) ? value : '#19191d'
+  const parsedVal = parseFlexibleColor(value)
+  const safeVal = parsedVal && !parsedVal.isTransparent ? parsedVal.hex : '#19191d'
   const [draft, setDraft] = useState(safeVal)
 
   useEffect(() => {

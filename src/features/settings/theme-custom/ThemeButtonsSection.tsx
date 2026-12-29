@@ -23,7 +23,14 @@ import { AutoColorRow, ColorRow, RangeRow } from './ThemeCustomControls'
 
 const KIND_OPTIONS: SegmentedOption<ThemeButtonKind>[] = THEME_BUTTON_KINDS.map((k) => ({
   value: k,
-  label: k === 'ghost' ? '幽灵' : THEME_BUTTON_KIND_LABELS[k].replace('按钮', ''),
+  label:
+    k === 'ghost'
+      ? '幽灵'
+      : k === 'verb'
+        ? '动词'
+        : k === 'icon'
+          ? '图标'
+          : THEME_BUTTON_KIND_LABELS[k].replace('按钮', ''),
 }))
 
 const STATE_OPTIONS: SegmentedOption<ThemeButtonState>[] = THEME_BUTTON_STATES.map((s) => ({
@@ -104,11 +111,36 @@ export function ThemeButtonsSection({ vars, v3, onUpdateV3 }: ThemeButtonsSectio
         <RangeRow
           id="btn-radius"
           label="统一圆角"
-          value={v3.buttons.radius === 'auto' ? vars.radiusChip : v3.buttons.radius}
+          value={v3.buttons.radius === 'auto' ? vars.radiusChip : Math.min(48, v3.buttons.radius)}
           min={0}
-          max={24}
+          max={48}
           unit="px"
           onChange={(radius) => patchButtons({ radius })}
+        />
+        <AutoColorRow
+          label="激活态底色"
+          value={v3.buttons.activeBg}
+          fallbackHex={vars.accentColor}
+          allowTransparent
+          onChange={(activeBg) => patchButtons({ activeBg })}
+        />
+        <AutoColorRow
+          label="激活态字色"
+          value={v3.buttons.activeFg}
+          fallbackHex={vars.textPrimary}
+          onChange={(activeFg) => patchButtons({ activeFg })}
+        />
+        <AutoColorRow
+          label="镜面微光色"
+          value={v3.buttons.specularColor}
+          fallbackHex={vars.highlightColor}
+          onChange={(specularColor) => patchButtons({ specularColor })}
+        />
+        <AutoColorRow
+          label="长按填充色"
+          value={v3.buttons.holdFillColor}
+          fallbackHex={vars.dangerColor}
+          onChange={(holdFillColor) => patchButtons({ holdFillColor })}
         />
 
         <div className="py-2 flex flex-col gap-2">
@@ -268,6 +300,81 @@ export function ThemeButtonsSection({ vars, v3, onUpdateV3 }: ThemeButtonsSectio
                 onChange={(e) => patchShadow({ inset: e.target.checked })}
               />
             </div>
+          </>
+        )}
+
+        <div className="py-2 flex items-center justify-between gap-2 flex-wrap">
+          <span className="text-sm font-medium text-ink">按钮文字阴影</span>
+          <div className="flex items-center gap-1.5 flex-wrap">
+            <UiButton
+              variant="secondary"
+              size="sm"
+              active={spec.textShadow === 'auto'}
+              aria-pressed={spec.textShadow === 'auto'}
+              onClick={() => patchState({ textShadow: 'auto' })}
+            >
+              跟随
+            </UiButton>
+            <UiButton
+              variant="secondary"
+              size="sm"
+              active={spec.textShadow === 'none'}
+              aria-pressed={spec.textShadow === 'none'}
+              onClick={() => patchState({ textShadow: 'none' })}
+            >
+              关闭
+            </UiButton>
+            <UiButton
+              variant="secondary"
+              size="sm"
+              active={typeof spec.textShadow === 'object' || (typeof spec.textShadow === 'string' && spec.textShadow !== 'auto' && spec.textShadow !== 'none')}
+              onClick={() =>
+                patchState({
+                  textShadow:
+                    typeof spec.textShadow === 'object'
+                      ? spec.textShadow
+                      : { x: 0, y: 1, blur: 2, color: '#000000', opacity: 50 },
+                })
+              }
+            >
+              自定义
+            </UiButton>
+          </div>
+        </div>
+        {typeof spec.textShadow === 'object' && (
+          <>
+            <RangeRow
+              id="btn-tsh-y"
+              label="文字阴影 Y"
+              value={spec.textShadow.y}
+              min={-4}
+              max={4}
+              unit="px"
+              onChange={(y) => patchState({ textShadow: { ...(spec.textShadow as { x: number; y: number; blur: number; color: string; opacity: number }), y } })}
+            />
+            <RangeRow
+              id="btn-tsh-blur"
+              label="文字阴影模糊"
+              value={spec.textShadow.blur}
+              min={0}
+              max={16}
+              unit="px"
+              onChange={(blur) => patchState({ textShadow: { ...(spec.textShadow as { x: number; y: number; blur: number; color: string; opacity: number }), blur } })}
+            />
+            <ColorRow
+              label="文字阴影色"
+              value={spec.textShadow.color}
+              onChange={(color) => patchState({ textShadow: { ...(spec.textShadow as { x: number; y: number; blur: number; color: string; opacity: number }), color } })}
+            />
+            <RangeRow
+              id="btn-tsh-op"
+              label="文字阴影透明"
+              value={spec.textShadow.opacity}
+              min={0}
+              max={100}
+              unit="%"
+              onChange={(opacity) => patchState({ textShadow: { ...(spec.textShadow as { x: number; y: number; blur: number; color: string; opacity: number }), opacity } })}
+            />
           </>
         )}
       </div>

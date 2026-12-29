@@ -3,6 +3,11 @@
  *
  * 依赖：./types、./presetsData。
  */
+import {
+  formatNormalizedColor,
+  normalizeHexStrict,
+  parseFlexibleColor,
+} from '@/lib/themeCustomV3'
 import { DEFAULT_THEME_CUSTOM_VARS } from './presetsData'
 import type {
   ThemeBgImageFit,
@@ -765,16 +770,33 @@ function clamp(n: number, min: number, max: number, fallback: number): number {
 }
 
 export function normalizeHex(value: unknown, fallback: string): string {
-  if (typeof value !== 'string') return fallback
-  const trimmed = value.trim()
-  if (/^#[0-9a-fA-F]{6}$/.test(trimmed)) return trimmed.toLowerCase()
-  if (/^[0-9a-fA-F]{6}$/.test(trimmed)) return `#${trimmed.toLowerCase()}`
-  if (/^#[0-9a-fA-F]{3}$/.test(trimmed)) {
-    const [, r, g, b] = trimmed
-    return `#${r}${r}${g}${g}${b}${b}`.toLowerCase()
-  }
-  return fallback
+  return normalizeHexStrict(value, fallback)
 }
+
+export const COLOR_OPACITY_PAIRS: ReadonlyArray<readonly [keyof ThemeCustomVars, keyof ThemeCustomVars]> = [
+  ['bgColor', 'bgOpacity'],
+  ['cardColor', 'cardOpacity'],
+  ['wellColor', 'wellOpacity'],
+  ['chipColor', 'chipOpacity'],
+  ['hoverColor', 'hoverOpacity'],
+  ['selectedColor', 'selectedOpacity'],
+  ['popBgColor', 'popBgOpacity'],
+  ['borderColor', 'borderOpacity'],
+  ['highlightColor', 'highlightOpacity'],
+  ['capsuleTrackColor', 'capsuleTrackOpacity'],
+  ['capsuleChipColor', 'capsuleChipOpacity'],
+  ['capsuleDividerColor', 'capsuleDividerOpacity'],
+  ['capsuleGripColor', 'capsuleGripOpacity'],
+  ['capsuleSheenColor', 'capsuleSheenOpacity'],
+  ['capsuleDropColor', 'capsuleDropOpacity'],
+  ['capsuleDropBorderColor', 'capsuleDropBorderOpacity'],
+]
+
+const TEXT_ALPHA_KEYS = new Set<keyof ThemeCustomVars>([
+  'textPrimary',
+  'textSecondary',
+  'textTertiary',
+])
 
 function normalizeBgMode(value: unknown): ThemeBgMode {
   return value === 'gradient' || value === 'image' ? value : 'solid'
@@ -805,7 +827,7 @@ function clampByRegistry(
   return clamp(Number(rawVal), min, max, fallback)
 }
 
-/** 根据注册表元数据统一归一化所有自定义外观参数，缺失字段自动回落到默认值 */
+/** 根据注册表元数据统一归一化所有自定义外观参数，缺失字段自动回落到默认值；带透明色自动拆出 opacity 或保留 rgba。 */
 export function normalizeThemeCustomVars(raw: unknown): ThemeCustomVars {
   const src = raw && typeof raw === 'object' ? (raw as Record<string, unknown>) : {}
   const d = DEFAULT_THEME_CUSTOM_VARS
@@ -822,13 +844,41 @@ export function normalizeThemeCustomVars(raw: unknown): ThemeCustomVars {
     } else if (meta.format === 'boolean') {
       next[key] = typeof rawValue === 'boolean' ? rawValue : fallback
     } else if (meta.format === 'hex') {
-      next[key] = normalizeHex(rawValue, fallback as string)
+      if (TEXT_ALPHA_KEYS.has(key)) {
+        const parsed = parseFlexibleColor(rawValue)
+        next[key] = parsed ? formatNormalizedColor(parsed, false) : fallback
+      } else {
+        next[key] = normalizeHex(rawValue, fallback as string)
+      }
     } else if (meta.format === 'number') {
       next[key] = clampByRegistry(key, rawValue, fallback as number)
     } else if (meta.format === 'dataUrl') {
       next[key] = normalizeImageDataUrl(rawValue)
     } else {
       next[key] = fallback
+    }
+  }
+
+  // 智能拆分带透明色（#RRGGBBAA / #RGBA / rgba() / transparent）至成对 opacity 槽位
+  for (const [colorKey, opacityKey] of COLOR_OPACITY_PAIRS) {
+    const parsed = parseFlexibleColor(src[colorKey])
+    if (!parsed) continue
+    if (parsed.isTransparent) {
+      next[colorKey] = d[colorKey]
+      const rawOpacity = src[opacityKey]
+      if (rawOpacity === undefined || rawOpacity === null || rawOpacity === '') {
+        next[opacityKey] = clampByRegistry(opacityKey, 0, d[opacityKey] as number)
+      }
+    } else if (parsed.hasAlpha) {
+      next[colorKey] = parsed.hex
+      const rawOpacity = src[opacityKey]
+      if (rawOpacity === undefined || rawOpacity === null || rawOpacity === '') {
+        next[opacityKey] = clampByRegistry(
+          opacityKey,
+          Math.round(parsed.alpha * 100),
+          d[opacityKey] as number
+        )
+      }
     }
   }
 

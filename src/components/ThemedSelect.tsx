@@ -488,7 +488,7 @@ export function ThemedSelect({
           'hover:enabled:border-transparent hover:enabled:bg-[var(--hover)]',
           'focus-visible:outline-none focus-visible:border-transparent focus-visible:bg-[var(--hover)] focus-visible:shadow-[var(--glass-focus-ring)]',
           open
-            ? 'is-open border-transparent bg-[var(--hover)] shadow-[inset_0_0_0_1.5px_var(--accent)]'
+            ? 'is-open border-transparent bg-[var(--hover)] shadow-[inset_0_0_0_1.5px_var(--select-open-bd,var(--accent))]'
             : ''
         ].join(' ')
       : [
@@ -556,7 +556,7 @@ export function ThemedSelect({
             }}
             data-dhl-part="popover"
             data-placement={placement}
-            className={`themed-select-menu size-${size} place-${placement} fixed z-[120] flex flex-col overflow-hidden bg-[var(--glass-chip-bg)] border border-[var(--glass-chip-border)] rounded-menu shadow-[var(--glass-surface-shadow),0_0_0_1px_var(--glass-selected-border)] text-ink font-sans`}
+            className={`themed-select-menu size-${size} place-${placement} fixed z-[120] flex flex-col overflow-hidden bg-[var(--select-menu-bg,var(--glass-chip-bg))] border border-[var(--select-menu-bd,var(--glass-chip-border))] rounded-[var(--select-menu-radius,var(--r-menu))] shadow-[var(--select-menu-shadow,var(--glass-surface-shadow))] text-ink font-sans`}
             role="listbox"
             aria-label={ariaLabel}
             style={{
@@ -588,7 +588,7 @@ export function ThemedSelect({
                       size === 'default' ? 'p-2 text-body' : 'px-2 py-1 text-ctrl',
                       isSelected
                         ? isHighlighted && !option.disabled
-                          ? 'is-selected lg-glass-selected is-highlighted text-ink font-medium ring-1 ring-inset ring-[var(--accent-ring)]'
+                          ? 'is-selected lg-glass-selected is-highlighted text-ink font-medium ring-1 ring-inset ring-[var(--select-opt-selected-ring,var(--accent-ring))]'
                           : 'is-selected lg-glass-selected text-ink font-medium'
                         : isHighlighted && !option.disabled
                           ? 'is-highlighted bg-transparent text-ink'

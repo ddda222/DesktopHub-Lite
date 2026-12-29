@@ -1,7 +1,8 @@
 /* 通知中心面板精简样式（排版与中性主题色由 Tailwind + 设计令牌驱动） */
 .notifications-center .notif-card {
   background: var(--glass-surface-bg);
-  border: 1px solid var(--glass-surface-border);
+  border: var(--card-bw, 1px) var(--card-bs, solid) var(--card-bd, var(--glass-surface-border));
+  border-radius: var(--r-card, 12px);
   box-shadow: var(--glass-surface-shadow);
   transition: background-color var(--dur-fast) var(--ease), border-color var(--dur-fast) var(--ease), transform var(--dur-fast) var(--ease-out);
 }

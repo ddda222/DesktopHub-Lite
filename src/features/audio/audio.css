@@ -13,7 +13,7 @@
 }
 
 .audio-mixer .conn-drawer-list::-webkit-scrollbar-thumb {
-  border-radius: 999px;
+  border-radius: var(--r-scrollbar, 999px);
   border: 2px solid transparent;
   background-clip: content-box;
   background: color-mix(in srgb, var(--scrollbar-thumb, color-mix(in srgb, var(--text-3) 36%, transparent)) 82%, transparent);
@@ -84,7 +84,8 @@
 /* 无线连接快捷双磁贴：严格跟随主题 Token，柔和衬底无脏边 */
 .audio-mixer .conn-tile {
   background: var(--glass-surface-bg);
-  border: 1px solid var(--line);
+  border: var(--card-bw, 1px) var(--card-bs, solid) var(--card-bd, var(--line));
+  border-radius: var(--r-card, 12px);
   box-shadow: var(--glass-surface-shadow);
   color: var(--text);
   transition:
@@ -96,8 +97,8 @@
 
 .audio-mixer .conn-tile.is-on {
   background: color-mix(in srgb, var(--accent) 12%, var(--glass-surface-bg));
-  border-color: color-mix(in srgb, var(--accent) 26%, var(--line));
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.12);
+  border-color: color-mix(in srgb, var(--accent) 26%, var(--card-bd, var(--line)));
+  box-shadow: var(--glass-selected-shadow, inset 0 1px 0 rgba(255, 255, 255, 0.12));
 }
 
 .audio-mixer .conn-tile.is-toggling .conn-tile-badge {
@@ -134,7 +135,7 @@
 .audio-mixer .conn-tile.is-on .conn-tile-badge {
   background: var(--accent);
   color: var(--accent-text);
-  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.2);
+  box-shadow: var(--tile-shadow, 0 1px 2px rgba(0, 0, 0, 0.2));
 }
 
 .audio-mixer .conn-tile-title {

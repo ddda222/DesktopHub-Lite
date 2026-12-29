@@ -18,9 +18,11 @@ import {
   buildAccentChartRamp,
   buildAdvancedGradientCss,
   buildButtonShadowCss,
+  buildButtonTextShadowCss,
   buildMultiLayerShadowCss,
   buildTextShadowSet,
   normalizeThemeCustomV3,
+  parseFlexibleColor,
   resolveFontMonoStack,
   resolveFontSansStack,
   resolveImageFitCss,
@@ -31,7 +33,7 @@ import {
   type ThemeZoneId,
 } from '@/lib/themeCustomV3'
 import { getGradientDitherUrl, getProceduralTextureUrl } from '@/lib/themeTextures'
-import { syncCustomCssInjection } from './customCssInjector'
+import { CUSTOM_CSS_STYLE_ID, syncCustomCssInjection } from './customCssInjector'
 import { DEFAULT_THEME_CUSTOM_VARS } from './presetsData'
 import {
   CUSTOM_CSS_KEYS,
@@ -44,16 +46,94 @@ import {
 } from './runtimeState'
 import type { ThemeBgMode, ThemeCustomVars } from './types'
 
-let lastAppliedBgImageDataUrl: string | null = null
-let lastAppliedRoot: HTMLElement | null = null
+export const CUSTOM_THEME_VARS_STYLE_ID = 'dhl-custom-theme-vars'
+
+/** 内部 CSS 变量收集器：替代直接写 root.style 内联样式，统一生成 <style id="dhl-custom-theme-vars">。 */
+interface CssVarSink {
+  setProperty: (key: string, value: string) => void
+  removeProperty: (key: string) => void
+  getPropertyValue: (key: string) => string
+}
+
+function createVarCollector(): CssVarSink & { toCssText: () => string } {
+  const map = new Map<string, string>()
+  return {
+    setProperty: (k: string, v: string) => {
+      map.set(k, String(v))
+    },
+    removeProperty: (k: string) => {
+      map.delete(k)
+    },
+    getPropertyValue: (k: string) => map.get(k) ?? '',
+    toCssText: () => {
+      if (map.size === 0) return ''
+      const lines: string[] = []
+      for (const [k, v] of map.entries()) {
+        lines.push(`  ${k}: ${v};`)
+      }
+      return `html[data-theme="custom"] {\n${lines.join('\n')}\n}`
+    },
+  }
+}
+
+function removeThemeVarsStyleNode(doc: Document | null | undefined): void {
+  const existing = doc?.getElementById?.(CUSTOM_THEME_VARS_STYLE_ID)
+  if (!existing) return
+  existing.textContent = ''
+  existing.parentNode?.removeChild?.(existing)
+}
+
+function syncThemeVarsStyleNode(doc: Document | null | undefined, cssText: string): boolean {
+  if (!doc || !doc.head || typeof doc.createElement !== 'function') {
+    return false
+  }
+  if (!cssText.trim()) {
+    removeThemeVarsStyleNode(doc)
+    return true
+  }
+  let node = doc.getElementById?.(CUSTOM_THEME_VARS_STYLE_ID) as HTMLStyleElement | null
+  if (!node) {
+    node = doc.createElement('style')
+    node.id = CUSTOM_THEME_VARS_STYLE_ID
+    node.setAttribute('data-dhl-injected', 'true')
+    const userCssNode = doc.getElementById?.(CUSTOM_CSS_STYLE_ID)
+    if (userCssNode && userCssNode.parentNode === doc.head && typeof doc.head.insertBefore === 'function') {
+      doc.head.insertBefore(node, userCssNode)
+    } else {
+      doc.head.appendChild(node)
+    }
+  } else {
+    const userCssNode = doc.getElementById?.(CUSTOM_CSS_STYLE_ID)
+    if (
+      userCssNode &&
+      userCssNode.parentNode === doc.head &&
+      typeof doc.head.insertBefore === 'function'
+    ) {
+      const children = Array.from(doc.head.children ?? [])
+      const selfIdx = children.indexOf(node)
+      const userIdx = children.indexOf(userCssNode)
+      if (selfIdx < 0 || selfIdx > userIdx) {
+        doc.head.insertBefore(node, userCssNode)
+      }
+    }
+  }
+  if (node.textContent !== cssText) {
+    node.textContent = cssText
+  }
+  return true
+}
+
 const inFlightAssetIds = new Set<string>()
 
-function hexToRgb(hex: string): [number, number, number] {
-  const clean = hex.replace('#', '')
-  const r = parseInt(clean.slice(0, 2), 16)
-  const g = parseInt(clean.slice(2, 4), 16)
-  const b = parseInt(clean.slice(4, 6), 16)
-  return [r, g, b]
+function hexToRgb(color: string): [number, number, number] {
+  const parsed = parseFlexibleColor(color)
+  const hex = parsed && !parsed.isTransparent ? parsed.hex : '#000000'
+  const clean = hex.slice(1)
+  return [
+    parseInt(clean.slice(0, 2), 16),
+    parseInt(clean.slice(2, 4), 16),
+    parseInt(clean.slice(4, 6), 16),
+  ]
 }
 
 function rgba(hex: string, alpha: number): string {
@@ -125,7 +205,7 @@ function resolveButtonBg(
     if (state === 'disabled') return { bg: rgba(chip, 0.35), fg: vars.textTertiary, bd: line }
     return { bg: rgba(chip, Math.min(1, vars.chipOpacity / 100)), fg: text, bd: line }
   }
-  if (kind === 'ghost') {
+  if (kind === 'ghost' || kind === 'verb' || kind === 'icon') {
     if (state === 'hover') return { bg: rgba(hover, 0.72), fg: text, bd: 'transparent' }
     if (state === 'active') return { bg: rgba(vars.selectedColor, 0.8), fg: text, bd: 'transparent' }
     if (state === 'disabled') return { bg: 'transparent', fg: vars.textTertiary, bd: 'transparent' }
@@ -150,18 +230,22 @@ function capitalizeZone(id: ThemeZoneId): string {
   return id.charAt(0).toUpperCase() + id.slice(1)
 }
 
+function clearInlineVars(root: HTMLElement): void {
+  for (const key of CUSTOM_CSS_KEYS) {
+    root.style.removeProperty(key)
+  }
+}
+
 function clearAllCustomState(root: HTMLElement): void {
   delete root.dataset.themeCustom
   delete root.dataset.themeCustomBg
   for (const dsKey of V3_CUSTOM_DATASET_KEYS) {
     delete root.dataset[dsKey]
   }
-  lastAppliedBgImageDataUrl = null
-  lastAppliedRoot = root
-  for (const key of CUSTOM_CSS_KEYS) {
-    root.style.removeProperty(key)
-  }
-  syncCustomCssInjection(false, null, root.ownerDocument ?? document)
+  clearInlineVars(root)
+  const targetDoc = root.ownerDocument ?? document
+  removeThemeVarsStyleNode(targetDoc)
+  syncCustomCssInjection(false, null, targetDoc)
   notifyThemeCustomState({ ...DEFAULT_THEME_CUSTOM_VARS, enabled: false }, DEFAULT_THEME_CUSTOM_V3)
 }
 
@@ -174,7 +258,7 @@ interface BackdropApplyResult {
 
 /** 1. 壳体背景层与材质（含透底保护与图片模式不透明度修复）。 */
 function applyGlobalBackdrop(
-  root: HTMLElement,
+  sink: CssVarSink,
   vars: ThemeCustomVars,
   v3: ThemeCustomV3,
   effectiveMode: ThemeBgMode,
@@ -207,19 +291,18 @@ function applyGlobalBackdrop(
     globalPopGradCss = v3.globalGradient.enabled
       ? buildAdvancedGradientCss(v3.globalGradient, v3.glass.allowSeeThrough ? undefined : popAlpha)
       : buildGradientCss(vars, popAlpha)
-    root.style.setProperty('--custom-shell-bg', globalShellBgCss)
-    root.style.setProperty('--custom-shell-grad', globalShellGradCss)
-    root.style.setProperty('--custom-shell-pop-bg', globalPopBgCss)
-    root.style.setProperty('--custom-shell-pop-grad', globalPopGradCss)
-    root.style.setProperty('--bar-bg', globalShellBgCss)
-    root.style.setProperty('--surface', globalShellBgCss)
-    root.style.setProperty('--surface-glass', globalShellGradCss)
-    root.style.setProperty('--glass-outer-bg', globalShellBgCss)
-    root.style.setProperty('--glass-ear-bridge-bg', globalShellBgCss)
+    sink.setProperty('--custom-shell-bg', globalShellBgCss)
+    sink.setProperty('--custom-shell-grad', globalShellGradCss)
+    sink.setProperty('--custom-shell-pop-bg', globalPopBgCss)
+    sink.setProperty('--custom-shell-pop-grad', globalPopGradCss)
+    sink.setProperty('--bar-bg', globalShellBgCss)
+    sink.setProperty('--surface', globalShellBgCss)
+    sink.setProperty('--surface-glass', globalShellGradCss)
+    sink.setProperty('--glass-outer-bg', globalShellBgCss)
+    sink.setProperty('--glass-ear-bridge-bg', globalShellBgCss)
   } else if (effectiveMode === 'image') {
     const imgOpacity = vars.bgImageOpacity / 100
     const imgDim = vars.bgImageDim / 100
-    // 图片模式下外壳基础底色真实响应 bgOpacity 与透底保护
     const shellAlpha = applyOpacityFloor(vars.bgOpacity) / 100
     const popAlpha = v3.glass.allowSeeThrough
       ? Math.min(0.98, Math.max(0.72, shellAlpha))
@@ -228,24 +311,16 @@ function applyGlobalBackdrop(
     globalPopBgCss = rgba(vars.bgColor, popAlpha)
     globalShellGradCss = 'none'
     globalPopGradCss = 'none'
-    root.style.setProperty('--custom-shell-bg', globalShellBgCss)
-    root.style.setProperty('--custom-shell-grad', 'none')
-    root.style.setProperty('--custom-shell-pop-bg', globalPopBgCss)
-    root.style.setProperty('--custom-shell-pop-grad', 'none')
-    root.style.setProperty('--bar-bg', globalShellBgCss)
-    root.style.setProperty('--surface', globalShellBgCss)
-    root.style.setProperty('--surface-glass', globalShellBgCss)
-    root.style.setProperty('--glass-outer-bg', globalShellBgCss)
-    root.style.setProperty('--glass-ear-bridge-bg', globalShellBgCss)
-    if (
-      lastAppliedRoot !== root ||
-      lastAppliedBgImageDataUrl !== globalImageUrl ||
-      !root.style.getPropertyValue('--custom-bg-image-url')
-    ) {
-      root.style.setProperty('--custom-bg-image-url', `url("${globalImageUrl}")`)
-      lastAppliedBgImageDataUrl = globalImageUrl
-      lastAppliedRoot = root
-    }
+    sink.setProperty('--custom-shell-bg', globalShellBgCss)
+    sink.setProperty('--custom-shell-grad', 'none')
+    sink.setProperty('--custom-shell-pop-bg', globalPopBgCss)
+    sink.setProperty('--custom-shell-pop-grad', 'none')
+    sink.setProperty('--bar-bg', globalShellBgCss)
+    sink.setProperty('--surface', globalShellBgCss)
+    sink.setProperty('--surface-glass', globalShellBgCss)
+    sink.setProperty('--glass-outer-bg', globalShellBgCss)
+    sink.setProperty('--glass-ear-bridge-bg', globalShellBgCss)
+    sink.setProperty('--custom-bg-image-url', `url("${globalImageUrl}")`)
     const giFit = resolveImageFitCss(v3.globalImage.fit || vars.bgImageFit)
     const giBlur = vars.bgImageBlur
     const giScale = (v3.globalImage.scale / 100) * (giBlur > 0 ? 1 + Math.min(0.16, giBlur * 0.008) : 1)
@@ -253,15 +328,15 @@ function applyGlobalBackdrop(
       v3.globalImage.tintOpacity > 0
         ? rgba(resolveZoneColor(v3.globalImage.tintColor, vars.accentColor), v3.globalImage.tintOpacity / 100)
         : 'transparent'
-    root.style.setProperty('--custom-bg-image-fit', giFit.size)
-    root.style.setProperty('--custom-bg-image-repeat', giFit.repeat)
-    root.style.setProperty('--custom-bg-image-pos', `${v3.globalImage.posX}% ${v3.globalImage.posY}%`)
-    root.style.setProperty('--custom-bg-image-opacity', imgOpacity.toFixed(3))
-    root.style.setProperty('--custom-bg-image-dim', imgDim.toFixed(3))
-    root.style.setProperty('--custom-bg-image-filter', giBlur > 0 ? `blur(${giBlur}px)` : 'none')
-    root.style.setProperty('--custom-bg-image-scale', giScale > 1.001 ? `scale(${giScale.toFixed(3)})` : 'none')
-    root.style.setProperty('--custom-bg-image-tint', giTint)
-    root.style.setProperty('--custom-bg-image-base', globalShellBgCss)
+    sink.setProperty('--custom-bg-image-fit', giFit.size)
+    sink.setProperty('--custom-bg-image-repeat', giFit.repeat)
+    sink.setProperty('--custom-bg-image-pos', `${v3.globalImage.posX}% ${v3.globalImage.posY}%`)
+    sink.setProperty('--custom-bg-image-opacity', imgOpacity.toFixed(3))
+    sink.setProperty('--custom-bg-image-dim', imgDim.toFixed(3))
+    sink.setProperty('--custom-bg-image-filter', giBlur > 0 ? `blur(${giBlur}px)` : 'none')
+    sink.setProperty('--custom-bg-image-scale', giScale > 1.001 ? `scale(${giScale.toFixed(3)})` : 'none')
+    sink.setProperty('--custom-bg-image-tint', giTint)
+    sink.setProperty('--custom-bg-image-base', globalShellBgCss)
   } else {
     const alpha = applyOpacityFloor(vars.bgOpacity) / 100
     const alphaTop = Math.min(1, alpha + 0.03)
@@ -275,43 +350,41 @@ function applyGlobalBackdrop(
     globalShellGradCss = `linear-gradient(145deg, ${shiftRgb(vars.bgColor, 6, alphaTop)} 0%, ${shiftRgb(vars.bgColor, -5, alphaBottom)} 100%)`
     globalPopBgCss = rgba(vars.bgColor, popAlpha)
     globalPopGradCss = `linear-gradient(145deg, ${shiftRgb(vars.bgColor, 5, popAlpha)} 0%, ${shiftRgb(vars.bgColor, -5, Math.max(0.52, popAlpha - 0.04))} 100%)`
-    root.style.setProperty('--custom-shell-bg', globalShellBgCss)
-    root.style.setProperty('--custom-shell-grad', globalShellGradCss)
-    root.style.setProperty('--custom-shell-pop-bg', globalPopBgCss)
-    root.style.setProperty('--custom-shell-pop-grad', globalPopGradCss)
-    root.style.setProperty('--bar-bg', globalShellBgCss)
-    root.style.setProperty('--surface', globalShellBgCss)
-    root.style.setProperty('--surface-glass', globalShellGradCss)
-    root.style.setProperty('--glass-outer-bg', globalShellBgCss)
-    root.style.setProperty('--glass-ear-bridge-bg', globalShellBgCss)
+    sink.setProperty('--custom-shell-bg', globalShellBgCss)
+    sink.setProperty('--custom-shell-grad', globalShellGradCss)
+    sink.setProperty('--custom-shell-pop-bg', globalPopBgCss)
+    sink.setProperty('--custom-shell-pop-grad', globalPopGradCss)
+    sink.setProperty('--bar-bg', globalShellBgCss)
+    sink.setProperty('--surface', globalShellBgCss)
+    sink.setProperty('--surface-glass', globalShellGradCss)
+    sink.setProperty('--glass-outer-bg', globalShellBgCss)
+    sink.setProperty('--glass-ear-bridge-bg', globalShellBgCss)
   }
 
   if (effectiveMode !== 'image') {
-    lastAppliedBgImageDataUrl = null
-    lastAppliedRoot = root
-    root.style.removeProperty('--custom-bg-image-url')
-    root.style.removeProperty('--custom-bg-image-fit')
-    root.style.removeProperty('--custom-bg-image-repeat')
-    root.style.removeProperty('--custom-bg-image-pos')
-    root.style.removeProperty('--custom-bg-image-opacity')
-    root.style.removeProperty('--custom-bg-image-dim')
-    root.style.removeProperty('--custom-bg-image-filter')
-    root.style.removeProperty('--custom-bg-image-scale')
-    root.style.removeProperty('--custom-bg-image-tint')
-    root.style.removeProperty('--custom-bg-image-base')
+    sink.removeProperty('--custom-bg-image-url')
+    sink.removeProperty('--custom-bg-image-fit')
+    sink.removeProperty('--custom-bg-image-repeat')
+    sink.removeProperty('--custom-bg-image-pos')
+    sink.removeProperty('--custom-bg-image-opacity')
+    sink.removeProperty('--custom-bg-image-dim')
+    sink.removeProperty('--custom-bg-image-filter')
+    sink.removeProperty('--custom-bg-image-scale')
+    sink.removeProperty('--custom-bg-image-tint')
+    sink.removeProperty('--custom-bg-image-base')
   }
 
   // 外壳模糊强制 none，仅页内叠层使用 --custom-inner-blur / --glass-backdrop
-  root.style.setProperty('--custom-shell-blur', 'none')
-  root.style.setProperty('--glass-outer-blur', 'none')
-  root.style.setProperty('--custom-inner-blur', innerBlurCss)
-  root.style.setProperty('--glass-backdrop', innerBlurCss)
-  root.style.setProperty('--glass-blur', `${vars.blur}px`)
-  root.style.setProperty('--glass-saturate', `${vars.saturate}%`)
+  sink.setProperty('--custom-shell-blur', 'none')
+  sink.setProperty('--glass-outer-blur', 'none')
+  sink.setProperty('--custom-inner-blur', innerBlurCss)
+  sink.setProperty('--glass-backdrop', innerBlurCss)
+  sink.setProperty('--glass-blur', `${vars.blur}px`)
+  sink.setProperty('--glass-saturate', `${vars.saturate}%`)
 
-  root.style.setProperty('--page-bg', vars.pageBgColor)
-  root.style.setProperty('--stage-1', shiftRgb(vars.pageBgColor, 6))
-  root.style.setProperty('--stage-2', shiftRgb(vars.pageBgColor, -5))
+  sink.setProperty('--page-bg', vars.pageBgColor)
+  sink.setProperty('--stage-1', shiftRgb(vars.pageBgColor, 6))
+  sink.setProperty('--stage-2', shiftRgb(vars.pageBgColor, -5))
 
   return { globalShellBgCss, globalShellGradCss, globalPopBgCss, globalPopGradCss }
 }
@@ -319,6 +392,7 @@ function applyGlobalBackdrop(
 /** 1b. 五大分区的独立背景解析与渐变抖动标记。 */
 function applyZoneBackdrops(
   root: HTMLElement,
+  sink: CssVarSink,
   vars: ThemeCustomVars,
   v3: ThemeCustomV3,
   effectiveMode: ThemeBgMode,
@@ -417,17 +491,17 @@ function applyZoneBackdrops(
     resolvedZoneMode[zoneId] = zMode
     const zoneCap = capitalizeZone(zoneId)
     root.dataset[`zone${zoneCap}`] = zMode
-    root.style.setProperty(`--z-${zoneId}-bg`, zBg)
-    root.style.setProperty(`--z-${zoneId}-grad`, zGrad)
-    root.style.setProperty(`--z-${zoneId}-img`, zImg)
-    root.style.setProperty(`--z-${zoneId}-img-size`, zFit.size)
-    root.style.setProperty(`--z-${zoneId}-img-pos`, zPos)
-    root.style.setProperty(`--z-${zoneId}-img-repeat`, zFit.repeat)
-    root.style.setProperty(`--z-${zoneId}-img-opacity`, zOpacity)
-    root.style.setProperty(`--z-${zoneId}-img-dim`, zDim)
-    root.style.setProperty(`--z-${zoneId}-img-filter`, zBlur > 0 ? `blur(${zBlur}px)` : 'none')
-    root.style.setProperty(`--z-${zoneId}-img-scale`, zScale > 1.001 ? `scale(${zScale.toFixed(3)})` : 'none')
-    root.style.setProperty(`--z-${zoneId}-tint`, zTint)
+    sink.setProperty(`--z-${zoneId}-bg`, zBg)
+    sink.setProperty(`--z-${zoneId}-grad`, zGrad)
+    sink.setProperty(`--z-${zoneId}-img`, zImg)
+    sink.setProperty(`--z-${zoneId}-img-size`, zFit.size)
+    sink.setProperty(`--z-${zoneId}-img-pos`, zPos)
+    sink.setProperty(`--z-${zoneId}-img-repeat`, zFit.repeat)
+    sink.setProperty(`--z-${zoneId}-img-opacity`, zOpacity)
+    sink.setProperty(`--z-${zoneId}-img-dim`, zDim)
+    sink.setProperty(`--z-${zoneId}-img-filter`, zBlur > 0 ? `blur(${zBlur}px)` : 'none')
+    sink.setProperty(`--z-${zoneId}-img-scale`, zScale > 1.001 ? `scale(${zScale.toFixed(3)})` : 'none')
+    sink.setProperty(`--z-${zoneId}-tint`, zTint)
 
     // 高级渐变低功耗微动（仅 gradient 分区且命中 flowZones 时生效，收起态默认不流动）
     if (
@@ -437,10 +511,10 @@ function applyZoneBackdrops(
       activeGrad.flowZones.includes(zoneId)
     ) {
       root.dataset[`zoneFlow${zoneCap}`] = activeGrad.flow
-      root.style.setProperty(`--z-${zoneId}-flow-dur`, `${activeGrad.flowSeconds}s`)
+      sink.setProperty(`--z-${zoneId}-flow-dur`, `${activeGrad.flowSeconds}s`)
     } else {
       delete root.dataset[`zoneFlow${zoneCap}`]
-      root.style.removeProperty(`--z-${zoneId}-flow-dur`)
+      sink.removeProperty(`--z-${zoneId}-flow-dur`)
     }
     return Boolean(activeGrad && zMode === 'gradient' && activeGrad.dither)
   }
@@ -452,10 +526,10 @@ function applyZoneBackdrops(
   if (anyGradDither) {
     root.dataset.gradDither = '1'
     const ditherUrl = getGradientDitherUrl()
-    root.style.setProperty('--custom-dither-img', ditherUrl ? `url("${ditherUrl}")` : 'none')
+    sink.setProperty('--custom-dither-img', ditherUrl ? `url("${ditherUrl}")` : 'none')
   } else {
     delete root.dataset.gradDither
-    root.style.removeProperty('--custom-dither-img')
+    sink.removeProperty('--custom-dither-img')
   }
   void resolvedZoneMode
 }
@@ -463,6 +537,7 @@ function applyZoneBackdrops(
 /** 1c. 质感叠层（最多 2 层，离屏 Canvas 缓存复用，零 feTurbulence）。 */
 function applyTextureLayers(
   root: HTMLElement,
+  sink: CssVarSink,
   vars: ThemeCustomVars,
   v3: ThemeCustomV3,
   missingAssetIds: string[]
@@ -473,10 +548,10 @@ function applyTextureLayers(
     const active =
       layer && layer.kind !== 'none' && layer.intensity > 0 && layer.zones.length > 0
     if (!active) {
-      root.style.removeProperty(`--tx-${slot}-img`)
-      root.style.removeProperty(`--tx-${slot}-opacity`)
-      root.style.removeProperty(`--tx-${slot}-size`)
-      root.style.removeProperty(`--tx-${slot}-blend`)
+      sink.removeProperty(`--tx-${slot}-img`)
+      sink.removeProperty(`--tx-${slot}-opacity`)
+      sink.removeProperty(`--tx-${slot}-size`)
+      sink.removeProperty(`--tx-${slot}-blend`)
       for (const zId of THEME_ZONE_IDS) {
         delete root.dataset[`tx${slot}${capitalizeZone(zId)}`]
       }
@@ -496,14 +571,16 @@ function applyTextureLayers(
         }
       }
     } else if (layer.kind !== 'none') {
-      const resolvedTint = resolveZoneColor(layer.tint, vars.textPrimary)
+      const rawTint = resolveZoneColor(layer.tint, vars.textPrimary)
+      const parsedTint = parseFlexibleColor(rawTint)
+      const resolvedTint = parsedTint && !parsedTint.isTransparent ? parsedTint.hex : '#e3e1dd'
       txUrl = getProceduralTextureUrl(layer.kind, layer.seed, layer.angle, resolvedTint)
     }
 
-    root.style.setProperty(`--tx-${slot}-img`, txUrl ? `url("${txUrl}")` : 'none')
-    root.style.setProperty(`--tx-${slot}-opacity`, (layer.intensity / 100).toFixed(3))
-    root.style.setProperty(`--tx-${slot}-size`, txSize)
-    root.style.setProperty(`--tx-${slot}-blend`, layer.blend)
+    sink.setProperty(`--tx-${slot}-img`, txUrl ? `url("${txUrl}")` : 'none')
+    sink.setProperty(`--tx-${slot}-opacity`, (layer.intensity / 100).toFixed(3))
+    sink.setProperty(`--tx-${slot}-size`, txSize)
+    sink.setProperty(`--tx-${slot}-blend`, layer.blend)
     for (const zId of THEME_ZONE_IDS) {
       if (layer.zones.includes(zId)) {
         root.dataset[`tx${slot}${capitalizeZone(zId)}`] = '1'
@@ -521,8 +598,13 @@ interface SurfaceTokens {
   selectedBg: string
 }
 
-/** 2. 表面层级（卡片 / 内凹槽 / 芯片 / 悬停 / 选中 / 弹层）。 */
-function applySurfaceHierarchy(root: HTMLElement, vars: ThemeCustomVars): SurfaceTokens {
+/** 2. 表面层级（卡片 / 内凹槽 / 芯片 / 悬停 / 选中 / 弹层 / 细粒度区域与副窗覆盖）。 */
+function applySurfaceHierarchy(
+  root: HTMLElement,
+  sink: CssVarSink,
+  vars: ThemeCustomVars,
+  v3: ThemeCustomV3
+): SurfaceTokens {
   const cardBg = rgba(vars.cardColor, vars.cardOpacity / 100)
   const wellBg = rgba(vars.wellColor, vars.wellOpacity / 100)
   const chipBg = rgba(vars.chipColor, vars.chipOpacity / 100)
@@ -531,37 +613,61 @@ function applySurfaceHierarchy(root: HTMLElement, vars: ThemeCustomVars): Surfac
   const selectedBorder = rgba(vars.selectedColor, Math.min(0.85, vars.selectedOpacity / 100 + 0.16))
   const popSurfaceBg = rgba(vars.popBgColor, vars.popBgOpacity / 100)
 
-  root.style.setProperty('--custom-card-bg', cardBg)
-  root.style.setProperty('--surface-2', cardBg)
-  root.style.setProperty('--tile-rest-bg', cardBg)
-  root.style.setProperty('--glass-surface-bg', cardBg)
-  root.style.setProperty('--glass-bg', cardBg)
-  root.style.setProperty('--glass-bg-strong', cardBg)
+  sink.setProperty('--custom-card-bg', cardBg)
+  sink.setProperty('--surface-2', cardBg)
+  sink.setProperty('--tile-rest-bg', cardBg)
+  sink.setProperty('--glass-surface-bg', cardBg)
+  sink.setProperty('--glass-bg', cardBg)
+  sink.setProperty('--glass-bg-strong', cardBg)
 
-  root.style.setProperty('--custom-well-bg', wellBg)
-  root.style.setProperty('--well-bg', wellBg)
+  sink.setProperty('--custom-well-bg', wellBg)
+  sink.setProperty('--well-bg', wellBg)
 
-  root.style.setProperty('--custom-chip-bg', chipBg)
-  root.style.setProperty('--surface-3', chipBg)
-  root.style.setProperty('--tile-surface', chipBg)
-  root.style.setProperty('--glass-chip-bg', chipBg)
-  root.style.setProperty('--glass-bg-subtle', chipBg)
-  root.style.setProperty('--fill-1', rgba(vars.chipColor, Math.min(1, (vars.chipOpacity / 100) * 0.48)))
-  root.style.setProperty('--fill-2', chipBg)
-  root.style.setProperty('--fill-3', hoverBg)
+  sink.setProperty('--custom-chip-bg', chipBg)
+  sink.setProperty('--surface-3', chipBg)
+  sink.setProperty('--tile-surface', chipBg)
+  sink.setProperty('--glass-chip-bg', chipBg)
+  sink.setProperty('--glass-bg-subtle', chipBg)
+  sink.setProperty('--fill-1', rgba(vars.chipColor, Math.min(1, (vars.chipOpacity / 100) * 0.48)))
+  sink.setProperty('--fill-2', chipBg)
+  sink.setProperty('--fill-3', hoverBg)
 
-  root.style.setProperty('--custom-chip-hover-bg', hoverBg)
-  root.style.setProperty('--hover', hoverBg)
-  root.style.setProperty('--glass-hover-bg', hoverBg)
-  root.style.setProperty('--glass-chip-hover-bg', hoverBg)
+  sink.setProperty('--custom-chip-hover-bg', hoverBg)
+  sink.setProperty('--hover', hoverBg)
+  sink.setProperty('--glass-hover-bg', hoverBg)
+  sink.setProperty('--glass-chip-hover-bg', hoverBg)
 
-  root.style.setProperty('--custom-selected-bg', selectedBg)
-  root.style.setProperty('--custom-selected-border', selectedBorder)
-  root.style.setProperty('--active', selectedBg)
-  root.style.setProperty('--glass-selected-bg', selectedBg)
-  root.style.setProperty('--glass-selected-border', selectedBorder)
+  sink.setProperty('--custom-selected-bg', selectedBg)
+  sink.setProperty('--custom-selected-border', selectedBorder)
+  sink.setProperty('--active', selectedBg)
+  sink.setProperty('--glass-selected-bg', selectedBg)
+  sink.setProperty('--glass-selected-border', selectedBorder)
 
-  root.style.setProperty('--pop-bg', popSurfaceBg)
+  sink.setProperty('--pop-bg', popSurfaceBg)
+
+  // 细粒度区域背景与 4 副窗独立覆盖（默认继承全局/windows 分区）
+  const sf = v3.surfaces
+  sink.setProperty('--island-topbar-bg', resolveZoneColor(sf.islandTopbarBg, 'transparent'))
+  sink.setProperty('--island-topbar-bd', resolveZoneColor(sf.islandTopbarBorder, rgba(vars.borderColor, vars.lineOpacity / 100)))
+  sink.setProperty('--settings-sidebar-bg', resolveZoneColor(sf.settingsSidebarBg, wellBg))
+  sink.setProperty('--settings-header-bg', resolveZoneColor(sf.settingsHeaderBg, 'transparent'))
+  sink.setProperty('--settings-header-bd', resolveZoneColor(sf.settingsHeaderBorder, rgba(vars.borderColor, vars.lineOpacity / 100)))
+
+  const subwinOverrides: Array<[string, string, string]> = [
+    ['winClipCustom', '--win-clip-bg', sf.clipboardPopupBg],
+    ['winAlttabCustom', '--win-alttab-bg', sf.altTabBg],
+    ['winStickyCustom', '--win-sticky-bg', sf.stickyBg],
+    ['winPreviewCustom', '--win-preview-bg', sf.previewBg],
+  ]
+  for (const [dsKey, cssKey, rawVal] of subwinOverrides) {
+    if (rawVal && rawVal !== 'auto') {
+      root.dataset[dsKey] = '1'
+      sink.setProperty(cssKey, rawVal)
+    } else {
+      delete root.dataset[dsKey]
+      sink.removeProperty(cssKey)
+    }
+  }
   return { cardBg, wellBg, chipBg, selectedBg }
 }
 
@@ -574,8 +680,9 @@ interface BorderTokens {
 }
 
 /** 3. 边框、描边、高光、多层阴影、内发光与内衬片。 */
-function applyBordersAndElevation(root: HTMLElement, vars: ThemeCustomVars, v3: ThemeCustomV3): BorderTokens {
+function applyBordersAndElevation(root: HTMLElement, sink: CssVarSink, vars: ThemeCustomVars, v3: ThemeCustomV3): BorderTokens {
   const elev = v3.elevation
+  const bdr = v3.borders
   const borderAlpha = vars.borderOpacity / 100
   const collapsedBorderAlpha = Math.min(0.28, borderAlpha * 0.55)
   const lineAlpha = vars.lineOpacity / 100
@@ -583,9 +690,14 @@ function applyBordersAndElevation(root: HTMLElement, vars: ThemeCustomVars, v3: 
   const highlightAlpha = vars.highlightOpacity / 100
   const shadowAlpha = vars.shadowStrength / 100
 
-  const shellBorder = rgba(vars.borderColor, borderAlpha)
+  const shellBorder = resolveZoneColor(bdr.shell.color, rgba(vars.borderColor, borderAlpha))
+  const shellBorderWidth = bdr.shell.width === 'auto' ? elev.shellBorderWidth : bdr.shell.width
+  const shellBorderStyle = bdr.shell.style === 'auto' ? elev.shellBorderStyle : bdr.shell.style
   const collapsedBorder = rgba(vars.borderColor, collapsedBorderAlpha)
   const softLine = rgba(vars.borderColor, lineAlpha)
+  const cardBorder = resolveZoneColor(bdr.card.color, softLine)
+  const cardBorderWidth = bdr.card.width === 'auto' ? elev.cardBorderWidth : bdr.card.width
+  const cardBorderStyle = bdr.card.style === 'auto' ? elev.cardBorderStyle : bdr.card.style
   const strongLine = rgba(vars.borderColor, lineStrongAlpha)
   const topSheenAlpha =
     elev.topSheenOpacity === 'auto' ? highlightAlpha : elev.topSheenOpacity / 100
@@ -617,46 +729,56 @@ function applyBordersAndElevation(root: HTMLElement, vars: ThemeCustomVars, v3: 
   const tileShadow = `inset 0 1px 0 ${cardHighlight}, 0 4px 12px rgba(0, 0, 0, ${(tileStrength * 0.5).toFixed(3)})`
   const tileHoverShadow = `inset 0 1px 0 ${selectedHighlight}, 0 8px 20px rgba(0, 0, 0, ${(tileStrength * 0.72).toFixed(3)})`
 
-  root.style.setProperty('--shell-bw', `${elev.shellBorderWidth}px`)
-  root.style.setProperty('--card-bw', `${elev.cardBorderWidth}px`)
-  root.style.setProperty('--card-bs', elev.cardBorderStyle)
-  root.style.setProperty('--inner-glow', innerGlowCss)
-  root.style.setProperty('--custom-shell-border', shellBorder)
-  root.style.setProperty('--custom-shell-border-collapsed', collapsedBorder)
-  root.style.setProperty('--pop-border', shellBorder)
-  root.style.setProperty('--bar-border', shellBorder)
-  root.style.setProperty('--island-rim', shellBorder)
-  root.style.setProperty('--glass-outer-border', shellBorder)
-  root.style.setProperty('--island-hem-a', rgba(vars.borderColor, Math.min(1, borderAlpha * 0.35)))
-  root.style.setProperty('--island-hem-b', rgba(vars.borderColor, Math.min(1, borderAlpha * 0.8)))
+  sink.setProperty('--shell-bw', `${shellBorderWidth}px`)
+  sink.setProperty('--shell-bs', shellBorderStyle)
+  sink.setProperty('--card-bw', `${cardBorderWidth}px`)
+  sink.setProperty('--card-bs', cardBorderStyle)
+  sink.setProperty('--card-bd', cardBorder)
+  sink.setProperty('--inner-glow', innerGlowCss)
+  sink.setProperty('--custom-shell-border', shellBorder)
+  sink.setProperty('--custom-shell-border-collapsed', collapsedBorder)
+  sink.setProperty('--pop-border', resolveZoneColor(bdr.menu.color, shellBorder))
+  sink.setProperty('--menu-bd', resolveZoneColor(bdr.menu.color, shellBorder))
+  sink.setProperty('--menu-bw', `${bdr.menu.width === 'auto' ? 1 : bdr.menu.width}px`)
+  sink.setProperty('--menu-bs', bdr.menu.style === 'auto' ? 'solid' : bdr.menu.style)
+  sink.setProperty('--input-bw', `${bdr.input.width === 'auto' ? 1 : bdr.input.width}px`)
+  sink.setProperty('--input-bs', bdr.input.style === 'auto' ? 'solid' : bdr.input.style)
+  sink.setProperty('--seg-bd', resolveZoneColor(bdr.segmented.color, softLine))
+  sink.setProperty('--seg-bw', `${bdr.segmented.width === 'auto' ? 1 : bdr.segmented.width}px`)
+  sink.setProperty('--seg-bs', bdr.segmented.style === 'auto' ? 'solid' : bdr.segmented.style)
+  sink.setProperty('--bar-border', shellBorder)
+  sink.setProperty('--island-rim', shellBorder)
+  sink.setProperty('--glass-outer-border', shellBorder)
+  sink.setProperty('--island-hem-a', rgba(vars.borderColor, Math.min(1, borderAlpha * 0.35)))
+  sink.setProperty('--island-hem-b', rgba(vars.borderColor, Math.min(1, borderAlpha * 0.8)))
 
-  root.style.setProperty('--line', softLine)
-  root.style.setProperty('--glass-surface-border', softLine)
-  root.style.setProperty('--glass-chip-border', softLine)
-  root.style.setProperty('--glass-border', softLine)
-  root.style.setProperty('--glass-outline', softLine)
+  sink.setProperty('--line', softLine)
+  sink.setProperty('--glass-surface-border', cardBorder)
+  sink.setProperty('--glass-chip-border', softLine)
+  sink.setProperty('--glass-border', softLine)
+  sink.setProperty('--glass-outline', softLine)
 
-  root.style.setProperty('--line-strong', strongLine)
-  root.style.setProperty('--thumb-bg', rgba(vars.borderColor, Math.min(0.85, Math.max(0.08, lineStrongAlpha * 1.1))))
+  sink.setProperty('--line-strong', strongLine)
+  sink.setProperty('--thumb-bg', rgba(vars.borderColor, Math.min(0.85, Math.max(0.08, lineStrongAlpha * 1.1))))
 
-  root.style.setProperty('--custom-shell-highlight', highlight)
-  root.style.setProperty('--custom-highlight-color', vars.highlightColor)
-  root.style.setProperty('--custom-top-sheen-alpha', topSheenAlpha.toFixed(3))
-  root.style.setProperty('--island-top-sheen', highlight)
-  root.style.setProperty('--glass-outer-highlight', highlight)
-  root.style.setProperty('--card-shadow', cardShadow)
-  root.style.setProperty('--glass-surface-shadow', cardShadow)
-  root.style.setProperty('--tile-shadow', tileShadow)
-  root.style.setProperty('--tile-hover-shadow', tileHoverShadow)
-  root.style.setProperty('--glass-selected-shadow', `inset 0 1px 0 ${selectedHighlight}`)
-  root.style.setProperty('--seg-thumb-shadow', `inset 0 1px 0 ${selectedHighlight}`)
+  sink.setProperty('--custom-shell-highlight', highlight)
+  sink.setProperty('--custom-highlight-color', vars.highlightColor)
+  sink.setProperty('--custom-top-sheen-alpha', topSheenAlpha.toFixed(3))
+  sink.setProperty('--island-top-sheen', highlight)
+  sink.setProperty('--glass-outer-highlight', highlight)
+  sink.setProperty('--card-shadow', cardShadow)
+  sink.setProperty('--glass-surface-shadow', cardShadow)
+  sink.setProperty('--tile-shadow', tileShadow)
+  sink.setProperty('--tile-hover-shadow', tileHoverShadow)
+  sink.setProperty('--glass-selected-shadow', `inset 0 1px 0 ${selectedHighlight}`)
+  sink.setProperty('--seg-thumb-shadow', `inset 0 1px 0 ${selectedHighlight}`)
 
-  root.style.setProperty('--custom-shell-shadow', outerShadow)
-  root.style.setProperty('--custom-shell-shadow-collapsed', collapsedShadow)
-  root.style.setProperty('--glass-outer-shadow', outerShadow)
-  root.style.setProperty('--island-drop-shadow', outerShadow)
-  root.style.setProperty('--bar-shadow', outerShadow)
-  root.style.setProperty('--pop-shadow', popShadow)
+  sink.setProperty('--custom-shell-shadow', outerShadow)
+  sink.setProperty('--custom-shell-shadow-collapsed', collapsedShadow)
+  sink.setProperty('--glass-outer-shadow', outerShadow)
+  sink.setProperty('--island-drop-shadow', outerShadow)
+  sink.setProperty('--bar-shadow', outerShadow)
+  sink.setProperty('--pop-shadow', popShadow)
 
   const sheetActive = elev.sheetInset > 0 && elev.sheetOpacity > 0
   if (sheetActive) {
@@ -665,15 +787,15 @@ function applyBordersAndElevation(root: HTMLElement, vars: ThemeCustomVars, v3: 
     delete root.dataset.sheetActive
   }
   const effectiveSheetInset = sheetActive ? elev.sheetInset : 6
-  root.style.setProperty('--sheet-inset', `${elev.sheetInset}px`)
-  root.style.setProperty(
+  sink.setProperty('--sheet-inset', `${elev.sheetInset}px`)
+  sink.setProperty(
     '--sheet-bg',
     sheetActive
       ? rgba(resolveZoneColor(elev.sheetColor, vars.cardColor), elev.sheetOpacity / 100)
       : 'transparent'
   )
-  root.style.setProperty('--r-sheet', `max(6px, calc(var(--r-shell) - ${effectiveSheetInset}px))`)
-  root.style.setProperty('--sheet-radius', 'var(--r-sheet)')
+  sink.setProperty('--r-sheet', `max(6px, calc(var(--r-shell) - ${effectiveSheetInset}px))`)
+  sink.setProperty('--sheet-radius', 'var(--r-sheet)')
 
   return { softLine, strongLine, highlightAlpha, cardHighlight, lineStrongAlpha }
 }
@@ -686,9 +808,10 @@ interface SemanticTokens {
   tintPairs: Array<['sky' | 'teal' | 'violet' | 'cyan', string]>
 }
 
-/** 4 & 5. 文字层级、字体栈、文字阴影、强调色与语义色（补齐 sky / teal / violet / cyan）。 */
+/** 4 & 5. 文字层级、字体栈、文字阴影、强调色与语义色（补齐标题/页签/徽章/输入字色与 sky/teal/violet/cyan）。 */
 function applyTypographyAndSemantics(
   root: HTMLElement,
+  sink: CssVarSink,
   vars: ThemeCustomVars,
   v3: ThemeCustomV3
 ): SemanticTokens {
@@ -701,22 +824,47 @@ function applyTypographyAndSemantics(
   const accentText = resolveZoneColor(typo.textOnAccent, autoAccentText)
   const textShadowSet = buildTextShadowSet(typo.textShadow, vars.accentColor)
 
-  root.style.setProperty('--text', vars.textPrimary)
-  root.style.setProperty('--text-2', vars.textSecondary)
-  root.style.setProperty('--text-3', vars.textTertiary)
-  root.style.setProperty('--glass-text-1', vars.textPrimary)
-  root.style.setProperty('--glass-text-2', vars.textSecondary)
-  root.style.setProperty('--glass-text-3', vars.textTertiary)
-  root.style.setProperty('--font-sans', resolveFontSansStack(typo.fontSans, typo.fontSansCustom))
-  root.style.setProperty('--font-mono', resolveFontMonoStack(typo.fontMono))
-  root.style.setProperty('--fw-base', String(typo.fontWeightBase))
-  root.style.setProperty('--fw-strong', String(typo.fontWeightStrong))
-  root.style.setProperty('--tracking', `${(typo.letterSpacing * 0.01).toFixed(3)}em`)
-  root.style.setProperty('--font-scale', (typo.fontScale / 100).toFixed(2))
-  root.style.setProperty('--text-link', resolveZoneColor(typo.textLink, accentInk))
-  root.style.setProperty('--custom-text-shadow', textShadowSet.body)
-  root.style.setProperty('--custom-heading-shadow', textShadowSet.heading)
-  root.style.setProperty('--custom-metric-shadow', textShadowSet.metric)
+  sink.setProperty('--text', vars.textPrimary)
+  sink.setProperty('--text-2', vars.textSecondary)
+  sink.setProperty('--text-3', vars.textTertiary)
+  sink.setProperty('--glass-text-1', vars.textPrimary)
+  sink.setProperty('--glass-text-2', vars.textSecondary)
+  sink.setProperty('--glass-text-3', vars.textTertiary)
+  sink.setProperty('--font-sans', resolveFontSansStack(typo.fontSans, typo.fontSansCustom))
+  sink.setProperty('--font-mono', resolveFontMonoStack(typo.fontMono))
+  sink.setProperty('--fw-base', String(typo.fontWeightBase))
+  sink.setProperty('--fw-strong', String(typo.fontWeightStrong))
+  sink.setProperty('--tracking', `${(typo.letterSpacing * 0.01).toFixed(3)}em`)
+  sink.setProperty('--font-scale', (typo.fontScale / 100).toFixed(2))
+  sink.setProperty('--text-link', resolveZoneColor(typo.textLink, accentInk))
+  sink.setProperty('--custom-text-shadow', textShadowSet.body)
+  sink.setProperty('--custom-heading-shadow', textShadowSet.heading)
+  sink.setProperty('--custom-metric-shadow', textShadowSet.metric)
+
+  // 细粒度文字色与页签 / 徽章
+  if (typo.headingColor && typo.headingColor !== 'auto') {
+    root.dataset.headingColorCustom = '1'
+    sink.setProperty('--text-heading', typo.headingColor)
+  } else {
+    delete root.dataset.headingColorCustom
+    sink.setProperty('--text-heading', vars.textPrimary)
+  }
+  sink.setProperty('--tab-fg', resolveZoneColor(typo.tabColor, vars.textSecondary))
+  sink.setProperty('--tab-hover-fg', resolveZoneColor(typo.tabHoverColor, vars.textPrimary))
+  sink.setProperty('--tab-active-fg', resolveZoneColor(typo.tabActiveColor, vars.textPrimary))
+  sink.setProperty('--tab-indicator-color', resolveZoneColor(typo.tabIndicatorColor, vars.accentColor))
+  sink.setProperty('--tab-indicator-h', `${typo.tabIndicatorHeight === 'auto' ? 2 : typo.tabIndicatorHeight}px`)
+
+  if ((typo.badgeBg && typo.badgeBg !== 'auto') || (typo.badgeColor && typo.badgeColor !== 'auto')) {
+    root.dataset.badgeCustom = '1'
+    sink.setProperty('--badge-bg', resolveZoneColor(typo.badgeBg, accentWeak))
+    sink.setProperty('--badge-fg', resolveZoneColor(typo.badgeColor, vars.textPrimary))
+  } else {
+    delete root.dataset.badgeCustom
+    sink.removeProperty('--badge-bg')
+    sink.removeProperty('--badge-fg')
+  }
+
   if (textShadowSet.active) {
     root.dataset.textShadowActive = '1'
   } else {
@@ -724,43 +872,43 @@ function applyTypographyAndSemantics(
   }
   root.dataset.tabularNums = typo.numericTabular ? '1' : '0'
 
-  root.style.setProperty('--custom-accent', vars.accentColor)
-  root.style.setProperty('--custom-accent-hover', accentHover)
-  root.style.setProperty('--custom-accent-weak', accentWeak)
-  root.style.setProperty('--custom-accent-ring', accentRing)
-  root.style.setProperty('--accent', vars.accentColor)
-  root.style.setProperty('--accent-hover', accentHover)
-  root.style.setProperty('--accent-ink', accentInk)
-  root.style.setProperty('--accent-weak', accentWeak)
-  root.style.setProperty('--accent-ring', accentRing)
-  root.style.setProperty('--accent-text', accentText)
+  sink.setProperty('--custom-accent', vars.accentColor)
+  sink.setProperty('--custom-accent-hover', accentHover)
+  sink.setProperty('--custom-accent-weak', accentWeak)
+  sink.setProperty('--custom-accent-ring', accentRing)
+  sink.setProperty('--accent', vars.accentColor)
+  sink.setProperty('--accent-hover', accentHover)
+  sink.setProperty('--accent-ink', accentInk)
+  sink.setProperty('--accent-weak', accentWeak)
+  sink.setProperty('--accent-ring', accentRing)
+  sink.setProperty('--accent-text', accentText)
 
-  root.style.setProperty('--volume-fill', vars.volumeFillColor)
-  root.style.setProperty('--volume-progress', vars.volumeFillColor)
-  root.style.setProperty('--custom-volume-fill', vars.volumeFillColor)
+  sink.setProperty('--volume-fill', vars.volumeFillColor)
+  sink.setProperty('--volume-progress', vars.volumeFillColor)
+  sink.setProperty('--custom-volume-fill', vars.volumeFillColor)
 
-  root.style.setProperty('--success', vars.successColor)
-  root.style.setProperty('--ok', vars.successColor)
-  root.style.setProperty('--success-weak', rgba(vars.successColor, 0.16))
-  root.style.setProperty('--wechat-brand', vars.successColor)
-  root.style.setProperty('--tint-emerald', vars.successColor)
-  root.style.setProperty('--tint-emerald-weak', rgba(vars.successColor, 0.16))
-  root.style.setProperty('--tint-emerald-border', rgba(vars.successColor, 0.34))
+  sink.setProperty('--success', vars.successColor)
+  sink.setProperty('--ok', vars.successColor)
+  sink.setProperty('--success-weak', rgba(vars.successColor, 0.16))
+  sink.setProperty('--wechat-brand', vars.successColor)
+  sink.setProperty('--tint-emerald', vars.successColor)
+  sink.setProperty('--tint-emerald-weak', rgba(vars.successColor, 0.16))
+  sink.setProperty('--tint-emerald-border', rgba(vars.successColor, 0.34))
 
-  root.style.setProperty('--warning', vars.warningColor)
-  root.style.setProperty('--warning-weak', rgba(vars.warningColor, 0.16))
-  root.style.setProperty('--tint-amber', vars.warningColor)
-  root.style.setProperty('--tint-amber-weak', rgba(vars.warningColor, 0.16))
-  root.style.setProperty('--tint-amber-border', rgba(vars.warningColor, 0.34))
+  sink.setProperty('--warning', vars.warningColor)
+  sink.setProperty('--warning-weak', rgba(vars.warningColor, 0.16))
+  sink.setProperty('--tint-amber', vars.warningColor)
+  sink.setProperty('--tint-amber-weak', rgba(vars.warningColor, 0.16))
+  sink.setProperty('--tint-amber-border', rgba(vars.warningColor, 0.34))
 
-  root.style.setProperty('--danger', vars.dangerColor)
-  root.style.setProperty('--danger-weak', rgba(vars.dangerColor, 0.16))
-  root.style.setProperty('--danger-text', shiftRgb(vars.dangerColor, 40))
-  root.style.setProperty('--danger-solid', `color-mix(in srgb, ${vars.dangerColor} 66%, ${vars.pageBgColor})`)
-  root.style.setProperty('--danger-solid-text', '#fef2f2')
-  root.style.setProperty('--tint-coral', vars.dangerColor)
-  root.style.setProperty('--tint-coral-weak', rgba(vars.dangerColor, 0.16))
-  root.style.setProperty('--tint-coral-border', rgba(vars.dangerColor, 0.34))
+  sink.setProperty('--danger', vars.dangerColor)
+  sink.setProperty('--danger-weak', rgba(vars.dangerColor, 0.16))
+  sink.setProperty('--danger-text', shiftRgb(vars.dangerColor, 40))
+  sink.setProperty('--danger-solid', `color-mix(in srgb, ${vars.dangerColor} 66%, ${vars.pageBgColor})`)
+  sink.setProperty('--danger-solid-text', '#fef2f2')
+  sink.setProperty('--tint-coral', vars.dangerColor)
+  sink.setProperty('--tint-coral-weak', rgba(vars.dangerColor, 0.16))
+  sink.setProperty('--tint-coral-border', rgba(vars.dangerColor, 0.34))
 
   const tintPairs: Array<['sky' | 'teal' | 'violet' | 'cyan', string]> = [
     ['sky', resolveZoneColor(v3.semantic.tintSky, DEFAULT_TINT_SEMANTIC_HEX.tintSky)],
@@ -769,63 +917,104 @@ function applyTypographyAndSemantics(
     ['cyan', resolveZoneColor(v3.semantic.tintCyan, DEFAULT_TINT_SEMANTIC_HEX.tintCyan)],
   ]
   for (const [name, hex] of tintPairs) {
-    root.style.setProperty(`--tint-${name}`, hex)
-    root.style.setProperty(`--tint-${name}-weak`, rgba(hex, 0.16))
-    root.style.setProperty(`--tint-${name}-border`, rgba(hex, 0.34))
+    sink.setProperty(`--tint-${name}`, hex)
+    sink.setProperty(`--tint-${name}-weak`, rgba(hex, 0.16))
+    sink.setProperty(`--tint-${name}-border`, rgba(hex, 0.34))
   }
 
   return { accentHover, accentWeak, accentRing, accentText, tintPairs }
 }
 
-/** 6. 同心圆角几何体系（写入基准变量，由 calc 自动推导派生圆角）。 */
-function applyConcentricRadius(root: HTMLElement, vars: ThemeCustomVars, v3: ThemeCustomV3): void {
-  const rShell = `${vars.radiusPop}px`
-  const rBar = `${vars.radiusBar}px`
-  const rCardBase = `${vars.radiusCard}px`
-  const btnRadiusBase = v3.buttons.radius === 'auto' ? `${vars.radiusChip}px` : `${v3.buttons.radius}px`
+/** 6. 独立圆角体系（默认 lockConcentric=false 真实响应设定值；开启时按同心公式自动钳位）。 */
+function applyConcentricRadius(sink: CssVarSink, vars: ThemeCustomVars, v3: ThemeCustomV3): void {
+  const rad = v3.radius
+  const shellPx = rad.shell === 'auto' ? vars.radiusPop : rad.shell
+  const barPx = rad.bar === 'auto' ? vars.radiusBar : rad.bar
+  const cardPx = rad.card === 'auto' ? vars.radiusCard : rad.card
+  const tilePx = rad.tile === 'auto' ? vars.radiusTile : rad.tile
+  const chipPx = rad.chip === 'auto' ? vars.radiusChip : rad.chip
+  const btnPx =
+    rad.button !== 'auto'
+      ? rad.button
+      : v3.buttons.radius !== 'auto'
+        ? v3.buttons.radius
+        : chipPx
+  const inputPx = rad.input === 'auto' ? btnPx : rad.input
+  const selectPx = rad.select === 'auto' ? inputPx : rad.select
+  const menuPx = rad.menu === 'auto' ? cardPx : rad.menu
+  const badgePx = rad.badge === 'auto' ? 4 : rad.badge
+  const checkboxPx = rad.checkbox === 'auto' ? badgePx : rad.checkbox
+  const segPx = rad.segmented === 'auto' ? btnPx : rad.segmented
+  const scrollbarPx = rad.scrollbar === 'auto' ? 9999 : rad.scrollbar
 
-  root.style.setProperty('--r-shell', rShell)
-  root.style.setProperty('--r-pop', 'var(--r-shell)')
-  root.style.setProperty('--glass-radius-panel', 'var(--r-shell)')
-  root.style.setProperty('--desk-expanded-radius', 'var(--r-shell)')
-  root.style.setProperty('--custom-r-pop', 'var(--r-shell)')
+  sink.setProperty('--r-shell', `${shellPx}px`)
+  sink.setProperty('--r-pop', 'var(--r-shell)')
+  sink.setProperty('--glass-radius-panel', 'var(--r-shell)')
+  sink.setProperty('--desk-expanded-radius', 'var(--r-shell)')
+  sink.setProperty('--custom-r-pop', 'var(--r-shell)')
 
-  root.style.setProperty('--r-bar', rBar)
-  root.style.setProperty('--custom-r-bar', rBar)
+  sink.setProperty('--r-bar', `${barPx}px`)
+  sink.setProperty('--custom-r-bar', `${barPx}px`)
 
-  root.style.setProperty('--r-card-base', rCardBase)
-  root.style.setProperty('--r-card', 'min(var(--r-card-base, 12px), max(6px, calc(var(--r-shell) - 6px)))')
-  root.style.setProperty('--r-menu', 'var(--r-card)')
-  root.style.setProperty('--glass-radius-card', 'var(--r-card)')
-  root.style.setProperty('--custom-r-card', 'var(--r-card)')
+  sink.setProperty('--r-card-base', `${cardPx}px`)
+  sink.setProperty('--btn-radius-base', `${btnPx}px`)
 
-  root.style.setProperty('--btn-radius-base', btnRadiusBase)
-  root.style.setProperty('--r-control', 'min(var(--btn-radius-base, 8px), max(4px, calc(var(--r-card) - 4px)))')
-  root.style.setProperty('--custom-r-control', 'var(--r-control)')
+  if (rad.lockConcentric) {
+    sink.setProperty('--r-card', 'min(var(--r-card-base, 12px), max(6px, calc(var(--r-shell) - 6px)))')
+    sink.setProperty('--r-menu', 'var(--r-card)')
+    sink.setProperty('--r-control', 'min(var(--btn-radius-base, 8px), max(4px, calc(var(--r-card) - 4px)))')
+    sink.setProperty('--btn-radius', 'var(--r-control)')
+    sink.setProperty('--r-tile', `min(${tilePx}px, max(4px, calc(var(--r-card) - 2px)))`)
+    sink.setProperty('--r-chip', `min(${chipPx}px, max(4px, calc(var(--r-card) - 4px)))`)
+    sink.setProperty('--r-input', 'var(--r-control)')
+    sink.setProperty('--r-select', 'var(--r-control)')
+    sink.setProperty('--r-segmented', 'var(--r-control)')
+    sink.setProperty('--r-inner', 'max(4px, calc(var(--r-control) - 2px))')
+  } else {
+    sink.setProperty('--r-card', `${cardPx}px`)
+    sink.setProperty('--r-menu', `${menuPx}px`)
+    sink.setProperty('--r-control', `${btnPx}px`)
+    sink.setProperty('--btn-radius', `${btnPx}px`)
+    sink.setProperty('--r-tile', `${tilePx}px`)
+    sink.setProperty('--r-chip', `${chipPx}px`)
+    sink.setProperty('--r-input', `${inputPx}px`)
+    sink.setProperty('--r-select', `${selectPx}px`)
+    sink.setProperty('--r-segmented', `${segPx}px`)
+    sink.setProperty('--r-inner', `${Math.max(0, Math.min(btnPx, Math.max(4, segPx - 2)))}px`)
+  }
 
-  root.style.setProperty('--r-tile', `min(${vars.radiusTile}px, max(4px, calc(var(--r-card) - 2px)))`)
-  root.style.setProperty('--custom-r-tile', 'var(--r-tile)')
-
-  root.style.setProperty('--r-chip', `min(${vars.radiusChip}px, max(4px, calc(var(--r-card) - 4px)))`)
-  root.style.setProperty('--glass-radius-chip', 'var(--r-chip)')
-  root.style.setProperty('--custom-r-chip', 'var(--r-chip)')
-
-  root.style.setProperty('--r-inner', 'max(4px, calc(var(--r-control) - 2px))')
-  root.style.setProperty('--glass-radius-tag', 'var(--r-inner)')
-  root.style.setProperty('--r-badge', '4px')
-  root.style.setProperty('--r-pill', '9999px')
+  sink.setProperty('--glass-radius-card', 'var(--r-card)')
+  sink.setProperty('--custom-r-card', 'var(--r-card)')
+  sink.setProperty('--custom-r-control', 'var(--r-control)')
+  sink.setProperty('--custom-r-tile', 'var(--r-tile)')
+  sink.setProperty('--glass-radius-chip', 'var(--r-chip)')
+  sink.setProperty('--custom-r-chip', 'var(--r-chip)')
+  sink.setProperty('--glass-radius-tag', 'var(--r-inner)')
+  sink.setProperty('--r-badge', `${badgePx}px`)
+  sink.setProperty('--r-checkbox', `${checkboxPx}px`)
+  sink.setProperty('--r-scrollbar', `${scrollbarPx}px`)
+  sink.setProperty('--r-pill', '9999px')
 }
 
-/** 6b. 按钮四类四态与独立阴影。 */
+/** 6b. 按钮六类四态（含动词轻按钮/纯图标按钮/独立文字阴影/激活态/镜面微光/长按蓄力）。 */
 function applyButtonMatrix(
-  root: HTMLElement,
+  sink: CssVarSink,
   vars: ThemeCustomVars,
   v3: ThemeCustomV3,
   sem: SemanticTokens,
   highlightAlpha: number
 ): void {
-  root.style.setProperty('--btn-bw', `${v3.buttons.borderWidth}px`)
-  root.style.setProperty('--btn-radius', 'var(--r-control)')
+  sink.setProperty('--btn-bw', `${v3.buttons.borderWidth}px`)
+  sink.setProperty('--btn-active-bg', resolveZoneColor(v3.buttons.activeBg, sem.accentWeak))
+  sink.setProperty('--btn-active-fg', resolveZoneColor(v3.buttons.activeFg, vars.textPrimary))
+  sink.setProperty(
+    '--btn-active-bd',
+    resolveZoneColor(v3.buttons.activeBorder, `color-mix(in srgb, ${vars.accentColor} 44%, ${rgba(vars.borderColor, vars.lineOpacity / 100)})`)
+  )
+  sink.setProperty('--btn-specular-color', resolveZoneColor(v3.buttons.specularColor, vars.highlightColor))
+  sink.setProperty('--btn-hold-fill', resolveZoneColor(v3.buttons.holdFillColor, `color-mix(in srgb, ${vars.dangerColor} 66%, ${vars.pageBgColor})`))
+  sink.setProperty('--btn-hold-fill-fg', resolveZoneColor(v3.buttons.holdFillFg, '#fef2f2'))
+
   for (const kind of THEME_BUTTON_KINDS) {
     for (const state of THEME_BUTTON_STATES) {
       const spec = v3.buttons.kinds[kind][state]
@@ -858,17 +1047,19 @@ function applyButtonMatrix(
         vars.highlightColor,
         highlightAlpha
       )
-      root.style.setProperty(`--btn-${kind}-${state}-bg`, bgCss)
-      root.style.setProperty(`--btn-${kind}-${state}-fg`, fgCss)
-      root.style.setProperty(`--btn-${kind}-${state}-bd`, bdCss)
-      root.style.setProperty(`--btn-${kind}-${state}-sh`, shCss)
+      const tshCss = buildButtonTextShadowCss(spec.textShadow)
+      sink.setProperty(`--btn-${kind}-${state}-bg`, bgCss)
+      sink.setProperty(`--btn-${kind}-${state}-fg`, fgCss)
+      sink.setProperty(`--btn-${kind}-${state}-bd`, bdCss)
+      sink.setProperty(`--btn-${kind}-${state}-sh`, shCss)
+      sink.setProperty(`--btn-${kind}-${state}-tsh`, tshCss)
     }
   }
 }
 
-/** 6c. 全控件精细定制（焦点环、开关、滑块、分段、输入框、滚动条、选区）。 */
+/** 6c. 全控件精细定制（焦点环、开关、滑块、分段、输入框、下拉框弹层、滚动条、选区）。 */
 function applyControls(
-  root: HTMLElement,
+  sink: CssVarSink,
   vars: ThemeCustomVars,
   v3: ThemeCustomV3,
   surface: SurfaceTokens,
@@ -876,16 +1067,18 @@ function applyControls(
   sem: SemanticTokens
 ): void {
   const ctrl = v3.controls
+  const sel = ctrl.select
+  const bdr = v3.borders
   const focusRingColor =
     ctrl.focusRingColor === 'auto' ? sem.accentRing : rgba(ctrl.focusRingColor, 0.55)
-  root.style.setProperty('--focus-ring', focusRingColor)
-  root.style.setProperty('--focus-ring-w', `${ctrl.focusRingWidth}px`)
-  root.style.setProperty('--focus-ring-offset', `${ctrl.focusRingOffset}px`)
-  root.style.setProperty(
+  sink.setProperty('--focus-ring', focusRingColor)
+  sink.setProperty('--focus-ring-w', `${ctrl.focusRingWidth}px`)
+  sink.setProperty('--focus-ring-offset', `${ctrl.focusRingOffset}px`)
+  sink.setProperty(
     '--glass-focus-ring',
     `0 0 0 ${Math.max(1, ctrl.focusRingWidth).toFixed(1)}px ${focusRingColor}`
   )
-  root.style.setProperty(
+  sink.setProperty(
     '--switch-track-off',
     ctrl.switchTrackOff === 'auto'
       ? rgba(vars.capsuleTrackColor, vars.capsuleTrackOpacity / 100)
@@ -894,35 +1087,37 @@ function applyControls(
           (ctrl.switchTrackOffOpacity === 'auto' ? 100 : ctrl.switchTrackOffOpacity) / 100
         )
   )
-  root.style.setProperty('--switch-track-on', resolveZoneColor(ctrl.switchTrackOn, vars.accentColor))
-  root.style.setProperty('--switch-knob-off', resolveZoneColor(ctrl.switchKnobOff, vars.textSecondary))
-  root.style.setProperty('--switch-knob-on', resolveZoneColor(ctrl.switchKnobOn, sem.accentText))
-  root.style.setProperty(
+  sink.setProperty('--switch-track-on', resolveZoneColor(ctrl.switchTrackOn, vars.accentColor))
+  sink.setProperty('--switch-knob-off', resolveZoneColor(ctrl.switchKnobOff, vars.textSecondary))
+  sink.setProperty('--switch-knob-on', resolveZoneColor(ctrl.switchKnobOn, sem.accentText))
+  sink.setProperty(
     '--switch-glow',
     ctrl.switchGlow > 0
       ? `0 0 10px ${rgba(resolveZoneColor(ctrl.switchTrackOn, vars.accentColor), ctrl.switchGlow / 100)}`
       : 'none'
   )
-  root.style.setProperty('--slider-track', resolveZoneColor(ctrl.sliderTrack, surface.wellBg))
-  root.style.setProperty('--slider-fill', resolveZoneColor(ctrl.sliderFill, vars.volumeFillColor))
-  root.style.setProperty('--slider-knob-bg', resolveZoneColor(ctrl.sliderThumbBg, '#e4e4e7'))
-  root.style.setProperty('--slider-knob-border', resolveZoneColor(ctrl.sliderThumbBorder, vars.accentColor))
-  root.style.setProperty(
+  sink.setProperty('--slider-track', resolveZoneColor(ctrl.sliderTrack, surface.wellBg))
+  sink.setProperty('--slider-fill', resolveZoneColor(ctrl.sliderFill, vars.volumeFillColor))
+  sink.setProperty('--slider-knob-bg', resolveZoneColor(ctrl.sliderThumbBg, '#e4e4e7'))
+  sink.setProperty('--slider-knob-border', resolveZoneColor(ctrl.sliderThumbBorder, vars.accentColor))
+  sink.setProperty(
     '--slider-glow',
     ctrl.sliderGlow > 0
       ? `0 0 8px ${rgba(resolveZoneColor(ctrl.sliderThumbBorder, vars.accentColor), ctrl.sliderGlow / 100)}, 0 2px 6px rgba(0, 0, 0, 0.45)`
       : '0 1px 4px rgba(0, 0, 0, 0.35)'
   )
-  root.style.setProperty('--seg-track', resolveZoneColor(ctrl.segTrack, surface.wellBg))
-  root.style.setProperty('--seg-thumb', resolveZoneColor(ctrl.segThumb, surface.selectedBg))
-  root.style.setProperty('--seg-thumb-fg', resolveZoneColor(ctrl.segThumbText, vars.textPrimary))
-  root.style.setProperty('--input-bg', resolveZoneColor(ctrl.inputBg, surface.wellBg))
-  root.style.setProperty('--input-bd', resolveZoneColor(ctrl.inputBorder, border.softLine))
-  root.style.setProperty('--input-bd-focus', resolveZoneColor(ctrl.inputBorderFocus, vars.accentColor))
-  root.style.setProperty('--placeholder', resolveZoneColor(ctrl.placeholderColor, vars.textTertiary))
-  root.style.setProperty('--caret-color', resolveZoneColor(ctrl.caretColor, vars.accentColor))
-  root.style.setProperty('--checkbox-accent', resolveZoneColor(ctrl.checkboxAccent, vars.accentColor))
-  root.style.setProperty(
+  sink.setProperty('--seg-track', resolveZoneColor(ctrl.segTrack, surface.wellBg))
+  sink.setProperty('--seg-thumb', resolveZoneColor(ctrl.segThumb, surface.selectedBg))
+  sink.setProperty('--seg-thumb-fg', resolveZoneColor(ctrl.segThumbText, vars.textPrimary))
+  const inputBorderFallback = resolveZoneColor(bdr.input.color, border.softLine)
+  sink.setProperty('--input-bg', resolveZoneColor(ctrl.inputBg, surface.wellBg))
+  sink.setProperty('--input-bd', resolveZoneColor(ctrl.inputBorder, inputBorderFallback))
+  sink.setProperty('--input-bd-focus', resolveZoneColor(ctrl.inputBorderFocus, vars.accentColor))
+  sink.setProperty('--input-fg', resolveZoneColor(v3.typography.inputTextColor, vars.textPrimary))
+  sink.setProperty('--placeholder', resolveZoneColor(ctrl.placeholderColor, vars.textTertiary))
+  sink.setProperty('--caret-color', resolveZoneColor(ctrl.caretColor, vars.accentColor))
+  sink.setProperty('--checkbox-accent', resolveZoneColor(ctrl.checkboxAccent, vars.accentColor))
+  sink.setProperty(
     '--scrollbar-thumb',
     ctrl.scrollbarThumb === 'auto'
       ? rgba(vars.borderColor, Math.min(0.85, Math.max(0.12, border.lineStrongAlpha * 1.2)))
@@ -931,7 +1126,7 @@ function applyControls(
           (ctrl.scrollbarThumbOpacity === 'auto' ? 42 : ctrl.scrollbarThumbOpacity) / 100
         )
   )
-  root.style.setProperty(
+  sink.setProperty(
     '--scrollbar-thumb-hover',
     ctrl.scrollbarThumbHover === 'auto'
       ? rgba(vars.borderColor, Math.min(0.95, Math.max(0.24, border.lineStrongAlpha * 1.8)))
@@ -940,19 +1135,55 @@ function applyControls(
           (ctrl.scrollbarThumbHoverOpacity === 'auto' ? 68 : ctrl.scrollbarThumbHoverOpacity) / 100
         )
   )
-  root.style.setProperty('--scrollbar-w', `${ctrl.scrollbarWidth}px`)
-  root.style.setProperty(
+  sink.setProperty('--scrollbar-w', `${ctrl.scrollbarWidth}px`)
+  sink.setProperty(
     '--selection-bg',
     ctrl.selectionBg === 'auto'
       ? sem.accentWeak
       : rgba(ctrl.selectionBg, (ctrl.selectionBgOpacity === 'auto' ? 28 : ctrl.selectionBgOpacity) / 100)
   )
-  root.style.setProperty('--selection-fg', resolveZoneColor(ctrl.selectionFg, 'inherit'))
+  sink.setProperty('--selection-fg', resolveZoneColor(ctrl.selectionFg, 'inherit'))
+
+  // 下拉框 & 弹出菜单专属令牌
+  const popFallbackBg = rgba(vars.popBgColor, vars.popBgOpacity / 100)
+  const selectBorderFallback = resolveZoneColor(bdr.select.color, border.softLine)
+  const selectBw = sel.borderWidth !== 'auto' ? sel.borderWidth : bdr.select.width !== 'auto' ? bdr.select.width : 1
+  const selectBs = sel.borderStyle !== 'auto' ? sel.borderStyle : bdr.select.style !== 'auto' ? bdr.select.style : 'solid'
+  const menuBorderFallback = resolveZoneColor(bdr.menu.color, sink.getPropertyValue('--pop-border') || border.strongLine)
+  const menuBw = sel.menuBorderWidth !== 'auto' ? sel.menuBorderWidth : bdr.menu.width !== 'auto' ? bdr.menu.width : 1
+  const menuBs = sel.menuBorderStyle !== 'auto' ? sel.menuBorderStyle : bdr.menu.style !== 'auto' ? bdr.menu.style : 'solid'
+
+  sink.setProperty('--select-bg', resolveZoneColor(sel.bg, surface.chipBg))
+  sink.setProperty('--select-hover-bg', resolveZoneColor(sel.hoverBg, rgba(vars.hoverColor, vars.hoverOpacity / 100)))
+  sink.setProperty('--select-open-bg', resolveZoneColor(sel.openBg, surface.selectedBg))
+  sink.setProperty('--select-fg', resolveZoneColor(sel.fg, vars.textPrimary))
+  sink.setProperty('--select-tsh', buildButtonTextShadowCss(sel.textShadow))
+  sink.setProperty('--select-bd', resolveZoneColor(sel.border, selectBorderFallback))
+  sink.setProperty('--select-open-bd', resolveZoneColor(sel.openBorder, vars.accentColor))
+  sink.setProperty('--select-bw', `${selectBw}px`)
+  sink.setProperty('--select-bs', selectBs)
+  sink.setProperty('--select-radius', sel.radius === 'auto' ? 'var(--r-select)' : `${sel.radius}px`)
+  sink.setProperty('--select-shadow', sel.shadow === 'auto' ? 'none' : sel.shadow)
+  sink.setProperty('--select-chev-color', resolveZoneColor(sel.chevronColor, vars.textSecondary))
+  sink.setProperty('--select-menu-bg', resolveZoneColor(sel.menuBg, popFallbackBg))
+  sink.setProperty('--select-menu-bd', resolveZoneColor(sel.menuBorder, menuBorderFallback))
+  sink.setProperty('--select-menu-bw', `${menuBw}px`)
+  sink.setProperty('--select-menu-bs', menuBs)
+  sink.setProperty('--select-menu-radius', sel.menuRadius === 'auto' ? 'var(--r-menu)' : `${sel.menuRadius}px`)
+  sink.setProperty('--select-menu-shadow', sel.menuShadow === 'auto' ? 'var(--pop-shadow)' : sel.menuShadow)
+  sink.setProperty('--select-opt-hover-bg', resolveZoneColor(sel.optionHoverBg, rgba(vars.hoverColor, vars.hoverOpacity / 100)))
+  sink.setProperty('--select-opt-hover-bd', resolveZoneColor(sel.optionHoverBorder, border.softLine))
+  sink.setProperty('--select-opt-hover-radius', sel.optionHoverRadius === 'auto' ? 'var(--r-control)' : `${sel.optionHoverRadius}px`)
+  sink.setProperty('--select-opt-selected-bg', resolveZoneColor(sel.optionSelectedBg, surface.selectedBg))
+  sink.setProperty('--select-opt-selected-fg', resolveZoneColor(sel.optionSelectedFg, vars.textPrimary))
+  sink.setProperty('--select-opt-selected-ring', resolveZoneColor(sel.optionSelectedRing, sem.accentRing))
+  sink.setProperty('--select-opt-check-color', resolveZoneColor(sel.optionCheckColor, vars.accentColor))
 }
 
 /** 6d & 6e. 图标、10 分类强调色与图表色板接管。 */
 function applyIconsAndCharts(
   root: HTMLElement,
+  sink: CssVarSink,
   vars: ThemeCustomVars,
   v3: ThemeCustomV3,
   surface: SurfaceTokens,
@@ -960,9 +1191,9 @@ function applyIconsAndCharts(
   sem: SemanticTokens
 ): void {
   const icons = v3.icons
-  root.style.setProperty('--icon', resolveZoneColor(icons.color, 'currentColor'))
-  root.style.setProperty('--icon-active', resolveZoneColor(icons.activeColor, vars.textPrimary))
-  root.style.setProperty('--icon-stroke-scale', (icons.strokeScale / 100).toFixed(3))
+  sink.setProperty('--icon', resolveZoneColor(icons.color, 'currentColor'))
+  sink.setProperty('--icon-active', resolveZoneColor(icons.activeColor, vars.textPrimary))
+  sink.setProperty('--icon-stroke-scale', (icons.strokeScale / 100).toFixed(3))
   if (icons.color !== 'auto' || icons.activeColor !== 'auto') {
     root.dataset.iconColorCustom = '1'
   } else {
@@ -976,8 +1207,8 @@ function applyIconsAndCharts(
   root.dataset.catAccent = icons.categoryAccentScope
   for (const catId of THEME_CATEGORY_IDS) {
     const catHex = resolveZoneColor(icons.categoryAccents[catId], vars.accentColor)
-    root.style.setProperty(`--cat-${catId}`, catHex)
-    root.style.setProperty(`--cat-${catId}-weak`, rgba(catHex, 0.16))
+    sink.setProperty(`--cat-${catId}`, catHex)
+    sink.setProperty(`--cat-${catId}-weak`, rgba(catHex, 0.16))
   }
 
   const charts = v3.charts
@@ -1003,7 +1234,7 @@ function applyIconsAndCharts(
     } else {
       colorVal = resolveZoneColor(charts.colors[i] ?? 'auto', semanticDefaults[i])
     }
-    root.style.setProperty(`--chart-${i + 1}`, colorVal)
+    sink.setProperty(`--chart-${i + 1}`, colorVal)
   }
   for (let i = 0; i < 5; i++) {
     const rampVal =
@@ -1012,43 +1243,44 @@ function applyIconsAndCharts(
         : charts.mode === 'custom'
           ? charts.ramp[i] ?? DEFAULT_GRAPHITE_CHART_RAMP[i]
           : DEFAULT_GRAPHITE_CHART_RAMP[i]
-    root.style.setProperty(`--chart-ramp-${i + 1}`, rampVal)
+    sink.setProperty(`--chart-ramp-${i + 1}`, rampVal)
   }
-  root.style.setProperty('--chart-track', resolveZoneColor(charts.track, surface.chipBg))
-  root.style.setProperty('--chart-grid', resolveZoneColor(charts.grid, border.strongLine))
-  root.style.setProperty('--chart-bar', resolveZoneColor(charts.bar, vars.accentColor))
-  root.style.setProperty('--chart-bar-dim', resolveZoneColor(charts.barDim, rgba(vars.accentColor, 0.52)))
+  sink.setProperty('--chart-track', resolveZoneColor(charts.track, surface.chipBg))
+  sink.setProperty('--chart-grid', resolveZoneColor(charts.grid, border.strongLine))
+  sink.setProperty('--chart-bar', resolveZoneColor(charts.bar, vars.accentColor))
+  sink.setProperty('--chart-bar-dim', resolveZoneColor(charts.barDim, rgba(vars.accentColor, 0.52)))
 }
 
 /** 7 & 8. 收起态胶囊微件、交互动效手感与边缘流光标记。 */
 function applyCapsuleAndMotion(
   root: HTMLElement,
+  sink: CssVarSink,
   vars: ThemeCustomVars,
   v3: ThemeCustomV3,
   cardHighlight: string
 ): void {
   const capChipAlpha = vars.capsuleChipOpacity / 100
   const capDropAlpha = vars.capsuleDropOpacity / 100
-  root.style.setProperty('--capsule-track', rgba(vars.capsuleTrackColor, vars.capsuleTrackOpacity / 100))
-  root.style.setProperty('--capsule-chip-bg', rgba(vars.capsuleChipColor, capChipAlpha))
-  root.style.setProperty('--capsule-chip-border', rgba(vars.capsuleChipColor, Math.min(0.85, capChipAlpha + 0.04)))
-  root.style.setProperty('--capsule-chip-shadow', `inset 0 1px 0 ${cardHighlight}`)
-  root.style.setProperty('--capsule-divider', rgba(vars.capsuleDividerColor, vars.capsuleDividerOpacity / 100))
-  root.style.setProperty('--capsule-grip', rgba(vars.capsuleGripColor, vars.capsuleGripOpacity / 100))
-  root.style.setProperty('--capsule-sheen', rgba(vars.capsuleSheenColor, vars.capsuleSheenOpacity / 100))
-  root.style.setProperty('--capsule-drop-bg', rgba(vars.capsuleDropColor, capDropAlpha))
-  root.style.setProperty('--capsule-drop-bg-active', rgba(vars.capsuleDropColor, Math.min(0.85, capDropAlpha + 0.08)))
-  root.style.setProperty(
+  sink.setProperty('--capsule-track', rgba(vars.capsuleTrackColor, vars.capsuleTrackOpacity / 100))
+  sink.setProperty('--capsule-chip-bg', rgba(vars.capsuleChipColor, capChipAlpha))
+  sink.setProperty('--capsule-chip-border', rgba(vars.capsuleChipColor, Math.min(0.85, capChipAlpha + 0.04)))
+  sink.setProperty('--capsule-chip-shadow', `inset 0 1px 0 ${cardHighlight}`)
+  sink.setProperty('--capsule-divider', rgba(vars.capsuleDividerColor, vars.capsuleDividerOpacity / 100))
+  sink.setProperty('--capsule-grip', rgba(vars.capsuleGripColor, vars.capsuleGripOpacity / 100))
+  sink.setProperty('--capsule-sheen', rgba(vars.capsuleSheenColor, vars.capsuleSheenOpacity / 100))
+  sink.setProperty('--capsule-drop-bg', rgba(vars.capsuleDropColor, capDropAlpha))
+  sink.setProperty('--capsule-drop-bg-active', rgba(vars.capsuleDropColor, Math.min(0.85, capDropAlpha + 0.08)))
+  sink.setProperty(
     '--capsule-drop-border',
     rgba(vars.capsuleDropBorderColor, vars.capsuleDropBorderOpacity / 100)
   )
 
-  root.style.setProperty('--dur-fast', `${vars.durFastMs}ms`)
-  root.style.setProperty('--dur', `${vars.durMs}ms`)
-  root.style.setProperty('--seg-dur', `${vars.segDurMs}ms`)
-  root.style.setProperty('--panel-enter-dur', `${vars.panelEnterDurMs}ms`)
-  root.style.setProperty('--btn-press-scale', (vars.btnPressScale / 100).toFixed(2))
-  root.style.setProperty('--btn-press-transform', `scale(${(vars.btnPressScale / 100).toFixed(2)})`)
+  sink.setProperty('--dur-fast', `${vars.durFastMs}ms`)
+  sink.setProperty('--dur', `${vars.durMs}ms`)
+  sink.setProperty('--seg-dur', `${vars.segDurMs}ms`)
+  sink.setProperty('--panel-enter-dur', `${vars.panelEnterDurMs}ms`)
+  sink.setProperty('--btn-press-scale', (vars.btnPressScale / 100).toFixed(2))
+  sink.setProperty('--btn-press-transform', `scale(${(vars.btnPressScale / 100).toFixed(2)})`)
   if (v3.effects.edgeLight.enabled) {
     root.dataset.customEdgeLight = '1'
   } else {
@@ -1085,10 +1317,15 @@ export function applyThemeCustomVars(vars: ThemeCustomVars, v3Override?: ThemeCu
   root.dataset.themeCustomBg = effectiveMode
   root.dataset.customTone = v3.tone
 
-  const backdrop = applyGlobalBackdrop(root, vars, v3, effectiveMode, globalImageUrl, applyOpacityFloor)
+  const targetDoc = root.ownerDocument ?? document
+  const hasStyleHost = Boolean(targetDoc && targetDoc.head && typeof targetDoc.createElement === 'function')
+  const collector = createVarCollector()
+  const sink: CssVarSink = hasStyleHost ? collector : root.style
+
+  const backdrop = applyGlobalBackdrop(sink, vars, v3, effectiveMode, globalImageUrl, applyOpacityFloor)
   const missingAssetIds: string[] = []
-  applyZoneBackdrops(root, vars, v3, effectiveMode, globalImageUrl, backdrop, applyOpacityFloor, missingAssetIds)
-  applyTextureLayers(root, vars, v3, missingAssetIds)
+  applyZoneBackdrops(root, sink, vars, v3, effectiveMode, globalImageUrl, backdrop, applyOpacityFloor, missingAssetIds)
+  applyTextureLayers(root, sink, vars, v3, missingAssetIds)
 
   if (missingAssetIds.length > 0 && typeof window !== 'undefined') {
     const toHydrate = [...new Set(missingAssetIds)].filter((id) => !inFlightAssetIds.has(id))
@@ -1096,7 +1333,6 @@ export function applyThemeCustomVars(vars: ThemeCustomVars, v3Override?: ThemeCu
       for (const id of toHydrate) inFlightAssetIds.add(id)
       void hydrateThemeAssets(toHydrate)
         .then((loadedAny) => {
-          // 重调前先释放本批在途 ID，确保后续若仍缺新资产能正常补水
           for (const id of toHydrate) inFlightAssetIds.delete(id)
           const latestVars = getLastActiveVars()
           const latestV3 = getLastActiveV3()
@@ -1116,15 +1352,21 @@ export function applyThemeCustomVars(vars: ThemeCustomVars, v3Override?: ThemeCu
     }
   }
 
-  const surface = applySurfaceHierarchy(root, vars)
-  const border = applyBordersAndElevation(root, vars, v3)
-  const sem = applyTypographyAndSemantics(root, vars, v3)
-  applyConcentricRadius(root, vars, v3)
-  applyButtonMatrix(root, vars, v3, sem, border.highlightAlpha)
-  applyControls(root, vars, v3, surface, border, sem)
-  applyIconsAndCharts(root, vars, v3, surface, border, sem)
-  applyCapsuleAndMotion(root, vars, v3, border.cardHighlight)
-  syncCustomCssInjection(true, v3.customCss, root.ownerDocument ?? document)
+  const surface = applySurfaceHierarchy(root, sink, vars, v3)
+  const border = applyBordersAndElevation(root, sink, vars, v3)
+  const sem = applyTypographyAndSemantics(root, sink, vars, v3)
+  applyConcentricRadius(sink, vars, v3)
+  applyButtonMatrix(sink, vars, v3, sem, border.highlightAlpha)
+  applyControls(sink, vars, v3, surface, border, sem)
+  applyIconsAndCharts(root, sink, vars, v3, surface, border, sem)
+  applyCapsuleAndMotion(root, sink, vars, v3, border.cardHighlight)
+
+  if (hasStyleHost) {
+    // 清除 html 上残留的任何内联主题变量，彻底根治内联压死样式表变量覆写的问题
+    clearInlineVars(root)
+    syncThemeVarsStyleNode(targetDoc, collector.toCssText())
+  }
+  syncCustomCssInjection(true, v3.customCss, targetDoc)
 
   notifyThemeCustomState(vars, v3)
 }

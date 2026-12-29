@@ -249,17 +249,24 @@
   border-radius: var(--r-shell, var(--r-pop)) !important;
 }
 :root[data-theme='custom'][data-theme-custom='1'] [data-surface-variant='shell'] {
-  border-style: solid !important;
+  border-style: var(--shell-bs, solid) !important;
 }
 :root[data-theme='custom'][data-theme-custom='1'] .settings-ui .win > .liquid-surface[data-surface-variant='shell'] {
   background: var(--z-settings-grad, var(--custom-shell-pop-grad)), var(--z-settings-bg, var(--custom-shell-pop-bg)) !important;
   backdrop-filter: none !important;
   -webkit-backdrop-filter: none !important;
   border-width: var(--shell-bw, 1px) !important;
-  border-style: solid !important;
+  border-style: var(--shell-bs, solid) !important;
   border-color: var(--custom-shell-border) !important;
   box-shadow: var(--custom-shell-shadow) !important;
   border-radius: var(--r-shell, var(--r-pop)) !important;
+}
+:root[data-theme='custom'][data-theme-custom='1'] .settings-ui .sidebar {
+  background: var(--settings-sidebar-bg, var(--well-bg)) !important;
+}
+:root[data-theme='custom'][data-theme-custom='1'] .settings-ui .main-head {
+  background: var(--settings-header-bg, transparent) !important;
+  border-bottom-color: var(--settings-header-bd, var(--line)) !important;
 }
 :root[data-theme='custom'][data-theme-custom='1'] .settings-ui .main {
   background: transparent !important;
@@ -270,7 +277,7 @@
   backdrop-filter: none !important;
   -webkit-backdrop-filter: none !important;
   border-width: var(--shell-bw, 1px) !important;
-  border-style: solid !important;
+  border-style: var(--shell-bs, solid) !important;
   border-color: var(--custom-shell-border) !important;
   box-shadow: var(--pop-shadow) !important;
   border-radius: var(--r-shell, var(--r-pop)) !important;
@@ -281,20 +288,66 @@
 :root[data-theme='custom'][data-theme-custom='1'] .imgprev-root > .liquid-surface[data-surface-variant='shell'],
 :root[data-theme='custom'][data-theme-custom='1'] .clip-popup-root > .liquid-surface[data-surface-variant='shell'],
 :root[data-theme='custom'][data-theme-custom='1'] .alttab-switcher-root > .liquid-surface[data-surface-variant='shell'],
-:root[data-theme='custom'][data-theme-custom='1'] .alttab-switcher-root .alttab-cf-meta,
-:root[data-theme='custom'][data-theme-custom='1'] .alttab-switcher-root .alttab-ghost-search {
+:root[data-theme='custom'][data-theme-custom='1'] .alttab-switcher-root .alttab-cf-meta {
   background: var(--z-windows-grad, var(--custom-shell-pop-grad)), var(--z-windows-bg, var(--custom-shell-pop-bg)) !important;
   backdrop-filter: none !important;
   -webkit-backdrop-filter: none !important;
   border-width: var(--shell-bw, 1px) !important;
-  border-style: solid !important;
+  border-style: var(--shell-bs, solid) !important;
   border-color: var(--custom-shell-border) !important;
   box-shadow: var(--custom-shell-shadow) !important;
   border-radius: var(--r-shell, var(--r-pop)) !important;
 }
-:root[data-theme='custom'][data-theme-custom='1'] .alttab-switcher-root .alttab-cf-meta,
-:root[data-theme='custom'][data-theme-custom='1'] .alttab-switcher-root .alttab-ghost-search {
+:root[data-theme='custom'][data-theme-custom='1'][data-win-clip-custom='1'] .clip-popup-root > .liquid-surface[data-surface-variant='shell'] {
+  background: var(--win-clip-bg, var(--z-windows-bg, var(--custom-shell-pop-bg))) !important;
+}
+:root[data-theme='custom'][data-theme-custom='1'][data-win-alttab-custom='1'] .alttab-switcher-root > .liquid-surface[data-surface-variant='shell'] {
+  background: var(--win-alttab-bg, var(--z-windows-bg, var(--custom-shell-pop-bg))) !important;
+}
+:root[data-theme='custom'][data-theme-custom='1'][data-win-sticky-custom='1'] .sticky-win-root > .liquid-surface[data-surface-variant='shell'] {
+  background: var(--win-sticky-bg, var(--z-windows-bg, var(--custom-shell-pop-bg))) !important;
+}
+:root[data-theme='custom'][data-theme-custom='1'][data-win-preview-custom='1'] :is(.ql-window-root, .imgprev-root) > .liquid-surface[data-surface-variant='shell'] {
+  background: var(--win-preview-bg, var(--z-windows-bg, var(--custom-shell-pop-bg))) !important;
+}
+:root[data-theme='custom'][data-theme-custom='1'] .alttab-switcher-root .alttab-cf-meta {
   border-radius: var(--r-pill, 9999px) !important;
+}
+:root[data-theme='custom'][data-theme-custom='1'] .alttab-switcher-root .alttab-ghost-search {
+  background: var(--input-bg, var(--custom-well-bg)) !important;
+  border-width: var(--input-bw, 1px) !important;
+  border-style: var(--input-bs, solid) !important;
+  border-color: var(--input-bd, var(--line)) !important;
+  color: var(--input-fg, var(--text)) !important;
+  border-radius: var(--r-pill, 9999px) !important;
+  box-shadow: none !important;
+}
+:root[data-theme='custom'][data-theme-custom='1'] .island .topbar {
+  background: var(--island-topbar-bg, transparent) !important;
+  border-bottom-color: var(--island-topbar-bd, var(--line)) !important;
+}
+:root[data-theme='custom'][data-theme-custom='1'][data-heading-color-custom='1'] :is(
+  h1,
+  h2,
+  h3,
+  .main-head h2,
+  .disclosure-title,
+  .sec-title,
+  .empty-guide-title,
+  .dhl-subwin-title,
+  .dhl-page-title,
+  .sticky-win-title,
+  .ql-chrome-title,
+  .imgprev-title
+):not([data-theme-reset-safe='1']) {
+  color: var(--text-heading, var(--text)) !important;
+}
+:root[data-theme='custom'][data-theme-custom='1'][data-badge-custom='1'] :is([data-dhl-part='badge'], .clip-popup-badge, .nav-badge, .mail-account-badge):not([data-theme-reset-safe='1']) {
+  background: var(--badge-bg, var(--accent-weak)) !important;
+  color: var(--badge-fg, var(--text)) !important;
+}
+:root[data-theme='custom'][data-theme-custom='1'] :is([data-dhl-part='badge'], .clip-popup-badge, .mail-account-badge):not(.rounded-full):not([data-theme-reset-safe='1']) {
+  border-radius: var(--r-badge, 4px) !important;
 }
 
 /* 防止非图片分区残留 acrylic-theme.css 的 ::before 伪元素 */
@@ -486,12 +539,14 @@
 
 /* ---------- 表面层级：卡片（含线型/粗细，严禁泄露到窗口外壳）、磁贴阴影、内凹槽、芯片、选中态 ---------- */
 :root[data-theme='custom'][data-theme-custom='1'] .lg-glass-card:not([data-surface-variant='shell']),
-:root[data-theme='custom'][data-theme-custom='1'] .settings-ui .lg-glass-card:not([data-surface-variant='shell']) {
+:root[data-theme='custom'][data-theme-custom='1'] .settings-ui .lg-glass-card:not([data-surface-variant='shell']),
+:root[data-theme='custom'][data-theme-custom='1'] .notifications-center .notif-card,
+:root[data-theme='custom'][data-theme-custom='1'] .audio-mixer .conn-tile {
   background: var(--custom-card-bg) !important;
   background-image: none !important;
   border-width: var(--card-bw, 1px) !important;
   border-style: var(--card-bs, solid) !important;
-  border-color: var(--line) !important;
+  border-color: var(--card-bd, var(--line)) !important;
   border-radius: var(--r-card) !important;
   box-shadow: var(--card-shadow) !important;
 }
@@ -505,9 +560,19 @@
 :root[data-theme='custom'][data-theme-custom='1'] .lg-glass-trough,
 :root[data-theme='custom'][data-theme-custom='1'] .island .toolbar .mode-nav,
 :root[data-theme='custom'][data-theme-custom='1'] .glass-range-track,
-:root[data-theme='custom'][data-theme-custom='1'] .settings-ui .keycap {
+:root[data-theme='custom'][data-theme-custom='1'] .settings-ui .keycap,
+:root[data-theme='custom'][data-theme-custom='1'] .settings-ui .control {
   background: var(--input-bg, var(--custom-well-bg)) !important;
   border-color: var(--input-bd, var(--line)) !important;
+  border-width: var(--input-bw, 1px) !important;
+  border-style: var(--input-bs, solid) !important;
+  color: var(--input-fg, var(--text));
+}
+:root[data-theme='custom'][data-theme-custom='1'] :is(.lg-glass-input, .lg-glass-trough, .settings-ui .control, .clip-popup-search) {
+  border-radius: var(--r-input, var(--r-control)) !important;
+}
+:root[data-theme='custom'][data-theme-custom='1'] :is(.lg-glass-input, .lg-glass-trough, .clip-popup-search) :is(input, textarea) {
+  color: var(--input-fg, var(--text)) !important;
 }
 :root[data-theme='custom'][data-theme-custom='1'] .lg-glass-input:focus-within,
 :root[data-theme='custom'][data-theme-custom='1'] .lg-glass-trough:focus-within {
@@ -585,48 +650,95 @@
 :root[data-theme='custom'][data-theme-custom='1'] .island .more-menu,
 :root[data-theme='custom'][data-theme-custom='1'] .overflow-chip-menu,
 :root[data-theme='custom'][data-theme-custom='1'] .dhl-island-popover,
+:root[data-theme='custom'][data-theme-custom='1'] .dhl-overflow-tip,
 :root[data-theme='custom'][data-theme-custom='1'] .themed-select-menu,
 :root[data-theme='custom'][data-theme-custom='1'] .audio-mixer .visibility-drawer,
 :root[data-theme='custom'][data-theme-custom='1'] .audio-mixer .conn-drawer,
+:root[data-theme='custom'][data-theme-custom='1'] .routing-panel .routing-status-popover,
+:root[data-theme='custom'][data-theme-custom='1'] .routing-panel .routing-outlet-sheet,
 :root[data-theme='custom'][data-theme-custom='1'] .routing-panel .routing-script-drawer,
 :root[data-theme='custom'][data-theme-custom='1'] .routing-panel .routing-feedback,
 :root[data-theme='custom'][data-theme-custom='1'] .expenses-panel .expenses-cat-popover,
 :root[data-theme='custom'][data-theme-custom='1'] .expenses-panel .expenses-feedback {
-  background: var(--z-popover-grad, none), var(--z-popover-bg, var(--pop-bg)) !important;
-  border-color: var(--pop-border) !important;
-  box-shadow: var(--pop-shadow) !important;
+  background: var(--z-popover-grad, none), var(--select-menu-bg, var(--z-popover-bg, var(--pop-bg))) !important;
+  border-width: var(--select-menu-bw, var(--menu-bw, 1px)) !important;
+  border-style: var(--select-menu-bs, var(--menu-bs, solid)) !important;
+  border-color: var(--select-menu-bd, var(--menu-bd, var(--pop-border))) !important;
+  border-radius: var(--select-menu-radius, var(--r-menu)) !important;
+  box-shadow: var(--select-menu-shadow, var(--pop-shadow)) !important;
   backdrop-filter: var(--custom-inner-blur, none) !important;
   -webkit-backdrop-filter: var(--custom-inner-blur, none) !important;
 }
 
-/* ---------- 按钮四类 × 四态解剖与独立阴影（排除 [data-theme-reset-safe='1']，严禁宽泛拍扁胶囊） ---------- */
+/* 下拉选择器触发框与选项交互（全量绑定 --select-* 令牌） */
+:root[data-theme='custom'][data-theme-custom='1'] .themed-select-trigger:not([data-theme-reset-safe='1']) {
+  background: var(--select-bg, var(--glass-chip-bg)) !important;
+  color: var(--select-fg, var(--text)) !important;
+  text-shadow: var(--select-tsh, inherit) !important;
+  border-width: var(--select-bw, 1px) !important;
+  border-style: var(--select-bs, solid) !important;
+  border-color: var(--select-bd, var(--line)) !important;
+  border-radius: var(--select-radius, var(--r-select, var(--r-control))) !important;
+  box-shadow: var(--select-shadow, none) !important;
+}
+:root[data-theme='custom'][data-theme-custom='1'] .themed-select-trigger:not(:disabled):not(.is-open):hover {
+  background: var(--select-hover-bg, var(--hover)) !important;
+}
+:root[data-theme='custom'][data-theme-custom='1'] .themed-select-trigger.is-open {
+  background: var(--select-open-bg, var(--custom-selected-bg)) !important;
+  border-color: var(--select-open-bd, var(--custom-accent)) !important;
+}
+:root[data-theme='custom'][data-theme-custom='1'] .themed-select-chev {
+  color: var(--select-chev-color, var(--text-2)) !important;
+}
+:root[data-theme='custom'][data-theme-custom='1'] .themed-select-menu .rb-glide-pill {
+  background: var(--select-opt-hover-bg, var(--hover)) !important;
+  box-shadow: inset 0 0 0 1px var(--select-opt-hover-bd, var(--line)) !important;
+  border-radius: var(--select-opt-hover-radius, var(--r-control)) !important;
+}
+:root[data-theme='custom'][data-theme-custom='1'] .themed-option.is-selected {
+  background: var(--select-opt-selected-bg, var(--custom-selected-bg)) !important;
+  color: var(--select-opt-selected-fg, var(--text)) !important;
+}
+:root[data-theme='custom'][data-theme-custom='1'] .themed-option.is-selected.is-highlighted {
+  box-shadow: inset 0 0 0 1px var(--select-opt-selected-ring, var(--accent-ring)) !important;
+}
+:root[data-theme='custom'][data-theme-custom='1'] .themed-option-check {
+  color: var(--select-opt-check-color, var(--accent)) !important;
+}
+
+/* ---------- 按钮六类 × 四态解剖、独立文字阴影与独立阴影（排除 [data-theme-reset-safe='1']，严禁拍扁胶囊） ---------- */
 /* 主按钮 */
 :root[data-theme='custom'][data-theme-custom='1'] :is(.dhl-btn-primary, .settings-ui .btn-primary, .settings-ui .btn-accent, .empty-guide-cta):not([data-theme-reset-safe='1']) {
   background: var(--btn-primary-rest-bg, var(--accent)) !important;
   color: var(--btn-primary-rest-fg, var(--accent-text)) !important;
   border: var(--btn-bw, 1px) solid var(--btn-primary-rest-bd, transparent) !important;
   box-shadow: var(--btn-primary-rest-sh, none) !important;
+  text-shadow: var(--btn-primary-rest-tsh, inherit) !important;
 }
 :root[data-theme='custom'][data-theme-custom='1'] :is(.dhl-btn-primary, .settings-ui .btn-primary, .settings-ui .btn-accent, .empty-guide-cta):not(.dhl-btn-pill):not(.rounded-full):not([data-theme-reset-safe='1']) {
-  border-radius: var(--r-control, var(--btn-radius, 8px)) !important;
+  border-radius: var(--btn-radius, var(--r-control, 8px)) !important;
 }
 :root[data-theme='custom'][data-theme-custom='1'] :is(.dhl-btn-primary, .settings-ui .btn-primary, .settings-ui .btn-accent, .empty-guide-cta):not([data-theme-reset-safe='1']):not(:disabled):hover {
   background: var(--btn-primary-hover-bg, var(--accent-hover)) !important;
   color: var(--btn-primary-hover-fg, var(--accent-text)) !important;
   border-color: var(--btn-primary-hover-bd, transparent) !important;
   box-shadow: var(--btn-primary-hover-sh, none) !important;
+  text-shadow: var(--btn-primary-hover-tsh, inherit) !important;
 }
 :root[data-theme='custom'][data-theme-custom='1'] :is(.dhl-btn-primary, .settings-ui .btn-primary, .settings-ui .btn-accent, .empty-guide-cta):not([data-theme-reset-safe='1']):not(:disabled):active {
   background: var(--btn-primary-active-bg, var(--accent)) !important;
   color: var(--btn-primary-active-fg, var(--accent-text)) !important;
   border-color: var(--btn-primary-active-bd, transparent) !important;
   box-shadow: var(--btn-primary-active-sh, none) !important;
+  text-shadow: var(--btn-primary-active-tsh, inherit) !important;
 }
 :root[data-theme='custom'][data-theme-custom='1'] :is(.dhl-btn-primary, .settings-ui .btn-primary, .settings-ui .btn-accent, .empty-guide-cta):not([data-theme-reset-safe='1']):disabled {
   background: var(--btn-primary-disabled-bg, var(--glass-chip-bg)) !important;
   color: var(--btn-primary-disabled-fg, var(--text-3)) !important;
   border-color: var(--btn-primary-disabled-bd, var(--line)) !important;
   box-shadow: var(--btn-primary-disabled-sh, none) !important;
+  text-shadow: var(--btn-primary-disabled-tsh, inherit) !important;
 }
 
 /* 次按钮（移除宽泛 button.lg-glass-chip，仅作用于显式按钮语义类） */
@@ -639,13 +751,14 @@
   color: var(--btn-secondary-rest-fg, var(--text)) !important;
   border: var(--btn-bw, 1px) solid var(--btn-secondary-rest-bd, var(--line)) !important;
   box-shadow: var(--btn-secondary-rest-sh, none) !important;
+  text-shadow: var(--btn-secondary-rest-tsh, inherit) !important;
 }
 :root[data-theme='custom'][data-theme-custom='1'] :is(
   .dhl-btn-secondary:not(.is-active):not([aria-pressed='true']),
   .settings-ui .btn-motion-stateful:not(.btn-primary):not(.btn-accent):not(.btn-danger):not(.btn-quiet-danger),
   .settings-ui .btn:not(.btn-primary):not(.btn-accent):not(.btn-danger):not(.btn-quiet-danger):not(.dhl-btn-ghost):not(.dhl-btn-pill):not(.rounded-full)
 ):not(.dhl-btn-pill):not(.rounded-full):not([data-theme-reset-safe='1']) {
-  border-radius: var(--r-control, var(--btn-radius, 8px)) !important;
+  border-radius: var(--btn-radius, var(--r-control, 8px)) !important;
 }
 :root[data-theme='custom'][data-theme-custom='1'] :is(
   .dhl-btn-secondary:not(.is-active):not([aria-pressed='true']),
@@ -656,6 +769,7 @@
   color: var(--btn-secondary-hover-fg, var(--text)) !important;
   border-color: var(--btn-secondary-hover-bd, var(--line-strong)) !important;
   box-shadow: var(--btn-secondary-hover-sh, none) !important;
+  text-shadow: var(--btn-secondary-hover-tsh, inherit) !important;
 }
 :root[data-theme='custom'][data-theme-custom='1'] :is(
   .dhl-btn-secondary:not(.is-active):not([aria-pressed='true']),
@@ -666,6 +780,7 @@
   color: var(--btn-secondary-active-fg, var(--text)) !important;
   border-color: var(--btn-secondary-active-bd, var(--line-strong)) !important;
   box-shadow: var(--btn-secondary-active-sh, none) !important;
+  text-shadow: var(--btn-secondary-active-tsh, inherit) !important;
 }
 :root[data-theme='custom'][data-theme-custom='1'] :is(
   .dhl-btn-secondary:not(.is-active):not([aria-pressed='true']),
@@ -676,6 +791,7 @@
   color: var(--btn-secondary-disabled-fg, var(--text-3)) !important;
   border-color: var(--btn-secondary-disabled-bd, var(--line)) !important;
   box-shadow: var(--btn-secondary-disabled-sh, none) !important;
+  text-shadow: var(--btn-secondary-disabled-tsh, inherit) !important;
 }
 
 /* 幽灵 / 图标按钮（保护激活态 .is-active / .is-pinned / .is-privacy-on / [aria-pressed='true']） */
@@ -684,31 +800,35 @@
   color: var(--btn-ghost-rest-fg, var(--text-2)) !important;
   border: var(--btn-bw, 1px) solid var(--btn-ghost-rest-bd, transparent) !important;
   box-shadow: var(--btn-ghost-rest-sh, none) !important;
+  text-shadow: var(--btn-ghost-rest-tsh, inherit) !important;
 }
 :root[data-theme='custom'][data-theme-custom='1'] :is(.dhl-btn-ghost, .round-action, .capsule-code-btn, .sticky-win-btn):not(.is-active):not(.is-pinned):not(.is-privacy-on):not([aria-pressed='true']):not([data-theme-reset-safe='1']):not(:disabled):hover {
   background: var(--btn-ghost-hover-bg, var(--hover)) !important;
   color: var(--btn-ghost-hover-fg, var(--text)) !important;
   border-color: var(--btn-ghost-hover-bd, transparent) !important;
   box-shadow: var(--btn-ghost-hover-sh, none) !important;
+  text-shadow: var(--btn-ghost-hover-tsh, inherit) !important;
 }
 :root[data-theme='custom'][data-theme-custom='1'] :is(.dhl-btn-ghost, .round-action, .capsule-code-btn, .sticky-win-btn):not(.is-active):not(.is-pinned):not(.is-privacy-on):not([aria-pressed='true']):not([data-theme-reset-safe='1']):not(:disabled):active {
   background: var(--btn-ghost-active-bg, var(--active)) !important;
   color: var(--btn-ghost-active-fg, var(--text)) !important;
   border-color: var(--btn-ghost-active-bd, transparent) !important;
   box-shadow: var(--btn-ghost-active-sh, none) !important;
+  text-shadow: var(--btn-ghost-active-tsh, inherit) !important;
 }
 :root[data-theme='custom'][data-theme-custom='1'] :is(.dhl-btn-ghost, .round-action, .capsule-code-btn, .sticky-win-btn):not(.is-active):not(.is-pinned):not(.is-privacy-on):not([aria-pressed='true']):not([data-theme-reset-safe='1']):disabled {
   background: var(--btn-ghost-disabled-bg, transparent) !important;
   color: var(--btn-ghost-disabled-fg, var(--text-3)) !important;
   border-color: var(--btn-ghost-disabled-bd, transparent) !important;
   box-shadow: var(--btn-ghost-disabled-sh, none) !important;
+  text-shadow: var(--btn-ghost-disabled-tsh, inherit) !important;
 }
 
-/* 幽灵 / 次按钮显式激活态：绝不被自定义主题透明底洗白 */
-:root[data-theme='custom'][data-theme-custom='1'] :is(.dhl-btn-ghost, .dhl-btn-secondary):is(.is-active, [aria-pressed='true']):not([data-theme-reset-safe='1']) {
-  background: var(--accent-weak) !important;
-  color: var(--accent-ink, var(--text)) !important;
-  border: var(--btn-bw, 1px) solid color-mix(in srgb, var(--accent) 44%, var(--line)) !important;
+/* 幽灵 / 次 / 动词按钮显式激活态：绝不被自定义主题透明底洗白，支持独立激活色 */
+:root[data-theme='custom'][data-theme-custom='1'] :is(.dhl-btn-ghost, .dhl-btn-secondary, .dhl-btn-verb):is(.is-active, [aria-pressed='true']):not([data-theme-reset-safe='1']) {
+  background: var(--btn-active-bg, var(--accent-weak)) !important;
+  color: var(--btn-active-fg, var(--accent-ink, var(--text))) !important;
+  border: var(--btn-bw, 1px) solid var(--btn-active-bd, color-mix(in srgb, var(--accent) 44%, var(--line))) !important;
   box-shadow: var(--glass-selected-shadow) !important;
 }
 
@@ -718,27 +838,91 @@
   color: var(--btn-danger-rest-fg, var(--danger-text)) !important;
   border: var(--btn-bw, 1px) solid var(--btn-danger-rest-bd, transparent) !important;
   box-shadow: var(--btn-danger-rest-sh, none) !important;
+  text-shadow: var(--btn-danger-rest-tsh, inherit) !important;
 }
 :root[data-theme='custom'][data-theme-custom='1'] :is(.dhl-btn-danger, .settings-ui .btn-danger, .settings-ui .btn-quiet-danger):not(.dhl-btn-pill):not(.rounded-full):not([data-theme-reset-safe='1']) {
-  border-radius: var(--r-control, var(--btn-radius, 8px)) !important;
+  border-radius: var(--btn-radius, var(--r-control, 8px)) !important;
 }
 :root[data-theme='custom'][data-theme-custom='1'] :is(.dhl-btn-danger, .settings-ui .btn-danger, .settings-ui .btn-quiet-danger):not([data-theme-reset-safe='1']):not(:disabled):hover {
   background: var(--btn-danger-hover-bg, var(--danger-weak)) !important;
   color: var(--btn-danger-hover-fg, var(--danger-text)) !important;
   border-color: var(--btn-danger-hover-bd, transparent) !important;
   box-shadow: var(--btn-danger-hover-sh, none) !important;
+  text-shadow: var(--btn-danger-hover-tsh, inherit) !important;
 }
 :root[data-theme='custom'][data-theme-custom='1'] :is(.dhl-btn-danger, .settings-ui .btn-danger, .settings-ui .btn-quiet-danger):not([data-theme-reset-safe='1']):not(:disabled):active {
   background: var(--btn-danger-active-bg, var(--danger-solid)) !important;
   color: var(--btn-danger-active-fg, var(--danger-solid-text)) !important;
   border-color: var(--btn-danger-active-bd, transparent) !important;
   box-shadow: var(--btn-danger-active-sh, none) !important;
+  text-shadow: var(--btn-danger-active-tsh, inherit) !important;
 }
 :root[data-theme='custom'][data-theme-custom='1'] :is(.dhl-btn-danger, .settings-ui .btn-danger, .settings-ui .btn-quiet-danger):not([data-theme-reset-safe='1']):disabled {
   background: var(--btn-danger-disabled-bg, var(--glass-chip-bg)) !important;
   color: var(--btn-danger-disabled-fg, var(--text-3)) !important;
   border-color: var(--btn-danger-disabled-bd, var(--line)) !important;
   box-shadow: var(--btn-danger-disabled-sh, none) !important;
+  text-shadow: var(--btn-danger-disabled-tsh, inherit) !important;
+}
+
+/* 动词轻按钮（56 处 .dhl-btn-verb 与 RbBellToggle） */
+:root[data-theme='custom'][data-theme-custom='1'] :is(.dhl-btn-verb, .rb-bell-toggle):not(.is-active):not([aria-pressed='true']):not([data-theme-reset-safe='1']) {
+  background: var(--btn-verb-rest-bg, transparent) !important;
+  color: var(--btn-verb-rest-fg, var(--text-2)) !important;
+  border: var(--btn-bw, 1px) solid var(--btn-verb-rest-bd, transparent) !important;
+  box-shadow: var(--btn-verb-rest-sh, none) !important;
+  text-shadow: var(--btn-verb-rest-tsh, inherit) !important;
+  border-radius: var(--btn-radius, var(--r-control, 8px)) !important;
+}
+:root[data-theme='custom'][data-theme-custom='1'] :is(.dhl-btn-verb, .rb-bell-toggle):not(.is-active):not([aria-pressed='true']):not([data-theme-reset-safe='1']):not(:disabled):hover {
+  background: var(--btn-verb-hover-bg, var(--hover)) !important;
+  color: var(--btn-verb-hover-fg, var(--text)) !important;
+  border-color: var(--btn-verb-hover-bd, transparent) !important;
+  box-shadow: var(--btn-verb-hover-sh, none) !important;
+  text-shadow: var(--btn-verb-hover-tsh, inherit) !important;
+}
+:root[data-theme='custom'][data-theme-custom='1'] :is(.dhl-btn-verb, .rb-bell-toggle):not(.is-active):not([aria-pressed='true']):not([data-theme-reset-safe='1']):not(:disabled):active {
+  background: var(--btn-verb-active-bg, var(--active)) !important;
+  color: var(--btn-verb-active-fg, var(--text)) !important;
+  border-color: var(--btn-verb-active-bd, transparent) !important;
+  box-shadow: var(--btn-verb-active-sh, none) !important;
+  text-shadow: var(--btn-verb-active-tsh, inherit) !important;
+}
+:root[data-theme='custom'][data-theme-custom='1'] :is(.dhl-btn-verb, .rb-bell-toggle):not([data-theme-reset-safe='1']):disabled {
+  background: var(--btn-verb-disabled-bg, transparent) !important;
+  color: var(--btn-verb-disabled-fg, var(--text-3)) !important;
+  border-color: var(--btn-verb-disabled-bd, transparent) !important;
+  box-shadow: var(--btn-verb-disabled-sh, none) !important;
+  text-shadow: var(--btn-verb-disabled-tsh, inherit) !important;
+}
+
+/* 纯图标按钮（副窗工具钮 / 贴图工具钮 / 分页箭头 / Alt+Tab 关闭钮） */
+:root[data-theme='custom'][data-theme-custom='1'] :is(.pin-tool-btn, .paged-strip-btn, .alttab-win-close):not(.is-active):not(.is-privacy-on):not([aria-pressed='true']):not([data-theme-reset-safe='1']) {
+  background: var(--btn-icon-rest-bg, transparent) !important;
+  color: var(--btn-icon-rest-fg, var(--text-2)) !important;
+  border-color: var(--btn-icon-rest-bd, transparent) !important;
+  box-shadow: var(--btn-icon-rest-sh, none) !important;
+  text-shadow: var(--btn-icon-rest-tsh, inherit) !important;
+}
+:root[data-theme='custom'][data-theme-custom='1'] :is(.pin-tool-btn, .paged-strip-btn, .alttab-win-close):not(.is-active):not(.is-privacy-on):not([aria-pressed='true']):not([data-theme-reset-safe='1']):not(:disabled):hover {
+  background: var(--btn-icon-hover-bg, var(--hover)) !important;
+  color: var(--btn-icon-hover-fg, var(--text)) !important;
+  border-color: var(--btn-icon-hover-bd, transparent) !important;
+  box-shadow: var(--btn-icon-hover-sh, none) !important;
+  text-shadow: var(--btn-icon-hover-tsh, inherit) !important;
+}
+:root[data-theme='custom'][data-theme-custom='1'] :is(.pin-tool-btn, .paged-strip-btn, .alttab-win-close):not(.is-active):not(.is-privacy-on):not([aria-pressed='true']):not([data-theme-reset-safe='1']):not(:disabled):active {
+  background: var(--btn-icon-active-bg, var(--active)) !important;
+  color: var(--btn-icon-active-fg, var(--text)) !important;
+  border-color: var(--btn-icon-active-bd, transparent) !important;
+  box-shadow: var(--btn-icon-active-sh, none) !important;
+  text-shadow: var(--btn-icon-active-tsh, inherit) !important;
+}
+:root[data-theme='custom'][data-theme-custom='1'] :is(.pin-tool-btn, .paged-strip-btn, .alttab-win-close):not([data-theme-reset-safe='1']):disabled {
+  background: var(--btn-icon-disabled-bg, transparent) !important;
+  color: var(--btn-icon-disabled-fg, var(--text-3)) !important;
+  border-color: var(--btn-icon-disabled-bd, transparent) !important;
+  box-shadow: var(--btn-icon-disabled-sh, none) !important;
 }
 
 /* 胶囊形按钮永不被 --btn-radius 拍扁 */
@@ -787,6 +971,8 @@
 }
 :root[data-theme='custom'][data-theme-custom='1'] :is(.seg, .dhl-seg) {
   background: var(--seg-track, var(--well-bg)) !important;
+  border-radius: var(--r-segmented, var(--r-control, 8px)) !important;
+  box-shadow: inset 0 0 0 var(--seg-bw, 1px) var(--seg-bd, var(--line)), var(--well-shadow) !important;
 }
 :root[data-theme='custom'][data-theme-custom='1'] :is(.seg, .dhl-seg) > .glass-lens-host,
 :root[data-theme='custom'][data-theme-custom='1'] :is(.seg, .dhl-seg) .seg-thumb,
@@ -813,24 +999,32 @@
 :root[data-theme='custom'][data-theme-custom='1'] {
   --tab-slide-dur: var(--seg-dur, 220ms);
 }
+:root[data-theme='custom'][data-theme-custom='1'] .dhl-tabs-text .dhl-tab-text {
+  color: var(--tab-fg, var(--text-2));
+}
+:root[data-theme='custom'][data-theme-custom='1'] .dhl-tabs-text .dhl-tab-text:hover {
+  color: var(--tab-hover-fg, var(--text)) !important;
+}
 :root[data-theme='custom'][data-theme-custom='1'] .dhl-tabs-text .dhl-tab-text:is(.is-active, .is-on, [aria-selected='true']) {
-  color: var(--seg-thumb-fg, var(--text)) !important;
-  border-bottom-color: var(--accent) !important;
+  color: var(--tab-active-fg, var(--seg-thumb-fg, var(--text))) !important;
+  border-bottom-color: var(--tab-indicator-color, var(--accent)) !important;
+  border-bottom-width: var(--tab-indicator-h, 2px) !important;
   transition-duration: var(--seg-dur, 200ms) !important;
 }
 :root[data-theme='custom'][data-theme-custom='1'] .dhl-tabs-text.has-sliding-indicator .dhl-tab-text:is(.is-active, .is-on, [aria-selected='true']) {
-  color: var(--seg-thumb-fg, var(--text)) !important;
+  color: var(--tab-active-fg, var(--seg-thumb-fg, var(--text))) !important;
   border-bottom-color: transparent !important;
 }
 :root[data-theme='custom'][data-theme-custom='1'] .dhl-tabs-text.has-sliding-indicator > .dhl-tab-indicator {
-  background: var(--accent) !important;
+  background: var(--tab-indicator-color, var(--accent)) !important;
+  height: var(--tab-indicator-h, 2px) !important;
 }
-:root[data-theme='custom'][data-theme-custom='1'] :is(.dhl-btn-verb, .dhl-live-trigger, .dhl-hero-trigger):not(:disabled):hover {
-  background: var(--btn-ghost-hover-bg, var(--hover)) !important;
-  color: var(--btn-ghost-hover-fg, var(--text)) !important;
+:root[data-theme='custom'][data-theme-custom='1'] :is(.dhl-live-trigger, .dhl-hero-trigger):not(:disabled):hover {
+  background: var(--btn-verb-hover-bg, var(--btn-ghost-hover-bg, var(--hover))) !important;
+  color: var(--btn-verb-hover-fg, var(--btn-ghost-hover-fg, var(--text))) !important;
 }
-:root[data-theme='custom'][data-theme-custom='1'] :is(.dhl-btn-verb, .dhl-live-trigger, .dhl-hero-trigger):not(:disabled):active {
-  background: var(--btn-ghost-active-bg, var(--active)) !important;
+:root[data-theme='custom'][data-theme-custom='1'] :is(.dhl-live-trigger, .dhl-hero-trigger):not(:disabled):active {
+  background: var(--btn-verb-active-bg, var(--btn-ghost-active-bg, var(--active))) !important;
 }
 :root[data-theme='custom'][data-theme-custom='1'] .dhl-row-flat {
   border-style: solid !important;

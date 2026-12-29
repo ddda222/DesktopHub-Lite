@@ -349,7 +349,7 @@ export function IslandPopover({
         ...stylePos,
         pointerEvents: open ? undefined : 'none'
       }}
-      className={`dhl-island-popover fixed z-[140] flex flex-col overflow-hidden rounded-menu border border-[var(--pop-border)] bg-[var(--pop-bg)] text-ink shadow-[var(--pop-shadow)] font-sans ${className}`}
+      className={`dhl-island-popover fixed z-[140] flex flex-col overflow-hidden rounded-[var(--select-menu-radius,var(--r-menu))] border-[length:var(--select-menu-bw,var(--menu-bw,1px))] border-[var(--select-menu-bd,var(--menu-bd,var(--pop-border)))] bg-[var(--select-menu-bg,var(--pop-bg))] text-ink shadow-[var(--select-menu-shadow,var(--pop-shadow))] font-sans ${className}`}
       onPointerDown={(e) => e.stopPropagation()}
       onClick={(e) => e.stopPropagation()}
       onContextMenu={(e) => {
@@ -404,8 +404,8 @@ export function IslandPopoverItem({
             ? 'is-danger is-active bg-danger-weak text-[var(--danger-text,var(--danger))] font-medium'
             : 'is-danger bg-transparent text-[var(--danger-text,var(--danger))] hover:bg-danger-weak'
           : active
-            ? 'is-active bg-[var(--glass-selected-bg)] text-ink font-medium'
-            : 'bg-transparent text-ink-2 hover:bg-[var(--hover)] hover:text-ink'
+            ? 'is-active bg-[var(--select-opt-selected-bg,var(--glass-selected-bg))] text-[var(--select-opt-selected-fg,var(--text))] font-medium'
+            : 'bg-transparent text-ink-2 hover:bg-[var(--select-opt-hover-bg,var(--hover))] hover:text-ink'
       }`}
       onClick={onClick}
     >

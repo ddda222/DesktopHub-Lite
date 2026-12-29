@@ -167,8 +167,8 @@
 }
 
 .clip-popup-row.is-active {
-  border-color: color-mix(in srgb, var(--accent) 52%, var(--line));
-  background: color-mix(in srgb, var(--accent) 8%, var(--hover));
+  border-color: var(--custom-selected-border, color-mix(in srgb, var(--accent) 52%, var(--line)));
+  background: var(--custom-selected-bg, color-mix(in srgb, var(--accent) 8%, var(--hover)));
 }
 
 .clip-popup-row-main {
@@ -332,9 +332,10 @@
   align-items: center;
   gap: 4px;
   padding: 2px;
-  border-radius: var(--r-control, 8px);
-  background: color-mix(in srgb, var(--surface-2) 92%, transparent);
-  border: 1px solid var(--line);
+  border-radius: var(--btn-radius, var(--r-control, 8px));
+  background: var(--custom-card-bg, color-mix(in srgb, var(--surface-2) 92%, transparent));
+  border: var(--card-bw, 1px) var(--card-bs, solid) var(--card-bd, var(--line));
+  box-shadow: var(--card-shadow, none);
   opacity: 0;
   pointer-events: none;
   transition: opacity 120ms var(--ease-enter);

@@ -155,8 +155,8 @@ test('3. 同心圆角、防拍扁胶囊、4 副窗 v3 覆盖与旧污染清理�
   )
   assert.match(
     customCss,
-    /\[data-surface-variant='shell'\]\s*\{[^}]*border-style:\s*solid\s*!important/s,
-    'theme-custom.css 必须锁定 shell 外框实线边框防 --card-bs 泄露'
+    /\[data-surface-variant='shell'\]\s*\{[^}]*border-style:\s*var\(--shell-bs,\s*solid\)\s*!important/s,
+    'theme-custom.css 必须锁定 shell 外框受 --shell-bs（默认 solid）控制，严禁 --card-bs 泄露'
   )
   assert.ok(customCss.includes('var(--icon)') && customCss.includes('var(--icon-stroke-scale'), '必须绑定 --icon 与 --icon-stroke-scale')
   assert.ok(customCss.includes('--custom-text-shadow') && customCss.includes('--custom-heading-shadow'), '必须绑定文字阴影与标题阴影')

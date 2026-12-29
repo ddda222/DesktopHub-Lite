@@ -213,6 +213,34 @@ export interface ThemeExportGroup {
   items: Record<string, ThemeExportItem>
 }
 
+export interface ThemeAiExportDocument {
+  _aiGuide: {
+    purpose: string
+    strictRules: readonly string[]
+    colorFormats: string
+    autoActivateHint: string
+    outputFormat: string
+  }
+  _docs: {
+    params: Record<string, string>
+    v3: Record<string, string>
+  }
+  schemaVersion: 3
+  app: 'DesktopHub-Lite'
+  exportedAt: string
+  baseTemplate: 'graphite' | 'acrylic'
+  tone: 'dark' | 'light'
+  presetName?: string
+  params: ThemeCustomVars
+  v3: Omit<ThemeCustomV3, 'customCss'> & {
+    customCss: {
+      enabled?: boolean
+      css: string
+      snippets: ThemeCustomV3['customCss']['snippets']
+    }
+  }
+}
+
 export interface ThemeExportDocumentV3 {
   schemaVersion: 3
   app: 'DesktopHub-Lite'
