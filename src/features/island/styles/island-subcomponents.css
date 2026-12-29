@@ -157,9 +157,6 @@
 .capsule-zone-center { display: inline-flex; flex: 0 1 auto; min-width: 0; overflow: hidden; align-items: center; justify-content: center; }
 .capsule-zone-right { display: inline-flex; flex: 0 0 auto; min-width: 0; overflow: hidden; align-items: center; justify-content: flex-end; gap: 3px; }
 .capsule-badges { min-width: 0; overflow: hidden; }
-.living-site-chip { width: 100px; max-width: 100px; height: 20px; flex: 0 0 auto; overflow: hidden; }
-.living-site-chip .living-site-domain { min-width: 0; flex: 1 1 auto; text-align: left; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.living-site-chip .living-site-exit { min-width: 0; flex: 0 0 auto; max-width: 40px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .living-download-chip { width: 100px; max-width: 100px; height: 20px; flex: 0 0 auto; overflow: hidden; }
 .living-download-chip .living-dl-app { min-width: 0; flex: 1 1 auto; text-align: left; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .living-download-chip .living-dl-speed { flex: 0 0 auto; white-space: nowrap; }

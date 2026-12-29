@@ -48,8 +48,20 @@ proxy-groups:
     include-all-proxies: true
     proxies:
       - DIRECT
+  - name: {SPEEDTEST_OUTLET_GROUP}
+    type: select
+    hidden: true
+    use:
+      - {UNIVERSAL_PROVIDER_NAME}
+    include-all-proxies: true
+    proxies:
+      - {DEFAULT_OUTLET_GROUP}
+      - DIRECT
 
 rules:
+  - DOMAIN,speed.cloudflare.com,{SPEEDTEST_OUTLET_GROUP}
+  - DOMAIN,cachefly.cachefly.net,{SPEEDTEST_OUTLET_GROUP}
+  - DOMAIN,proof.ovh.net,{SPEEDTEST_OUTLET_GROUP}
   - DOMAIN-SUFFIX,imap.gmail.com,{DEFAULT_OUTLET_GROUP}
   - DOMAIN-SUFFIX,mail.google.com,{DEFAULT_OUTLET_GROUP}
   - GEOIP,LAN,DIRECT,no-resolve
@@ -499,6 +511,7 @@ pub fn build_js_hook_block(listen_port: u16) -> String {
     var port = {listen_port};
     var ALL_PROVIDER = "{UNIVERSAL_PROVIDER_NAME}";
     var DEFAULT_GROUP = "{DEFAULT_OUTLET_GROUP}";
+    var SPEEDTEST_GROUP = "{SPEEDTEST_OUTLET_GROUP}";
     var SLOT_COUNT = {SLOT_COUNT};
     function dhlFnv1aHex(str) {{
       var h = 0x811c9dc5;
@@ -545,6 +558,7 @@ pub fn build_js_hook_block(listen_port: u16) -> String {
     }}
     var reserved = {{}};
     reserved[DEFAULT_GROUP] = true;
+    reserved[SPEEDTEST_GROUP] = true;
     for (var r = 0; r < slotNames.length; r++) reserved[slotNames[r]] = true;
 
     var prevGroups = Array.isArray(cfg["proxy-groups"]) ? cfg["proxy-groups"] : [];
@@ -572,6 +586,14 @@ pub fn build_js_hook_block(listen_port: u16) -> String {
         proxies: [DEFAULT_GROUP, "DIRECT"]
       }});
     }}
+    dhlGroups.push({{
+      name: SPEEDTEST_GROUP,
+      type: "select",
+      hidden: true,
+      use: [ALL_PROVIDER],
+      "include-all-proxies": true,
+      proxies: [DEFAULT_GROUP, "DIRECT"]
+    }});
     cfg["proxy-groups"] = dhlGroups.concat(keptGroups);
 
     cfg["rule-providers"] = cfg["rule-providers"] || {{}};
@@ -614,16 +636,28 @@ pub fn build_js_hook_block(listen_port: u16) -> String {
       }};
       appRules.push("RULE-SET," + appName + "," + ta);
     }}
+    var speedtestRules = [
+      "DOMAIN,speed.cloudflare.com," + SPEEDTEST_GROUP,
+      "DOMAIN,cachefly.cachefly.net," + SPEEDTEST_GROUP,
+      "DOMAIN,proof.ovh.net," + SPEEDTEST_GROUP
+    ];
+    var speedtestRuleSuffix = "," + SPEEDTEST_GROUP;
     var prevRules = Array.isArray(cfg.rules) ? cfg.rules : [];
     var keptRules = [];
     for (var p = 0; p < prevRules.length; p++) {{
       var ruleLine = prevRules[p];
-      if (typeof ruleLine === "string" && (ruleLine.indexOf("RULE-SET,dhl_dom_") === 0 || ruleLine.indexOf("RULE-SET,dhl_app_") === 0)) {{
+      if (
+        typeof ruleLine === "string" &&
+        (ruleLine.indexOf("RULE-SET,dhl_dom_") === 0 ||
+          ruleLine.indexOf("RULE-SET,dhl_app_") === 0 ||
+          (ruleLine.length >= speedtestRuleSuffix.length &&
+            ruleLine.indexOf(speedtestRuleSuffix, ruleLine.length - speedtestRuleSuffix.length) !== -1))
+      ) {{
         continue;
       }}
       keptRules.push(ruleLine);
     }}
-    cfg.rules = domRules.concat(appRules, keptRules);
+    cfg.rules = speedtestRules.concat(domRules, appRules, keptRules);
   }})(config);
   {HOOK_END_MARKER}"#
     )
@@ -652,6 +686,11 @@ pub fn script_contains_tiered_dom_hook(content: &str) -> bool {
         && content.contains("dhl_dom_p3_")
         && content.contains("dhl_dom_p2_")
         && content.contains("dhl_dom_p1_")
+}
+
+/// 判断脚本文本是否已包含跨订阅测速内部隔离出口组勾子。
+pub fn script_contains_speedtest_hook(content: &str) -> bool {
+    script_contains_universal_hook(content) && content.contains(SPEEDTEST_OUTLET_GROUP)
 }
 
 /// 将动态挂载区块安全、幂等地注入 FlClash 脚本：

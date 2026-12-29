@@ -253,7 +253,6 @@ test('方案 A 双重交互状态机与收起态防误弹契约就位', () => {
     'living-inline-wechat-btn',
     'living-inline-mail-btn',
     'living-inline-orca-btn',
-    'living-site-chip',
     'living-vol-track'
   ]) {
     assert.ok(
@@ -261,6 +260,14 @@ test('方案 A 双重交互状态机与收起态防误弹契约就位', () => {
       `IslandCapsuleBar 必须为 ${cls} 接入快捷动作悬停保护`
     )
   }
+
+  // 确认收起态灵动岛已彻底移除「当前网站 + 使用出口」胶囊渲染与 6s 轮询
+  const livingHookSrc = readIsland('composables/useIslandLivingMotion.ts')
+  assert.ok(!bar.includes('living-site-chip'), 'IslandCapsuleBar 不得再渲染 living-site-chip')
+  assert.ok(!bar.includes('activeSiteExit'), 'IslandCapsuleBar 不得再引用 activeSiteExit')
+  assert.ok(!bar.includes('showSiteExitChip'), 'IslandCapsuleBar 不得再引用 showSiteExitChip')
+  assert.ok(!entry.includes('activeSiteExit'), 'IslandEntry 不得再维护 activeSiteExit')
+  assert.ok(!livingHookSrc.includes('flclash_get_active_site_context'), 'useIslandLivingMotion 不得再轮询 flclash_get_active_site_context')
 
   assert.ok(!toolbar.includes('onTabHoverEnter?.('), 'IslandToolbar 不得悬停自动切页')
   assert.ok(!rail.includes('onTabHoverEnter?.('), 'IslandNavRail 不得悬停自动切页')

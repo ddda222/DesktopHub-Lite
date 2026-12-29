@@ -662,8 +662,8 @@ export function planCollapsedCapsuleBudget(
   const siteDomain = input.siteChipDomain ?? ''
   const siteTarget = input.siteChipTarget ?? ''
   const hasDownloadChip = Boolean(input.hasDownloadChip)
-  // 高速下载芯片与 FlClash 站点出口芯片复用同一个 100px 固定宽槽位，保证收起态 0px 抖动
-  const hasSiteChip = hasDownloadChip || Boolean(input.hasSiteChip)
+  // 已彻底移除收起态当前网站出口胶囊，仅高速下载芯片占用 100px 固定宽槽位（旧 hasSiteChip 静默忽略）
+  const hasSiteChip = hasDownloadChip
   const periphFlags = input.peripheralChargingFlags
     ? [...input.peripheralChargingFlags]
     : Array<boolean>(Math.max(0, Math.floor(input.peripheralBadgeCount ?? 0))).fill(false)
@@ -951,6 +951,7 @@ export interface TelemetryMinWidthOptions {
   hasMail?: boolean
   hasOrcaBot?: boolean
   hasSiteChip?: boolean
+  hasDownloadChip?: boolean
   siteChipDomain?: string
   siteChipTarget?: string
   siteChipDomainLen?: number
@@ -991,7 +992,7 @@ export function estimateTelemetryMinWidth(
     : Array<boolean>(Math.max(0, Math.floor(options.peripheralBadgeCount ?? 0))).fill(false)
   const rightW = measureRightZoneWidth(
     {
-      siteChipMode: options.hasSiteChip ? 'full' : 'hidden',
+      siteChipMode: options.hasDownloadChip ? 'full' : 'hidden',
       compactPeripheral: false,
       visiblePeripheralCount: periphFlags.length,
       showWechat: Boolean(options.hasWechat),

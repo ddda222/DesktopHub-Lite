@@ -13,6 +13,7 @@ import Icon from '@/components/Icon'
 import { OverflowTooltip } from '@/components/OverflowTooltip'
 import { OverlayScrollbarRail } from '@/components/OverlayScrollbar'
 import { UiButton } from '@/components/UiButton'
+import { invokeHost, listenHost } from '@/lib/desktop/desktop'
 import { useEscapeLayer } from '@/lib/escapeLayers'
 import { smartTruncateNodeName } from '@/lib/smartTruncate'
 import { useDelayedLoading } from '@/lib/useDelayedLoading'
@@ -22,6 +23,17 @@ import {
   CASCADE_SWITCH_DELAY_MS,
   isCursorMovingTowardSubmenu
 } from './cascadeSafeTriangle'
+import { CrossSubSpeedtestPane } from './CrossSubSpeedtestPane'
+import {
+  SPEEDTEST_PROGRESS_EVENT,
+  filterVisibleSpeedtestResults,
+  isSpeedtestRunningPhase,
+  loadPersistedExcludedProfileIds,
+  reconcileExcludedProfileIds,
+  resolveSpeedtestCompletionAction,
+  savePersistedExcludedProfileIds,
+  toggleProfileExclusion
+} from './crossSubSpeedtest'
 import {
   filterProfileNodes,
   formatOutletShortLabel,
@@ -32,7 +44,13 @@ import {
   resolveOutletStatus
 } from './routingHealth'
 import type { RoutingFeedback } from './routingPanelTypes'
-import type { FlClashProfileCatalogItem, RouteOutletSpec } from './types'
+import type {
+  CrossSubSpeedtestProgress,
+  FlClashProfileCatalogItem,
+  RouteOutletSpec,
+  SpeedtestNodeResult,
+  SpeedtestRegionFilter
+} from './types'
 
 export interface OutletTriggerButtonProps {
   outlet: RouteOutletSpec | null | undefined
@@ -138,6 +156,21 @@ export function OutletCascadeSheet({
   const [hoveredProfileId, setHoveredProfileId] = useState<string | null>(null)
   const [nodeQuery, setNodeQuery] = useState('')
   const [sheetFeedback, setSheetFeedback] = useState<RoutingFeedback | null>(null)
+  const [speedtestView, setSpeedtestView] = useState(false)
+  const [speedtestProgress, setSpeedtestProgress] = useState<CrossSubSpeedtestProgress | null>(null)
+  const [speedtestRegion, setSpeedtestRegion] = useState<SpeedtestRegionFilter>('ALL')
+  const [excludeHighMultiplier, setExcludeHighMultiplier] = useState(true)
+  const [excludedProfileIds, setExcludedProfileIds] = useState<string[]>(() =>
+    loadPersistedExcludedProfileIds()
+  )
+  const [speedtestNotice, setSpeedtestNotice] = useState<string | null>(null)
+  const autoSwitchedRunIdRef = useRef<number | null>(null)
+  const speedtestRunIdRef = useRef<number | null>(null)
+  const speedtestRunningRef = useRef(false)
+  const onSelectRef = useRef(onSelect)
+  onSelectRef.current = onSelect
+  const excludedRef = useRef<string[]>(excludedProfileIds)
+  excludedRef.current = excludedProfileIds
   const feedbackTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
   const profileListRef = useRef<HTMLDivElement | null>(null)
   const nodePaneRef = useRef<HTMLDivElement | null>(null)
@@ -227,6 +260,153 @@ export function OutletCascadeSheet({
 
   const profileOrder = useMemo(() => profiles.map((p) => p.profileId), [profiles])
   const profileDir = useDirectionalTabDir(selectedProfile?.profileId ?? '', profileOrder)
+  const speedtestRunning = isSpeedtestRunningPhase(speedtestProgress?.phase)
+  speedtestRunningRef.current = speedtestRunning
+
+  const effectiveExcludedIds = useMemo(
+    () => reconcileExcludedProfileIds(profileOrder, excludedProfileIds),
+    [profileOrder, excludedProfileIds]
+  )
+  excludedRef.current = effectiveExcludedIds
+
+  // 订阅集合变更时自动清理已删旧订阅并维持至少保留 1 个（新订阅默认勾选）
+  useEffect(() => {
+    if (profileOrder.length === 0) return
+    const next = reconcileExcludedProfileIds(profileOrder, excludedProfileIds)
+    const same =
+      next.length === excludedProfileIds.length &&
+      next.every((id, idx) => id === excludedProfileIds[idx])
+    if (!same) {
+      setExcludedProfileIds(next)
+      savePersistedExcludedProfileIds(next)
+    }
+  }, [profileOrder, excludedProfileIds])
+
+  const cancelActiveSpeedtest = useCallback((noticeText?: string) => {
+    const runId = speedtestRunIdRef.current
+    if (speedtestRunningRef.current || runId !== null) {
+      speedtestRunningRef.current = false
+      speedtestRunIdRef.current = null
+      void invokeHost<boolean>('flclash_cancel_cross_sub_speedtest', {
+        runId: runId ?? null
+      }).catch(() => {})
+    }
+    if (noticeText) setSpeedtestNotice(noticeText)
+  }, [])
+
+  const applySpeedtestProgress = useCallback((next: CrossSubSpeedtestProgress) => {
+    setSpeedtestProgress(next)
+    if (isSpeedtestRunningPhase(next.phase)) {
+      speedtestRunIdRef.current = next.runId
+    } else if (speedtestRunIdRef.current === next.runId) {
+      speedtestRunIdRef.current = null
+    }
+    const autoPick = resolveSpeedtestCompletionAction(
+      next,
+      autoSwitchedRunIdRef.current,
+      excludedRef.current
+    )
+    if (autoPick) {
+      autoSwitchedRunIdRef.current = next.runId
+      onSelectRef.current({
+        kind: 'profile_node',
+        profileId: autoPick.profileId,
+        profileLabel: autoPick.profileName,
+        nodeName: autoPick.nodeName
+      })
+      setSpeedtestNotice('已切至最快')
+    }
+  }, [])
+
+  const startCrossSubSpeedtest = useCallback(
+    async (
+      override?: {
+        region?: SpeedtestRegionFilter
+        excludeHigh?: boolean
+        excludedIds?: string[]
+        forceRefresh?: boolean
+      }
+    ) => {
+      const region = override?.region ?? speedtestRegion
+      const excludeHigh = override?.excludeHigh ?? excludeHighMultiplier
+      const excludedIds = override?.excludedIds ?? excludedRef.current
+      const forceRefresh = override?.forceRefresh ?? true
+      setSpeedtestView(true)
+      setSpeedtestNotice(null)
+      try {
+        const initial = await invokeHost<CrossSubSpeedtestProgress>(
+          'flclash_start_cross_sub_speedtest',
+          {
+            options: {
+              regionFilter: region === 'ALL' ? null : region,
+              excludeHighMultiplier: excludeHigh,
+              excludedProfileIds: excludedIds,
+              forceRefresh
+            }
+          }
+        )
+        applySpeedtestProgress(initial)
+      } catch (err) {
+        setSpeedtestNotice(String(err))
+      }
+    },
+    [speedtestRegion, excludeHighMultiplier, applySpeedtestProgress]
+  )
+
+  const loadSpeedtestCache = useCallback(
+    async (region: SpeedtestRegionFilter, excludeHigh: boolean, excludedIds: string[]) => {
+      try {
+        const cached = await invokeHost<CrossSubSpeedtestProgress | null>(
+          'flclash_get_cross_sub_speedtest_cache',
+          {
+            regionFilter: region === 'ALL' ? null : region,
+            excludeHighMultiplier: excludeHigh,
+            excludedProfileIds: excludedIds
+          }
+        )
+        return cached ?? null
+      } catch {
+        return null
+      }
+    },
+    []
+  )
+
+  // 仅在浮层打开期间订阅实时进度事件；关闭或卸载时立即退订并取消后台测速（静息 0 功耗）
+  useEffect(() => {
+    if (!open) {
+      cancelActiveSpeedtest()
+      setSpeedtestView(false)
+      setSpeedtestNotice(null)
+      autoSwitchedRunIdRef.current = null
+      return
+    }
+    let disposed = false
+    let unlisten: (() => void) | null = null
+    void listenHost<CrossSubSpeedtestProgress>(SPEEDTEST_PROGRESS_EVENT, (payload) => {
+      if (!disposed) applySpeedtestProgress(payload)
+    })
+      .then((fn) => {
+        if (disposed) fn()
+        else unlisten = fn
+      })
+      .catch(() => {})
+    return () => {
+      disposed = true
+      if (unlisten) unlisten()
+      cancelActiveSpeedtest()
+    }
+  }, [open, applySpeedtestProgress, cancelActiveSpeedtest])
+
+  const visibleSpeedtestResults = useMemo(
+    () =>
+      filterVisibleSpeedtestResults(speedtestProgress?.results ?? [], {
+        excludedProfileIds: effectiveExcludedIds,
+        regionFilter: speedtestRegion,
+        excludeHighMultiplier
+      }),
+    [speedtestProgress?.results, effectiveExcludedIds, speedtestRegion, excludeHighMultiplier]
+  )
 
   const filteredNodes = useMemo(
     () => (selectedProfile ? filterProfileNodes(selectedProfile.nodes, nodeQuery) : []),
@@ -254,6 +434,7 @@ export function OutletCascadeSheet({
 
   const commitHoveredProfile = useCallback((profileId: string) => {
     clearSafeTimers()
+    setSpeedtestView(false)
     setHoveredProfileId(profileId)
     setPickedProfileId(profileId)
     setNodeQuery('')
@@ -263,6 +444,8 @@ export function OutletCascadeSheet({
 
   const handleProfilePointerMove = useCallback(
     (event: ReactPointerEvent<HTMLDivElement>) => {
+      // 处于实测带宽榜视图时，光标划过左栏绝不误切换回普通订阅列表（仅点击左栏切换）
+      if (speedtestView) return
       const curr = { x: event.clientX, y: event.clientY }
       const targetBtn = (event.target as HTMLElement | null)?.closest<HTMLElement>('[data-profile-id]')
       const hoveredId = targetBtn?.dataset.profileId ?? null
@@ -307,7 +490,7 @@ export function OutletCascadeSheet({
         }, CASCADE_SWITCH_DELAY_MS)
       }
     },
-    [selectedProfileId, clearSafeTimers, commitHoveredProfile]
+    [selectedProfileId, speedtestView, clearSafeTimers, commitHoveredProfile]
   )
 
   if (!open) return null
@@ -342,9 +525,106 @@ export function OutletCascadeSheet({
   const quickBtnBase =
     'inline-flex h-6 items-center justify-center gap-1 rounded-control border px-2.5 text-ctrl font-medium whitespace-nowrap transition-colors cursor-pointer'
 
+  const handleSpeedtestHeaderClick = async () => {
+    if (speedtestRunning) {
+      setSpeedtestView(true)
+      return
+    }
+    setSpeedtestView(true)
+    setSpeedtestNotice(null)
+    const cached = await loadSpeedtestCache(
+      speedtestRegion,
+      excludeHighMultiplier,
+      effectiveExcludedIds
+    )
+    if (cached) {
+      applySpeedtestProgress(cached)
+    } else {
+      await startCrossSubSpeedtest({ forceRefresh: false })
+    }
+  }
+
+  const handleSpeedtestRegionChange = async (nextRegion: SpeedtestRegionFilter) => {
+    if (nextRegion === speedtestRegion) return
+    setSpeedtestRegion(nextRegion)
+    setSpeedtestNotice(null)
+    if (speedtestRunning) {
+      await startCrossSubSpeedtest({ region: nextRegion, forceRefresh: true })
+      return
+    }
+    const cached = await loadSpeedtestCache(nextRegion, excludeHighMultiplier, effectiveExcludedIds)
+    if (cached) {
+      applySpeedtestProgress(cached)
+    } else if (speedtestProgress) {
+      setSpeedtestNotice('筛选已变，点重测')
+    }
+  }
+
+  const handleSpeedtestToggleHighMult = async () => {
+    const nextExclude = !excludeHighMultiplier
+    setExcludeHighMultiplier(nextExclude)
+    setSpeedtestNotice(null)
+    if (speedtestRunning) {
+      await startCrossSubSpeedtest({ excludeHigh: nextExclude, forceRefresh: true })
+      return
+    }
+    const cached = await loadSpeedtestCache(speedtestRegion, nextExclude, effectiveExcludedIds)
+    if (cached) {
+      applySpeedtestProgress(cached)
+    } else if (speedtestProgress) {
+      setSpeedtestNotice('筛选已变，点重测')
+    }
+  }
+
+  const handleSpeedtestToggleProfile = async (profileId: string) => {
+    const { nextExcludedIds, blockedLastProfile } = toggleProfileExclusion(
+      profileOrder,
+      effectiveExcludedIds,
+      profileId
+    )
+    if (blockedLastProfile) {
+      setSpeedtestNotice('至少保留 1 个订阅')
+      return
+    }
+    setExcludedProfileIds(nextExcludedIds)
+    savePersistedExcludedProfileIds(nextExcludedIds)
+    setSpeedtestNotice(null)
+    if (speedtestRunning) {
+      await startCrossSubSpeedtest({ excludedIds: nextExcludedIds, forceRefresh: true })
+      return
+    }
+    const cached = await loadSpeedtestCache(speedtestRegion, excludeHighMultiplier, nextExcludedIds)
+    if (cached) {
+      applySpeedtestProgress(cached)
+    } else if (speedtestProgress) {
+      setSpeedtestNotice('范围已变，点重测')
+    }
+  }
+
+  const handleSpeedtestPickNode = (item: SpeedtestNodeResult, rank: number) => {
+    if (speedtestRunning) {
+      cancelActiveSpeedtest(`已切至 #${rank}`)
+    } else {
+      setSpeedtestNotice(`已切至 #${rank}`)
+    }
+    onSelect({
+      kind: 'profile_node',
+      profileId: item.profileId,
+      profileLabel: item.profileName,
+      nodeName: item.nodeName
+    })
+  }
+
+  const speedtestHeaderLabel = speedtestRunning
+    ? speedtestProgress?.phase === 'bandwidth_testing' && speedtestProgress.totalCandidates > 0
+      ? `测速中 ${Math.min(speedtestProgress.totalCandidates, speedtestProgress.completedCandidates + 1)}/${speedtestProgress.totalCandidates}`
+      : '初筛中…'
+    : '全订阅找最快'
+
   return (
     <div
       data-fx-ignore="true"
+      data-island-floating-menu="true"
       className="routing-outlet-sheet absolute inset-0 z-40 flex flex-col gap-2 rounded-[var(--select-menu-radius,var(--r-menu))] p-3 overflow-hidden"
       role="dialog"
       aria-modal="true"
@@ -353,11 +633,11 @@ export function OutletCascadeSheet({
       <div className="flex flex-none items-center justify-between gap-2 min-w-0">
         <span className="min-w-0 flex-1 truncate text-xs font-semibold text-ink">{title}</span>
         <div className="flex flex-none items-center gap-1.5 min-w-0">
-          {delayBusy || updateBusy || sheetFeedback ? (
+          {!speedtestRunning && (delayBusy || updateBusy || sheetFeedback) ? (
             <span
               role="status"
               aria-live="polite"
-              className={`max-w-[232px] truncate rounded-badge px-1.5 py-0.5 text-meta font-medium ${
+              className={`max-w-[140px] truncate rounded-badge px-1.5 py-0.5 text-meta font-medium ${
                 delayBusy || updateBusy
                   ? 'bg-[var(--glass-chip-bg)] text-ink-2'
                   : statusToneCls
@@ -367,12 +647,44 @@ export function OutletCascadeSheet({
               {delayBusy ? '测速中…' : updateBusy ? '更新中…' : sheetFeedback?.text}
             </span>
           ) : null}
+          {profiles.length > 0 ? (
+            <UiButton
+              variant={speedtestView ? 'primary' : 'secondary'}
+              size="sm"
+              className="px-2 tabular-nums"
+              leadingIcon={
+                <Icon
+                  name={speedtestRunning ? 'refresh' : 'zap'}
+                  size={12}
+                  className={speedtestRunning && !motionReduced ? 'routing-spin' : ''}
+                />
+              }
+              aria-label="跨全订阅实测带宽找最快节点"
+              onClick={() => void handleSpeedtestHeaderClick()}
+            >
+              {speedtestHeaderLabel}
+            </UiButton>
+          ) : null}
+          {speedtestRunning ? (
+            <UiButton
+              variant="danger"
+              size="sm"
+              className="px-2"
+              aria-label="停止测速"
+              onClick={() => cancelActiveSpeedtest('已停止测速')}
+            >
+              停止
+            </UiButton>
+          ) : null}
           <UiButton
             variant="ghost"
             size="sm"
             iconOnly
             aria-label="关闭出口选择器"
-            onClick={onClose}
+            onClick={() => {
+              cancelActiveSpeedtest()
+              onClose()
+            }}
           >
             <Icon name="close" size={12} />
           </UiButton>
@@ -390,6 +702,7 @@ export function OutletCascadeSheet({
                   : 'lg-glass-chip text-ink-2 hover:text-success'
               }`}
               onClick={() => {
+                cancelActiveSpeedtest()
                 onSelect({ kind: 'direct' })
                 onClose()
               }}
@@ -407,6 +720,7 @@ export function OutletCascadeSheet({
                   : 'lg-glass-chip text-ink-2 hover:text-ink'
               }`}
               onClick={() => {
+                cancelActiveSpeedtest()
                 onSelect({ kind: 'default' })
                 onClose()
               }}
@@ -424,6 +738,7 @@ export function OutletCascadeSheet({
                   : 'lg-glass-chip text-ink-2 hover:text-danger'
               }`}
               onClick={() => {
+                cancelActiveSpeedtest()
                 onSelect({ kind: 'reject' })
                 onClose()
               }}
@@ -451,8 +766,8 @@ export function OutletCascadeSheet({
               className="flex flex-1 flex-col gap-1 min-h-0 overflow-x-hidden overflow-y-auto scroll-y [scrollbar-gutter:stable] dhl-overlay-scroll-hide pr-2.5 border-r border-line/70"
             >
               {profiles.map((prof) => {
-                const isSelected = selectedProfile?.profileId === prof.profileId
-                const isHovered = hoveredProfileId === prof.profileId && !isSelected
+                const isSelected = !speedtestView && selectedProfile?.profileId === prof.profileId
+                const isHovered = !speedtestView && hoveredProfileId === prof.profileId && !isSelected
                 const isCurProfile =
                   (current?.kind === 'profile_auto' || current?.kind === 'profile_node') &&
                   current.profileId === prof.profileId
@@ -518,7 +833,25 @@ export function OutletCascadeSheet({
               setHoveredProfileId(null)
             }}
           >
-            {selectedProfile ? (
+            {speedtestView ? (
+              <CrossSubSpeedtestPane
+                profiles={profiles}
+                current={current}
+                progress={speedtestProgress}
+                visibleResults={visibleSpeedtestResults}
+                regionFilter={speedtestRegion}
+                excludeHighMultiplier={excludeHighMultiplier}
+                excludedProfileIds={effectiveExcludedIds}
+                notice={speedtestNotice}
+                motionReduced={motionReduced}
+                onChangeRegion={(r) => void handleSpeedtestRegionChange(r)}
+                onToggleExcludeHighMultiplier={() => void handleSpeedtestToggleHighMult()}
+                onToggleProfile={(pid) => void handleSpeedtestToggleProfile(pid)}
+                onRun={(force) => void startCrossSubSpeedtest({ forceRefresh: force })}
+                onStop={() => cancelActiveSpeedtest('已停止测速')}
+                onPickNode={handleSpeedtestPickNode}
+              />
+            ) : selectedProfile ? (
               <>
                 <div className="flex flex-none items-center gap-1 min-w-0">
                   <button
@@ -533,6 +866,7 @@ export function OutletCascadeSheet({
                         : 'lg-glass-card text-ink hover:bg-[var(--hover)]'
                     }`}
                     onClick={() => {
+                      cancelActiveSpeedtest()
                       onSelect({
                         kind: 'profile_auto',
                         profileId: selectedProfile.profileId,
@@ -646,6 +980,7 @@ export function OutletCascadeSheet({
                               : 'border-transparent bg-transparent text-ink-2 hover:bg-[var(--hover)] hover:text-ink'
                           }`}
                           onClick={() => {
+                            cancelActiveSpeedtest()
                             onSelect(spec)
                             onClose()
                           }}

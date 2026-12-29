@@ -2466,6 +2466,9 @@ pub fn run() {
             flclash::flclash_refresh_proxy_pool,
             flclash::flclash_test_profile_delay,
             flclash::flclash_update_profile_subscription,
+            flclash::flclash_start_cross_sub_speedtest,
+            flclash::flclash_cancel_cross_sub_speedtest,
+            flclash::flclash_get_cross_sub_speedtest_cache,
             flclash::flclash_set_profile_muted,
             flclash::flclash_get_hub_config,
             flclash::flclash_open_hub_config_dir,
@@ -2535,6 +2538,13 @@ pub fn run() {
                 takeover::shutdown_and_restore(app);
                 if let Some(runner) = app.try_state::<task_runner::TaskRunner>() {
                     runner.shutdown();
+                }
+                if let Some(fc) = app.try_state::<flclash::FlClashState>() {
+                    let _ = fc
+                        .speedtest_ctrl
+                        .lock()
+                        .unwrap_or_else(|e| e.into_inner())
+                        .cancel_active(None);
                 }
                 if let Some(state) = app.try_state::<AppState>() {
                     state.running.store(false, Ordering::Relaxed);

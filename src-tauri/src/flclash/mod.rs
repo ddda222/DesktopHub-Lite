@@ -18,6 +18,7 @@ mod model;
 mod pool_script;
 mod rules;
 mod runtime;
+mod speedtest;
 #[cfg(test)]
 mod tests;
 
@@ -28,6 +29,7 @@ pub use model::*;
 pub use pool_script::*;
 pub use rules::*;
 pub use runtime::*;
+pub use speedtest::*;
 
 pub(crate) use discovery::discover_local_proxy_endpoint;
 #[cfg(windows)]
@@ -48,6 +50,13 @@ pub const HOOK_END_MARKER: &str = "// <<< DHL-ROUTING-END";
 pub const NOOP_DOMAIN_RULE: &str = "DOMAIN,dhl-noop.invalid";
 pub const UNIVERSAL_PROVIDER_NAME: &str = "dhl_all_profiles";
 pub const DEFAULT_OUTLET_GROUP: &str = "dhl_default";
+pub const SPEEDTEST_OUTLET_GROUP: &str = "dhl_speedtest";
+pub const SPEEDTEST_HOSTS: [&str; 3] = [
+    "speed.cloudflare.com",
+    "cachefly.cachefly.net",
+    "proof.ovh.net",
+];
+pub const SPEEDTEST_PROGRESS_EVENT: &str = "routing:speedtest-progress";
 pub const SLOT_COUNT: usize = 16;
 pub const SLOT_NAMES: [&str; SLOT_COUNT] = [
     "dhl_slot_01",
@@ -72,6 +81,16 @@ pub const SLOT_NAMES: [&str; SLOT_COUNT] = [
 pub fn is_universal_slot_name(name: &str) -> bool {
     let t = name.trim();
     t == DEFAULT_OUTLET_GROUP || SLOT_NAMES.iter().any(|s| *s == t)
+}
+
+/// 判断名称是否为仅供跨订阅测速使用的内部隔离出口组（不暴露在日常 16 槽位与策略组列表中）。
+pub fn is_internal_speedtest_group(name: &str) -> bool {
+    name.trim() == SPEEDTEST_OUTLET_GROUP
+}
+
+/// 判断名称是否属于 DesktopHub-Lite 托管的内部策略组（通用槽位 + 隔离测速组）。
+pub fn is_dhl_managed_group(name: &str) -> bool {
+    is_universal_slot_name(name) || is_internal_speedtest_group(name)
 }
 
 /// 返回通用零硬编码架构下的 19 个恒定目标（防止超出内核目标数预算）。
@@ -128,6 +147,8 @@ pub struct FlClashState {
     pub last_probe_fail_ms: AtomicU64,
     /// DesktopHub 自有订阅流量/更新时间覆盖表（仅在比 FlClash SQLite 更新时生效）。
     pub subscription_overrides: Mutex<HashMap<String, ProfileSubscriptionOverride>>,
+    /// 跨全订阅真带宽测速控制器（活动取消令牌、临时借用槽位、短期缓存与延迟复用缓存）。
+    pub speedtest_ctrl: Mutex<SpeedtestController>,
     http: reqwest::Client,
     /// 无总超时长连接客户端（仅用于 Mihomo `/logs?level=warning` 阻塞流式订阅）。
     stream_http: reqwest::Client,
@@ -173,9 +194,19 @@ impl FlClashState {
             last_high_net_ms: AtomicU64::new(0),
             last_probe_fail_ms: AtomicU64::new(0),
             subscription_overrides: Mutex::new(sub_overrides),
+            speedtest_ctrl: Mutex::new(SpeedtestController::default()),
             http,
             stream_http,
         }
+    }
+
+    /// 读取当前跨订阅测速临时借用的空闲槽位名（仅热升级兼容模式 B 期间有值）。
+    pub(super) fn get_borrowed_speedtest_slot(&self) -> Option<String> {
+        self.speedtest_ctrl
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .borrowed_slot
+            .clone()
     }
 
     /// 仅当自有覆盖表中的更新时间比 FlClash SQLite 更新时，合并流量与更新时间到内存快照。

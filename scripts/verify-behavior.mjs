@@ -293,7 +293,7 @@ test('telemetryReadout: 全量永不隐藏 + 0px 横向抖动 + 已移除收起�
   assert.ok(readoutSmall && readoutSmall.segments.length === 4)
   assert.ok(readoutBig && readoutBig.segments.length === 4)
 
-  // 已移除收起态音乐播放声波图标：livingMotion 不再输出 showInlineAudioEqualizer，hasEq 占宽为 0px
+  // 已移除收起态音乐播放声波图标与当前网站出口胶囊：livingMotion 不再输出相关字段，旧参数占宽均为 0px
   const living = resolveLivingState({
     enabled: true,
     expanded: false,
@@ -310,14 +310,16 @@ test('telemetryReadout: 全量永不隐藏 + 0px 横向抖动 + 已移除收起�
     livingReceipt: null,
     orcaStatus: { enabled: true, running: true, workingCount: 1, blockedCount: 0, waitingCount: 0, phase: 'working', label: '运行中', tooltip: '' },
     pendingPromptCount: 0,
-    downBps: 0,
-    activeSiteExit: { domain: 'github.com', label: '', currentTarget: 'PROXY', configuredTarget: 'PROXY', connectionCount: 1, browser: 'chrome', availableTargets: ['PROXY', 'DIRECT'] }
+    downBps: 0
   })
   assert.equal('showInlineAudioEqualizer' in living, false, 'resolveLivingState 不应再输出 showInlineAudioEqualizer')
+  assert.equal('showSiteExitChip' in living, false, 'resolveLivingState 不应再输出 showSiteExitChip')
 
   const baseW = estimateTelemetryMinWidth(readoutBig, { variant: 'standard', styleMode: 'bar', hasClock: true, scale: 1 })
   const withEqW = estimateTelemetryMinWidth(readoutBig, { variant: 'standard', styleMode: 'bar', hasClock: true, hasEq: true, scale: 1 })
   assert.equal(withEqW, baseW, 'hasEq 宽度预留必须严格为 0px（已移除收起态音乐图标）')
+  const withSiteW = estimateTelemetryMinWidth(readoutBig, { variant: 'standard', styleMode: 'bar', hasClock: true, hasSiteChip: true, scale: 1 })
+  assert.equal(withSiteW, baseW, '已下线 hasSiteChip 宽度预留必须严格为 0px')
   const withWeatherW = estimateTelemetryMinWidth(readoutBig, {
     variant: 'standard',
     styleMode: 'bar',
@@ -413,7 +415,8 @@ test('telemetryReadout: 全量永不隐藏 + 0px 横向抖动 + 已移除收起�
           4,
           `${pct}%/${shape}/${styleMode} 全量满载下必须 4/4 保留全部遥测项（严禁隐藏 RAM）`
         )
-        assert.equal(plan.siteChipMode, 'full', `${pct}%/${shape}/${styleMode} FlClash 分流胶囊必须完整保留`)
+        assert.equal(plan.siteChipMode, 'hidden', `${pct}%/${shape}/${styleMode} 无高速下载时当前网站出口胶囊必须保持隐藏`)
+        assert.equal(plan.showDownloadChip, false, `${pct}%/${shape}/${styleMode} 无高速下载时不应显示下载芯片`)
         assert.equal(plan.visiblePeripheralCount, 2, `${pct}%/${shape}/${styleMode} 双外设必须完整保留`)
         assert.equal(plan.showWechat && plan.showMail && plan.showOrcaBot, true)
         assert.ok(
@@ -422,6 +425,24 @@ test('telemetryReadout: 全量永不隐藏 + 0px 横向抖动 + 已移除收起�
         )
         assert.ok(plan.remainingGapPx >= 0, `${pct}%/${shape}/${styleMode} 剩余间隙不得为负`)
         assert.ok(plan.zoneGap >= 8, `${pct}%/${shape}/${styleMode} 分区间距必须 >= 8px`)
+
+        const dlPlan = planCollapsedCapsuleBudget({
+          capsuleWidth: logicalWidth,
+          shape,
+          variant: 'standard',
+          styleMode,
+          segments: readoutBig.segments,
+          hasWeather: true,
+          weatherText: '-12°',
+          hasClock: true,
+          hasWechat: true,
+          hasMail: true,
+          hasOrcaBot: true,
+          hasDownloadChip: true,
+          peripheralChargingFlags: [false, true]
+        })
+        assert.equal(dlPlan.showDownloadChip, true, `${pct}%/${shape}/${styleMode} 高速下载时应保留下载芯片`)
+        assert.equal(dlPlan.visibleTelemetryCount, 4, `${pct}%/${shape}/${styleMode} 高速下载时仍须保留 4/4 遥测`)
 
         const fitted = fitTelemetryReadout(readoutBig, {
           capsuleWidth: logicalWidth,

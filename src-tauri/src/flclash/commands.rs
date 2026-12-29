@@ -1514,3 +1514,42 @@ pub async fn flclash_update_profile_subscription(
         message,
     })
 }
+
+/// 启动跨全订阅真下载带宽测速（默认全选全部订阅，支持地区、去高倍与排除订阅清单）。
+#[tauri::command]
+pub async fn flclash_start_cross_sub_speedtest(
+    app: AppHandle,
+    fc: State<'_, FlClashState>,
+    options: Option<CrossSubSpeedtestOptions>,
+) -> Result<CrossSubSpeedtestProgress, String> {
+    start_cross_sub_speedtest(app, &fc, options.unwrap_or_default()).await
+}
+
+/// 秒级取消正在运行的跨全订阅真带宽测速任务。
+#[tauri::command]
+pub fn flclash_cancel_cross_sub_speedtest(
+    fc: State<'_, FlClashState>,
+    run_id: Option<u64>,
+) -> Result<bool, String> {
+    Ok(fc
+        .speedtest_ctrl
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .cancel_active(run_id))
+}
+
+/// 读取当前过滤条件与参与订阅集合对应的 10 分钟短期测速缓存。
+#[tauri::command]
+pub fn flclash_get_cross_sub_speedtest_cache(
+    fc: State<'_, FlClashState>,
+    region_filter: Option<String>,
+    exclude_high_multiplier: Option<bool>,
+    excluded_profile_ids: Option<Vec<String>>,
+) -> Result<Option<CrossSubSpeedtestProgress>, String> {
+    Ok(get_cached_speedtest_progress(
+        &fc,
+        region_filter.as_deref(),
+        exclude_high_multiplier.unwrap_or(true),
+        &excluded_profile_ids.unwrap_or_default(),
+    ))
+}

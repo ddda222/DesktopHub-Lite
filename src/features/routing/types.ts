@@ -80,6 +80,61 @@ export interface ProfileSubscriptionUpdateResult {
   message: string
 }
 
+export type SpeedtestRegionFilter = 'ALL' | 'HK' | 'TW' | 'SG' | 'JP' | 'US'
+
+export type SpeedtestNodeStatus = 'pending' | 'testing' | 'ok' | 'timeout' | 'error'
+
+export type SpeedtestPhase =
+  | 'idle'
+  | 'preparing'
+  | 'latency_screening'
+  | 'bandwidth_testing'
+  | 'completed'
+  | 'cancelled'
+  | 'error'
+
+export interface CrossSubSpeedtestOptions {
+  regionFilter?: string | null
+  excludeHighMultiplier?: boolean
+  excludedProfileIds?: string[]
+  maxCandidates?: number | null
+  forceRefresh?: boolean
+}
+
+export interface SpeedtestNodeResult {
+  profileId: string
+  profileName: string
+  nodeName: string
+  kernelName: string
+  protocol: string
+  region?: string | null
+  multiplier?: number | null
+  latencyMs?: number | null
+  speedBytesPerSec: number
+  ttfbMs?: number | null
+  downloadedBytes: number
+  status: SpeedtestNodeStatus
+  error?: string | null
+}
+
+export interface CrossSubSpeedtestProgress {
+  runId: number
+  phase: SpeedtestPhase
+  totalScannedNodes: number
+  screenedAliveNodes: number
+  totalCandidates: number
+  completedCandidates: number
+  currentNode?: string | null
+  channelMode?: string | null
+  results: SpeedtestNodeResult[]
+  fromCache: boolean
+  updatedAtMs: number
+  regionFilter?: string | null
+  excludeHighMultiplier: boolean
+  excludedProfileIds: string[]
+  message?: string | null
+}
+
 export interface FlClashDomainRule {
   id: string
   label: string

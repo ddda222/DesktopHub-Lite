@@ -108,6 +108,37 @@
   animation: routing-spin 0.85s linear infinite;
 }
 
+/* 跨全订阅真带宽测速：纯合成层进度条、底层微弱速度条与已排除订阅胶囊 */
+.routing-panel .routing-st-progress-fill {
+  background: var(--accent);
+  transition: transform 200ms var(--ease-out);
+}
+.routing-panel .routing-st-progress-fill.is-reduced {
+  transition: none;
+}
+
+.routing-panel .routing-st-speed-bar {
+  background: color-mix(in srgb, var(--accent) 11%, transparent);
+  transition: transform 220ms var(--ease-out);
+}
+.routing-panel .routing-st-speed-bar.is-top {
+  background: color-mix(in srgb, var(--success) 16%, transparent);
+}
+.routing-panel .routing-st-speed-bar.is-reduced {
+  transition: none;
+}
+
+.routing-panel .routing-st-pill-excluded {
+  background: transparent;
+  border-style: dashed;
+  border-color: color-mix(in srgb, var(--text-3) 45%, var(--line));
+  opacity: 0.72;
+}
+.routing-panel .routing-st-pill-excluded:hover {
+  opacity: 1;
+  border-color: var(--line-strong);
+}
+
 /* SVG 环形图弧段平滑过渡（减弱动效时零动画） */
 .traffic-donut-arc {
   transition:
@@ -137,7 +168,9 @@
 
 :root[data-reduced-motion='1'] .traffic-donut-arc,
 :root[data-reduced-motion='1'] .traffic-dl-pulse,
-:root[data-reduced-motion='1'] .routing-spin {
+:root[data-reduced-motion='1'] .routing-spin,
+:root[data-reduced-motion='1'] .routing-st-progress-fill,
+:root[data-reduced-motion='1'] .routing-st-speed-bar {
   transition: none !important;
   animation: none !important;
 }
@@ -145,7 +178,9 @@
 @media (prefers-reduced-motion: reduce) {
   .traffic-donut-arc,
   .traffic-dl-pulse,
-  .routing-spin {
+  .routing-spin,
+  .routing-st-progress-fill,
+  .routing-st-speed-bar {
     transition: none !important;
     animation: none !important;
   }

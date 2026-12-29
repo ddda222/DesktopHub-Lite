@@ -718,7 +718,15 @@ async fn run_rule_http_server(app: AppHandle) {
                 } else if let Some((kind, slug)) = parse_rule_route(path) {
                     let body = app_clone
                         .try_state::<FlClashState>()
-                        .map(|fc| render_classical_yaml(&fc.config_snapshot(), kind, slug))
+                        .map(|fc| {
+                            let borrowed = fc.get_borrowed_speedtest_slot();
+                            render_classical_yaml_with_speedtest(
+                                &fc.config_snapshot(),
+                                kind,
+                                slug,
+                                borrowed.as_deref(),
+                            )
+                        })
                         .unwrap_or_else(|| format!("payload:\n  - {NOOP_DOMAIN_RULE}\n"));
                     let content_len = body.len();
                     if method == "HEAD" {
@@ -901,6 +909,9 @@ pub(super) async fn fetch_proxy_groups_detailed(
 
     if let Some(proxies) = val.get("proxies").and_then(|v| v.as_object()) {
         for (name, item) in proxies {
+            if is_internal_speedtest_group(name) {
+                continue;
+            }
             let gtype = item
                 .get("type")
                 .and_then(|v| v.as_str())
@@ -1268,6 +1279,76 @@ pub(super) fn write_profile_yaml_atomic(
     Ok(())
 }
 
+/// 合并读取运行态 Mihomo `/configs` 与磁盘配置中的本机代理端口及认证信息（兼容 FlClash v0.9.6+）。
+pub(super) async fn fetch_live_local_proxy_endpoint(
+    client: &reqwest::Client,
+    discovery: &FlClashDiscovery,
+) -> Option<LocalProxyEndpoint> {
+    let disk_ep = discover_local_proxy_endpoint(discovery.data_dir.to_str());
+    let live_cfg = if let Ok(url) = mihomo_url(discovery, "/configs") {
+        match apply_auth(client.get(&url), discovery)
+            .timeout(std::time::Duration::from_secs(2))
+            .send()
+            .await
+        {
+            Ok(resp) if resp.status().is_success() => resp.json::<serde_json::Value>().await.ok(),
+            _ => None,
+        }
+    } else {
+        None
+    };
+
+    let mut mixed_port: Option<u16> = None;
+    let mut fallback_port: Option<u16> = None;
+    let mut auth_basic: Option<String> = None;
+    let mut tun_enabled: Option<bool> = None;
+
+    if let Some(val) = live_cfg {
+        mixed_port = val
+            .get("mixed-port")
+            .and_then(|v| v.as_u64())
+            .filter(|&p| (1..=65535).contains(&p))
+            .map(|p| p as u16);
+        fallback_port = val
+            .get("port")
+            .and_then(|v| v.as_u64())
+            .filter(|&p| (1..=65535).contains(&p))
+            .map(|p| p as u16);
+        if let Some(arr) = val.get("authentication").and_then(|v| v.as_array()) {
+            for item in arr {
+                if let Some(s) = item.as_str() {
+                    let clean = s.trim();
+                    if clean.contains(':') {
+                        auth_basic = Some(clean.to_string());
+                        break;
+                    }
+                }
+            }
+        }
+        tun_enabled = val
+            .get("tun")
+            .and_then(|t| t.get("enable"))
+            .and_then(|v| v.as_bool());
+    }
+
+    let port = mixed_port
+        .or(fallback_port)
+        .or_else(|| disk_ep.as_ref().map(|e| e.port))?;
+    let host = disk_ep
+        .as_ref()
+        .map(|e| e.host.clone())
+        .unwrap_or_else(|| "127.0.0.1".to_string());
+    let final_auth = auth_basic.or_else(|| disk_ep.as_ref().and_then(|e| e.auth_basic.clone()));
+    let final_tun = tun_enabled.or_else(|| disk_ep.as_ref().and_then(|e| e.tun_enabled));
+
+    Some(LocalProxyEndpoint {
+        host,
+        port,
+        auth_basic: final_auth,
+        tun_enabled: final_tun,
+    })
+}
+
 /// 读取运行态 `/proxies` 返回的节点存活/延迟表以及各通用槽位当前选中的节点与候选列表。
 pub(super) async fn fetch_runtime_proxies_state(
     client: &reqwest::Client,
@@ -1310,7 +1391,7 @@ pub(super) async fn fetch_runtime_proxies_state(
                 .map(|d| d as u32);
             nodes.insert(name.clone(), (alive, delay_ms));
 
-            if is_universal_slot_name(name) {
+            if is_dhl_managed_group(name) {
                 if name == DEFAULT_OUTLET_GROUP {
                     has_default = true;
                 }
@@ -1354,7 +1435,7 @@ pub(super) async fn reload_universal_proxy_provider(
     }
 }
 
-async fn switch_proxy_selector(
+pub(super) async fn switch_proxy_selector(
     client: &reqwest::Client,
     discovery: &FlClashDiscovery,
     selector_name: &str,
@@ -1588,7 +1669,14 @@ pub(super) async fn fetch_raw_connections_with_traffic(
                 .unwrap_or_default();
             let raw_outer = chains_vec.last().copied().unwrap_or("DIRECT");
             let raw_inner = chains_vec.first().copied().unwrap_or(raw_outer);
-            let target = if is_universal_slot_name(raw_outer) {
+            // 隔离测速通道及本程序自身向测速域名的请求不计入用户流量账本与高速下载提醒
+            let is_speedtest_conn = is_internal_speedtest_group(raw_outer)
+                || (process.eq_ignore_ascii_case("desktophub-lite.exe")
+                    && SPEEDTEST_HOSTS.iter().any(|h| host.eq_ignore_ascii_case(h)));
+            if is_speedtest_conn {
+                continue;
+            }
+            let target = if is_dhl_managed_group(raw_outer) {
                 if raw_inner.eq_ignore_ascii_case("DIRECT") {
                     "DIRECT".to_string()
                 } else if raw_inner.eq_ignore_ascii_case("REJECT") {

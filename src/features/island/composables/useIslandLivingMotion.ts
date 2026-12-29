@@ -31,12 +31,10 @@ import { evaluateCapsuleRoutingAlert } from '@/features/routing/routingHealth'
 import { applyRoutingHealthSnapshot } from '@/features/routing/routingHealthStore'
 import { useHubStore } from '@/store'
 import {
-  cycleNextSiteTarget,
   formatStopwatch,
   formatVolumePercent,
   resolveOrcaActivitySummary,
   shouldShowLivingReceipt,
-  type ActiveSiteExitContext,
   type LivingReceipt,
   type ResolvedLivingState
 } from '../livingMotion'
@@ -78,8 +76,6 @@ export interface UseIslandLivingMotionOptions {
   setOrcaQuickCardOpen: (value: boolean) => void
   livingReceipt: LivingReceipt | null
   setLivingReceipt: (value: LivingReceipt | null) => void
-  activeSiteExit: ActiveSiteExitContext | null
-  setActiveSiteExit: (value: ActiveSiteExitContext | null) => void
   livingState: ResolvedLivingState
   orcaStatus: OrcaStatusSnapshot
   getCurrentCapsuleWidth: () => number
@@ -103,7 +99,6 @@ export function useIslandLivingMotion(options: UseIslandLivingMotionOptions) {
   const [audioMuted, setAudioMuted] = useState(false)
   const [systemVolume, setSystemVolume] = useState(64)
   const [orcaElapsedSeconds, setOrcaElapsedSeconds] = useState(0)
-  const [cyclingSiteExit, setCyclingSiteExit] = useState(false)
 
   const [volFill, setVolFill] = useState(64)
   const [volumeDragging, setVolumeDragging] = useState(false)
@@ -132,7 +127,6 @@ export function useIslandLivingMotion(options: UseIslandLivingMotionOptions) {
   const receiptTimerRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
   const receiptSeqRef = useRef(0)
   const orcaStopwatchTimerRef = useRef<ReturnType<typeof setInterval> | undefined>(undefined)
-  const sitePollTimerRef = useRef<ReturnType<typeof setInterval> | undefined>(undefined)
   const hoverLeaveQuickCardTimerRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
   const physicsRafRef = useRef(0)
   const lastFrameTsRef = useRef(0)
@@ -675,35 +669,6 @@ export function useIslandLivingMotion(options: UseIslandLivingMotionOptions) {
     [closeOrcaQuickCard]
   )
 
-  const handleCycleSiteExit = useCallback(async () => {
-    const ctx = optsRef.current.activeSiteExit
-    if (!ctx || cyclingSiteExit) return
-    const nextTarget = cycleNextSiteTarget(ctx)
-    if (!nextTarget || nextTarget === (ctx.configuredTarget || ctx.currentTarget)) {
-      optsRef.current.onOpenRoutingPanel()
-      return
-    }
-    setCyclingSiteExit(true)
-    try {
-      const res = await invokeHost<{ closedConnections?: number }>('flclash_quick_assign_domain', {
-        domain: ctx.domain,
-        target: nextTarget,
-        label: ctx.label || null,
-        closeMatching: true
-      })
-      optsRef.current.setActiveSiteExit({
-        ...ctx,
-        currentTarget: nextTarget,
-        configuredTarget: nextTarget
-      })
-      triggerRouteReceipt(ctx.domain, nextTarget, res?.closedConnections ?? ctx.connectionCount)
-    } catch {
-      optsRef.current.onOpenRoutingPanel()
-    } finally {
-      setCyclingSiteExit(false)
-    }
-  }, [cyclingSiteExit, triggerRouteReceipt])
-
   useEffect(() => {
     if (
       options.livingReceipt?.kind === 'volume' ||
@@ -770,46 +735,6 @@ export function useIslandLivingMotion(options: UseIslandLivingMotionOptions) {
       syncMainMotionTransform(0)
     }
   }, [options.motionReduced, syncMainMotionTransform])
-
-  useEffect(() => {
-    clearInterval(sitePollTimerRef.current)
-    sitePollTimerRef.current = undefined
-    if (!livingEnabled || options.expanded || options.tucked || !options.barWindowVisible) {
-      return
-    }
-    const poll = async () => {
-      if (disposedRef.current || document.hidden) return
-      try {
-        const next = (await invokeHost<ActiveSiteExitContext | null>('flclash_get_active_site_context')) ?? null
-        if (disposedRef.current) return
-        const prev = optsRef.current.activeSiteExit
-        const unchanged =
-          prev === next ||
-          (prev !== null &&
-            next !== null &&
-            prev.domain === next.domain &&
-            prev.label === next.label &&
-            prev.currentTarget === next.currentTarget &&
-            prev.configuredTarget === next.configuredTarget &&
-            prev.browser === next.browser &&
-            prev.availableTargets.length === next.availableTargets.length &&
-            prev.availableTargets.every((item, idx) => item === next.availableTargets[idx]))
-        if (!unchanged) {
-          optsRef.current.setActiveSiteExit(next)
-        }
-      } catch {
-        // FlClash 未运行时静默忽略
-      }
-    }
-    void poll()
-    sitePollTimerRef.current = setInterval(() => {
-      void poll()
-    }, 6000)
-    return () => {
-      clearInterval(sitePollTimerRef.current)
-      sitePollTimerRef.current = undefined
-    }
-  }, [livingEnabled, options.expanded, options.tucked, options.barWindowVisible])
 
   useEffect(() => {
     disposedRef.current = false
@@ -939,7 +864,6 @@ export function useIslandLivingMotion(options: UseIslandLivingMotionOptions) {
       clearTimeout(volInvokeTimerRef.current)
       clearTimeout(hoverLeaveQuickCardTimerRef.current)
       clearInterval(orcaStopwatchTimerRef.current)
-      clearInterval(sitePollTimerRef.current)
       if (physicsRafRef.current) {
         window.cancelAnimationFrame(physicsRafRef.current)
         physicsRafRef.current = 0
@@ -956,7 +880,6 @@ export function useIslandLivingMotion(options: UseIslandLivingMotionOptions) {
     orcaElapsedSeconds,
     orcaStopwatchText,
     volumePercentText,
-    cyclingSiteExit,
     stretchX: 1,
     volFill,
     volumeDragging,
@@ -981,7 +904,6 @@ export function useIslandLivingMotion(options: UseIslandLivingMotionOptions) {
     onQuickCardDragStart,
     onQuickCardDragMove,
     onQuickCardDragEnd,
-    handleCycleSiteExit,
     onFocusOrca: options.onFocusOrca,
     onOpenQuestionCard: options.onOpenQuestionCard
   }

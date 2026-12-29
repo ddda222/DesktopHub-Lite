@@ -84,7 +84,6 @@ import { shouldKeepTranslationOpen } from './dismissGesture'
 import {
   HIGH_SPEED_DOWNLOAD_BPS,
   resolveLivingState,
-  type ActiveSiteExitContext,
   type LivingReceipt
 } from './livingMotion'
 import { resolveEffectiveExpanded } from './motionEnvelope'
@@ -706,7 +705,6 @@ export default function IslandEntry() {
   const [urgentFeedback, setUrgentFeedback] = useState(false)
   const [orcaQuickCardOpen, setOrcaQuickCardOpen] = useState(false)
   const [livingReceipt, setLivingReceipt] = useState<LivingReceipt | null>(null)
-  const [activeSiteExit, setActiveSiteExit] = useState<ActiveSiteExitContext | null>(null)
 
   const tuckedRef = useRef(false)
 
@@ -886,8 +884,7 @@ export default function IslandEntry() {
         livingReceipt,
         orcaStatus: capsule.orcaStatus,
         pendingPromptCount,
-        downBps: isHighSpeedDown ? HIGH_SPEED_DOWNLOAD_BPS : 0,
-        activeSiteExit
+        downBps: isHighSpeedDown ? HIGH_SPEED_DOWNLOAD_BPS : 0
       }),
     [
       livingMotionEnabled,
@@ -905,8 +902,7 @@ export default function IslandEntry() {
       livingReceipt,
       capsule.orcaStatus,
       pendingPromptCount,
-      isHighSpeedDown,
-      activeSiteExit
+      isHighSpeedDown
     ]
   )
 
@@ -1015,8 +1011,6 @@ export default function IslandEntry() {
     setOrcaQuickCardOpen,
     livingReceipt,
     setLivingReceipt,
-    activeSiteExit,
-    setActiveSiteExit,
     livingState,
     orcaStatus: capsule.orcaStatus,
     getCurrentCapsuleWidth: () => visibleWidthRef.current,
@@ -2358,8 +2352,6 @@ export default function IslandEntry() {
               orcaQuickCardOpen={orcaQuickCardOpen}
               orcaWaiting={livingState.orcaWaiting}
               orcaCount={livingState.orcaCount}
-              showSiteExitChip={livingState.showSiteExitChip}
-              activeSiteExit={activeSiteExit}
               showInlineWechatAttention={showInlineWechatAttention}
               showInlineMailAttention={showInlineMailAttention}
               ordinaryMailTooltip={ordinaryMailTooltip}
@@ -2400,10 +2392,6 @@ export default function IslandEntry() {
                 interaction.suppressHoverAfterQuickAction()
                 interaction.onQuickActionHoverLeave(ev)
                 livingMotion.onVolumeTrackPointerUp(ev)
-              }}
-              onCycleSiteExit={() => {
-                interaction.suppressHoverAfterQuickAction()
-                void livingMotion.handleCycleSiteExit()
               }}
               onOpenOrcaQuickCard={() => {
                 interaction.suppressHoverAfterQuickAction()

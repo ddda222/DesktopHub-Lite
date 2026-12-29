@@ -254,7 +254,10 @@ export function FlClashRoutingPanel({ active = true }: FlClashRoutingPanelProps)
         allowReject={vm.pickerState?.allowReject ?? true}
         onTestProfileDelay={vm.testProfileDelay}
         onUpdateProfileSubscription={vm.updateProfileSubscription}
-        onSelect={(chosen) => vm.pickerState?.onSelect(chosen)}
+        onSelect={(chosen) => {
+          vm.pickerState?.onSelect(chosen)
+          vm.setPickerState((prev) => (prev ? { ...prev, current: chosen } : prev))
+        }}
         onClose={() => vm.setPickerState(null)}
       />
     </section>

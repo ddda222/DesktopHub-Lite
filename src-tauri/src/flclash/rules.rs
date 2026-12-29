@@ -779,6 +779,29 @@ pub fn analyze_domain_rule_overlaps(config: &FlClashRoutingConfig) -> Vec<Domain
     out
 }
 
+/// 在 `render_classical_yaml` 基础上支持热升级兼容模式 B：
+/// 当 `borrowed_slot` 正在临时借用某个空闲槽位执行跨订阅测速时，
+/// 仅在该槽位的 `dom-exact` 与兜底 `dom` 规则集中临时注入测速域名。
+pub fn render_classical_yaml_with_speedtest(
+    config: &FlClashRoutingConfig,
+    kind: &str,
+    slug: &str,
+    borrowed_slot: Option<&str>,
+) -> String {
+    if let Some(slot) = borrowed_slot.map(str::trim).filter(|s| !s.is_empty()) {
+        if matches!(kind, "dom-exact" | "dom") && universal_target_for_slug(slug) == Some(slot) {
+            let mut out = String::from("payload:\n");
+            for host in SPEEDTEST_HOSTS {
+                out.push_str("  - DOMAIN,");
+                out.push_str(host);
+                out.push('\n');
+            }
+            return out;
+        }
+    }
+    render_classical_yaml(config, kind, slug)
+}
+
 /// 生成标准 Mihomo `classical` YAML 规则集。
 /// - 域名规则按特异性分层（`dom-exact` > `dom-p3` > `dom-p2` > `dom-p1` > `dom`），
 ///   其中兜底层 `dom` 仍保留该目标全部条目（按精确度排序），彻底向后兼容未重载旧脚本；

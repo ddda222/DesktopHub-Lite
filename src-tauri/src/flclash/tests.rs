@@ -120,7 +120,7 @@ fn inject_hook_preserves_original_code_is_idempotent_and_backs_up_cleanly() {
     assert!(hooked1.contains(r#"config["find-process-mode"] = "strict";"#));
     assert!(hooked1.contains(HOOK_START_MARKER));
     assert!(hooked1.contains(HOOK_END_MARKER));
-    assert!(hooked1.contains("domRules.concat(appRules"));
+    assert!(hooked1.contains("speedtestRules.concat(domRules, appRules"));
     assert!(!hooked1.contains("const appRules = ["));
 
     // 二次应用必须幂等且不覆盖 .dhl.bak
@@ -1541,4 +1541,71 @@ fn parses_subscription_userinfo_header_case_insensitively() {
     assert_eq!(parsed.total, 102400);
     assert_eq!(parsed.expire, Some(1800000000));
     assert!(parse_subscription_userinfo_header("foo=bar").is_none());
+}
+
+#[test]
+fn speedtest_isolated_group_and_borrowed_slot_rules_are_clean_and_idempotent() {
+    // 1. 固定总控 YAML 必须内置隐藏的隔离测速组与顶置测速域名规则
+    let yaml = build_fixed_hub_yaml(47891);
+    assert!(yaml.contains("name: dhl_speedtest"));
+    assert!(yaml.contains("DOMAIN,speed.cloudflare.com,dhl_speedtest"));
+    assert!(yaml.contains("DOMAIN,cachefly.cachefly.net,dhl_speedtest"));
+    assert!(yaml.contains("DOMAIN,proof.ovh.net,dhl_speedtest"));
+    assert!(!is_universal_slot_name("dhl_speedtest"));
+    assert!(is_internal_speedtest_group("dhl_speedtest"));
+    assert!(is_dhl_managed_group("dhl_speedtest"));
+
+    // 2. 通用 JS 覆写脚本必须包含 dhl_speedtest（hidden:true）、顶置测速规则且幂等不重复
+    let script = build_universal_flclash_script(47891);
+    assert!(script_contains_speedtest_hook(&script));
+    let eval_script = format!(
+        r#"{script}
+const out = main({{
+  "proxy-groups": [{{ name: "ExistingGroup", type: "select", proxies: ["DIRECT"] }}],
+  "rules": ["GEOSITE,cn,DIRECT", "MATCH,ExistingGroup"]
+}});
+const stGroup = out["proxy-groups"].find(g => g.name === "dhl_speedtest");
+if (!stGroup || stGroup.hidden !== true) throw new Error("missing hidden dhl_speedtest group");
+if (out.rules[0] !== "DOMAIN,speed.cloudflare.com,dhl_speedtest") throw new Error("speedtest rule must be first");
+if (Object.keys(out["rule-providers"]).length !== 114) throw new Error("rule-providers count changed");
+const out2 = main(out);
+if (out2["proxy-groups"].length !== out["proxy-groups"].length) throw new Error("speedtest group duplicated");
+if (out2.rules.length !== out.rules.length) throw new Error("speedtest rules duplicated");
+console.log("SPEEDTEST_HOOK_OK");
+"#
+    );
+    let output = std::process::Command::new("node")
+        .arg("-e")
+        .arg(&eval_script)
+        .output();
+    if let Ok(res) = output {
+        assert!(
+            res.status.success(),
+            "JS 测速隔离脚本核验失败：stdout={} stderr={}",
+            String::from_utf8_lossy(&res.stdout),
+            String::from_utf8_lossy(&res.stderr)
+        );
+        assert!(String::from_utf8_lossy(&res.stdout).contains("SPEEDTEST_HOOK_OK"));
+    }
+
+    // 3. 热升级兼容模式 B 借用空闲槽位时注入测速域名，释放后恢复 noop
+    let cfg = FlClashRoutingConfig::default();
+    let slug_16 = fnv1a_32_hex("dhl_slot_16");
+    let slug_01 = fnv1a_32_hex("dhl_slot_01");
+    let borrowed_exact =
+        render_classical_yaml_with_speedtest(&cfg, "dom-exact", &slug_16, Some("dhl_slot_16"));
+    assert!(borrowed_exact.contains("DOMAIN,speed.cloudflare.com"));
+    assert!(borrowed_exact.contains("DOMAIN,cachefly.cachefly.net"));
+    assert!(borrowed_exact.contains("DOMAIN,proof.ovh.net"));
+
+    let borrowed_dom =
+        render_classical_yaml_with_speedtest(&cfg, "dom", &slug_16, Some("dhl_slot_16"));
+    assert!(borrowed_dom.contains("DOMAIN,speed.cloudflare.com"));
+
+    // 未借用的槽位与 app 规则集不受影响
+    let other_slot =
+        render_classical_yaml_with_speedtest(&cfg, "dom-exact", &slug_01, Some("dhl_slot_16"));
+    assert!(other_slot.contains(NOOP_DOMAIN_RULE));
+    let released = render_classical_yaml_with_speedtest(&cfg, "dom-exact", &slug_16, None);
+    assert!(released.contains(NOOP_DOMAIN_RULE));
 }

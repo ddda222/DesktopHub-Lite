@@ -35,7 +35,7 @@ import {
 import { formatCollapsedDownloadChip } from '@/features/routing/trafficChart'
 import type { CapsuleBadgeItem, CapsuleStatusView } from '../composables/useCapsuleTelemetry'
 import type { QuickImageOcrPayload } from '../composables/useIslandInteraction'
-import type { ActiveSiteExitContext, LivingReceipt } from '../livingMotion'
+import type { LivingReceipt } from '../livingMotion'
 import MorphIconSwap from './MorphIconSwap'
 import OdometerText from './OdometerText'
 import { PeripheralBatteryStrip } from './PeripheralBatteryChip'
@@ -102,9 +102,6 @@ export interface IslandCapsuleBarProps {
   orcaQuickCardOpen?: boolean
   orcaWaiting?: boolean
   orcaCount?: number
-  /** 浏览器重点站点出口标签（联动 FlClash 分流） */
-  showSiteExitChip?: boolean
-  activeSiteExit?: ActiveSiteExitContext | null
   /** 收起常态下岛内紧凑微信翠绿 wx 待关注微图标按钮 */
   showInlineWechatAttention?: boolean
   /** 收起常态下普通新邮件提醒小图标按钮（无验证码） */
@@ -128,7 +125,6 @@ export interface IslandCapsuleBarProps {
   onVolumeTrackPointerDown: (event: ReactPointerEvent<HTMLElement>) => void
   onVolumeTrackPointerMove: (event: ReactPointerEvent<HTMLElement>) => void
   onVolumeTrackPointerUp: (event: ReactPointerEvent<HTMLElement>) => void
-  onCycleSiteExit: () => void
   onOpenOrcaQuickCard: () => void
   onOpenWechat: () => void
 }
@@ -191,8 +187,6 @@ export default function IslandCapsuleBar(props: IslandCapsuleBarProps) {
     orcaQuickCardOpen,
     orcaWaiting,
     orcaCount,
-    showSiteExitChip,
-    activeSiteExit,
     showInlineWechatAttention,
     showInlineMailAttention,
     ordinaryMailTooltip,
@@ -213,7 +207,6 @@ export default function IslandCapsuleBar(props: IslandCapsuleBarProps) {
     onVolumeTrackPointerDown,
     onVolumeTrackPointerMove,
     onVolumeTrackPointerUp,
-    onCycleSiteExit,
     onOpenOrcaQuickCard,
     onOpenWechat
   } = props
@@ -259,8 +252,7 @@ export default function IslandCapsuleBar(props: IslandCapsuleBarProps) {
       for (const ch of b.text) textPx += ch.charCodeAt(0) > 127 ? 11.5 : 6.8
       return Math.ceil(textPx + 34)
     })
-    const hasSiteChip = Boolean(!expanded && showSiteExitChip && activeSiteExit)
-    const compactBarHidden = Boolean(peripheralBadges.length > 0 && (hasSiteChip || hasDownloadChip))
+    const compactBarHidden = Boolean(peripheralBadges.length > 0 && hasDownloadChip)
     return planCollapsedCapsuleBudget({
       capsuleWidth: logicalCapsuleWidth ?? 0,
       shape,
@@ -277,10 +269,7 @@ export default function IslandCapsuleBar(props: IslandCapsuleBarProps) {
       hasWechat: Boolean(!expanded && showInlineWechatAttention),
       hasMail: Boolean(!expanded && showInlineMailAttention),
       hasOrcaBot: Boolean(!expanded && showInlineOrcaBot),
-      hasSiteChip,
       hasDownloadChip,
-      siteChipDomain: activeSiteExit?.domain ?? '',
-      siteChipTarget: activeSiteExit?.currentTarget ?? '',
       peripheralChargingFlags,
       otherBadgeWidths
     })
@@ -288,8 +277,6 @@ export default function IslandCapsuleBar(props: IslandCapsuleBarProps) {
     expanded,
     peripheralBadges,
     otherBadges,
-    showSiteExitChip,
-    activeSiteExit,
     hasDownloadChip,
     logicalCapsuleWidth,
     shape,
@@ -319,18 +306,11 @@ export default function IslandCapsuleBar(props: IslandCapsuleBarProps) {
   const showBudgetedMail = !expanded && showInlineMailAttention && capsuleBudget.showMail
   const showBudgetedOrcaBot = !expanded && showInlineOrcaBot && capsuleBudget.showOrcaBot
   const showBudgetedDownloadChip = !expanded && Boolean(downloadChip) && capsuleBudget.showDownloadChip
-  const showBudgetedSiteChip =
-    !showBudgetedDownloadChip &&
-    !expanded &&
-    showSiteExitChip &&
-    activeSiteExit &&
-    capsuleBudget.siteChipMode !== 'hidden'
   const hasRightZone = Boolean(
     showBudgetedWechat ||
       showBudgetedMail ||
       showBudgetedOrcaBot ||
       showBudgetedDownloadChip ||
-      showBudgetedSiteChip ||
       visiblePeripheralBadges.length > 0 ||
       visibleOtherBadges.length > 0
   )
@@ -340,8 +320,7 @@ export default function IslandCapsuleBar(props: IslandCapsuleBarProps) {
     const raw = telemetryReadout
     if (!raw) return null
     if (expanded) return raw
-    const hasSiteChip = Boolean(showSiteExitChip && activeSiteExit)
-    const compactBarHidden = Boolean(peripheralBadges.length > 0 && (hasSiteChip || showBudgetedDownloadChip))
+    const compactBarHidden = Boolean(peripheralBadges.length > 0 && showBudgetedDownloadChip)
     return fitTelemetryReadout(raw, {
       capsuleWidth: logicalCapsuleWidth,
       shape,
@@ -357,10 +336,7 @@ export default function IslandCapsuleBar(props: IslandCapsuleBarProps) {
       hasWechat: Boolean(showBudgetedWechat),
       hasMail: Boolean(showBudgetedMail),
       hasOrcaBot: Boolean(showBudgetedOrcaBot),
-      hasSiteChip: Boolean(showBudgetedSiteChip),
       hasDownloadChip: Boolean(showBudgetedDownloadChip),
-      siteChipDomain: activeSiteExit?.domain ?? '',
-      siteChipTarget: activeSiteExit?.currentTarget ?? '',
       scale,
       peripheralBadgeCount: visiblePeripheralBadges.length,
       otherBadgeCount: visibleOtherBadges.length,
@@ -370,8 +346,6 @@ export default function IslandCapsuleBar(props: IslandCapsuleBarProps) {
     telemetryReadout,
     expanded,
     peripheralBadges.length,
-    showSiteExitChip,
-    activeSiteExit,
     logicalCapsuleWidth,
     shape,
     customCollapsedPaddingX,
@@ -387,7 +361,6 @@ export default function IslandCapsuleBar(props: IslandCapsuleBarProps) {
     showBudgetedMail,
     showBudgetedOrcaBot,
     showBudgetedDownloadChip,
-    showBudgetedSiteChip,
     scale,
     visiblePeripheralBadges.length,
     visibleOtherBadges.length
@@ -678,26 +651,6 @@ export default function IslandCapsuleBar(props: IslandCapsuleBarProps) {
                               </span>
                               <span className="living-dl-speed flex-none font-mono text-[9px] font-semibold leading-none text-success tabular-nums">
                                 {downloadChip.speedText}
-                              </span>
-                            </button>
-                          ) : showBudgetedSiteChip && activeSiteExit ? (
-                            <button
-                              type="button"
-                              className="living-site-chip inline-flex h-[20px] flex-none items-center gap-[3px] rounded-full bg-[var(--capsule-chip-bg)] px-[5px] text-[10px] leading-none text-ink-2 shadow-[var(--capsule-chip-shadow)] transition-[background-color,color,transform] duration-[140ms] ease-[var(--ease-out)] hover:bg-[var(--glass-chip-hover-bg)] hover:text-ink active:scale-[0.97]"
-                              title={`当前前台站点 ${activeSiteExit.domain} 出口：${activeSiteExit.currentTarget}（点击快捷切换出口）`}
-                              onPointerEnter={(e) => onQuickActionHoverEnter?.(e)}
-                              onPointerLeave={(e) => onQuickActionHoverLeave?.(e)}
-                              onPointerDown={(e) => e.stopPropagation()}
-                              onClick={(e) => {
-                                e.stopPropagation()
-                                onCycleSiteExit()
-                              }}
-                            >
-                              <span className="living-site-domain min-w-0 flex-1 truncate text-left font-medium leading-none text-ink">
-                                {activeSiteExit.domain}
-                              </span>
-                              <span className="living-site-exit flex-none truncate rounded bg-accent-weak px-1 font-mono text-[9px] font-semibold leading-[14px] text-accent">
-                                {activeSiteExit.currentTarget}
                               </span>
                             </button>
                           ) : null}
