@@ -930,7 +930,7 @@ export function OutletCascadeSheet({
                 </div>
 
                 {selectedProfile.nodes.length > 8 ? (
-                  <div className="lg-glass-input flex h-7 flex-none items-center gap-1.5 rounded-control px-2 text-ink-2">
+                  <div className="lg-glass-input flex h-7 min-h-[28px] flex-none items-center gap-1.5 rounded-control px-2 text-ink-2">
                     <Icon name="search" size={11} />
                     <input
                       type="search"

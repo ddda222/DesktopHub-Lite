@@ -952,7 +952,7 @@ export function TranslationPanel({ standalone = false }: TranslationPanelProps) 
                   )}
                 </div>
 
-                <div data-fx-row="item" className="history-search flex items-center gap-1.5 h-7 border-b border-line px-0.5 text-ink-2 focus-within:text-ink">
+                <div data-fx-row="item" className="history-search flex flex-none items-center gap-1.5 h-7 min-h-[28px] border-b border-line px-0.5 text-ink-2 focus-within:text-ink">
                   <Icon name="search" size={13} />
                   <input
                     className="dhl-bare-input flex-1 min-w-0 border-0 bg-transparent text-ink text-body outline-none placeholder:text-ink-3"

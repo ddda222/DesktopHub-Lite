@@ -40,6 +40,14 @@ export async function emitHost<T>(event: string, payload: T): Promise<void> {
   await tauriEmit(event, payload)
 }
 
+import {
+  defaultSoundPreferences,
+  normalizeSoundPreferences,
+  type SoundPreferences
+} from '@/lib/cueSounds'
+
+export { defaultSoundPreferences, type SoundPreferences }
+
 export interface IslandAppearance {
   scale: number
   opacity: number
@@ -287,6 +295,8 @@ export interface UiState {
   agentCompletionNotify: boolean
   /** 是否启用智能体提问/审批胶囊轻提示（默认开启） */
   agentQuestionNotify: boolean
+  /** 跨窗共享的声音与多事件提示音偏好 */
+  soundPreferences: SoundPreferences
   settingsOpen: boolean
   settingsRequest: [number, SettingsSection] | null
   paused: boolean
@@ -320,6 +330,7 @@ const EMPTY_UI: UiState = {
   enableSystemNotifications: true,
   agentCompletionNotify: true,
   agentQuestionNotify: true,
+  soundPreferences: defaultSoundPreferences(),
   settingsOpen: false,
   settingsRequest: null,
   paused: false,
@@ -666,6 +677,10 @@ export async function requestAgentNotifyPrefs(prefs: {
     completionNotify: prefs.completionNotify ?? null,
     questionNotify: prefs.questionNotify ?? null
   })
+}
+
+export async function requestSetSoundPreferences(prefs: SoundPreferences): Promise<UiState> {
+  return await invokeHost<UiState>('set_sound_preferences', { prefs: normalizeSoundPreferences(prefs) })
 }
 
 // ───────────────────────────── 智能体动态流与通用窗口唤出 ─────────────────────────────

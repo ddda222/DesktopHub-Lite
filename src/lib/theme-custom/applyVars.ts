@@ -1763,6 +1763,14 @@ function applyLayoutAndMotion(
   } else {
     deleteDatasetIfPresent(root, 'layoutCustom')
   }
+  const isExplicitLayoutVal = (val: unknown): boolean =>
+    val !== 'auto' && val !== undefined && val !== null && val !== ''
+  if (isExplicitLayoutVal(ly.inputHeight)) setDatasetIfChanged(root, 'layoutInputH', '1')
+  else deleteDatasetIfPresent(root, 'layoutInputH')
+  if (isExplicitLayoutVal(ly.selectHeight)) setDatasetIfChanged(root, 'layoutSelectH', '1')
+  else deleteDatasetIfPresent(root, 'layoutSelectH')
+  if (isExplicitLayoutVal(ly.segHeight)) setDatasetIfChanged(root, 'layoutSegH', '1')
+  else deleteDatasetIfPresent(root, 'layoutSegH')
 
   // 动效倍率与曲线覆盖（按需缩放，钳位防卡顿或瞬间消失）
   const mo = v3.motion

@@ -509,20 +509,22 @@ export const FileShelf = forwardRef<FileShelfHandle, FileShelfProps>(function Fi
           </SlidingTabs>
           <span className="h-3.5 w-px bg-line flex-none" aria-hidden="true" />
           <div className="shelf-tool-btns inline-flex items-center gap-0.5" role="group" aria-label="文件暂存操作">
-            <button
-              ref={(node) => {
-                addButtonRef.current = node
-                addBtnLock.ref.current = node
-              }}
-              style={addBtnLock.style}
-              type="button"
-              className="dhl-btn-verb dhl-btn-verb-md px-1.5 text-ink"
-              disabled={busy}
-              onClick={() => void pick()}
-            >
-              <Icon name="plus" size={13} />
-              <span>{busy && activity === '选择文件中' ? '选择文件中…' : '添加文件'}</span>
-            </button>
+            {entries.length > 0 && (
+              <button
+                ref={(node) => {
+                  addButtonRef.current = node
+                  addBtnLock.ref.current = node
+                }}
+                style={addBtnLock.style}
+                type="button"
+                className="dhl-btn-verb dhl-btn-verb-md px-1.5 text-ink"
+                disabled={busy}
+                onClick={() => void pick()}
+              >
+                <Icon name="plus" size={13} />
+                <span>{busy && activity === '选择文件中' ? '选择文件中…' : '添加文件'}</span>
+              </button>
+            )}
             {missingIds.length > 0 && (
               <button
                 type="button"
@@ -722,15 +724,6 @@ export const FileShelf = forwardRef<FileShelfHandle, FileShelfProps>(function Fi
                 <strong className="truncate text-ctrl font-medium text-ink">拖入文件暂存</strong>
                 <span className="truncate text-meta text-ink-3">支持多文件拖拽</span>
               </div>
-              <UiButton
-                variant="secondary"
-                size="sm"
-                disabled={busy}
-                leadingIcon={<Icon name="plus" size={12} />}
-                onClick={() => void pick()}
-              >
-                <span>选择文件</span>
-              </UiButton>
             </div>
 
             {/* 下方全宽自适应卡片网格 */}

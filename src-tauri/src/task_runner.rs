@@ -504,7 +504,7 @@ fn start_inner(app: &AppHandle, id: &str) -> Result<(), String> {
             let runner = handle.state::<TaskRunner>();
             let cancel = runner.cancel.clone();
             let pid = runner.pid.clone();
-            match app_pack::run_pipeline(&handle, &script.env, cancel, pid).await {
+            match app_pack::run_pipeline(&handle, &script.env, script.skip_remote_ignore, cancel, pid).await {
                 Ok(pack_outcome) => Ok(pack_outcome.note),
                 Err(error) => Err(error),
             }

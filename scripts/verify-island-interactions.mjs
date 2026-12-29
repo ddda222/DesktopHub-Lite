@@ -223,7 +223,7 @@ test('日常微粒已彻底下线，开机汇聚独立保留；微信/邮件迁�
 
   // 需求 5：剪贴板常用短语列表项统一接入 .dhl-row-flat 固定底边框宽度，消除悬停 +2px 抖动
   const uiPrimitivesCss = fs.readFileSync(path.join(root, 'src', 'styles', 'ui-primitives.css'), 'utf8')
-  const snippetRowMatch = clipboard.match(/const isActive = index === snippetActiveIndex[\s\S]{0,1200}/)
+  const snippetRowMatch = clipboard.match(/const (?:isActive|isKbdFocus) = (?:kbdNavActive && )?index === snippetActiveIndex[\s\S]{0,1200}/)
   assert.ok(snippetRowMatch, '应定位到常用短语列表项 className')
   assert.ok(
     snippetRowMatch[0].includes('dhl-row-flat') &&

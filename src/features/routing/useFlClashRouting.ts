@@ -132,6 +132,8 @@ export function useFlClashRouting(active = true) {
       setStatusPopoverOpen(false)
       setScriptDrawerOpen(false)
       setPickerState(null)
+      setDomainFormOpen(false)
+      setAppFormOpen(false)
     }
   }, [active])
 
@@ -905,6 +907,7 @@ export function useFlClashRouting(active = true) {
       outlet: defOutlet,
       enabled: true
     })
+    setAppFormOpen(false)
     setDomainFormOpen(true)
   }, [defaultTargetName, profiles.length])
 
@@ -920,8 +923,8 @@ export function useFlClashRouting(active = true) {
       outlet,
       enabled: rule.enabled
     })
+    setAppFormOpen(false)
     setDomainFormOpen(true)
-    requestAnimationFrame(() => scrollRef.current?.scrollTo({ top: 0, behavior: 'smooth' }))
   }, [])
 
   const applyPresetToDraft = useCallback((preset: SitePreset) => {
@@ -996,8 +999,23 @@ export function useFlClashRouting(active = true) {
       outlet: defOutlet,
       enabled: true
     })
+    setDomainFormOpen(false)
     setAppFormOpen(true)
   }, [defaultTargetName, profiles.length])
+
+  const editAppRule = useCallback((rule: FlClashAppRule) => {
+    const outlet = resolveRuleOutlet(rule)
+    setAppDraft({
+      id: rule.id,
+      label: rule.label,
+      processName: rule.processName,
+      target: rule.target,
+      outlet,
+      enabled: rule.enabled
+    })
+    setDomainFormOpen(false)
+    setAppFormOpen(true)
+  }, [])
 
   const saveAppRule = useCallback(
     (rule: FlClashAppRule): Promise<boolean> =>
@@ -1146,6 +1164,7 @@ export function useFlClashRouting(active = true) {
     submitDomainForm,
     removeDomainRule,
     openNewAppForm,
+    editAppRule,
     saveAppRule,
     submitAppForm,
     removeAppRule

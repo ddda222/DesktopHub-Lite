@@ -1018,6 +1018,20 @@ fn set_agent_notify_prefs(
     Ok(next)
 }
 
+/// 更新声音与多事件提示音偏好，规范化后落盘并跨窗广播至所有可见窗口。
+#[tauri::command]
+fn set_sound_preferences(
+    app: AppHandle,
+    mut prefs: state::SoundPreferences,
+) -> Result<UiState, String> {
+    prefs.normalize();
+    let next = update_ui_preferences(&app, |ui| {
+        ui.sound_preferences = prefs;
+    })?;
+    broadcast_ui(&app);
+    Ok(next)
+}
+
 /// 设置灵动岛重点关注的 Orca 账号列表（最多 2 个）与展示开关，落盘并广播到所有窗口。
 #[tauri::command]
 fn set_orca_tracked_accounts(
@@ -1939,6 +1953,7 @@ pub fn run() {
                     enable_system_notifications: prefs.enable_system_notifications,
                     agent_completion_notify: prefs.agent_completion_notify,
                     agent_question_notify: prefs.agent_question_notify,
+                    sound_preferences: prefs.sound_preferences.normalized(),
                 }),
                 configuration_gate: Mutex::new(()),
                 ui_persist_gate: tokio::sync::Mutex::new(()),
@@ -2325,6 +2340,7 @@ pub fn run() {
             set_orca_tracked_accounts,
             set_enable_system_notifications,
             set_agent_notify_prefs,
+            set_sound_preferences,
             sync_provider_demand,
             cursor_dodge::sync_cursor_dodge_context,
             mail::mail_accounts,

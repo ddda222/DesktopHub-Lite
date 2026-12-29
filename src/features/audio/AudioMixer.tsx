@@ -1769,16 +1769,18 @@ export function AudioMixer({ active = true }: AudioMixerProps) {
             <strong className="empty-guide-title text-body font-semibold text-ink">
               {readError ? '暂时无法读取音频会话' : '暂无音频会话'}
             </strong>
-            <RbSpecularButton
-              variant="primary"
-              size="md"
-              className="empty-guide-cta mt-1"
-              leadingIcon={<Icon name="refresh" size={12} />}
-              disabled={busy}
-              onClick={() => void refresh()}
-            >
-              <span>刷新音频会话</span>
-            </RbSpecularButton>
+            {readError && (
+              <RbSpecularButton
+                variant="primary"
+                size="md"
+                className="empty-guide-cta mt-1"
+                leadingIcon={<Icon name="refresh" size={12} />}
+                disabled={busy}
+                onClick={() => void refresh()}
+              >
+                <span>重新读取</span>
+              </RbSpecularButton>
+            )}
           </LiquidSurface>
         ) : !visibleSessionEntries.length ? (
           <LiquidSurface

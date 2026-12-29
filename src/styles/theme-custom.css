@@ -1514,14 +1514,29 @@
 }
 :root[data-theme='custom'][data-theme-custom='1']:is([data-dhl-row-surface='concave'], [data-dhl-row-surface='convex']) :is(
   .dhl-row-flat,
-  .clip-popup-row,
   .audio-mixer .conn-list-row,
   .audio-mixer .audio-app-row,
   .notifications-center .notif-card
-):is(.is-active, .is-connected, .is-running, .is-playing, .is-selected, .is-unread, [data-active='true'], [aria-selected='true']):not([data-theme-reset-safe='1']) {
+):not([data-dhl-part='clipboard-item']):is(.is-active, .is-connected, .is-running, .is-playing, .is-selected, .is-unread, [data-active='true'], [aria-selected='true']):not([data-theme-reset-safe='1']) {
   background: var(--row-active-bg, var(--row-bg)) !important;
   border-color: var(--row-active-bd, var(--row-bd, var(--line))) !important;
   box-shadow: var(--row-active-shadow, var(--row-shadow, none)) !important;
+}
+/* 剪贴板条目四态分离（灵动岛剪贴板页 + Win+V 副窗）：悬停与键盘聚焦严禁误染绿底 */
+:root[data-theme='custom'][data-theme-custom='1']:is([data-dhl-row-surface='concave'], [data-dhl-row-surface='convex']) :is(
+  [data-dhl-part='clipboard-item'],
+  .clip-popup-row
+).is-kbd-focus:not([data-theme-reset-safe='1']) {
+  background: var(--row-hover-bg, var(--row-bg)) !important;
+  border-color: color-mix(in srgb, var(--focus-ring, var(--line-strong)) 55%, var(--row-bd, var(--line))) !important;
+  box-shadow: var(--row-hover-shadow, var(--row-shadow, none)) !important;
+}
+:root[data-theme='custom'][data-theme-custom='1']:is([data-dhl-row-surface='concave'], [data-dhl-row-surface='convex']) :is(
+  [data-dhl-part='clipboard-item'],
+  .clip-popup-row
+).is-batch-selected:not([data-theme-reset-safe='1']) {
+  background: color-mix(in srgb, var(--accent) 10%, var(--row-bg)) !important;
+  border-color: color-mix(in srgb, var(--accent) 36%, var(--row-bd, var(--line))) !important;
 }
 
 /* 列表行左侧圆角状态细竖条（solid / active / semantic） */
@@ -1580,10 +1595,9 @@
 }
 :root[data-theme='custom'][data-theme-custom='1']:is([data-dhl-row-accent-bar='solid'], [data-dhl-row-accent-bar='active'], [data-dhl-row-accent-bar='semantic']) :is(
   .dhl-row-flat,
-  .clip-popup-row,
   .audio-mixer .conn-list-row,
   .notifications-center .notif-card
-):is(.is-active, .is-connected, .is-running, .is-playing, .is-selected, .is-unread, [data-active='true'], [aria-selected='true'])::before {
+):not([data-dhl-part='clipboard-item']):is(.is-active, .is-connected, .is-running, .is-playing, .is-selected, .is-unread, [data-active='true'], [aria-selected='true'])::before {
   background: var(--row-accent-active-color, var(--success, var(--accent))) !important;
 }
 
@@ -1804,12 +1818,14 @@
   min-width: var(--layout-btn-icon-size, 24px);
   min-height: var(--layout-btn-icon-size, 24px);
 }
+:root[data-theme='custom'][data-theme-custom='1'][data-layout-input-h='1'] :is(.lg-glass-input, .clip-popup-search, .settings-ui .control):not(textarea) {
+  height: var(--layout-input-h, 28px);
+}
 :root[data-theme='custom'][data-theme-custom='1'][data-layout-custom='1'] :is(.lg-glass-input, .clip-popup-search, .settings-ui .control) {
-  height: var(--layout-input-h, auto);
   padding-inline: var(--layout-input-px, 10px);
 }
-:root[data-theme='custom'][data-theme-custom='1'][data-layout-custom='1'] .themed-select-trigger {
-  height: var(--layout-select-h, auto);
+:root[data-theme='custom'][data-theme-custom='1'][data-layout-select-h='1'] .themed-select-trigger {
+  height: var(--layout-select-h, 28px);
 }
 :root[data-theme='custom'][data-theme-custom='1'][data-layout-custom='1'] .themed-select-menu {
   padding: var(--layout-select-menu-pad, 4px);
@@ -1817,8 +1833,10 @@
 :root[data-theme='custom'][data-theme-custom='1'][data-layout-custom='1'] .themed-option {
   min-height: var(--layout-select-opt-h, 28px);
 }
+:root[data-theme='custom'][data-theme-custom='1'][data-layout-seg-h='1'] :is(.seg, .dhl-seg) {
+  height: var(--layout-seg-h, 28px);
+}
 :root[data-theme='custom'][data-theme-custom='1'][data-layout-custom='1'] :is(.seg, .dhl-seg) {
-  height: var(--layout-seg-h, auto);
   padding: var(--layout-seg-pad, 2px);
 }
 :root[data-theme='custom'][data-theme-custom='1'][data-layout-custom='1'] :is(.seg, .dhl-seg) > .glass-lens-host,

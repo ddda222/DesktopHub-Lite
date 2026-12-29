@@ -1204,6 +1204,21 @@ export function PackConsole() {
                   </label>
                 </div>
 
+                {editing.kind === 'pack' && editing.env === 'remote' ? (
+                  <label className="inline-flex items-center gap-2 text-xs text-ink-2 cursor-pointer select-none">
+                    <input
+                      type="checkbox"
+                      checked={Boolean(editing.skipRemoteIgnore)}
+                      onChange={(e) =>
+                        setEditing((prev) =>
+                          prev ? { ...prev, skipRemoteIgnore: e.target.checked } : prev
+                        )
+                      }
+                    />
+                    <span>不忽略本地更改文件（按当前工作区打包）</span>
+                  </label>
+                ) : null}
+
                 {editing.kind === 'command' ? (
                   <>
                     <label className="field flex flex-col gap-1 text-xs text-ink-2">
@@ -1348,6 +1363,8 @@ export function PackConsole() {
                           {script.kind === 'pack' ? (
                             script.env === 'local' ? (
                               <span className="pre-frag truncate">· 按当前工作区</span>
+                            ) : script.skipRemoteIgnore ? (
+                              <span className="pre-frag truncate">· 不忽略任何更改</span>
                             ) : (
                               <span className="pre-frag truncate">
                                 ·{' '}
@@ -1443,7 +1460,11 @@ export function PackConsole() {
                           className="confirm-bar is-remote flex items-center justify-between gap-2 px-3 py-2 bg-warning-weak/60 border-t border-warning/25 text-xs text-ink"
                         >
                           <div className="confirm-text flex-1 min-w-0 flex flex-col gap-0.5">
-                            {remoteIgnoreFiles.length ? (
+                            {confirmRun.skipRemoteIgnore ? (
+                              <span>
+                                <b className="font-semibold">正式远程</b> · 不忽略文件更改（按当前工作区打包）
+                              </span>
+                            ) : remoteIgnoreFiles.length ? (
                               <>
                                 <span>
                                   忽略 <b className="font-semibold tabular-nums">{remoteIgnoreFiles.length}</b> 个文件
@@ -1462,7 +1483,7 @@ export function PackConsole() {
                             )}
                           </div>
                           <div className="confirm-actions flex-none inline-flex items-center gap-1.5">
-                            {!remoteIgnoreFiles.length ? (
+                            {!confirmRun.skipRemoteIgnore && !remoteIgnoreFiles.length ? (
                               <UiButton
                                 variant="secondary"
                                 size="sm"

@@ -31,6 +31,7 @@ import AppManagement from './AppManagement'
 import MailSettings from './MailSettings'
 import ApprovalSettings from './ApprovalSettings'
 import SystemNotificationSettings from './SystemNotificationSettings'
+import SoundSettingsCard from './SoundSettingsCard'
 import SystemTakeoverPanel from './SystemTakeoverPanel'
 import PackSettingsPanel from './PackSettings'
 import DataStorageSettings, {
@@ -1006,6 +1007,10 @@ export default function SettingsWindow({ standalone = false }: SettingsWindowPro
               >
                 <div data-setting-anchor="system-notifications" className="embedded-module">
                   {ui.settingsOpen && <SystemNotificationSettings />}
+                </div>
+
+                <div data-setting-anchor="sound-preferences" className="embedded-module">
+                  {ui.settingsOpen && <SoundSettingsCard />}
                 </div>
 
                 <div data-setting-anchor="approval-agents" className="embedded-module">

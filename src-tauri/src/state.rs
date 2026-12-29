@@ -114,6 +114,135 @@ fn default_island_nav_layout() -> String {
     ISLAND_NAV_LAYOUT_DOCK.to_string()
 }
 
+/// 允许的提示音预设 ID 白名单（与前端 `src/lib/cueSounds.ts` 保持 100% 一致）。
+pub const SOUND_PRESET_IDS: &[&str] = &[
+    "silent",
+    "crystal-done",
+    "glass-droplet",
+    "soft-chime",
+    "bloom-chord",
+    "crisp-send",
+    "glass-ping",
+    "bubble-pop",
+    "wood-tok",
+    "copy-double",
+    "triumph-rise",
+    "morning-bell",
+    "stream-chime",
+    "soft-warn",
+    "deep-alert",
+    "lock-switch",
+    "silk-tap",
+];
+
+pub fn valid_sound_preset(id: &str) -> bool {
+    SOUND_PRESET_IDS.contains(&id)
+}
+
+fn default_sound_volume() -> u32 {
+    65
+}
+fn default_sound_orca_done() -> String {
+    "triumph-rise".into()
+}
+fn default_sound_pack_done() -> String {
+    "bloom-chord".into()
+}
+fn default_sound_notification() -> String {
+    "glass-ping".into()
+}
+fn default_sound_copy() -> String {
+    "copy-double".into()
+}
+fn default_sound_success() -> String {
+    "crystal-done".into()
+}
+fn default_sound_error() -> String {
+    "soft-warn".into()
+}
+fn default_sound_meeting_toggle() -> String {
+    "lock-switch".into()
+}
+
+/// 跨窗口共享的声音与多事件提示音偏好。
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(default, rename_all = "camelCase")]
+pub struct SoundPreferences {
+    #[serde(default = "default_true")]
+    pub enabled: bool,
+    #[serde(default = "default_sound_volume")]
+    pub volume: u32,
+    #[serde(default = "default_true")]
+    pub ui_micro_sounds: bool,
+    #[serde(default = "default_true")]
+    pub mute_in_meeting_mode: bool,
+    #[serde(default = "default_sound_orca_done")]
+    pub orca_done: String,
+    #[serde(default = "default_sound_pack_done")]
+    pub pack_done: String,
+    #[serde(default = "default_sound_notification")]
+    pub notification: String,
+    #[serde(default = "default_sound_copy")]
+    pub copy: String,
+    #[serde(default = "default_sound_success")]
+    pub success: String,
+    #[serde(default = "default_sound_error")]
+    pub error: String,
+    #[serde(default = "default_sound_meeting_toggle")]
+    pub meeting_toggle: String,
+}
+
+impl Default for SoundPreferences {
+    fn default() -> Self {
+        Self {
+            enabled: true,
+            volume: default_sound_volume(),
+            ui_micro_sounds: true,
+            mute_in_meeting_mode: true,
+            orca_done: default_sound_orca_done(),
+            pack_done: default_sound_pack_done(),
+            notification: default_sound_notification(),
+            copy: default_sound_copy(),
+            success: default_sound_success(),
+            error: default_sound_error(),
+            meeting_toggle: default_sound_meeting_toggle(),
+        }
+    }
+}
+
+impl SoundPreferences {
+    /// 钳位音量并校验全部音色 ID；未知音色自动回退至该事件默认值。
+    pub fn normalize(&mut self) {
+        self.volume = self.volume.min(100);
+        if !valid_sound_preset(&self.orca_done) {
+            self.orca_done = default_sound_orca_done();
+        }
+        if !valid_sound_preset(&self.pack_done) {
+            self.pack_done = default_sound_pack_done();
+        }
+        if !valid_sound_preset(&self.notification) {
+            self.notification = default_sound_notification();
+        }
+        if !valid_sound_preset(&self.copy) {
+            self.copy = default_sound_copy();
+        }
+        if !valid_sound_preset(&self.success) {
+            self.success = default_sound_success();
+        }
+        if !valid_sound_preset(&self.error) {
+            self.error = default_sound_error();
+        }
+        if !valid_sound_preset(&self.meeting_toggle) {
+            self.meeting_toggle = default_sound_meeting_toggle();
+        }
+    }
+
+    pub fn normalized(mut self) -> Self {
+        self.normalize();
+        self
+    }
+}
+
 /// 本机调音台只保存手动隐藏的标识和名称，设备离线后仍能在设置中恢复。
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -170,6 +299,9 @@ pub struct UiState {
     /// 是否启用智能体中途提问/审批胶囊轻提示（默认开启）。
     #[serde(default = "default_true")]
     pub agent_question_notify: bool,
+    /// 多选提示音与轻量交互音效偏好（跨窗共享）。
+    #[serde(default)]
+    pub sound_preferences: SoundPreferences,
 }
 
 impl Default for UiState {
@@ -202,6 +334,7 @@ impl Default for UiState {
             enable_system_notifications: default_true(),
             agent_completion_notify: default_true(),
             agent_question_notify: default_true(),
+            sound_preferences: SoundPreferences::default(),
         }
     }
 }
@@ -271,6 +404,8 @@ pub struct UiPreferences {
     pub agent_completion_notify: bool,
     #[serde(default = "default_true")]
     pub agent_question_notify: bool,
+    #[serde(default)]
+    pub sound_preferences: SoundPreferences,
 }
 
 impl Default for UiPreferences {
@@ -292,6 +427,7 @@ impl Default for UiPreferences {
             enable_system_notifications: default_true(),
             agent_completion_notify: default_true(),
             agent_question_notify: default_true(),
+            sound_preferences: SoundPreferences::default(),
         }
     }
 }
@@ -315,6 +451,7 @@ impl UiPreferences {
             enable_system_notifications: state.enable_system_notifications,
             agent_completion_notify: state.agent_completion_notify,
             agent_question_notify: state.agent_question_notify,
+            sound_preferences: state.sound_preferences.clone().normalized(),
         }
     }
 }
@@ -582,5 +719,46 @@ mod tests {
         let json = serde_json::to_string(&saved).unwrap();
         assert!(json.contains(r#""particleEffects":true"#));
         assert!(json.contains(r#""startupSplash":true"#));
+    }
+
+    #[test]
+    fn sound_preferences_default_normalize_and_compat_legacy() {
+        let defaults = SoundPreferences::default();
+        assert!(defaults.enabled);
+        assert_eq!(defaults.volume, 65);
+        assert!(defaults.ui_micro_sounds);
+        assert!(defaults.mute_in_meeting_mode);
+        assert_eq!(defaults.orca_done, "triumph-rise");
+        assert_eq!(defaults.pack_done, "bloom-chord");
+
+        // 兼容旧偏好文件（完全无 soundPreferences 字段）
+        let legacy: UiPreferences =
+            serde_json::from_str(r#"{"activeCategoryId":"all","theme":"dark"}"#).unwrap();
+        assert_eq!(legacy.sound_preferences, defaults);
+
+        // 非法音色与越界音量自动归一化
+        let mut bad = SoundPreferences {
+            enabled: true,
+            volume: 999,
+            ui_micro_sounds: false,
+            mute_in_meeting_mode: true,
+            orca_done: "unknown-id".into(),
+            pack_done: "silent".into(),
+            notification: "bad".into(),
+            copy: "glass-droplet".into(),
+            success: "nope".into(),
+            error: "deep-alert".into(),
+            meeting_toggle: "invalid".into(),
+        };
+        bad.normalize();
+        assert_eq!(bad.volume, 100);
+        assert!(!bad.ui_micro_sounds);
+        assert_eq!(bad.orca_done, "triumph-rise");
+        assert_eq!(bad.pack_done, "silent");
+        assert_eq!(bad.notification, "glass-ping");
+        assert_eq!(bad.copy, "glass-droplet");
+        assert_eq!(bad.success, "crystal-done");
+        assert_eq!(bad.error, "deep-alert");
+        assert_eq!(bad.meeting_toggle, "lock-switch");
     }
 }

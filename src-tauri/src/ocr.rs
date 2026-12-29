@@ -1007,7 +1007,12 @@ pub async fn run_screen_ocr(
 }
 
 #[tauri::command]
-pub async fn ocr_clipboard_image(app: AppHandle, id: String) -> Result<OcrResultPayload, String> {
+pub async fn ocr_clipboard_image(
+    app: AppHandle,
+    id: String,
+    auto_copy: Option<bool>,
+) -> Result<OcrResultPayload, String> {
+    let silent_copy = auto_copy.unwrap_or(false);
     let bytes = {
         let state = app.state::<AppState>();
         crate::clipboard_service::read_clipboard_image_bytes(&state, &id)?
@@ -1045,14 +1050,19 @@ pub async fn ocr_clipboard_image(app: AppHandle, id: String) -> Result<OcrResult
     .map_err(|_| "图片文字识别任务未完成".to_string())??;
 
     crate::log_info!(
-        "剪贴板图片识字完成（语言 {}，耗时 {}ms，字符数 {}）",
+        "剪贴板图片识字完成（语言 {}，耗时 {}ms，字符数 {}，静默直拷 {}）",
         payload.language,
         payload.elapsed_ms,
-        payload.char_count
+        payload.char_count,
+        silent_copy
     );
-    let _ = crate::set_island_expanded(app.clone(), true, Some(true));
-    crate::show_window(&app, crate::windows::BAR);
-    let _ = app.emit_to(crate::windows::BAR, OCR_RESULT_EVENT, &payload);
+    if silent_copy {
+        crate::clipboard_service::copy_plain_text(&app, &payload.text)?;
+    } else {
+        let _ = crate::set_island_expanded(app.clone(), true, Some(true));
+        crate::show_window(&app, crate::windows::BAR);
+        let _ = app.emit_to(crate::windows::BAR, OCR_RESULT_EVENT, &payload);
+    }
     Ok(payload)
 }
 

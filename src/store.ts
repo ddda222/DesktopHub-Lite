@@ -40,14 +40,18 @@ import {
   requestMotion,
   requestOrcaTrackedAccounts,
   requestEnableSystemNotifications,
+  defaultSoundPreferences,
   requestAgentNotifyPrefs,
+  requestSetSoundPreferences,
   requestPanel,
   requestSettings,
   requestTheme,
   type IslandAppearance,
   type SettingsSection,
+  type SoundPreferences,
   type UiState
 } from '@/lib/desktop/desktop'
+import { normalizeSoundPreferences } from '@/lib/cueSounds'
 import type {
   AppConfig,
   Category,
@@ -238,6 +242,7 @@ export interface HubState {
     enableSystemNotifications: boolean
     agentCompletionNotify: boolean
     agentQuestionNotify: boolean
+    soundPreferences: SoundPreferences
     settingsOpen: boolean
     settingsSection: SettingsSection
     clipboardView: 'history' | 'snippets'
@@ -353,6 +358,7 @@ function createInitialState(): HubState {
       enableSystemNotifications: true,
       agentCompletionNotify: true,
       agentQuestionNotify: true,
+      soundPreferences: defaultSoundPreferences(),
       settingsOpen: false,
       settingsSection: 'general',
       clipboardView: 'history',
@@ -1014,6 +1020,7 @@ export function applyUiState(ui: UiState): void {
       enableSystemNotifications: ui.enableSystemNotifications !== false,
       agentCompletionNotify: ui.agentCompletionNotify !== false,
       agentQuestionNotify: ui.agentQuestionNotify !== false,
+      soundPreferences: normalizeSoundPreferences(ui.soundPreferences),
       settingsOpen: ui.settingsOpen,
       settingsSection: nextSettingsSection,
       paused: ui.paused,
@@ -2425,6 +2432,22 @@ export async function setAgentNotifyPrefs(prefs: {
       agentCompletionNotify: prev.agentCompletionNotify,
       agentQuestionNotify: prev.agentQuestionNotify
     })
+    pushToast(String(error), 'error')
+    return false
+  }
+}
+
+/** 乐观更新并持久化声音与多事件提示音偏好（跨窗同步）。 */
+export async function setSoundPreferences(patch: Partial<SoundPreferences>): Promise<boolean> {
+  const prev = getState().ui.soundPreferences
+  const next = normalizeSoundPreferences({ ...prev, ...patch })
+  updateUi({ soundPreferences: next })
+  try {
+    const updated = await requestSetSoundPreferences(next)
+    applyUiState(updated)
+    return true
+  } catch (error) {
+    updateUi({ soundPreferences: prev })
     pushToast(String(error), 'error')
     return false
   }

@@ -1401,16 +1401,18 @@ const StickyNotesView = forwardRef<StickyNotesViewHandle, StickyNotesViewProps>(
                           >
                             {copiedNotice ? '已复制' : '复制汇报'}
                           </button>
-                          <button
-                            type="button"
-                            className="dhl-btn-verb px-1.5"
-                            disabled={!hasNonEmptyItems}
-                            title="将本期要点存入历史记录并开启下一周期"
-                            aria-label="归档本期"
-                            onClick={openArchivePrompt}
-                          >
-                            归档
-                          </button>
+                          {!cycleStatus?.isOverdue && (
+                            <button
+                              type="button"
+                              className="dhl-btn-verb px-1.5"
+                              disabled={!hasNonEmptyItems}
+                              title="将本期要点存入历史记录并开启下一周期"
+                              aria-label="归档本期"
+                              onClick={openArchivePrompt}
+                            >
+                              归档
+                            </button>
+                          )}
                         </>
                       )}
                       <UiButton
@@ -2230,15 +2232,29 @@ const StickyNotesView = forwardRef<StickyNotesViewHandle, StickyNotesViewProps>(
               ) : activeCategory && viewTab === 'history' ? (
                 <div className="history-stage flex-1 min-h-0 flex flex-col gap-2 overflow-hidden">
                   {activeCategory.archives.length > 0 && (
-                    <label data-fx-row="item" className="history-search lg-glass-input flex-none inline-flex items-center gap-1.5 h-7 px-3 rounded-control text-ink-2 transition-shadow">
-                      <Icon name="search" size={12} />
+                    <label data-fx-row="item" className="history-search lg-glass-input flex w-full flex-none items-center gap-1.5 h-7 min-h-[28px] px-2.5 rounded-control text-ink-2 transition-shadow">
+                      <Icon name="search" size={12} className="shrink-0" />
                       <input
                         value={historyQuery}
                         onChange={(e) => setHistoryQuery(e.target.value)}
                         type="search"
                         placeholder="搜索归档"
-                        className="dhl-bare-input w-full min-w-0 bg-transparent border-0 text-xs text-ink placeholder:text-ink-2"
+                        aria-label="搜索归档"
+                        className="dhl-bare-input h-full w-full min-w-0 bg-transparent border-0 text-xs leading-none text-ink placeholder:text-ink-2"
                       />
+                      {historyQuery && (
+                        <UiButton
+                          variant="ghost"
+                          size="sm"
+                          iconOnly
+                          pill
+                          className="h-5 w-5 min-h-[20px] min-w-[20px]"
+                          aria-label="清空搜索"
+                          onClick={() => setHistoryQuery('')}
+                        >
+                          <Icon name="close" size={11} />
+                        </UiButton>
+                      )}
                     </label>
                   )}
 

@@ -53,6 +53,12 @@ import type {
 import { formatJson } from './format-json'
 import { useErrorExplanation } from './error-explanation'
 import {
+  detectClipSmartKind,
+  isSafeHttpUrl,
+  type ClipSmartMatch
+} from './clipSmartDetect'
+import { emitIslandSoundEvent } from '@/lib/islandSoundEvents'
+import {
   assignClipGroup,
   clearClips,
   closeDetail,
@@ -104,52 +110,17 @@ const variablePresets = [
   { token: '{{clipboard}}', label: '剪贴板', title: '复制时嵌入当前系统剪贴板文本' }
 ] as const
 
-/** 智能识别剪贴板内容类型：颜色值、网址、JSON 或代码片段，提供直觉微标签与快捷动作。 */
-interface ClipBadgeInfo {
-  type: 'color' | 'url' | 'json' | 'code'
-  label: string
-  color?: string
-  url?: string
-}
-
-const COLOR_HEX_RE = /^#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})$/
-const COLOR_RGB_RE =
-  /^rgba?\(\s*\d{1,3}\s*,\s*\d{1,3}\s*,\s*\d{1,3}(?:\s*,\s*(?:0|1|0?\.\d+))?\s*\)$/i
-const URL_RE = /^https?:\/\/[^\s<>"{}|\\^`[\]]+$/i
+/** 智能识别剪贴板内容类型：色值、验证码、网址、本地路径、JSON 或代码片段（委托共享纯逻辑）。 */
 const clipKindCache = new WeakMap<
   ClipItem,
-  { text: string | undefined; info: ClipBadgeInfo | null }
+  { text: string | undefined; info: ClipSmartMatch | null }
 >()
 
-function inspectClipKind(clip: ClipItem): ClipBadgeInfo | null {
+function inspectClipKind(clip: ClipItem): ClipSmartMatch | null {
   if (clip.kind !== 'text' || !clip.text) return null
   const cached = clipKindCache.get(clip)
   if (cached && cached.text === clip.text) return cached.info
-  const trimmed = clip.text.trim()
-  let info: ClipBadgeInfo | null = null
-  if (trimmed) {
-    if (COLOR_HEX_RE.test(trimmed) || COLOR_RGB_RE.test(trimmed)) {
-      info = { type: 'color', label: '色值', color: trimmed }
-    } else if (!trimmed.includes('\n') && URL_RE.test(trimmed)) {
-      info = { type: 'url', label: '链接', url: trimmed }
-    } else if (
-      (trimmed.startsWith('{') && trimmed.endsWith('}')) ||
-      (trimmed.startsWith('[') && trimmed.endsWith(']'))
-    ) {
-      try {
-        JSON.parse(trimmed)
-        info = { type: 'json', label: 'JSON' }
-      } catch {
-        // 非完整 JSON
-      }
-    } else if (
-      /^(?:SELECT|INSERT|UPDATE|DELETE|export\s+|import\s+|function\s+|const\s+|class\s+)/i.test(
-        trimmed
-      )
-    ) {
-      info = { type: 'code', label: '代码' }
-    }
-  }
+  const info = detectClipSmartKind(clip.text)
   clipKindCache.set(clip, { text: clip.text, info })
   return info
 }
@@ -158,10 +129,7 @@ function clipBadgeStyle(clip: ClipItem): { tag: string; background: string; colo
   const neutral = { background: 'var(--glass-chip-bg)', color: 'var(--text-2)', borderColor: 'var(--line)' }
   if (clip.kind === 'image') return { tag: 'PNG', ...neutral }
   const info = inspectClipKind(clip)
-  if (info?.type === 'json') return { tag: 'JSON', ...neutral }
-  if (info?.type === 'code') return { tag: 'CODE', ...neutral }
-  if (info?.type === 'url') return { tag: 'URL', ...neutral }
-  if (info?.type === 'color') return { tag: 'HEX', ...neutral }
+  if (info) return { tag: info.tag, ...neutral }
   return { tag: 'TXT', ...neutral }
 }
 
@@ -251,6 +219,8 @@ export function ClipboardPopover({ embedded = false, onReadingExplanation }: Cli
   const copiedBadgeTimerRef = useRef<number | null>(null)
   const copiedClipTimerRef = useRef<number | null>(null)
   const [copiedClipId, setCopiedClipId] = useState<string | null>(null)
+  const [ocrBusyClipId, setOcrBusyClipId] = useState<string | null>(null)
+  const [kbdNavActive, setKbdNavActive] = useState(false)
   const previewTickTimerRef = useRef<number | null>(null)
   const revealPasswordSeqRef = useRef(0)
 
@@ -1358,12 +1328,14 @@ export function ClipboardPopover({ embedded = false, onReadingExplanation }: Cli
 
       if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
         event.preventDefault()
+        setKbdNavActive(true)
         moveAndReveal(event.key === 'ArrowDown' ? 1 : -1)
         return
       }
 
       if (isHistoryView && (event.key === 'PageDown' || event.key === 'PageUp')) {
         event.preventDefault()
+        setKbdNavActive(true)
         if (event.key === 'PageDown') {
           const nextPage = Math.min(clipPager.totalPages - 1, clipPager.page + 1)
           if (nextPage !== clipPager.page) {
@@ -1478,11 +1450,61 @@ export function ClipboardPopover({ embedded = false, onReadingExplanation }: Cli
   }, [detailId])
 
   const openDetectedUrl = useCallback((url: string) => {
-    if (!URL_RE.test(url)) return
+    if (!isSafeHttpUrl(url)) return
     void invokeHost('open_external_url', { url }).catch((error) => {
       pushToast(String(error), 'error')
     })
   }, [])
+
+  const revealDetectedPath = useCallback((targetPath: string) => {
+    void invokeHost('reveal_application_target', { target: targetPath }).catch((error) => {
+      pushToast(String(error), 'error')
+    })
+  }, [])
+
+  const copyOtpCode = useCallback((clipId: string, code: string) => {
+    void invokeHost('copy_island_text', { text: code })
+      .then(() => {
+        setCopiedClipId(clipId)
+        emitIslandSoundEvent('copy-success', { summary: `已复制验证码 ${code}`, source: 'otp' })
+        if (copiedClipTimerRef.current !== null) window.clearTimeout(copiedClipTimerRef.current)
+        copiedClipTimerRef.current = window.setTimeout(() => {
+          setCopiedClipId((prev) => (prev === clipId ? null : prev))
+          copiedClipTimerRef.current = null
+        }, 1200)
+      })
+      .catch((error) => {
+        pushToast(String(error), 'error')
+      })
+  }, [])
+
+  const quickOcrClipImage = useCallback(
+    async (clipId: string) => {
+      if (ocrBusyClipId) return
+      setOcrBusyClipId(clipId)
+      try {
+        const res = await invokeHost<{ charCount: number }>('ocr_clipboard_image', {
+          id: clipId,
+          autoCopy: true
+        })
+        setCopiedClipId(clipId)
+        emitIslandSoundEvent('copy-success', {
+          summary: `已识别并复制 ${res?.charCount ?? 0} 字`,
+          source: 'ocr'
+        })
+        if (copiedClipTimerRef.current !== null) window.clearTimeout(copiedClipTimerRef.current)
+        copiedClipTimerRef.current = window.setTimeout(() => {
+          setCopiedClipId((prev) => (prev === clipId ? null : prev))
+          copiedClipTimerRef.current = null
+        }, 1200)
+      } catch (error) {
+        pushToast(String(error), 'error')
+      } finally {
+        setOcrBusyClipId((prev) => (prev === clipId ? null : prev))
+      }
+    },
+    [ocrBusyClipId]
+  )
 
   // 灵动岛左上角实时状态：正在记录 / 已暂停
   useEffect(() => {
@@ -1544,7 +1566,7 @@ export function ClipboardPopover({ embedded = false, onReadingExplanation }: Cli
               <span className="dhl-tab-count">{snippets.length}</span>
             </button>
           </SlidingTabs>
-          <div className="clip-search-box min-w-0 flex-1 lg-glass-input flex items-center gap-1.5 h-7 pl-2.5 pr-1 rounded-control">
+          <div className="clip-search-box min-w-0 flex-1 min-h-[28px] shrink-0 lg-glass-input flex items-center gap-1.5 h-7 pl-2.5 pr-1 rounded-control">
             <Icon className="shrink-0 text-ink-3" name="search" size={13} />
             <input
               ref={searchRef}
@@ -2052,7 +2074,7 @@ export function ClipboardPopover({ embedded = false, onReadingExplanation }: Cli
                       disabled={isImageBroken(detailClip)}
                       onClick={() => void previewImage(detailClip.id)}
                     >
-                      预览 / 钉图
+                      查看大图
                     </UiButton>
                   </>
                 )}
@@ -2120,38 +2142,45 @@ export function ClipboardPopover({ embedded = false, onReadingExplanation }: Cli
                     className="clip-list flex w-full min-h-0 flex-1 flex-col gap-0 overflow-hidden"
                     role="group"
                     aria-label="剪贴板记录"
+                    onPointerMove={() => {
+                      if (kbdNavActive) setKbdNavActive(false)
+                    }}
                   >
                     {pagedClips.map((clip, localIdx) => {
                       const globalIdx = clipPager.pageStartIndex + localIdx
                       const badge = clipBadgeStyle(clip)
+                      const smart = inspectClipKind(clip)
                       const summary = clipSummary(clip)
                       const displaySummary =
                         clip.kind === 'text' && isFilePathLike(summary)
                           ? smartTruncatePath(summary, 42)
                           : summary
-                      const isActive = globalIdx === activeIndex
+                      const isKbdFocus = kbdNavActive && globalIdx === activeIndex
+                      const isBatchSelected = selecting && selectedIds.has(clip.id)
                       const isRowDeleting = clipElasticDelete.isDeleting(clip.id)
                       const metaText =
                         clip.kind === 'image'
                           ? `${clip.width ?? 0}×${clip.height ?? 0}`
-                          : `${(clip.text ?? '').length} 字`
+                          : smart?.kind === 'otp'
+                            ? `码 ${smart.code}`
+                            : `${(clip.text ?? '').length} 字`
                       return (
                         <div
                           key={clip.id}
                           data-fx-row="item"
                           data-delete-id={clip.id}
                           data-dhl-part="clipboard-item"
-                          data-active={isActive ? 'true' : 'false'}
+                          data-kbd-focus={isKbdFocus ? 'true' : 'false'}
                           className={[
                             'row dhl-row-flat shrink-0 group relative flex w-full items-center gap-2 h-[42px] py-1 px-1.5',
                             !selecting ? 'dhl-row-swap-on-hover' : '',
-                            isActive ? 'is-active bg-[var(--hover)]' : '',
+                            isKbdFocus ? 'is-kbd-focus' : '',
+                            isBatchSelected ? 'is-batch-selected' : '',
                             isRowDeleting ? 'dhl-row-deleting' : ''
                           ]
                             .filter(Boolean)
                             .join(' ')}
                           data-index={globalIdx}
-                          onMouseEnter={() => setActive(globalIdx)}
                         >
                           {selecting && (
                             <RbSpringCheck
@@ -2213,6 +2242,14 @@ export function ClipboardPopover({ embedded = false, onReadingExplanation }: Cli
                                 {badge.tag}
                               </span>
                             )}
+                            {smart?.kind === 'color' && (
+                              <span
+                                className="clip-color-swatch"
+                                style={{ backgroundColor: smart.color }}
+                                title={smart.color}
+                                aria-hidden="true"
+                              />
+                            )}
                             <div className="flex min-w-0 flex-1 flex-col gap-0.5">
                               <div className="flex min-w-0 items-center gap-1.5">
                                 {clip.favorite && (
@@ -2248,6 +2285,51 @@ export function ClipboardPopover({ embedded = false, onReadingExplanation }: Cli
                                 {relativeTime(clip.copiedAt)}
                               </span>
                               <div className="clip-row-actions dhl-row-hover-actions absolute right-1 top-1/2 -translate-y-1/2 flex-none items-center gap-0.5">
+                                {smart?.kind === 'otp' && (
+                                  <UiButton
+                                    variant="secondary"
+                                    size="sm"
+                                    className="px-1.5 font-mono"
+                                    title={`复制验证码 ${smart.code}`}
+                                    aria-label={`复制验证码 ${smart.code}`}
+                                    onClick={(e) => {
+                                      e.stopPropagation()
+                                      copyOtpCode(clip.id, smart.code)
+                                    }}
+                                  >
+                                    复制码
+                                  </UiButton>
+                                )}
+                                {smart?.kind === 'url' && (
+                                  <UiButton
+                                    variant="secondary"
+                                    size="sm"
+                                    className="px-1.5"
+                                    title="在默认浏览器打开"
+                                    aria-label={`打开链接 ${smart.url}`}
+                                    onClick={(e) => {
+                                      e.stopPropagation()
+                                      openDetectedUrl(smart.url)
+                                    }}
+                                  >
+                                    打开
+                                  </UiButton>
+                                )}
+                                {smart?.kind === 'path' && (
+                                  <UiButton
+                                    variant="secondary"
+                                    size="sm"
+                                    className="px-1.5"
+                                    title="在资源管理器中定位"
+                                    aria-label={`定位路径 ${smart.path}`}
+                                    onClick={(e) => {
+                                      e.stopPropagation()
+                                      revealDetectedPath(smart.path)
+                                    }}
+                                  >
+                                    定位
+                                  </UiButton>
+                                )}
                                 <UiButton
                                   variant="ghost"
                                   size="sm"
@@ -2292,20 +2374,36 @@ export function ClipboardPopover({ embedded = false, onReadingExplanation }: Cli
                                   </UiButton>
                                 )}
                                 {clip.kind === 'image' && (
-                                  <UiButton
-                                    variant="ghost"
-                                    size="sm"
-                                    iconOnly
-                                    title="贴图到屏幕最前"
-                                    aria-label="贴图到屏幕最前"
-                                    disabled={isImageBroken(clip)}
-                                    onClick={(e) => {
-                                      e.stopPropagation()
-                                      void pinImage(clip.id)
-                                    }}
-                                  >
-                                    <Icon name="pin" size={13} />
-                                  </UiButton>
+                                  <>
+                                    <UiButton
+                                      variant="secondary"
+                                      size="sm"
+                                      className="px-1.5"
+                                      title="识别文字并复制"
+                                      aria-label="识别图片文字并复制"
+                                      disabled={isImageBroken(clip) || ocrBusyClipId === clip.id}
+                                      onClick={(e) => {
+                                        e.stopPropagation()
+                                        void quickOcrClipImage(clip.id)
+                                      }}
+                                    >
+                                      {ocrBusyClipId === clip.id ? '识别中…' : 'OCR'}
+                                    </UiButton>
+                                    <UiButton
+                                      variant="secondary"
+                                      size="sm"
+                                      className="px-1.5"
+                                      title="贴图到屏幕最前"
+                                      aria-label="贴图到屏幕最前"
+                                      disabled={isImageBroken(clip)}
+                                      onClick={(e) => {
+                                        e.stopPropagation()
+                                        void pinImage(clip.id)
+                                      }}
+                                    >
+                                      贴图
+                                    </UiButton>
+                                  </>
                                 )}
                                 <UiButton
                                   variant="ghost"
@@ -2784,47 +2882,45 @@ export function ClipboardPopover({ embedded = false, onReadingExplanation }: Cli
               className="flex min-h-0 flex-1 flex-col gap-1 overflow-hidden"
               onWheel={snippetPager.onWheel}
             >
-              <div
-                ref={snippetListRef}
-                className="clip-list min-h-0 flex-1 overflow-hidden flex flex-col gap-0"
-                role="group"
-                aria-label="常用短语列表"
-              >
-                {snippetPager.pageItems.map((snippet, localIdx) => {
-                const index = snippetPager.pageStartIndex + localIdx
-                const isCred = snippet.kind === 'credential'
-                const isActive = index === snippetActiveIndex
-                const accountCopied = copiedBadgeKey === `${snippet.id}:account`
-                const passwordCopied = copiedBadgeKey === `${snippet.id}:password`
-                const summaryRedundant = isSnippetSummaryRedundant(snippet.title, snippet.content)
-                const contentLen = snippet.content.trim().length
-                const credSummaryExtra =
-                  isCred &&
-                  contentLen > 0 &&
-                  !summaryRedundant &&
-                  normalizeSnippetText(snippet.content) !==
-                    normalizeSnippetText(snippet.account ?? '')
-                    ? ` · ${snippetSummary(snippet.content)}`
-                    : ''
-                return (
-                  <div
-                    key={snippet.id}
-                    data-fx-row="item"
-                    data-dhl-part="clipboard-item"
-                    data-active={isActive ? 'true' : 'false'}
-                    className={[
-                      'snippet-row dhl-row-flat group relative shrink-0 flex items-center gap-2 min-h-[42px] py-1.5 px-1.5',
-                      isActive ? 'is-active bg-[var(--hover)]' : ''
-                    ]
-                      .filter(Boolean)
-                      .join(' ')}
-                    data-index={index}
-                    onMouseEnter={() =>
-                      useHubStore.setState((prev) => ({
-                        ui: { ...prev.ui, snippetActiveIndex: index }
-                      }))
-                    }
-                  >
+                <div
+                  ref={snippetListRef}
+                  className="clip-list min-h-0 flex-1 overflow-hidden flex flex-col gap-0"
+                  role="group"
+                  aria-label="常用短语列表"
+                  onPointerMove={() => {
+                    if (kbdNavActive) setKbdNavActive(false)
+                  }}
+                >
+                  {snippetPager.pageItems.map((snippet, localIdx) => {
+                  const index = snippetPager.pageStartIndex + localIdx
+                  const isCred = snippet.kind === 'credential'
+                  const isKbdFocus = kbdNavActive && index === snippetActiveIndex
+                  const accountCopied = copiedBadgeKey === `${snippet.id}:account`
+                  const passwordCopied = copiedBadgeKey === `${snippet.id}:password`
+                  const summaryRedundant = isSnippetSummaryRedundant(snippet.title, snippet.content)
+                  const contentLen = snippet.content.trim().length
+                  const credSummaryExtra =
+                    isCred &&
+                    contentLen > 0 &&
+                    !summaryRedundant &&
+                    normalizeSnippetText(snippet.content) !==
+                      normalizeSnippetText(snippet.account ?? '')
+                      ? ` · ${snippetSummary(snippet.content)}`
+                      : ''
+                  return (
+                    <div
+                      key={snippet.id}
+                      data-fx-row="item"
+                      data-dhl-part="clipboard-item"
+                      data-kbd-focus={isKbdFocus ? 'true' : 'false'}
+                      className={[
+                        'snippet-row dhl-row-flat group relative shrink-0 flex items-center gap-2 min-h-[42px] py-1.5 px-1.5',
+                        isKbdFocus ? 'is-kbd-focus' : ''
+                      ]
+                        .filter(Boolean)
+                        .join(' ')}
+                      data-index={index}
+                    >
                     <div className="min-w-0 flex-1 flex flex-col gap-1.5">
                       <button
                         className="flex min-w-0 w-full items-center gap-2 bg-transparent border-0 p-0 text-left cursor-pointer"
@@ -3009,20 +3105,10 @@ export function ClipboardPopover({ embedded = false, onReadingExplanation }: Cli
               <p className="m-0 text-sm font-medium text-ink-2">
                 {snippets.length
                   ? snippetGroup === '账密'
-                    ? '暂无账密记录'
+                    ? '暂无账密记录，点击右上角「新建」添加'
                     : '没有匹配的常用短语'
-                  : '还没有常用短语'}
+                  : '还没有常用短语，点击右上角「新建」添加'}
               </p>
-              {(!snippets.length || snippetGroup === '账密') && (
-                <UiButton
-                  variant="primary"
-                  size="md"
-                  className="mt-1.5"
-                  onClick={openCreateSnippet}
-                >
-                  {snippetGroup === '账密' ? '新建第一条账密' : '新建第一条短语'}
-                </UiButton>
-              )}
             </div>
           )}
           </div>

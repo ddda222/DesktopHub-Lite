@@ -2,12 +2,10 @@
  * FlClash 分流面板「规则」视图（无框发丝线列表行 + 悬停原位显露编辑/删除 + 预设/防截胡/启停全保留）。
  */
 import { useState } from 'react'
-import type { Dispatch, FormEvent, SetStateAction } from 'react'
 import Icon from '@/components/Icon'
 import MotionSwitch from '@/components/MotionSwitch'
 import ThemedSelect, { type SelectOption } from '@/components/ThemedSelect'
 import { UiButton } from '@/components/UiButton'
-import { RbSpecularButton } from '@/components/rb'
 import { OutletTriggerButton } from './OutletCascadePicker'
 import {
   outletToTargetMirror,
@@ -15,21 +13,15 @@ import {
   resolveRuleOutlet
 } from './routingHealth'
 import {
-  MATCH_TYPE_OPTIONS,
-  ROUTING_INPUT_CLS,
-  type AppDraft,
   type CascadePickerState,
-  type DomainDraft,
   type RulesKind
 } from './routingPanelTypes'
 import type {
   DomainRuleOverlapInfo,
-  FlClashActiveApp,
   FlClashAppRule,
   FlClashDomainRule,
   FlClashProfileCatalogItem,
-  FlClashSnapshot,
-  SitePreset
+  FlClashSnapshot
 } from './types'
 
 export interface RulesManagementTabProps {
@@ -42,25 +34,13 @@ export interface RulesManagementTabProps {
   domainOverlaps: Map<string, DomainRuleOverlapInfo>
   filteredDomainRules: FlClashDomainRule[]
   filteredAppRules: FlClashAppRule[]
-  selectableActiveProcesses: FlClashActiveApp[]
   busyKeys: Set<string>
-  hasBusyPrefix: (prefix: string) => boolean
-  domainFormOpen: boolean
-  setDomainFormOpen: Dispatch<SetStateAction<boolean>>
-  domainDraft: DomainDraft
-  setDomainDraft: Dispatch<SetStateAction<DomainDraft>>
-  appFormOpen: boolean
-  setAppFormOpen: Dispatch<SetStateAction<boolean>>
-  appDraft: AppDraft
-  setAppDraft: Dispatch<SetStateAction<AppDraft>>
   onOpenOutletPicker: (state: CascadePickerState) => void
-  onApplyPresetToDraft: (preset: SitePreset) => void
-  onSubmitDomainForm: (event: FormEvent) => void | Promise<void>
   onSaveDomainRule: (rule: FlClashDomainRule) => void | Promise<boolean>
   onEditDomainRule: (rule: FlClashDomainRule) => void
   onRemoveDomainRule: (rule: FlClashDomainRule) => void | Promise<unknown>
-  onSubmitAppForm: (event: FormEvent) => void | Promise<void>
   onSaveAppRule: (rule: FlClashAppRule) => void | Promise<boolean>
+  onEditAppRule: (rule: FlClashAppRule) => void
   onRemoveAppRule: (rule: FlClashAppRule) => void | Promise<unknown>
 }
 
@@ -74,25 +54,13 @@ export function RulesManagementTab({
   domainOverlaps,
   filteredDomainRules,
   filteredAppRules,
-  selectableActiveProcesses,
   busyKeys,
-  hasBusyPrefix,
-  domainFormOpen,
-  setDomainFormOpen,
-  domainDraft,
-  setDomainDraft,
-  appFormOpen,
-  setAppFormOpen,
-  appDraft,
-  setAppDraft,
   onOpenOutletPicker,
-  onApplyPresetToDraft,
-  onSubmitDomainForm,
   onSaveDomainRule,
   onEditDomainRule,
   onRemoveDomainRule,
-  onSubmitAppForm,
   onSaveAppRule,
+  onEditAppRule,
   onRemoveAppRule
 }: RulesManagementTabProps) {
   const [expandedDomainId, setExpandedDomainId] = useState<string | null>(null)
@@ -101,131 +69,6 @@ export function RulesManagementTab({
     <div className="routing-view flex flex-col gap-1 pb-2">
       {rulesKind === 'domains' ? (
         <>
-          {domainFormOpen ? (
-            <form
-              data-fx-row="item"
-              className="flex flex-col gap-1.5 border-b border-line pb-2.5 pt-1"
-              onSubmit={(e) => void onSubmitDomainForm(e)}
-            >
-              <div className="flex flex-wrap items-center gap-1">
-                {snapshot.presets.map((preset) => (
-                  <UiButton
-                    key={preset.id}
-                    variant="secondary"
-                    size="sm"
-                    pill
-                    onClick={() => onApplyPresetToDraft(preset)}
-                  >
-                    {preset.label}
-                  </UiButton>
-                ))}
-              </div>
-              <div className="grid grid-cols-2 gap-1.5">
-                <input
-                  value={domainDraft.pattern}
-                  onChange={(e) =>
-                    setDomainDraft((prev) => ({ ...prev, pattern: e.target.value }))
-                  }
-                  type="text"
-                  className={`${ROUTING_INPUT_CLS} font-mono`}
-                  placeholder="主域名"
-                  aria-label="主域名"
-                  required
-                />
-                <input
-                  value={domainDraft.label}
-                  onChange={(e) =>
-                    setDomainDraft((prev) => ({ ...prev, label: e.target.value }))
-                  }
-                  type="text"
-                  className={ROUTING_INPUT_CLS}
-                  placeholder="站点名称"
-                  aria-label="站点名称"
-                />
-              </div>
-              <div className="grid grid-cols-2 gap-1.5">
-                <ThemedSelect
-                  value={domainDraft.matchType}
-                  options={MATCH_TYPE_OPTIONS}
-                  size="sm"
-                  ariaLabel="匹配类型"
-                  onChange={(val) =>
-                    setDomainDraft((prev) => ({
-                      ...prev,
-                      matchType: String(val) === 'DOMAIN' ? 'DOMAIN' : 'DOMAIN-SUFFIX'
-                    }))
-                  }
-                />
-                {profiles.length > 0 ? (
-                  <OutletTriggerButton
-                    outlet={domainDraft.outlet}
-                    fallbackTarget={domainDraft.target}
-                    profiles={profiles}
-                    maxWidthClass="w-full"
-                    ariaLabel="目标出口"
-                    onClick={() =>
-                      onOpenOutletPicker({
-                        title: '选择域名规则出口',
-                        current: domainDraft.outlet,
-                        allowDefault: true,
-                        allowDirect: true,
-                        allowReject: true,
-                        onSelect: (chosen) =>
-                          setDomainDraft((prev) => ({
-                            ...prev,
-                            outlet: chosen,
-                            target: outletToTargetMirror(chosen)
-                          }))
-                      })
-                    }
-                  />
-                ) : (
-                  <ThemedSelect
-                    value={domainDraft.target}
-                    options={targetSelectOptions}
-                    size="sm"
-                    ariaLabel="目标出口"
-                    onChange={(val) =>
-                      setDomainDraft((prev) => ({
-                        ...prev,
-                        target: String(val),
-                        outlet: resolveRuleOutlet({ target: String(val) })
-                      }))
-                    }
-                  />
-                )}
-              </div>
-              <input
-                value={domainDraft.extraText}
-                onChange={(e) =>
-                  setDomainDraft((prev) => ({ ...prev, extraText: e.target.value }))
-                }
-                type="text"
-                className={`${ROUTING_INPUT_CLS} font-mono`}
-                placeholder="关联域名（逗号分隔）"
-                aria-label="关联域名列表"
-              />
-              <div className="flex items-center gap-1.5">
-                <RbSpecularButton
-                  type="submit"
-                  variant="primary"
-                  size="sm"
-                  className="routing-cta-btn"
-                  disabled={hasBusyPrefix('save-dom:')}
-                >
-                  {hasBusyPrefix('save-dom:') ? '保存中…' : '保存'}
-                </RbSpecularButton>
-                <UiButton
-                  variant="secondary"
-                  size="sm"
-                  onClick={() => setDomainFormOpen(false)}
-                >
-                  取消
-                </UiButton>
-              </div>
-            </form>
-          ) : null}
-
           {filteredDomainRules.length ? (
             <div className="flex flex-col">
               {filteredDomainRules.map((rule) => {
@@ -353,15 +196,6 @@ export function RulesManagementTab({
                             }
                           />
                         )}
-                        <MotionSwitch
-                          checked={rule.enabled}
-                          disabled={rowBusy}
-                          size="compact"
-                          label={`启停 ${rule.pattern}`}
-                          onToggle={() =>
-                            void onSaveDomainRule({ ...rule, enabled: !rule.enabled })
-                          }
-                        />
                         <span className="dhl-row-hover-actions">
                           <UiButton
                             variant="ghost"
@@ -386,6 +220,15 @@ export function RulesManagementTab({
                             <Icon name="trash" size={12} />
                           </UiButton>
                         </span>
+                        <MotionSwitch
+                          checked={rule.enabled}
+                          disabled={rowBusy}
+                          size="compact"
+                          label={`启停 ${rule.pattern}`}
+                          onToggle={() =>
+                            void onSaveDomainRule({ ...rule, enabled: !rule.enabled })
+                          }
+                        />
                       </div>
                     </div>
                     {expandedDomainId === rule.id && rule.extraDomains.length ? (
@@ -412,109 +255,6 @@ export function RulesManagementTab({
         </>
       ) : (
         <>
-          {appFormOpen ? (
-            <form
-              data-fx-row="item"
-              className="flex flex-col gap-1.5 border-b border-line pb-2.5 pt-1"
-              onSubmit={(e) => void onSubmitAppForm(e)}
-            >
-              {selectableActiveProcesses.length ? (
-                <div className="flex flex-wrap items-center gap-1">
-                  {selectableActiveProcesses.map((proc) => (
-                    <UiButton
-                      key={proc.processName}
-                      variant="secondary"
-                      size="sm"
-                      pill
-                      onClick={() =>
-                        setAppDraft((prev) => ({ ...prev, processName: proc.processName }))
-                      }
-                    >
-                      {proc.processName}
-                    </UiButton>
-                  ))}
-                </div>
-              ) : null}
-              <div className="grid grid-cols-2 gap-1.5">
-                <input
-                  value={appDraft.processName}
-                  onChange={(e) =>
-                    setAppDraft((prev) => ({ ...prev, processName: e.target.value }))
-                  }
-                  type="text"
-                  className={`${ROUTING_INPUT_CLS} font-mono`}
-                  placeholder="进程名"
-                  aria-label="进程名"
-                  required
-                />
-                {profiles.length > 0 ? (
-                  <OutletTriggerButton
-                    outlet={appDraft.outlet}
-                    fallbackTarget={appDraft.target}
-                    profiles={profiles}
-                    maxWidthClass="w-full"
-                    ariaLabel="目标出口"
-                    onClick={() =>
-                      onOpenOutletPicker({
-                        title: '选择应用规则出口',
-                        current: appDraft.outlet,
-                        allowDefault: true,
-                        allowDirect: true,
-                        allowReject: true,
-                        onSelect: (chosen) =>
-                          setAppDraft((prev) => ({
-                            ...prev,
-                            outlet: chosen,
-                            target: outletToTargetMirror(chosen)
-                          }))
-                      })
-                    }
-                  />
-                ) : (
-                  <ThemedSelect
-                    value={appDraft.target}
-                    options={targetSelectOptions}
-                    size="sm"
-                    ariaLabel="目标出口"
-                    onChange={(val) =>
-                      setAppDraft((prev) => ({
-                        ...prev,
-                        target: String(val),
-                        outlet: resolveRuleOutlet({ target: String(val) })
-                      }))
-                    }
-                  />
-                )}
-              </div>
-              <input
-                value={appDraft.label}
-                onChange={(e) => setAppDraft((prev) => ({ ...prev, label: e.target.value }))}
-                type="text"
-                className={ROUTING_INPUT_CLS}
-                placeholder="备注名称"
-                aria-label="应用备注"
-              />
-              <div className="flex items-center gap-1.5">
-                <RbSpecularButton
-                  type="submit"
-                  variant="primary"
-                  size="sm"
-                  className="routing-cta-btn"
-                  disabled={hasBusyPrefix('save-app:')}
-                >
-                  {hasBusyPrefix('save-app:') ? '保存中…' : '保存'}
-                </RbSpecularButton>
-                <UiButton
-                  variant="secondary"
-                  size="sm"
-                  onClick={() => setAppFormOpen(false)}
-                >
-                  取消
-                </UiButton>
-              </div>
-            </form>
-          ) : null}
-
           {filteredAppRules.length ? (
             <div className="flex flex-col">
               {filteredAppRules.map((rule) => {
@@ -594,16 +334,18 @@ export function RulesManagementTab({
                           }
                         />
                       )}
-                      <MotionSwitch
-                        checked={rule.enabled}
-                        disabled={rowBusy}
-                        size="compact"
-                        label={`启停 ${rule.processName}`}
-                        onToggle={() =>
-                          void onSaveAppRule({ ...rule, enabled: !rule.enabled })
-                        }
-                      />
                       <span className="dhl-row-hover-actions">
+                        <UiButton
+                          variant="ghost"
+                          size="sm"
+                          iconOnly
+                          className="routing-icon-btn"
+                          disabled={rowBusy}
+                          aria-label={`编辑 ${rule.processName}`}
+                          onClick={() => onEditAppRule(rule)}
+                        >
+                          <Icon name="edit" size={12} />
+                        </UiButton>
                         <UiButton
                           variant="ghost"
                           size="sm"
@@ -616,6 +358,15 @@ export function RulesManagementTab({
                           <Icon name="trash" size={12} />
                         </UiButton>
                       </span>
+                      <MotionSwitch
+                        checked={rule.enabled}
+                        disabled={rowBusy}
+                        size="compact"
+                        label={`启停 ${rule.processName}`}
+                        onToggle={() =>
+                          void onSaveAppRule({ ...rule, enabled: !rule.enabled })
+                        }
+                      />
                     </div>
                   </div>
                 )

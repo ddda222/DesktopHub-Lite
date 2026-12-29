@@ -449,9 +449,9 @@
 
 /* SystemAppPicker */
 .settings-ui .system-picker { display: flex; flex-direction: column; gap: 8px; margin-top: 8px; }
-.settings-ui .system-search { position: relative; display: flex; align-items: center; gap: 6px; }
+.settings-ui .system-search { position: relative; display: flex; flex: none; align-items: center; gap: 6px; min-height: 32px; }
 .settings-ui .system-search > svg { position: absolute; left: 9px; color: var(--w-text-3); pointer-events: none; }
-.settings-ui .system-search .control { padding-left: 30px; padding-right: 52px; }
+.settings-ui .system-search .control { min-height: 32px; padding-left: 30px; padding-right: 52px; }
 .settings-ui .system-search-clear {
   position: absolute;
   right: 46px;

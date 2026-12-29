@@ -719,17 +719,19 @@ const IslandAppLauncher = forwardRef<IslandAppLauncherHandle, IslandAppLauncherP
                     列表
                   </button>
                 </SlidingTabs>
-                <button
-                  ref={shelfAddLock.ref}
-                  style={shelfAddLock.style}
-                  type="button"
-                  className="dhl-btn-verb dhl-btn-verb-md px-1.5 text-ink"
-                  disabled={shelfSummary.busy}
-                  onClick={() => void fileShelfRef.current?.pick()}
-                >
-                  <Icon name="plus" size={13} />
-                  <span>{shelfSummary.busy && shelfSummary.activity === '选择文件中' ? '选择中…' : '添加'}</span>
-                </button>
+                {shelfSummary.count > 0 && (
+                  <button
+                    ref={shelfAddLock.ref}
+                    style={shelfAddLock.style}
+                    type="button"
+                    className="dhl-btn-verb dhl-btn-verb-md px-1.5 text-ink"
+                    disabled={shelfSummary.busy}
+                    onClick={() => void fileShelfRef.current?.pick()}
+                  >
+                    <Icon name="plus" size={13} />
+                    <span>{shelfSummary.busy && shelfSummary.activity === '选择文件中' ? '选择中…' : '添加'}</span>
+                  </button>
+                )}
               </div>
             )}
           </div>

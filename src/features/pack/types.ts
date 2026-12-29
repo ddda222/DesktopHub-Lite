@@ -16,6 +16,8 @@ export interface PackScript {
   estimateSec: number
   /** 成功完成的耗时（秒），最近 5 次 */
   history: number[]
+  /** 仅远程正式版云打包生效：为 true 时不忽略任何本地文件更改 */
+  skipRemoteIgnore?: boolean
 }
 
 export const DEFAULT_REVERSE_PORT = 11034
@@ -78,7 +80,8 @@ export const EMPTY_SCRIPT: PackScript = {
   workDir: '',
   preCommand: '',
   estimateSec: 0,
-  history: []
+  history: [],
+  skipRemoteIgnore: false
 }
 
 /** 环境标签与强调色：正式远程必须一眼看出来。 */

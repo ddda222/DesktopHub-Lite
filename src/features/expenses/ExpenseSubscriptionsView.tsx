@@ -88,21 +88,23 @@ export default function ExpenseSubscriptionsView({
               : ''}
           </span>
         </div>
-        <button
-          ref={scanBtnLock.ref}
-          style={scanBtnLock.style}
-          type="button"
-          className="dhl-btn-verb"
-          disabled={scanning}
-          onClick={() => void onScan()}
-        >
-          <span className={showScanSpinner ? 'expenses-spin-icon inline-flex' : 'inline-flex'}>
-            <Icon name="refresh" size={11} stroke={1.9} />
-          </span>
-          <span>
-            {showScanSpinner ? '扫描中…' : subscriptions.lastScannedAtMs > 0 ? '重新扫描' : '扫描订阅'}
-          </span>
-        </button>
+        {!(activeItems.length === 0 && !scanning && subscriptions.lastScannedAtMs === 0) && (
+          <button
+            ref={scanBtnLock.ref}
+            style={scanBtnLock.style}
+            type="button"
+            className="dhl-btn-verb"
+            disabled={scanning}
+            onClick={() => void onScan()}
+          >
+            <span className={showScanSpinner ? 'expenses-spin-icon inline-flex' : 'inline-flex'}>
+              <Icon name="refresh" size={11} stroke={1.9} />
+            </span>
+            <span>
+              {showScanSpinner ? '扫描中…' : subscriptions.lastScannedAtMs > 0 ? '重新扫描' : '扫描订阅'}
+            </span>
+          </button>
+        )}
       </div>
 
       {/* 活跃订阅清单 */}

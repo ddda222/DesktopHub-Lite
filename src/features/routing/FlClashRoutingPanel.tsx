@@ -11,6 +11,7 @@ import { OutletCascadeSheet } from './OutletCascadePicker'
 import { ProxyPoolsTab } from './ProxyPoolsTab'
 import { QuickRoutingTab } from './QuickRoutingTab'
 import { RoutingHeaderAndModals } from './RoutingHeaderAndModals'
+import { RuleEditorModal } from './RuleEditorModal'
 import { RulesManagementTab } from './RulesManagementTab'
 import { ScriptImportDrawer } from './ScriptImportDrawer'
 import { TrafficChartView } from './TrafficChartView'
@@ -174,25 +175,13 @@ export function FlClashRoutingPanel({ active = true }: FlClashRoutingPanelProps)
             domainOverlaps={vm.domainOverlaps}
             filteredDomainRules={vm.filteredDomainRules}
             filteredAppRules={vm.filteredAppRules}
-            selectableActiveProcesses={vm.selectableActiveProcesses}
             busyKeys={vm.busyKeys}
-            hasBusyPrefix={vm.hasBusyPrefix}
-            domainFormOpen={vm.domainFormOpen}
-            setDomainFormOpen={vm.setDomainFormOpen}
-            domainDraft={vm.domainDraft}
-            setDomainDraft={vm.setDomainDraft}
-            appFormOpen={vm.appFormOpen}
-            setAppFormOpen={vm.setAppFormOpen}
-            appDraft={vm.appDraft}
-            setAppDraft={vm.setAppDraft}
             onOpenOutletPicker={vm.openOutletPicker}
-            onApplyPresetToDraft={vm.applyPresetToDraft}
-            onSubmitDomainForm={vm.submitDomainForm}
             onSaveDomainRule={vm.saveDomainRule}
             onEditDomainRule={vm.editDomainRule}
             onRemoveDomainRule={vm.removeDomainRule}
-            onSubmitAppForm={vm.submitAppForm}
             onSaveAppRule={vm.saveAppRule}
+            onEditAppRule={vm.editAppRule}
             onRemoveAppRule={vm.removeAppRule}
           />
         ) : vm.topTab === 'pools' ? (
@@ -242,6 +231,31 @@ export function FlClashRoutingPanel({ active = true }: FlClashRoutingPanelProps)
           <span className="min-w-0 truncate">{vm.feedback.text}</span>
         </div>
       ) : null}
+
+      <RuleEditorModal
+        open={vm.domainFormOpen || vm.appFormOpen}
+        mode={vm.domainFormOpen ? 'domain' : 'app'}
+        suspended={Boolean(vm.pickerState)}
+        profiles={vm.profiles}
+        presets={vm.snapshot.presets}
+        targetSelectOptions={vm.targetSelectOptions}
+        selectableActiveProcesses={vm.selectableActiveProcesses}
+        domainDraft={vm.domainDraft}
+        setDomainDraft={vm.setDomainDraft}
+        appDraft={vm.appDraft}
+        setAppDraft={vm.setAppDraft}
+        submitting={
+          vm.domainFormOpen ? vm.hasBusyPrefix('save-dom:') : vm.hasBusyPrefix('save-app:')
+        }
+        onClose={() => {
+          vm.setDomainFormOpen(false)
+          vm.setAppFormOpen(false)
+        }}
+        onOpenOutletPicker={vm.openOutletPicker}
+        onApplyPresetToDraft={vm.applyPresetToDraft}
+        onSubmitDomainForm={vm.submitDomainForm}
+        onSubmitAppForm={vm.submitAppForm}
+      />
 
       <OutletCascadeSheet
         open={Boolean(vm.pickerState)}

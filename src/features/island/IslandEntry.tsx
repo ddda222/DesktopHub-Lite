@@ -31,6 +31,7 @@ import { useRoutingHealthStore } from '@/features/routing/routingHealthStore'
 import { clock, useTaskRunner } from '@/features/pack/useTaskRunner'
 import { invokeHost, listenHost, type NotificationItem, type TakeoverOpenSectionPayload } from '@/lib/desktop/desktop'
 import { emitIslandSoundEvent } from '@/lib/islandSoundEvents'
+import { installIslandSoundBridge, playUiMicroSound } from '@/lib/cueSounds'
 import {
   runNanoArmorCoalesce,
   type NanoArmorCoalesceHandle,
@@ -664,6 +665,35 @@ export default function IslandEntry() {
     reportToastError,
     { withLog: true }
   )
+  const prevRunStageRef = useRef(runTask.stage)
+
+  useEffect(() => {
+    return installIslandSoundBridge(() => {
+      const ui = useHubStore.getState().ui
+      return {
+        prefs: ui.soundPreferences,
+        hideFromCapture: Boolean(ui.islandAppearance.hideFromCapture)
+      }
+    })
+  }, [])
+
+  useEffect(() => {
+    const prev = prevRunStageRef.current
+    prevRunStageRef.current = runTask.stage
+    if (prev === 'running' && runTask.stage === 'done') {
+      emitIslandSoundEvent('pack-done', {
+        summary: runTask.name || '打包完成',
+        source: 'pack',
+        expanded: hostExpanded
+      })
+    } else if (prev === 'running' && runTask.stage === 'error') {
+      emitIslandSoundEvent('pack-error', {
+        summary: runTask.name || '打包失败',
+        source: 'pack',
+        expanded: hostExpanded
+      })
+    }
+  }, [runTask.stage, runTask.name, hostExpanded])
 
   useEffect(() => {
     void ensureNotificationsReady()
@@ -2163,6 +2193,10 @@ export default function IslandEntry() {
   useEffect(() => {
     const prev = prevPageForCacheRef.current
     prevPageForCacheRef.current = page
+    if (prev !== page) {
+      const ui = useHubStore.getState().ui
+      playUiMicroSound('tab', ui.soundPreferences, Boolean(ui.islandAppearance.hideFromCapture))
+    }
     if (prev === 'clipboard' && page !== 'clipboard') {
       releaseClipImageCache()
     }

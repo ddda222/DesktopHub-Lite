@@ -12,6 +12,7 @@ use crate::AppState;
 
 pub const SCRIPTS_FILE: &str = "pack-scripts.json";
 pub const SCHEMA_VERSION: u32 = 1;
+pub const BUILTIN_REMOTE_PACK_NO_IGNORE_ID: &str = "builtin-remote-pack-no-ignore";
 const HISTORY_LIMIT: usize = 5;
 const MAX_SCRIPTS: usize = 32;
 const MAX_SECONDS: f64 = 7200.0;
@@ -37,6 +38,9 @@ pub struct Script {
     pub estimate_sec: u32,
     /// 成功完成的耗时（秒），最近 5 次
     pub history: Vec<f64>,
+    /// 仅远程正式版云打包生效：为 true 时不忽略任何本地文件更改，直接按当前工作区打包
+    #[serde(default)]
+    pub skip_remote_ignore: bool,
 }
 
 #[derive(Clone, Debug, Deserialize, Serialize)]
@@ -44,11 +48,18 @@ pub struct Script {
 pub struct ScriptsFile {
     pub schema_version: u32,
     pub scripts: Vec<Script>,
+    /// 已做过增量补种的内置模板 ID（避免用户主动删除后重启又被自动加回）
+    #[serde(default)]
+    pub seeded_builtins: Vec<String>,
 }
 
 impl Default for ScriptsFile {
     fn default() -> Self {
-        Self { schema_version: SCHEMA_VERSION, scripts: seed() }
+        Self {
+            schema_version: SCHEMA_VERSION,
+            scripts: seed(),
+            seeded_builtins: vec![BUILTIN_REMOTE_PACK_NO_IGNORE_ID.into()],
+        }
     }
 }
 
@@ -63,13 +74,60 @@ fn script(id: &str, name: &str, env: &str, kind: &str) -> Script {
     }
 }
 
-/// 两个内置模板：本地联调云打包（按当前工作区打包，装机并转发）、远程联调云打包（忽略本地配置修改，只打包）。
+fn builtin_remote_pack_no_ignore() -> Script {
+    Script {
+        id: BUILTIN_REMOTE_PACK_NO_IGNORE_ID.into(),
+        name: "远程正式版云打包（不忽略文件）".into(),
+        env: "remote".into(),
+        kind: "pack".into(),
+        estimate_sec: 0,
+        skip_remote_ignore: true,
+        ..Default::default()
+    }
+}
+
+/// 三个内置模板：本地联调云打包、远程联调云打包（忽略本地配置修改）、远程正式版云打包（不忽略文件）。
 /// 默认预估设为 0（首次运行只展示已用耗时），由真实成功历史自动校准中位数。
 fn seed() -> Vec<Script> {
     let local = script("builtin-local-pack", "本地联调云打包", "local", "pack");
     let remote = script("builtin-remote-pack", "远程联调云打包", "remote", "pack");
+    let remote_no_ignore = builtin_remote_pack_no_ignore();
 
-    vec![local, remote]
+    vec![local, remote, remote_no_ignore]
+}
+
+/// 为老用户配置增量补种新内置脚本，绝不覆盖用户既有脚本名称、顺序与历史耗时；
+/// 若用户此后主动删除，因已登记到 `seeded_builtins`，不会再次复活。
+pub fn ensure_incremental_builtins(file: &mut ScriptsFile) -> bool {
+    if file
+        .seeded_builtins
+        .iter()
+        .any(|id| id == BUILTIN_REMOTE_PACK_NO_IGNORE_ID)
+    {
+        return false;
+    }
+    file.seeded_builtins
+        .push(BUILTIN_REMOTE_PACK_NO_IGNORE_ID.into());
+    let already_exists = file.scripts.iter().any(|item| {
+        item.id == BUILTIN_REMOTE_PACK_NO_IGNORE_ID
+            || (item.env == "remote" && item.kind == "pack" && item.skip_remote_ignore)
+    });
+    if !already_exists && file.scripts.len() < MAX_SCRIPTS {
+        let insert_idx = file
+            .scripts
+            .iter()
+            .position(|item| item.id == "builtin-remote-pack")
+            .or_else(|| {
+                file.scripts
+                    .iter()
+                    .position(|item| item.env == "remote" && item.kind == "pack")
+            })
+            .map(|idx| idx + 1)
+            .unwrap_or(file.scripts.len());
+        file.scripts
+            .insert(insert_idx, builtin_remote_pack_no_ignore());
+    }
+    true
 }
 
 fn read_file(app: &AppHandle) -> Result<ScriptsFile, String> {
@@ -83,8 +141,12 @@ fn read_file(app: &AppHandle) -> Result<ScriptsFile, String> {
             if file.scripts.len() > MAX_SCRIPTS {
                 return Err("打包脚本数量异常，原文件已保留".into());
             }
+            let patched = ensure_incremental_builtins(&mut file);
             for item in &mut file.scripts {
                 normalize_stored(item)?;
+            }
+            if patched {
+                let _ = store.write(SCRIPTS_FILE, &file);
             }
             Ok(file)
         }
@@ -125,7 +187,11 @@ fn normalize_stored(item: &mut Script) -> Result<(), String> {
         item.script_path.clear();
         item.work_dir.clear();
         item.pre_command.clear();
+        if item.env != "remote" {
+            item.skip_remote_ignore = false;
+        }
     } else {
+        item.skip_remote_ignore = false;
         if item.command.is_empty() && item.script_path.is_empty() {
             return Err("短命令需要填写命令，或选择一个 .ps1/.bat 脚本".into());
         }
@@ -266,7 +332,10 @@ pub fn reset_pack_script_history(app: AppHandle, id: String) -> Result<Vec<Scrip
     let mut file = read_file(&app)?;
     if let Some(item) = file.scripts.iter_mut().find(|item| item.id == id) {
         item.history.clear();
-        if matches!(item.id.as_str(), "builtin-local-pack" | "builtin-remote-pack") {
+        if matches!(
+            item.id.as_str(),
+            "builtin-local-pack" | "builtin-remote-pack" | BUILTIN_REMOTE_PACK_NO_IGNORE_ID
+        ) {
             item.estimate_sec = 0;
         }
         write_file(&app, &file)?;
@@ -285,5 +354,63 @@ mod tests {
         assert_eq!(median_history(&[120.0, 140.0]), Some(130.0));
         // 单次 18 分钟（1080s）排队异常不应把常规 2 分钟级打包均值拉成 5+ 分钟
         assert_eq!(median_history(&[115.0, 128.0, 1080.0, 132.0, 125.0]), Some(128.0));
+    }
+
+    #[test]
+    fn incremental_builtin_inserts_no_ignore_script_right_after_remote_pack_without_clobbering() {
+        let mut legacy = ScriptsFile {
+            schema_version: SCHEMA_VERSION,
+            scripts: vec![
+                Script {
+                    id: "builtin-local-reverse".into(),
+                    name: "本地手机联调".into(),
+                    env: "local".into(),
+                    kind: "command".into(),
+                    command: "adb reverse tcp:11034 tcp:11034".into(),
+                    history: vec![0.35],
+                    ..Default::default()
+                },
+                Script {
+                    id: "builtin-remote-pack".into(),
+                    name: "远程正式版云打包".into(),
+                    env: "remote".into(),
+                    kind: "pack".into(),
+                    history: vec![1529.0],
+                    ..Default::default()
+                },
+                Script {
+                    id: "user-custom".into(),
+                    name: "自定义脚本".into(),
+                    env: "local".into(),
+                    kind: "command".into(),
+                    command: "echo hi".into(),
+                    ..Default::default()
+                },
+            ],
+            seeded_builtins: Vec::new(),
+        };
+
+        assert!(ensure_incremental_builtins(&mut legacy));
+        assert_eq!(legacy.scripts.len(), 4);
+        assert_eq!(legacy.scripts[1].id, "builtin-remote-pack");
+        assert_eq!(legacy.scripts[1].name, "远程正式版云打包");
+        assert_eq!(legacy.scripts[1].history, vec![1529.0]);
+        assert!(!legacy.scripts[1].skip_remote_ignore);
+        assert_eq!(legacy.scripts[2].id, BUILTIN_REMOTE_PACK_NO_IGNORE_ID);
+        assert_eq!(legacy.scripts[2].name, "远程正式版云打包（不忽略文件）");
+        assert_eq!(legacy.scripts[2].env, "remote");
+        assert_eq!(legacy.scripts[2].kind, "pack");
+        assert!(legacy.scripts[2].skip_remote_ignore);
+        assert_eq!(legacy.scripts[3].id, "user-custom");
+
+        // 用户主动删除后再次加载不得自动复活
+        legacy
+            .scripts
+            .retain(|item| item.id != BUILTIN_REMOTE_PACK_NO_IGNORE_ID);
+        assert!(!ensure_incremental_builtins(&mut legacy));
+        assert!(legacy
+            .scripts
+            .iter()
+            .all(|item| item.id != BUILTIN_REMOTE_PACK_NO_IGNORE_ID));
     }
 }

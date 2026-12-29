@@ -83,6 +83,7 @@ import {
   isSameCachedExpenseSnapshot,
   setCachedExpenseSnapshot
 } from './expenseCache'
+import { stepExpenseChartCollapse } from './expenseChartCollapse'
 import {
   EXPENSE_CATEGORIES,
   UNCATEGORIZED_LABEL,
@@ -190,6 +191,9 @@ export default function ExpensesPanel({ active = true }: ExpensesPanelProps) {
   const viewBodyRef = useRef<HTMLDivElement | null>(null)
   const listStageRef = useRef<HTMLDivElement | null>(null)
   const expensesScrollRef = useRef<HTMLDivElement | null>(null)
+  const chartCollapsedRef = useRef(false)
+  const chartLockUntilRef = useRef(0)
+  const [chartCollapsed, setChartCollapsed] = useState(false)
   const feedbackTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
   const autoSyncedRef = useRef(false)
   const reducedMotion = useReducedMotion()
@@ -653,6 +657,40 @@ export default function ExpensesPanel({ active = true }: ExpensesPanelProps) {
     })
   }, [dayGroupKey, dayGroups.length, visibleGroupLimit])
 
+  const resetChartCollapse = useCallback(() => {
+    chartCollapsedRef.current = false
+    chartLockUntilRef.current = 0
+    setChartCollapsed((prev) => (prev ? false : prev))
+    if (expensesScrollRef.current) {
+      expensesScrollRef.current.scrollTop = 0
+    }
+  }, [])
+
+  useEffect(() => {
+    resetChartCollapse()
+  }, [viewMode, anchorDate, filterCategory, filterDate, resetChartCollapse])
+
+  const handleExpenseScroll = useCallback(() => {
+    handleScrollExpandGroups()
+    if (viewMode === 'subscriptions') return
+    const el = expensesScrollRef.current
+    if (!el) return
+    const next = stepExpenseChartCollapse({
+      collapsed: chartCollapsedRef.current,
+      scrollTop: el.scrollTop,
+      scrollHeight: el.scrollHeight,
+      clientHeight: el.clientHeight,
+      nowMs: performance.now(),
+      lockUntilMs: chartLockUntilRef.current,
+      reducedMotion
+    })
+    chartLockUntilRef.current = next.lockUntilMs
+    if (next.changed) {
+      chartCollapsedRef.current = next.collapsed
+      setChartCollapsed(next.collapsed)
+    }
+  }, [handleScrollExpandGroups, viewMode, reducedMotion])
+
   const subStats = useMemo(
     () => computeSubscriptionStats(snapshot.subscriptions.items),
     [snapshot.subscriptions.items]
@@ -1020,27 +1058,14 @@ export default function ExpensesPanel({ active = true }: ExpensesPanelProps) {
         </div>
       )}
 
-      {/* 3. 单滚动内容区（外挂悬浮细滚动条 + 日期分组拖动气泡） */}
-      <div className="relative flex flex-1 min-h-0 flex-col overflow-hidden">
-      <div
-        ref={expensesScrollRef}
-        className="expenses-scroll-area flex flex-1 min-h-0 flex-col gap-2 overflow-x-hidden overflow-y-auto scroll-y dhl-overlay-scroll-hide pr-3.5 pb-1"
-        onScroll={handleScrollExpandGroups}
-      >
-        {viewMode === 'subscriptions' ? (
-          <ExpenseSubscriptionsView
-            subscriptions={snapshot.subscriptions}
-            records={snapshot.records}
-            scanning={scanningSubs}
-            busyId={busySubId}
-            onScan={handleScanSubscriptions}
-            onSetStatus={handleSetSubStatus}
-            onJumpToCharge={handleJumpToSubscriptionCharge}
-          />
-        ) : (
-          <>
-            {/* 双图联动筛选区（无外框，底部发丝线分隔，保留绝对定位不截断 X 轴刻度层） */}
-            <div data-fx-row="item" className="flex h-[120px] flex-none items-stretch gap-2.5 border-b border-line pb-2 pt-0.5">
+      {/* 3. 图表区（独立于明细滚动容器，防高度变化反推 scrollTop 抽搐）+ 单滚动内容区 */}
+      {viewMode !== 'subscriptions' && (
+        <div
+          className={`expenses-chart-collapsible flex-none${chartCollapsed ? ' is-collapsed' : ''}`}
+          aria-hidden={chartCollapsed}
+        >
+          <div className="expenses-chart-collapsible-inner">
+            <div data-fx-row="item" className="expenses-chart-stage flex h-[120px] flex-none items-stretch gap-2.5 border-b border-line pb-2 pt-0.5">
               {/* 左栏：48 段放射刻度分类环形图（React Bits ContextMeter）+ 紧凑联动图例 */}
               <div
                 data-dhl-part="expenses-donut"
@@ -1122,7 +1147,28 @@ export default function ExpensesPanel({ active = true }: ExpensesPanelProps) {
                 onSelectBar={onBarClick}
               />
             </div>
+          </div>
+        </div>
+      )}
 
+      <div className="relative flex flex-1 min-h-0 flex-col overflow-hidden">
+      <div
+        ref={expensesScrollRef}
+        className="expenses-scroll-area flex flex-1 min-h-0 flex-col gap-2 overflow-x-hidden overflow-y-auto scroll-y dhl-overlay-scroll-hide pr-3.5 pb-1"
+        onScroll={handleExpenseScroll}
+      >
+        {viewMode === 'subscriptions' ? (
+          <ExpenseSubscriptionsView
+            subscriptions={snapshot.subscriptions}
+            records={snapshot.records}
+            scanning={scanningSubs}
+            busyId={busySubId}
+            onScan={handleScanSubscriptions}
+            onSetStatus={handleSetSubStatus}
+            onJumpToCharge={handleJumpToSubscriptionCharge}
+          />
+        ) : (
+          <>
             {/* 每日无框消费流水（日抬头细线 + 无框发丝线行） */}
             <div ref={listStageRef} className="flex flex-1 min-h-0 flex-col overflow-x-hidden">
             {dayGroups.length === 0 ? (

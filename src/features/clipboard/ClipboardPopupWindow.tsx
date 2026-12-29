@@ -22,6 +22,16 @@ import { LiquidAmbientBackdrop, LiquidSurface } from '@/components/liquid-glass'
 import { RbGradualBlur } from '@/components/rb'
 import { runClipThumbnailBatch } from './thumbnailBatch'
 import {
+  detectClipSmartKind,
+  isSafeHttpUrl,
+  type ClipSmartMatch
+} from './clipSmartDetect'
+import {
+  normalizeSoundPreferences,
+  playSoundForEvent,
+  type SoundPreferences
+} from '@/lib/cueSounds'
+import {
   copyClipboardPopupItem,
   hideClipboardPopup,
   invokeHost,
@@ -51,17 +61,6 @@ const TAB_LABELS: Record<PopupTab, string> = {
   snippets: '短语'
 }
 
-const COLOR_HEX_RE = /^#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})$/
-const COLOR_RGB_RE =
-  /^rgba?\(\s*\d{1,3}\s*,\s*\d{1,3}\s*,\s*\d{1,3}(?:\s*,\s*(?:0|1|0?\.\d+))?\s*\)$/i
-
-function detectColorValue(text?: string | null): string | null {
-  if (!text) return null
-  const trimmed = text.trim()
-  if (COLOR_HEX_RE.test(trimmed) || COLOR_RGB_RE.test(trimmed)) return trimmed
-  return null
-}
-
 function normalizeSummary(text: string): string {
   return text.replace(/\s+/g, ' ').trim()
 }
@@ -79,7 +78,7 @@ interface UnifiedRow {
   id: string
   clip?: ClipboardRecord
   snippet?: SnippetItem
-  colorSwatch: string | null
+  smart: ClipSmartMatch | null
 }
 
 export function ClipboardPopupView() {
@@ -91,9 +90,14 @@ export function ClipboardPopupView() {
   const [tabDir, setTabDir] = useState<1 | -1>(1)
   const [query, setQuery] = useState('')
   const [activeIndex, setActiveIndex] = useState(0)
+  const [kbdNavActive, setKbdNavActive] = useState(false)
+  const hoveredIndexRef = useRef<number | null>(null)
   const [pinned, setPinned] = useState(false)
   const [loading, setLoading] = useState(true)
   const [errorMsg, setErrorMsg] = useState<string | null>(null)
+  const [statusMsg, setStatusMsg] = useState<string | null>(null)
+  const [ocrBusyId, setOcrBusyId] = useState<string | null>(null)
+  const statusTimerRef = useRef<number | null>(null)
 
   const searchRef = useRef<HTMLInputElement | null>(null)
   const listRef = useRef<HTMLDivElement | null>(null)
@@ -116,23 +120,50 @@ export function ClipboardPopupView() {
     }
   }, [])
 
-  const applyThemeFromUi = useCallback((themeRaw: string, isReduced: boolean) => {
-    const nextTheme = normalizeThemeMode(themeRaw)
-    if (
-      document.documentElement.dataset.theme !== nextTheme ||
-      (nextTheme === 'custom' && document.documentElement.dataset.themeCustom !== '1')
-    ) {
-      document.documentElement.dataset.theme = nextTheme
-      syncThemeCustomVarsForTheme(nextTheme)
+  const applyThemeFromUi = useCallback(
+    (
+      themeRaw: string,
+      isReduced: boolean,
+      soundPreferences?: Partial<SoundPreferences>,
+      hideFromCapture?: boolean
+    ) => {
+      const nextTheme = normalizeThemeMode(themeRaw)
+      if (
+        document.documentElement.dataset.theme !== nextTheme ||
+        (nextTheme === 'custom' && document.documentElement.dataset.themeCustom !== '1')
+      ) {
+        document.documentElement.dataset.theme = nextTheme
+        syncThemeCustomVarsForTheme(nextTheme)
+      }
+      useHubStore.setState((prev) => ({
+        settings: { ...prev.settings, theme: nextTheme },
+        ui: {
+          ...prev.ui,
+          islandReducedMotion: isReduced,
+          soundPreferences: soundPreferences
+            ? normalizeSoundPreferences(soundPreferences)
+            : prev.ui.soundPreferences,
+          islandAppearance:
+            typeof hideFromCapture === 'boolean'
+              ? { ...prev.ui.islandAppearance, hideFromCapture }
+              : prev.ui.islandAppearance
+        }
+      }))
+    },
+    []
+  )
+
+  const emitPopupCopySound = useCallback((summary?: string) => {
+    const ui = useHubStore.getState().ui
+    playSoundForEvent('copy-success', ui.soundPreferences, Boolean(ui.islandAppearance.hideFromCapture))
+    if (summary) {
+      setStatusMsg(summary)
+      if (statusTimerRef.current !== null) window.clearTimeout(statusTimerRef.current)
+      statusTimerRef.current = window.setTimeout(() => {
+        setStatusMsg(null)
+        statusTimerRef.current = null
+      }, 2000)
     }
-    useHubStore.setState((prev) =>
-      prev.settings.theme === nextTheme && prev.ui.islandReducedMotion === isReduced
-        ? prev
-        : {
-            settings: { ...prev.settings, theme: nextTheme },
-            ui: { ...prev.ui, islandReducedMotion: isReduced }
-          }
-    )
   }, [])
 
   useEffect(() => {
@@ -150,14 +181,26 @@ export function ClipboardPopupView() {
 
     void readUiState()
       .then((ui) => {
-        if (active && ui) applyThemeFromUi(ui.theme, Boolean(ui.islandReducedMotion))
+        if (active && ui) {
+          applyThemeFromUi(
+            ui.theme,
+            Boolean(ui.islandReducedMotion),
+            ui.soundPreferences,
+            Boolean(ui.islandAppearance?.hideFromCapture)
+          )
+        }
       })
       .catch(() => {})
 
     void loadData()
     register(
       onUiState((ui) => {
-        applyThemeFromUi(ui.theme, Boolean(ui.islandReducedMotion))
+        applyThemeFromUi(
+          ui.theme,
+          Boolean(ui.islandReducedMotion),
+          ui.soundPreferences,
+          Boolean(ui.islandAppearance?.hideFromCapture)
+        )
       })
     )
     register(
@@ -186,6 +229,7 @@ export function ClipboardPopupView() {
 
     return () => {
       active = false
+      if (statusTimerRef.current !== null) window.clearTimeout(statusTimerRef.current)
       offs.forEach((off) => off())
     }
   }, [applyThemeFromUi, loadData])
@@ -207,7 +251,7 @@ export function ClipboardPopupView() {
           entryKind: 'clip',
           id: clip.id,
           clip,
-          colorSwatch: clip.kind === 'text' ? detectColorValue(clip.text) : null
+          smart: clip.kind === 'text' ? detectClipSmartKind(clip.text) : null
         })
       }
     }
@@ -223,7 +267,7 @@ export function ClipboardPopupView() {
           entryKind: 'snippet',
           id: snippet.id,
           snippet,
-          colorSwatch: null
+          smart: null
         })
       }
     }
@@ -309,10 +353,11 @@ export function ClipboardPopupView() {
         const snippetField = row.snippet.kind === 'credential' ? 'account' : undefined
         await pasteClipboardPopupItem({ kind: 'snippet', id: row.id, snippetField })
       }
+      emitPopupCopySound()
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : '回贴失败')
     }
-  }, [])
+  }, [emitPopupCopySound])
 
   const handleCopyOnly = useCallback(async (row: UnifiedRow) => {
     try {
@@ -323,10 +368,72 @@ export function ClipboardPopupView() {
         const snippetField = row.snippet.kind === 'credential' ? 'account' : undefined
         await copyClipboardPopupItem({ kind: 'snippet', id: row.id, snippetField })
       }
+      emitPopupCopySound('已复制')
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : '复制失败')
     }
+  }, [emitPopupCopySound])
+
+  const handleCopyOtp = useCallback(
+    async (code: string) => {
+      try {
+        setErrorMsg(null)
+        await invokeHost('copy_island_text', { text: code })
+        emitPopupCopySound(`已复制码 ${code}`)
+      } catch (err) {
+        setErrorMsg(err instanceof Error ? err.message : '复制验证码失败')
+      }
+    },
+    [emitPopupCopySound]
+  )
+
+  const handleOpenUrl = useCallback(async (url: string) => {
+    if (!isSafeHttpUrl(url)) return
+    try {
+      setErrorMsg(null)
+      await invokeHost('open_external_url', { url })
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : '打开链接失败')
+    }
   }, [])
+
+  const handleRevealPath = useCallback(async (targetPath: string) => {
+    try {
+      setErrorMsg(null)
+      await invokeHost('reveal_application_target', { target: targetPath })
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : '定位路径失败')
+    }
+  }, [])
+
+  const handlePinImage = useCallback(async (id: string) => {
+    try {
+      setErrorMsg(null)
+      await invokeHost('open_pin_image', { source: 'clipboard', id })
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : '打开贴图失败')
+    }
+  }, [])
+
+  const handleOcrImage = useCallback(
+    async (id: string) => {
+      if (ocrBusyId) return
+      setOcrBusyId(id)
+      try {
+        setErrorMsg(null)
+        const res = await invokeHost<{ charCount: number }>('ocr_clipboard_image', {
+          id,
+          autoCopy: true
+        })
+        emitPopupCopySound(`已识别并复制 ${res?.charCount ?? 0} 字`)
+      } catch (err) {
+        setErrorMsg(err instanceof Error ? err.message : '图片 OCR 失败')
+      } finally {
+        setOcrBusyId((prev) => (prev === id ? null : prev))
+      }
+    },
+    [ocrBusyId, emitPopupCopySound]
+  )
 
   const handleTogglePinEntry = useCallback(async (row: UnifiedRow) => {
     try {
@@ -422,15 +529,18 @@ export function ClipboardPopupView() {
       }
       if (e.key === 'ArrowDown') {
         e.preventDefault()
+        setKbdNavActive(true)
         if (rows.length > 0) setActiveIndex((i) => (i + 1) % rows.length)
         return
       }
       if (e.key === 'ArrowUp') {
         e.preventDefault()
+        setKbdNavActive(true)
         if (rows.length > 0) setActiveIndex((i) => (i - 1 + rows.length) % rows.length)
         return
       }
-      const current = rows[activeIndex]
+      const targetIndex = kbdNavActive ? activeIndex : hoveredIndexRef.current ?? activeIndex
+      const current = rows[targetIndex]
       if (!current) return
       if (e.key === 'Enter') {
         e.preventDefault()
@@ -457,6 +567,7 @@ export function ClipboardPopupView() {
     },
     [
       activeIndex,
+      kbdNavActive,
       handleClose,
       handleCopyOnly,
       handleDeleteEntry,
@@ -580,7 +691,7 @@ export function ClipboardPopupView() {
               </div>
             ) : (
               rows.map((row, idx) => {
-                const isActive = idx === activeIndex
+                const isKbdFocus = kbdNavActive && idx === activeIndex
                 const isDeleting = elastic.isDeleting(row.rowKey)
                 const isPinnedItem =
                   row.entryKind === 'clip'
@@ -591,8 +702,11 @@ export function ClipboardPopupView() {
                   row.entryKind === 'clip'
                     ? row.clip?.kind === 'image'
                       ? '图片'
-                      : row.colorSwatch
-                        ? '色值'
+                      : row.smart?.kind === 'color' ||
+                          row.smart?.kind === 'otp' ||
+                          row.smart?.kind === 'url' ||
+                          row.smart?.kind === 'path'
+                        ? row.smart.label
                         : row.clip?.group && row.clip.group !== '未分组'
                           ? row.clip.group
                           : '文本'
@@ -611,13 +725,19 @@ export function ClipboardPopupView() {
                       rowRefs.current[idx] = el
                     }}
                     role="option"
-                    aria-selected={isActive}
+                    aria-selected={isKbdFocus}
                     data-dhl-part="clipboard-item"
-                    data-active={isActive ? 'true' : 'false'}
-                    className={`clip-popup-row${isActive ? ' is-active' : ''}${
+                    data-kbd-focus={isKbdFocus ? 'true' : 'false'}
+                    className={`clip-popup-row${isKbdFocus ? ' is-kbd-focus' : ''}${
                       isDeleting ? ' dhl-row-deleting' : ''
                     }`}
-                    onMouseEnter={() => setActiveIndex(idx)}
+                    onPointerEnter={() => {
+                      hoveredIndexRef.current = idx
+                      if (kbdNavActive) setKbdNavActive(false)
+                    }}
+                    onPointerLeave={() => {
+                      if (hoveredIndexRef.current === idx) hoveredIndexRef.current = null
+                    }}
                   >
                     {row.clip?.kind === 'image' ? (
                       <button
@@ -653,10 +773,10 @@ export function ClipboardPopupView() {
                       }`}
                       onClick={() => void handlePaste(row)}
                     >
-                      {row.clip?.kind === 'image' ? null : row.colorSwatch ? (
+                      {row.clip?.kind === 'image' ? null : row.smart?.kind === 'color' ? (
                         <span
                           className="clip-popup-color-swatch"
-                          style={{ backgroundColor: row.colorSwatch }}
+                          style={{ backgroundColor: row.smart.color }}
                           aria-hidden="true"
                         />
                       ) : row.snippet?.kind === 'credential' ? (
@@ -717,21 +837,105 @@ export function ClipboardPopupView() {
                     </button>
 
                     <div className="clip-popup-row-actions">
+                      {row.smart?.kind === 'otp' ? (() => {
+                        const otpCode = row.smart.code
+                        return (
+                          <UiButton
+                            variant="secondary"
+                            size="sm"
+                            className="px-1.5 font-mono"
+                            title={`复制验证码 ${otpCode}`}
+                            aria-label={`复制验证码 ${otpCode}`}
+                            onClick={(e) => {
+                              e.stopPropagation()
+                              void handleCopyOtp(otpCode)
+                            }}
+                          >
+                            复制码
+                          </UiButton>
+                        )
+                      })() : null}
+                      {row.smart?.kind === 'url' ? (() => {
+                        const targetUrl = row.smart.url
+                        return (
+                          <UiButton
+                            variant="secondary"
+                            size="sm"
+                            className="px-1.5"
+                            title="在浏览器打开链接"
+                            aria-label="在浏览器打开链接"
+                            onClick={(e) => {
+                              e.stopPropagation()
+                              void handleOpenUrl(targetUrl)
+                            }}
+                          >
+                            打开
+                          </UiButton>
+                        )
+                      })() : null}
+                      {row.smart?.kind === 'path' ? (() => {
+                        const targetPath = row.smart.path
+                        return (
+                          <UiButton
+                            variant="secondary"
+                            size="sm"
+                            className="px-1.5"
+                            title="在资源管理器定位"
+                            aria-label="在资源管理器定位路径"
+                            onClick={(e) => {
+                              e.stopPropagation()
+                              void handleRevealPath(targetPath)
+                            }}
+                          >
+                            定位
+                          </UiButton>
+                        )
+                      })() : null}
                       {row.clip?.kind === 'image' ? (
-                        <UiButton
-                          variant="ghost"
-                          size="sm"
-                          iconOnly
-                          disabled={Boolean(thumbInfo?.missing)}
-                          title="大图预览"
-                          aria-label="打开图片预览窗口"
-                          onClick={(e) => {
-                            e.stopPropagation()
-                            void handlePreviewImage(row.id)
-                          }}
-                        >
-                          <Icon name="eye" size={12} aria-hidden="true" />
-                        </UiButton>
+                        <>
+                          <UiButton
+                            variant="secondary"
+                            size="sm"
+                            className="px-1.5"
+                            disabled={Boolean(thumbInfo?.missing) || ocrBusyId === row.id}
+                            title="识别文字并复制"
+                            aria-label="识别图片文字并复制"
+                            onClick={(e) => {
+                              e.stopPropagation()
+                              void handleOcrImage(row.id)
+                            }}
+                          >
+                            {ocrBusyId === row.id ? '识别中…' : 'OCR'}
+                          </UiButton>
+                          <UiButton
+                            variant="secondary"
+                            size="sm"
+                            className="px-1.5"
+                            disabled={Boolean(thumbInfo?.missing)}
+                            title="贴图到桌面最前"
+                            aria-label="贴图到桌面最前"
+                            onClick={(e) => {
+                              e.stopPropagation()
+                              void handlePinImage(row.id)
+                            }}
+                          >
+                            贴图
+                          </UiButton>
+                          <UiButton
+                            variant="ghost"
+                            size="sm"
+                            iconOnly
+                            disabled={Boolean(thumbInfo?.missing)}
+                            title="大图预览"
+                            aria-label="打开图片预览窗口"
+                            onClick={(e) => {
+                              e.stopPropagation()
+                              void handlePreviewImage(row.id)
+                            }}
+                          >
+                            <Icon name="eye" size={12} aria-hidden="true" />
+                          </UiButton>
+                        </>
                       ) : null}
                       <UiButton
                         variant="ghost"
@@ -781,7 +985,7 @@ export function ClipboardPopupView() {
         ) : null}
 
         <footer className="clip-popup-footer">
-          <span>Enter 粘贴 · Ctrl+Enter 复制</span>
+          <span aria-live="polite">{statusMsg ?? 'Enter 粘贴 · Ctrl+Enter 复制'}</span>
           <span>Tab 切页 · Esc 关闭</span>
         </footer>
       </LiquidSurface>

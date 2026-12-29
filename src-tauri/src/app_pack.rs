@@ -1106,10 +1106,20 @@ fn format_install_failure(output: &exec::Output) -> String {
     format!("安装失败{hint}：{}", tail(&output.text))
 }
 
+/// 判断本次云打包是否应启用「忽略指定文件本地更改」保护。
+pub fn should_apply_remote_ignore(
+    env: &str,
+    skip_remote_ignore: bool,
+    ignore_files: &[String],
+) -> bool {
+    env == "remote" && !skip_remote_ignore && !ignore_files.is_empty()
+}
+
 /// 跑完整条云打包流水线。`Err(Cancelled)` 与失败要分开，界面文案不同。
 pub async fn run_pipeline(
     app: &AppHandle,
     env: &str,
+    skip_remote_ignore: bool,
     cancel: Arc<AtomicBool>,
     pid: Arc<AtomicU32>,
 ) -> Result<PackOutcome, exec::CaptureError> {
@@ -1137,7 +1147,8 @@ pub async fn run_pipeline(
     let project_arg = project.to_string_lossy().into_owned();
 
     // 1. 远程联调打包：在编译前把指定的配置文件临时恢复为 Git HEAD（不改 Git 暂存区）。
-    let guard = if env == "remote" && !config.remote_ignore_files.is_empty() {
+    //    若脚本显式勾选 `skip_remote_ignore`，则保留工作区全部本地更改直接提交云打包。
+    let guard = if should_apply_remote_ignore(env, skip_remote_ignore, &config.remote_ignore_files) {
         if ctx.cancelled() {
             return Err(exec::CaptureError::Cancelled);
         }
@@ -1161,6 +1172,11 @@ pub async fn run_pipeline(
         }
         prepared
     } else {
+        if env == "remote" && skip_remote_ignore {
+            let msg = "[打包] 不忽略任何文件更改，按当前工作区提交远程正式版云打包";
+            crate::log_info!("{msg}");
+            task_runner::log_line(app, msg);
+        }
         None
     };
 
@@ -1555,5 +1571,14 @@ export const GOV_API_BASE = 'http://localhost:11034';
             parse_cloud_queue_info("webpack compiled 12 modules"),
             CloudQueueInfo::default()
         );
+    }
+
+    #[test]
+    fn should_apply_remote_ignore_respects_env_flag_and_files() {
+        let files = vec!["src/api/gov-auth.js".to_string()];
+        assert!(should_apply_remote_ignore("remote", false, &files));
+        assert!(!should_apply_remote_ignore("remote", true, &files));
+        assert!(!should_apply_remote_ignore("local", false, &files));
+        assert!(!should_apply_remote_ignore("remote", false, &[]));
     }
 }

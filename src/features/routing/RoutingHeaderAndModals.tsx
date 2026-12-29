@@ -643,7 +643,7 @@ export function RoutingHeaderAndModals(props: RoutingHeaderAndModalsProps) {
 
         {/* 规则视图：无框发丝线筛选行 */}
         {topTab === 'rules' ? (
-          <div className="routing-toolbar flex h-[28px] items-center gap-2 border-b border-line px-0.5">
+          <div className="routing-toolbar flex h-[28px] min-h-[28px] flex-none items-center gap-2 border-b border-line px-0.5">
             <Icon name="search" size={12} className="flex-none text-ink-2" />
             <input
               value={ruleQuery}

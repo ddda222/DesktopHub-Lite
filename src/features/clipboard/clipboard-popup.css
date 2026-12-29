@@ -76,6 +76,7 @@
   flex: 1 1 0;
   min-width: 0;
   height: 28px;
+  min-height: 28px;
   padding: 0 8px;
   border-radius: var(--r-control, 8px);
   border: 1px solid var(--input-bd, var(--line));
@@ -171,15 +172,14 @@
     transform 150ms var(--ease-exit);
 }
 
-.clip-popup-row:hover,
-.clip-popup-row.is-active {
+.clip-popup-row:hover {
   background: var(--hover);
   border-color: var(--line);
 }
 
-.clip-popup-row.is-active {
-  border-color: var(--custom-selected-border, color-mix(in srgb, var(--accent) 52%, var(--line)));
-  background: var(--custom-selected-bg, color-mix(in srgb, var(--accent) 8%, var(--hover)));
+.clip-popup-row.is-kbd-focus {
+  background: var(--hover);
+  border-color: color-mix(in srgb, var(--focus-ring, var(--line-strong)) 55%, var(--line));
 }
 
 .clip-popup-row-main {
@@ -353,7 +353,7 @@
 }
 
 .clip-popup-row:hover .clip-popup-row-actions,
-.clip-popup-row.is-active .clip-popup-row-actions,
+.clip-popup-row.is-kbd-focus .clip-popup-row-actions,
 .clip-popup-row:focus-within .clip-popup-row-actions {
   opacity: 1;
   pointer-events: auto;
