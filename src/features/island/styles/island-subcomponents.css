@@ -149,10 +149,13 @@
   overflow: hidden;
   transition: opacity 130ms var(--ease-out), transform 140ms var(--ease-out);
 }
-.capsule-resting-layer.is-three-zone { justify-content: flex-start; gap: 8px; }
+.capsule-resting-layer.is-three-zone {
+  justify-content: var(--layout-collapsed-align, space-evenly);
+  gap: var(--layout-collapsed-gap, 8px);
+}
 .capsule-zone-left { display: inline-flex; flex: 0 0 auto; align-items: center; gap: 4px; white-space: nowrap; }
-.capsule-zone-center { display: inline-flex; flex: 0 1 auto; min-width: 0; overflow: hidden; align-items: center; justify-content: flex-start; }
-.capsule-zone-right { display: inline-flex; flex: 0 0 auto; margin-left: auto; min-width: 0; overflow: hidden; align-items: center; justify-content: flex-end; gap: 3px; }
+.capsule-zone-center { display: inline-flex; flex: 0 1 auto; min-width: 0; overflow: hidden; align-items: center; justify-content: center; }
+.capsule-zone-right { display: inline-flex; flex: 0 0 auto; min-width: 0; overflow: hidden; align-items: center; justify-content: flex-end; gap: 3px; }
 .capsule-badges { min-width: 0; overflow: hidden; }
 .living-site-chip { width: 100px; max-width: 100px; height: 20px; flex: 0 0 auto; overflow: hidden; }
 .living-site-chip .living-site-domain { min-width: 0; flex: 1 1 auto; text-align: left; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

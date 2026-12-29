@@ -478,6 +478,31 @@ test('分流流量统计环形图、高速下载阈值展示与收起态 0px 锁
       peripheralChargingFlags: [false, false]
     })
     assert.ok(tightPlan.remainingGapPx >= 0, `${pct}% 缩放紧凑配置不得溢出: ${tightPlan.remainingGapPx}`)
+
+    // 自定义收起态内距与块距时依然满足零溢出与 0px 锁宽不变
+    const customGapPlan = telMod.planCollapsedCapsuleBudget({
+      capsuleWidth: logicalWidth,
+      shape: 'notch',
+      collapsedPaddingX: 20,
+      collapsedGap: 14,
+      variant: 'standard',
+      styleMode: 'bar',
+      segments: sampleSegments,
+      hasWeather: true,
+      hasClock: true,
+      hasWechat: true,
+      hasMail: true,
+      hasOrcaBot: true,
+      hasSiteChip: true,
+      hasDownloadChip: true,
+      peripheralChargingFlags: [false, false]
+    })
+    assert.ok(customGapPlan.remainingGapPx >= 0, `${pct}% 缩放自定义内距/块距不得溢出: ${customGapPlan.remainingGapPx}`)
+    assert.equal(
+      lockMod.capsuleLockedWidth('standard', scale, 0, 1920, baseCfg),
+      locked,
+      `${pct}% 缩放自定义内距/块距不得改变收起态锁宽`
+    )
   }
 
   // 4. 静态交互契约

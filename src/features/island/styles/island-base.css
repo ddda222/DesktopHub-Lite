@@ -75,12 +75,12 @@
 .island:not(.expanded).has-orca-quick-card > .island-body-shell { display: none; }
 
 .island.shape-notch .capsule-bar {
-  padding-left: calc(var(--ear-left) + 14px * var(--capsule-scale, 1));
-  padding-right: calc(var(--ear-right) + 14px * var(--capsule-scale, 1));
+  padding-left: calc(var(--ear-left, 0px) + var(--capsule-pad-x, 14px) * var(--capsule-scale, 1));
+  padding-right: calc(var(--ear-right, 0px) + var(--capsule-pad-x, 14px) * var(--capsule-scale, 1));
 }
 .island.shape-notch .capsule-bar.has-quick-code {
-  padding-left: calc(var(--ear-left) + 14px * var(--capsule-scale, 1));
-  padding-right: calc(var(--ear-right) + 14px * var(--capsule-scale, 1));
+  padding-left: calc(var(--ear-left, 0px) + var(--capsule-pad-x, 14px) * var(--capsule-scale, 1));
+  padding-right: calc(var(--ear-right, 0px) + var(--capsule-pad-x, 14px) * var(--capsule-scale, 1));
 }
 .island.shape-notch .capsule-pack-strip { margin-left: calc(var(--ear-left) + 8px); margin-right: calc(var(--ear-right) + 8px); }
 .island.expanded .capsule-pack-strip,

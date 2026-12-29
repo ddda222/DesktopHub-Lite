@@ -48,6 +48,10 @@ export interface IslandCapsuleBarProps {
   variant: IslandVariant
   /** 外壳形态（用于扣除 notch 耳翼安全内边距）。 */
   shape?: IslandShape
+  /** 自定义主题收起态左右内边距（8–24px，仅 custom 主题显式配置时传入）。 */
+  customCollapsedPaddingX?: number
+  /** 自定义主题收起态各模块最小间距（4–24px，仅 custom 主题显式配置时传入）。 */
+  customCollapsedGap?: number
   motionReduced: boolean
   /** 当前显示缩放系数（0.75..1.25），用于遥测宽度预算。 */
   scale?: number
@@ -150,6 +154,8 @@ export default function IslandCapsuleBar(props: IslandCapsuleBarProps) {
     telemetry,
     variant,
     shape = 'floating',
+    customCollapsedPaddingX,
+    customCollapsedGap,
     motionReduced,
     scale = 1,
     capsuleReceipt,
@@ -258,6 +264,8 @@ export default function IslandCapsuleBar(props: IslandCapsuleBarProps) {
     return planCollapsedCapsuleBudget({
       capsuleWidth: logicalCapsuleWidth ?? 0,
       shape,
+      collapsedPaddingX: customCollapsedPaddingX,
+      collapsedGap: customCollapsedGap,
       variant,
       styleMode: telemetryStyle,
       compactBarHidden,
@@ -285,6 +293,8 @@ export default function IslandCapsuleBar(props: IslandCapsuleBarProps) {
     hasDownloadChip,
     logicalCapsuleWidth,
     shape,
+    customCollapsedPaddingX,
+    customCollapsedGap,
     variant,
     telemetryStyle,
     capsuleStatus.kind,
@@ -335,6 +345,8 @@ export default function IslandCapsuleBar(props: IslandCapsuleBarProps) {
     return fitTelemetryReadout(raw, {
       capsuleWidth: logicalCapsuleWidth,
       shape,
+      collapsedPaddingX: customCollapsedPaddingX,
+      collapsedGap: customCollapsedGap,
       variant,
       styleMode: telemetryStyle,
       compactBarHidden,
@@ -362,6 +374,8 @@ export default function IslandCapsuleBar(props: IslandCapsuleBarProps) {
     activeSiteExit,
     logicalCapsuleWidth,
     shape,
+    customCollapsedPaddingX,
+    customCollapsedGap,
     variant,
     telemetryStyle,
     capsuleBudget.telemetryCompact,
@@ -525,7 +539,7 @@ export default function IslandCapsuleBar(props: IslandCapsuleBarProps) {
                 <span className={restingLayerClassName} aria-hidden={hasLivingReceipt}>
                   {isThreeZone ? (
                     <>
-                      {/* 左区：今日天气 + 时钟 + 分隔竖线（已移除收起态音乐播放声波图标） */}
+                      {/* 左区：今日天气 + 时钟（均匀分布下移除偏置竖线分隔） */}
                       <span className="capsule-zone-left">
                         {telemetry && (
                           <span className={`telemetry-led ${capsuleStatus.kind}`} />
@@ -533,9 +547,6 @@ export default function IslandCapsuleBar(props: IslandCapsuleBarProps) {
                         {weather && <WeatherBadge snapshot={weather} />}
                         {clockText && (
                           <span className="capsule-pinned-clock tnum">{clockText}</span>
-                        )}
-                        {(weather || clockText) && hasCenterContent && (
-                          <span className="capsule-clock-sep" aria-hidden="true" />
                         )}
                       </span>
 

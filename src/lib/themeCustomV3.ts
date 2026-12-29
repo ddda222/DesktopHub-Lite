@@ -507,13 +507,12 @@ export interface ThemeBadgesV3 {
 }
 
 export type ThemeTopbarAlign = 'auto' | 'space-between' | 'center' | 'flex-start' | 'space-evenly'
+export type ThemeCollapsedAlign = 'auto' | 'space-evenly' | 'space-between' | 'center'
 
 export interface ThemeLayoutV3 {
-  /* 壳体与窗口几何 */
-  expandedWidth: number | 'auto'
-  expandedMaxHeight: number | 'auto'
-  collapsedHeight: number | 'auto'
-  collapsedWidthScale: number | 'auto'
+  /* 收起态胶囊内部排版（整体宽高由软件「显示缩放」统一管控） */
+  collapsedAlign: ThemeCollapsedAlign
+  collapsedGap: number | 'auto'
   collapsedPaddingX: number | 'auto'
   /* 顶栏图标坞 */
   topbarHeight: number | 'auto'
@@ -1021,10 +1020,8 @@ export function createDefaultBadgesV3(): ThemeBadgesV3 {
 
 export function createDefaultLayoutV3(): ThemeLayoutV3 {
   return {
-    expandedWidth: 'auto',
-    expandedMaxHeight: 'auto',
-    collapsedHeight: 'auto',
-    collapsedWidthScale: 'auto',
+    collapsedAlign: 'auto',
+    collapsedGap: 'auto',
     collapsedPaddingX: 'auto',
     topbarHeight: 'auto',
     topbarPaddingX: 'auto',
@@ -2275,6 +2272,12 @@ function normalizeBadgesV3(raw: unknown): ThemeBadgesV3 {
 
 function normalizeLayoutV3(raw: unknown): ThemeLayoutV3 {
   const src = raw && typeof raw === 'object' ? (raw as Record<string, unknown>) : {}
+  const collapsedAlign: ThemeCollapsedAlign =
+    src.collapsedAlign === 'space-evenly' ||
+    src.collapsedAlign === 'space-between' ||
+    src.collapsedAlign === 'center'
+      ? src.collapsedAlign
+      : 'auto'
   const topbarAlign: ThemeTopbarAlign =
     src.topbarAlign === 'space-between' ||
     src.topbarAlign === 'center' ||
@@ -2283,11 +2286,10 @@ function normalizeLayoutV3(raw: unknown): ThemeLayoutV3 {
       ? src.topbarAlign
       : 'auto'
   return {
-    expandedWidth: clampAutoNum(src.expandedWidth, 340, 720, 'auto'),
-    expandedMaxHeight: clampAutoNum(src.expandedMaxHeight, 260, 680, 'auto'),
-    collapsedHeight: clampAutoNum(src.collapsedHeight, 28, 48, 'auto'),
-    collapsedWidthScale: clampAutoNum(src.collapsedWidthScale, 85, 135, 'auto'),
-    collapsedPaddingX: clampAutoNum(src.collapsedPaddingX, 6, 24, 'auto'),
+    // 历史 JSON 中的 expandedWidth / expandedMaxHeight / collapsedHeight / collapsedWidthScale 静默忽略，由显示缩放统一管控
+    collapsedAlign,
+    collapsedGap: clampAutoNum(src.collapsedGap, 4, 24, 'auto'),
+    collapsedPaddingX: clampAutoNum(src.collapsedPaddingX, 8, 24, 'auto'),
     topbarHeight: clampAutoNum(src.topbarHeight, 28, 48, 'auto'),
     topbarPaddingX: clampAutoNum(src.topbarPaddingX, 0, 16, 'auto'),
     topbarPaddingY: clampAutoNum(src.topbarPaddingY, 0, 10, 'auto'),
@@ -2403,6 +2405,14 @@ function sanitizeVariantOverlay(raw: unknown, fallbackTone: 'light' | 'dark'): T
     const cleanV3 = { ...(src.v3 as Record<string, unknown>) }
     delete cleanV3.variants
     delete cleanV3.variantMode
+    if (cleanV3.layout && typeof cleanV3.layout === 'object' && !Array.isArray(cleanV3.layout)) {
+      const cleanLayout = { ...(cleanV3.layout as Record<string, unknown>) }
+      delete cleanLayout.expandedWidth
+      delete cleanLayout.expandedMaxHeight
+      delete cleanLayout.collapsedHeight
+      delete cleanLayout.collapsedWidthScale
+      cleanV3.layout = cleanLayout
+    }
     overlay.v3 = cleanV3
   }
   if (typeof src.customCss === 'string') {
@@ -3124,11 +3134,9 @@ export const V3_CUSTOM_CSS_KEYS: readonly string[] = [
   '--round-btn-hover-sh',
   '--round-btn-active-sh',
   '--round-btn-size',
-  /* 全放开排版布局与尺寸变量 */
-  '--layout-expanded-w',
-  '--layout-expanded-max-h',
-  '--layout-collapsed-h',
-  '--layout-collapsed-scale',
+  /* 全放开排版布局与尺寸变量（灵动岛整体宽高由显示缩放统一管控） */
+  '--layout-collapsed-align',
+  '--layout-collapsed-gap',
   '--layout-collapsed-px',
   '--layout-topbar-h',
   '--layout-topbar-px',

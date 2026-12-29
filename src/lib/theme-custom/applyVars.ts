@@ -1686,10 +1686,8 @@ function applyLayoutAndMotion(
 ): void {
   const ly = v3.layout
   const layoutEntries: Array<[string, number | 'auto' | string, string]> = [
-    ['--layout-expanded-w', ly.expandedWidth, 'px'],
-    ['--layout-expanded-max-h', ly.expandedMaxHeight, 'px'],
-    ['--layout-collapsed-h', ly.collapsedHeight, 'px'],
-    ['--layout-collapsed-scale', ly.collapsedWidthScale, '%'],
+    ['--layout-collapsed-align', ly.collapsedAlign, ''],
+    ['--layout-collapsed-gap', ly.collapsedGap, 'px'],
     ['--layout-collapsed-px', ly.collapsedPaddingX, 'px'],
     ['--layout-topbar-h', ly.topbarHeight, 'px'],
     ['--layout-topbar-px', ly.topbarPaddingX, 'px'],

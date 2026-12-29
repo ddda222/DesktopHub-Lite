@@ -337,9 +337,15 @@ const CAPSULE_SUBPIXEL_GUARD_PX = 4
 
 function resolveSafeContentWidth(
   capsuleWidth: number,
-  shape: TelemetryShellShape = 'floating'
+  shape: TelemetryShellShape = 'floating',
+  collapsedPaddingX?: number
 ): number {
   if (!Number.isFinite(capsuleWidth) || capsuleWidth <= 0) return 0
+  if (typeof collapsedPaddingX === 'number' && Number.isFinite(collapsedPaddingX)) {
+    const safePad = Math.max(8, Math.min(24, collapsedPaddingX))
+    // 左右胶囊 bar 内边距 + .capsule 自身 4px * 2 安全边距
+    return Math.max(0, Math.floor(capsuleWidth - (safePad * 2 + 8)))
+  }
   const inset = shape === 'floating' ? CAPSULE_FLOATING_INSET_PX : CAPSULE_NOTCH_INSET_PX
   return Math.max(0, Math.floor(capsuleWidth - inset))
 }
@@ -402,6 +408,10 @@ export interface TelemetryFitInput {
   capsuleWidth?: number
   /** 外壳形态（notch 额外扣除耳翼安全内边距）。 */
   shape?: TelemetryShellShape
+  /** 自定义主题收起态左右内边距（8–24px，仅 custom 主题显式配置时传入）。 */
+  collapsedPaddingX?: number
+  /** 自定义主题收起态各模块最小间距（4–24px，仅 custom 主题显式配置时传入）。 */
+  collapsedGap?: number
   /** 外壳变体（决定左侧变体徽标占宽与等宽宽字体字符系数）。 */
   variant?: string
   /** 遥测图形样式。 */
@@ -534,6 +544,8 @@ function fitTelemetryCountIntoWidth(
 export interface CollapsedCapsuleBudgetInput {
   capsuleWidth: number
   shape?: TelemetryShellShape
+  collapsedPaddingX?: number
+  collapsedGap?: number
   variant?: string
   styleMode?: TelemetryStyle
   compactBarHidden?: boolean
@@ -631,7 +643,11 @@ export function planCollapsedCapsuleBudget(
   const compactBarHidden = Boolean(input.compactBarHidden)
   const segments = input.segments ?? []
 
-  const safeContentWidth = resolveSafeContentWidth(input.capsuleWidth, shape)
+  const safeContentWidth = resolveSafeContentWidth(input.capsuleWidth, shape, input.collapsedPaddingX)
+  const zoneGap =
+    typeof input.collapsedGap === 'number' && Number.isFinite(input.collapsedGap)
+      ? Math.max(4, Math.min(24, input.collapsedGap))
+      : CAPSULE_ZONE_GAP_PX
   const logoWidth = variantLeftBadgeWidth(variant, CAPSULE_LEFT_ITEM_GAP_PX)
   const usableWidth = Math.max(0, safeContentWidth - logoWidth - CAPSULE_SUBPIXEL_GUARD_PX)
 
@@ -783,14 +799,14 @@ export function planCollapsedCapsuleBudget(
   }
 
   const evaluateCandidate = (cand: RightCandidate) => {
-    const baseGap = leftBaseWidth > 0 && cand.rightWidth > 0 ? CAPSULE_ZONE_GAP_PX : 0
+    const baseGap = leftBaseWidth > 0 && cand.rightWidth > 0 ? zoneGap : 0
     const fitsWithoutCenter = leftBaseWidth + baseGap + cand.rightWidth <= usableWidth
     if (!fitsWithoutCenter) return null
     if (!segments.length) {
       return { cand, visibleTelemetryCount: 0, telemetryCompact: false, centerWidth: 0 }
     }
-    const leftWithSep = leftBaseWidth > 0 ? leftBaseWidth + CAPSULE_CLOCK_SEP_PX + CAPSULE_ZONE_GAP_PX : 0
-    const rightWithGap = cand.rightWidth > 0 ? CAPSULE_ZONE_GAP_PX + cand.rightWidth : 0
+    const leftWithSep = leftBaseWidth > 0 ? leftBaseWidth + CAPSULE_CLOCK_SEP_PX + zoneGap : 0
+    const rightWithGap = cand.rightWidth > 0 ? zoneGap + cand.rightWidth : 0
     const centerAvail = usableWidth - leftWithSep - rightWithGap
     const normal = fitTelemetryCountIntoWidth(segments, centerAvail, {
       variant,
@@ -848,7 +864,7 @@ export function planCollapsedCapsuleBudget(
   const hasRight = chosen.cand.rightWidth > 0
   const leftWidth = hasLeft ? leftBaseWidth + (hasCenter ? CAPSULE_CLOCK_SEP_PX : 0) : 0
   const activeZones = Number(hasLeft) + Number(hasCenter) + Number(hasRight)
-  const interZoneGaps = Math.max(0, activeZones - 1) * CAPSULE_ZONE_GAP_PX
+  const interZoneGaps = Math.max(0, activeZones - 1) * zoneGap
   const totalUsedWidth = logoWidth + leftWidth + chosen.centerWidth + chosen.cand.rightWidth + interZoneGaps
   const remainingGapPx = safeContentWidth - totalUsedWidth
 
@@ -857,7 +873,7 @@ export function planCollapsedCapsuleBudget(
     leftWidth,
     centerWidth: chosen.centerWidth,
     rightWidth: chosen.cand.rightWidth,
-    zoneGap: CAPSULE_ZONE_GAP_PX,
+    zoneGap,
     totalUsedWidth,
     remainingGapPx,
     visibleTelemetryCount: chosen.visibleTelemetryCount,
@@ -894,6 +910,8 @@ export function computeMaxVisibleTelemetryCount(
   const plan = planCollapsedCapsuleBudget({
     capsuleWidth: width,
     shape: input.shape ?? 'floating',
+    collapsedPaddingX: input.collapsedPaddingX,
+    collapsedGap: input.collapsedGap,
     variant: input.variant,
     styleMode: input.styleMode,
     compactBarHidden: input.compactBarHidden,

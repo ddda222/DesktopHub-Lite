@@ -102,6 +102,8 @@ import { createOwnedElementBinder } from './refOwnership'
 import { useApprovals } from './useApprovals'
 import {
   loadThemeCustomV3,
+  loadThemeCustomVars,
+  resolveEffectiveThemeState,
   subscribeThemeCustomState,
   type ThemeEdgeLightV3,
   type ThemeLayoutV3,
@@ -762,13 +764,13 @@ export default function IslandEntry() {
     tone: 'dark' | 'light'
     layout: ThemeLayoutV3
   }>(() => {
-    const initial = loadThemeCustomV3()
+    const initial = resolveEffectiveThemeState(loadThemeCustomVars(), loadThemeCustomV3()).v3
     return { edgeLight: initial.effects.edgeLight, tone: initial.tone, layout: initial.layout }
   })
 
   useEffect(() => {
     if (activeTheme !== 'custom') return
-    const cur = loadThemeCustomV3()
+    const cur = resolveEffectiveThemeState(loadThemeCustomVars(), loadThemeCustomV3()).v3
     setCustomEdgeState((prev) =>
       prev.tone === cur.tone &&
       JSON.stringify(prev.edgeLight) === JSON.stringify(cur.effects.edgeLight) &&
@@ -776,7 +778,8 @@ export default function IslandEntry() {
         ? prev
         : { edgeLight: cur.effects.edgeLight, tone: cur.tone, layout: cur.layout }
     )
-    return subscribeThemeCustomState((_vars, nextV3) => {
+    return subscribeThemeCustomState((nextVars, nextRawV3) => {
+      const nextV3 = resolveEffectiveThemeState(nextVars, nextRawV3).v3
       setCustomEdgeState((prev) =>
         prev.tone === nextV3.tone &&
         JSON.stringify(prev.edgeLight) === JSON.stringify(nextV3.effects.edgeLight) &&
@@ -947,8 +950,7 @@ export default function IslandEntry() {
     telemetryStyle: capsule.telemetryStyle,
     isContextMenuOpen: contextMenuOpen,
     isAppContextMenuOpen: appContextMenuOpen,
-    getDodgeStageMinWidth: () => dodgeBridgeRef.current?.dodgeStageMinWidth ?? 0,
-    customLayout: activeTheme === 'custom' ? customEdgeState.layout : null
+    getDodgeStageMinWidth: () => dodgeBridgeRef.current?.dodgeStageMinWidth ?? 0
   })
 
   const {
@@ -2308,6 +2310,16 @@ export default function IslandEntry() {
               telemetry={false}
               variant={VARIANT}
               shape={islandShape}
+              customCollapsedPaddingX={
+                activeTheme === 'custom' && typeof customEdgeState.layout.collapsedPaddingX === 'number'
+                  ? customEdgeState.layout.collapsedPaddingX
+                  : undefined
+              }
+              customCollapsedGap={
+                activeTheme === 'custom' && typeof customEdgeState.layout.collapsedGap === 'number'
+                  ? customEdgeState.layout.collapsedGap
+                  : undefined
+              }
               motionReduced={motionReduced}
               scale={layout.scale}
               capsuleReceipt={activeReceipt}

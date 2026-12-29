@@ -1661,7 +1661,10 @@ test('Item #196：全放开物理光影材质 + 排版布局 + 日夜双色 vari
   aiEdited.v3.listRow.accentBar.color = '#5B9DF9' // 门控 10（自动升 solid）
   aiEdited.v3.badges.default.bg = gradPaint
   aiEdited.v3.badges.default.shadow = multiShadow
-  aiEdited.v3.layout.expandedWidth = 999 // 应安全 clamp 到 720
+  aiEdited.v3.layout.expandedWidth = 999 // 旧宽高字段应静默忽略
+  aiEdited.v3.layout.expandedMaxHeight = 600
+  aiEdited.v3.layout.collapsedHeight = 42
+  aiEdited.v3.layout.collapsedWidthScale = 120
   aiEdited.v3.layout.listRowGap = 8
   aiEdited.v3.layout.gridColumns = 6
   aiEdited.v3.motion.durationScale = 1.2
@@ -1672,7 +1675,15 @@ test('Item #196：全放开物理光影材质 + 排版布局 + 日夜双色 vari
   aiEdited.v3.controls.checkboxAccent = '#d6b47c'
   aiEdited.v3.elevation.shellBorderStyle = 'dashed'
   aiEdited.variants = {
-    light: { tone: 'light', params: { bgColor: '#F5F6F9' }, v3: { tone: 'light', listRow: { surfaceMode: 'concave' } } },
+    light: {
+      tone: 'light',
+      params: { bgColor: '#F5F6F9' },
+      v3: {
+        tone: 'light',
+        listRow: { surfaceMode: 'concave' },
+        layout: { expandedWidth: 640, expandedMaxHeight: 520, collapsedHeight: 40, collapsedWidthScale: 115 },
+      },
+    },
     dark: { tone: 'dark', params: { bgColor: '#25272C' }, v3: { tone: 'dark', listRow: { surfaceMode: 'convex' } } },
   } // 门控 12（自动升 variantMode=auto）
 
@@ -1692,7 +1703,14 @@ test('Item #196：全放开物理光影材质 + 排版布局 + 日夜双色 vari
   assert.equal(parsed.v3.customCss.enabled, true)
   assert.equal(parsed.v3.listRow.surfaceMode, 'concave', '门控 10：listRow 填背景自动升 concave')
   assert.equal(parsed.v3.listRow.accentBar.mode, 'solid', '门控 10：accentBar 填色自动升 solid')
-  assert.equal(parsed.v3.layout.expandedWidth, 720, 'layout.expandedWidth 必须安全 clamp 到 720')
+  for (const removedKey of ['expandedWidth', 'expandedMaxHeight', 'collapsedHeight', 'collapsedWidthScale']) {
+    assert.equal(removedKey in parsed.v3.layout, false, `旧宽高字段 ${removedKey} 必须被静默忽略不得写入 parsed.v3.layout`)
+    assert.equal(
+      removedKey in (parsed.v3.variants?.light?.v3?.layout ?? {}),
+      false,
+      `旧宽高字段 ${removedKey} 必须被静默忽略不得残留于 variants.light.v3.layout`
+    )
+  }
   assert.equal(parsed.v3.variantMode, 'auto', '门控 12：含 variants 自动升 auto')
   assert.equal(hasThemeVariants(parsed.v3), true)
 
@@ -1769,4 +1787,144 @@ test('Item #196：全放开物理光影材质 + 排版布局 + 日夜双色 vari
   assert.ok(read('src/features/island/styles/island-base.css').includes('border: 0 !important; outline: none !important;'))
   assert.ok(read('src/features/island/motion/motion.css').includes('stroke-linecap: butt'))
   assert.ok(read('src/styles/theme-custom.css').includes('[data-topbar-surface=\'1\']'))
+})
+
+test('Item #198：收起态均匀分布 + 移除 4 项灵动岛宽高参数 + 旧 JSON 静默忽略 + 示范 JSON 同步', async () => {
+  const {
+    CUSTOM_THEME_VARS_STYLE_ID,
+    DEFAULT_THEME_CUSTOM_VARS,
+    applyThemeCustomVars,
+    createDefaultLayoutV3,
+    createDefaultThemeCustomV3,
+    exportAiThemeJson,
+    normalizeThemeCustomV3,
+    parseImportedThemeDocument,
+  } = await loadTsModule('src/lib/themeCustomVars.ts')
+
+  const removedKeys = ['expandedWidth', 'expandedMaxHeight', 'collapsedHeight', 'collapsedWidthScale']
+  const ifaceKeys = extractInterfaceKeys('src/lib/themeCustomV3.ts', 'ThemeLayoutV3')
+  const defaultLayout = createDefaultLayoutV3()
+  for (const k of removedKeys) {
+    assert.equal(ifaceKeys.includes(k), false, `ThemeLayoutV3 不得包含 ${k}`)
+    assert.equal(k in defaultLayout, false, `createDefaultLayoutV3() 不得包含 ${k}`)
+  }
+  assert.equal(defaultLayout.collapsedAlign, 'auto')
+  assert.equal(defaultLayout.collapsedGap, 'auto')
+  assert.equal(defaultLayout.collapsedPaddingX, 'auto')
+
+  // 归一化 clamp 与非法值回退
+  const normA = normalizeThemeCustomV3({
+    layout: {
+      collapsedAlign: 'space-between',
+      collapsedGap: 2,
+      collapsedPaddingX: 30,
+      expandedWidth: 666,
+      expandedMaxHeight: 555,
+      collapsedHeight: 44,
+      collapsedWidthScale: 120,
+    },
+  })
+  assert.equal(normA.layout.collapsedAlign, 'space-between')
+  assert.equal(normA.layout.collapsedGap, 4, 'collapsedGap 应 clamp 下限至 4')
+  assert.equal(normA.layout.collapsedPaddingX, 24, 'collapsedPaddingX 应 clamp 上限至 24')
+  for (const k of removedKeys) {
+    assert.equal(k in normA.layout, false, `normalizeThemeCustomV3 必须忽略 ${k}`)
+  }
+
+  const normFallback = normalizeThemeCustomV3({
+    layout: {
+      collapsedAlign: 'invalid-mode',
+      collapsedGap: 99,
+      collapsedPaddingX: 2,
+    },
+  })
+  assert.equal(normFallback.layout.collapsedAlign, 'auto')
+  assert.equal(normFallback.layout.collapsedGap, 24, 'collapsedGap 应 clamp 上限至 24')
+  assert.equal(normFallback.layout.collapsedPaddingX, 8, 'collapsedPaddingX 应 clamp 下限至 8')
+
+  // 导出 _aiGuide 说明与往返注入校验
+  const customV3 = createDefaultThemeCustomV3()
+  customV3.layout.collapsedAlign = 'center'
+  customV3.layout.collapsedGap = 12
+  customV3.layout.collapsedPaddingX = 16
+  const exported = exportAiThemeJson({ ...DEFAULT_THEME_CUSTOM_VARS, enabled: true }, { v3: customV3 })
+  const exportedDoc = JSON.parse(exported)
+  assert.ok(
+    exportedDoc._aiGuide.strictRules.some((r) => r.includes('显示缩放')),
+    '_aiGuide 必须明确告知灵动岛宽高由「显示缩放」统一管控'
+  )
+  for (const k of removedKeys) {
+    assert.equal(exported.includes(`"${k}"`), false, `新导出 AI JSON 不得再出现 ${k}`)
+  }
+  const reImported = parseImportedThemeDocument(exported)
+  assert.equal(reImported.v3.layout.collapsedAlign, 'center')
+  assert.equal(reImported.v3.layout.collapsedGap, 12)
+  assert.equal(reImported.v3.layout.collapsedPaddingX, 16)
+
+  const { doc, injectedProps, dataset } = createFakeDocument()
+  const prevDoc = globalThis.document
+  globalThis.document = doc
+  dataset.theme = 'custom'
+  try {
+    applyThemeCustomVars({ ...DEFAULT_THEME_CUSTOM_VARS, enabled: true }, reImported.v3)
+    assert.equal(injectedProps.get('--layout-collapsed-align'), 'center')
+    assert.equal(injectedProps.get('--layout-collapsed-gap'), '12px')
+    assert.equal(injectedProps.get('--layout-collapsed-px'), '16px')
+    assert.equal(injectedProps.has('--layout-expanded-w'), false)
+    assert.equal(injectedProps.has('--layout-expanded-max-h'), false)
+    assert.equal(injectedProps.has('--layout-collapsed-h'), false)
+    assert.equal(injectedProps.has('--layout-collapsed-scale'), false)
+    assert.equal(dataset.layoutCustom, '1')
+
+    for (const builtin of ['dark', 'lumina']) {
+      dataset.theme = builtin
+      applyThemeCustomVars({ ...DEFAULT_THEME_CUSTOM_VARS, enabled: true }, reImported.v3)
+      assert.equal(dataset.layoutCustom, undefined)
+      assert.equal(injectedProps.size, 0)
+      assert.equal(doc.getElementById(CUSTOM_THEME_VARS_STYLE_ID), null)
+    }
+  } finally {
+    globalThis.document = prevDoc
+  }
+
+  // 静态契约防回归（useIslandLayout 自身仍计算内部 expandedWidth，但严禁再接收或读取自定义主题 customLayout / cl.*）
+  const read = (rel) => fs.readFileSync(path.join(root, rel), 'utf8')
+  const layoutHook = read('src/features/island/composables/useIslandLayout.ts')
+  assert.equal(layoutHook.includes('customLayout'), false, 'useIslandLayout.ts 不得再接收 customLayout 参数')
+  for (const k of removedKeys) {
+    assert.equal(layoutHook.includes(`cl.${k}`), false, `useIslandLayout.ts 不得再读取 cl.${k}`)
+  }
+  const panel = read('src/features/settings/ThemeCustomPanel.tsx')
+  assert.equal(panel.includes('layout-expanded-w'), false)
+  assert.equal(panel.includes('layout-expanded-h'), false)
+  assert.ok(panel.includes('theme-collapsed-align'))
+  assert.ok(panel.includes('layout-collapsed-px'))
+  assert.ok(panel.includes('layout-collapsed-gap'))
+
+  const subCss = read('src/features/island/styles/island-subcomponents.css')
+  assert.ok(subCss.includes('justify-content: var(--layout-collapsed-align, space-evenly)'))
+  assert.match(subCss, /\.capsule-zone-right\s*\{[^}]*\}/)
+  const rightRule = subCss.match(/\.capsule-zone-right\s*\{[^}]*\}/)?.[0] ?? ''
+  assert.equal(rightRule.includes('margin-left: auto'), false, '.capsule-zone-right 严禁保留 margin-left: auto')
+
+  const customCss = read('src/styles/theme-custom.css')
+  assert.ok(customCss.includes('--capsule-pad-x: var(--layout-collapsed-px, 12px)'))
+  assert.ok(customCss.includes('--capsule-pad-x: var(--layout-collapsed-px, 14px)'))
+  assert.equal(customCss.includes('padding-left: var(--layout-collapsed-px'), false)
+
+  // 3 份示范 JSON 必须同步移除 4 项宽高字段并带新字段
+  const presetFiles = [
+    'D:/DesktopHub-Data/theme-presets/tactile-groove-porcelain-light.json',
+    'D:/DesktopHub-Data/theme-presets/tactile-groove-obsidian-dark.json',
+    'D:/DesktopHub-Data/theme-presets/tactile-groove-dual-day-night.json',
+  ]
+  for (const file of presetFiles) {
+    const raw = fs.readFileSync(file, 'utf8')
+    for (const k of removedKeys) {
+      assert.equal(raw.includes(`"${k}"`), false, `${path.basename(file)} 不得包含旧字段 ${k}`)
+    }
+    const parsedPreset = parseImportedThemeDocument(raw)
+    assert.equal(parsedPreset.v3.layout.collapsedAlign, 'auto')
+    assert.equal(parsedPreset.v3.layout.collapsedGap, 'auto')
+  }
 })

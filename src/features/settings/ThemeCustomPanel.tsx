@@ -59,6 +59,7 @@ import {
   updateThemeCustomPreset,
   upsertImportedThemePresetAsync,
   type ThemeBgMode,
+  type ThemeCollapsedAlign,
   type ThemeCustomPresetStore,
   type ThemeCustomV3,
   type ThemeCustomVars,
@@ -115,6 +116,13 @@ const ROW_ACCENT_BAR_OPTIONS: SegmentedOption<ThemeRowAccentBarMode>[] = [
   { value: 'active', label: '活跃' },
   { value: 'solid', label: '单色' },
   { value: 'semantic', label: '语义' },
+]
+
+const COLLAPSED_ALIGN_OPTIONS: SegmentedOption<ThemeCollapsedAlign>[] = [
+  { value: 'auto', label: '默认' },
+  { value: 'space-evenly', label: '均匀' },
+  { value: 'space-between', label: '两端' },
+  { value: 'center', label: '居中' },
 ]
 
 const SUCCESS_PRESETS = [
@@ -1488,26 +1496,39 @@ export function ThemeCustomPanel() {
                 }
               />
             </div>
+            <div className="set-row min-h-[40px] py-1.5 flex items-center justify-between gap-3">
+              <span className="set-label text-sm font-medium text-ink whitespace-nowrap">收起排布</span>
+              <SegmentedControl
+                value={v3.layout.collapsedAlign}
+                options={COLLAPSED_ALIGN_OPTIONS}
+                name="theme-collapsed-align"
+                label="收起排布"
+                size="sm"
+                onChange={(collapsedAlign) =>
+                  updateV3({ ...v3, layout: { ...v3.layout, collapsedAlign } }, true)
+                }
+              />
+            </div>
             <RangeRow
-              id="layout-expanded-w"
-              label="展开宽度"
-              value={v3.layout.expandedWidth === 'auto' ? 528 : v3.layout.expandedWidth}
-              min={340}
-              max={720}
+              id="layout-collapsed-px"
+              label="收起内距"
+              value={v3.layout.collapsedPaddingX === 'auto' ? 14 : v3.layout.collapsedPaddingX}
+              min={8}
+              max={24}
               unit="px"
-              onChange={(expandedWidth) =>
-                updateV3({ ...v3, layout: { ...v3.layout, expandedWidth } })
+              onChange={(collapsedPaddingX) =>
+                updateV3({ ...v3, layout: { ...v3.layout, collapsedPaddingX } })
               }
             />
             <RangeRow
-              id="layout-expanded-h"
-              label="展开高度"
-              value={v3.layout.expandedMaxHeight === 'auto' ? 456 : v3.layout.expandedMaxHeight}
-              min={260}
-              max={680}
+              id="layout-collapsed-gap"
+              label="收起块距"
+              value={v3.layout.collapsedGap === 'auto' ? 8 : v3.layout.collapsedGap}
+              min={4}
+              max={24}
               unit="px"
-              onChange={(expandedMaxHeight) =>
-                updateV3({ ...v3, layout: { ...v3.layout, expandedMaxHeight } })
+              onChange={(collapsedGap) =>
+                updateV3({ ...v3, layout: { ...v3.layout, collapsedGap } })
               }
             />
             <RangeRow

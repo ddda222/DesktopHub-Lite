@@ -195,7 +195,7 @@ export const DHL_PART_CATALOG: readonly DhlPartMeta[] = [
     selector: 'html[data-theme="custom"][data-dhl-window="bar"] [data-dhl-part="island-collapsed"]',
     states: ['[data-expanded="false"]', ':hover'],
     recommendedProps: ['color', 'text-shadow', 'letter-spacing'],
-    caution: '【硬红线】严禁修改 width / min-width / max-width / padding-inline，否则会打破收起态 0px 锁宽与 75%–125% 缩放遥测预算。',
+    caution: '【硬红线】灵动岛收起态整体宽高由软件「显示缩放」统一管控；严禁在 customCss 中强改 .island / [data-dhl-part="island-shell"] / [data-dhl-part="island-collapsed"] 的 width / min-width / max-width / height / padding-inline，以免破坏显示缩放与 75%–125% 缩放遥测预算。',
     exampleCss: `/* color: #f4f1ea; text-shadow: 0 1px 2px rgba(0, 0, 0, 0.55); */`,
   },
   {
@@ -207,7 +207,7 @@ export const DHL_PART_CATALOG: readonly DhlPartMeta[] = [
     selector: 'html[data-theme="custom"][data-dhl-window="bar"] [data-dhl-part="island-expanded"]',
     states: ['[data-expanded="true"]'],
     recommendedProps: ['background', 'border', 'border-radius', 'box-shadow'],
-    caution: '避免修改 width / height 破坏 504×456 展开布局预算。',
+    caution: '【硬红线】灵动岛展开态整体宽高由软件「显示缩放」统一管控，严禁在 customCss 中强改 .island / [data-dhl-part="island-shell"] / [data-dhl-part="island-expanded"] 的 width / height，以免破坏显示缩放与窗口几何。',
     exampleCss: `/* border-radius: 16px; box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08); */`,
   },
   {
@@ -1003,6 +1003,9 @@ export const DHL_CSS_VAR_GROUPS: readonly DhlCssVarGroupMeta[] = [
       { name: '--seg-thumb-shadow', fallback: 'none', label: '分段器凸起滑块阴影' },
       { name: '--badge-default-bg', fallback: 'var(--glass-chip-bg)', label: '微拟物徽章默认背景' },
       { name: '--badge-default-sh', fallback: 'none', label: '微拟物徽章多层阴影' },
+      { name: '--layout-collapsed-align', fallback: 'space-evenly', label: '收起态内部模块排布方式' },
+      { name: '--layout-collapsed-gap', fallback: '8px', label: '收起态各模块最小间距' },
+      { name: '--layout-collapsed-px', fallback: '14px', label: '收起态左右安全内距' },
       { name: '--layout-panel-px', fallback: '16px', label: '展开面板左右内距' },
       { name: '--layout-row-gap', fallback: '4px', label: '列表行间距' },
       { name: '--layout-row-px', fallback: '10px', label: '列表行水平内距' },

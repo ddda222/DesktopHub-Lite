@@ -1700,8 +1700,10 @@
   padding-bottom: var(--layout-panel-py, 22px);
 }
 :root[data-theme='custom'][data-theme-custom='1'][data-layout-custom='1'] .island .capsule-bar {
-  padding-left: var(--layout-collapsed-px, calc(12px * var(--capsule-scale, 1)));
-  padding-right: var(--layout-collapsed-px, calc(12px * var(--capsule-scale, 1)));
+  --capsule-pad-x: var(--layout-collapsed-px, 12px);
+}
+:root[data-theme='custom'][data-theme-custom='1'][data-layout-custom='1'] .island.shape-notch .capsule-bar {
+  --capsule-pad-x: var(--layout-collapsed-px, 14px);
 }
 :root[data-theme='custom'][data-theme-custom='1'][data-layout-custom='1'] .island .topbar {
   height: var(--layout-topbar-h, auto);
