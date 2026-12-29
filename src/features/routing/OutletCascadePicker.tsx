@@ -949,6 +949,8 @@ export function OutletCascadeSheet({
                   activeKey={selectedProfile.profileId}
                   dir={profileDir}
                   reducedMotion={motionReduced}
+                  animateOnMount
+                  replayWhenReady
                   className="flex flex-1 min-h-0 flex-col gap-0.5 overflow-x-hidden overflow-y-auto scroll-y [scrollbar-gutter:stable] dhl-overlay-scroll-hide pr-2.5"
                 >
                   <div className="flex flex-col gap-0.5">

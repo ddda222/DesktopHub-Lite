@@ -595,7 +595,7 @@
   gap: var(--sp-2, 8px);
   min-width: 0;
   padding: 2px var(--sp-1, 4px);
-  margin: -2px calc(var(--sp-1, 4px) * -1);
+  margin: -2px 0;
   border: 0;
   border-radius: var(--r-control, 8px);
   background: transparent;

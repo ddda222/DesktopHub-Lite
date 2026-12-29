@@ -483,6 +483,15 @@ export default function IslandCapsuleBar(props: IslandCapsuleBarProps) {
     >
       {/* 严格限制在安全内壁之内：先裁切安全框，再按逻辑宽排版后统一整体缩放，彻底杜绝按钮被挤出右耳翼 */}
       <div className="capsule-safe-frame">
+        {!expanded && hideFromCapture && (
+          <span
+            className={`capsule-meeting-badge${motionReduced ? ' is-reduced' : ''}`}
+            title="会议/录屏隐身中（共享屏幕不可见）"
+            aria-label="会议模式已开启"
+          >
+            <Icon name="eye-off" size={8} stroke={2.1} />
+          </span>
+        )}
         <div className="capsule-scale-stage">
           <button
             className={capsuleClassName}
@@ -521,15 +530,6 @@ export default function IslandCapsuleBar(props: IslandCapsuleBarProps) {
                       <span className="capsule-zone-left">
                         {telemetry && (
                           <span className={`telemetry-led ${capsuleStatus.kind}`} />
-                        )}
-                        {hideFromCapture && (
-                          <span
-                            className={`capsule-meeting-badge${motionReduced ? ' is-reduced' : ''}`}
-                            title="会议/录屏隐身中（共享屏幕不可见）"
-                            aria-label="会议模式已开启"
-                          >
-                            <Icon name="eye-off" size={11} stroke={1.9} />
-                          </span>
                         )}
                         {weather && <WeatherBadge snapshot={weather} />}
                         {clockText && (
@@ -883,17 +883,8 @@ export default function IslandCapsuleBar(props: IslandCapsuleBarProps) {
                         )
                       ) : null}
 
-                      {(weather || clockText || hideFromCapture) && capsuleStatus.kind === 'idle' && (
+                      {(weather || clockText) && capsuleStatus.kind === 'idle' && (
                         <>
-                          {hideFromCapture && (
-                            <span
-                              className={`capsule-meeting-badge${motionReduced ? ' is-reduced' : ''}`}
-                              title="会议/录屏隐身中（共享屏幕不可见）"
-                              aria-label="会议模式已开启"
-                            >
-                              <Icon name="eye-off" size={11} stroke={1.9} />
-                            </span>
-                          )}
                           {weather && <WeatherBadge snapshot={weather} />}
                           {clockText && (
                             <span className="capsule-pinned-clock tnum">

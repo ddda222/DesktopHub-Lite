@@ -215,11 +215,13 @@ test('Cue Sounds 引擎：17 中文预设全量可合成、冷却节流与会议
   }
   assert.equal(cueMod.mapIslandSoundEventToCategory('orca-blocked'), 'error')
 
-  // 会议模式自动静音与冷却节流
+  // 会议模式自动静音与冷却节流（切换会议隐身自身提示音必须放行反馈）
   const prefs = cueMod.defaultSoundPreferences()
   assert.equal(cueMod.shouldMuteForMeetingMode(prefs, true), true)
   assert.equal(cueMod.shouldMuteForMeetingMode({ ...prefs, muteInMeetingMode: false }, true), false)
   assert.equal(cueMod.playSoundForEvent('orca-done', prefs, true, 1000), false)
+  assert.equal(cueMod.playSoundForEvent('meeting-mode-on', prefs, true, 1000), true, '开启会议隐身自身提示音严禁被自静音吞掉')
+  assert.equal(cueMod.playSoundForEvent('meeting-mode-off', prefs, true, 1200), true, '关闭会议隐身提示音必须放行')
   assert.equal(cueMod.playSoundForEvent('orca-done', prefs, false, 1000), true)
   assert.equal(cueMod.playSoundForEvent('orca-done', prefs, false, 1050), false, '120ms 内应防连响')
   assert.equal(cueMod.playSoundForEvent('orca-done', prefs, false, 1200), true)
@@ -350,7 +352,7 @@ test('剪贴板智能识别与划过闪绿底根治断言', async () => {
   )
 })
 
-test('控制台不忽略脚本、分流弹窗重排、去重按钮、搜索框高度与红线断言', () => {
+test('控制台不忽略脚本、分流弹窗重排、去重按钮、搜索框高度与红线断言', async () => {
   // 控制台新脚本
   const packConsole = read('src/features/pack/PackConsole.tsx')
   assert.ok(packConsole.includes('不忽略任何更改'))
@@ -375,6 +377,37 @@ test('控制台不忽略脚本、分流弹窗重排、去重按钮、搜索框�
   assert.ok(!fileShelf.includes('<span>选择文件</span>'), '文件中转虚线拖放栏不得重复放置「选择文件」按钮')
   const launcher = read('src/features/island/components/IslandAppLauncher.tsx')
   assert.ok(launcher.includes('shelfSummary.count > 0 && ('))
+
+  // Item #201 回归防线：会议隐身 0px 零跳宽、消费列表不劫持滚动、RbCounter 签名切换同步清节流
+  const lockMod = await importTsModule('src/features/island/capsuleLockMetrics.ts')
+  const baseLockCfg = {
+    shape: 'notch',
+    hasWeather: true,
+    hasClock: true,
+    hasMeetingMode: false,
+    telemetryEnabled: true,
+    telemetryNet: true,
+    telemetryCpu: true,
+    telemetryGpu: true,
+    telemetryMemory: true,
+    telemetryStyle: 'gauge',
+    peripheralSlotCount: 2
+  }
+  assert.equal(
+    lockMod.capsuleLockedWidth('standard', 1, 0, 1920, { ...baseLockCfg, hasMeetingMode: true }),
+    lockMod.capsuleLockedWidth('standard', 1, 0, 1920, baseLockCfg),
+    '开启/关闭会议隐身不得改变收起态静态锁宽'
+  )
+  const expensesPanelSrc = read('src/features/expenses/ExpensesPanel.tsx')
+  assert.ok(
+    expensesPanelSrc.includes('ref={listStageRef} className="flex shrink-0 flex-col [overflow-x:clip]"'),
+    'ExpensesPanel listStageRef 不得使用 flex-1 min-h-0 overflow-x-hidden 劫持外层滚动'
+  )
+  const rbCounterSrc = read('src/components/rb/RbCounter.tsx')
+  assert.ok(
+    rbCounterSrc.includes('clearTimeout(throttleTimerRef.current)') && rbCounterSrc.includes('setDisplayValue(safeInput)'),
+    'RbCounter 切换 signature 时必须立即同步显示值并清理节流定时器'
+  )
 
   // 搜索框高度防压扁
   const sticky = read('src/features/sticky/StickyNotesView.tsx')

@@ -67,22 +67,27 @@
 .morph-icon-slot:not(.is-reduced) .morph-stroke-draw { stroke-dasharray: 32; animation: morph-stroke-draw-on 260ms var(--ease-out) both; }
 .morph-icon-slot:not(.is-reduced) .morph-mute-nudge { animation: morph-nudge-x 240ms ease; }
 
-/* 收起态会议模式微指示（固定 18x18px 槽位，原位微动效反馈不撑宽邻近元素） */
+/* 收起态会议模式极简微指示（绝对定位贴左内沿，0px 占用弹性流宽，确保开关前后收起态 widthDelta === 0） */
 .capsule-meeting-badge {
+  position: absolute;
+  left: 3px;
+  top: 50%;
+  transform: translateY(-50%);
+  z-index: 4;
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 18px;
-  height: 18px;
-  flex: 0 0 18px;
+  width: 12px;
+  height: 12px;
   border-radius: 999px;
-  background: color-mix(in srgb, var(--success) 14%, transparent);
+  background: color-mix(in srgb, var(--success) 16%, transparent);
   color: var(--success);
+  pointer-events: none;
   animation: capsule-meeting-pop 180ms cubic-bezier(0.34, 1.32, 0.64, 1) both;
 }
 @keyframes capsule-meeting-pop {
-  from { opacity: 0.2; transform: scale(0.76); }
-  to { opacity: 1; transform: scale(1); }
+  from { opacity: 0.2; transform: translateY(-50%) scale(0.76); }
+  to { opacity: 1; transform: translateY(-50%) scale(1); }
 }
 .capsule-meeting-badge.is-reduced { animation: none; }
 :root[data-reduced-motion='1'] .capsule-meeting-badge { animation: none !important; }
@@ -377,7 +382,8 @@
 .expanded-content.has-audio-pane .feature-pane,
 .expanded-content.has-routing-pane .feature-pane,
 .expanded-content.has-notifications-pane .feature-pane,
-.expanded-content.has-expenses-pane .feature-pane { max-height: none; flex: 1 1 auto; min-height: 0; overflow: hidden; }
+.expanded-content.has-expenses-pane .feature-pane,
+.expanded-content.has-sticky-pane .feature-pane { max-height: none; flex: 1 1 auto; min-height: 0; overflow: hidden; }
 
 :root[data-reduced-motion='1'] .periph-battery-chip .periph-status-dot,
 :root[data-reduced-motion='1'] .orca-ring-badge .orca-ring-svg,

@@ -170,7 +170,9 @@ const StickyNotesView = forwardRef<StickyNotesViewHandle, StickyNotesViewProps>(
     useDirectionalStagger(bodyStageRef, {
       activeKey: bodyMotion.activeKey,
       dir: bodyMotion.dir,
-      reducedMotion
+      reducedMotion,
+      animateOnMount: standalone,
+      replayWhenReady: true
     })
     const [showCycleEditor, setShowCycleEditor] = useState(false)
     const [showArchiveBar, setShowArchiveBar] = useState(false)
@@ -336,12 +338,39 @@ const StickyNotesView = forwardRef<StickyNotesViewHandle, StickyNotesViewProps>(
       }, 2600)
     }, [])
 
+    const stickyDeferredResizeRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
+    const passiveFocusTimerRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
+
+    const markTextareaActiveEditing = useCallback((el: HTMLTextAreaElement): void => {
+      el.dataset.stickyPassiveFocus = 'false'
+      clearTimeout(passiveFocusTimerRef.current)
+      passiveFocusTimerRef.current = setTimeout(() => {
+        el.dataset.stickyPassiveFocus = 'true'
+      }, 4000)
+    }, [])
+
     const scheduleAutoSizeAll = useCallback((): void => {
       if (resizeRafIdRef.current) cancelAnimationFrame(resizeRafIdRef.current)
       resizeRafIdRef.current = requestAnimationFrame(() => {
         resizeRafIdRef.current = 0
-        for (const el of itemInputRefs.current.values()) autoSizeTextarea(el)
-        for (const el of remarkInputRefs.current.values()) autoSizeTextarea(el)
+        // 灵动岛展开/收起弹簧飞行期跳过强制同步回流，延后一次补测
+        if (workspaceRef.current?.closest('.island-hit-area.moving, .island.is-collapsing')) {
+          clearTimeout(stickyDeferredResizeRef.current)
+          stickyDeferredResizeRef.current = setTimeout(() => scheduleAutoSizeAll(), 260)
+          return
+        }
+        const els = [
+          ...Array.from(itemInputRefs.current.values()),
+          ...Array.from(remarkInputRefs.current.values())
+        ]
+        if (els.length === 0) return
+        // Batch Reads Before Writes：消除循环内读写交替触发布局抖动
+        const borders = els.map((el) => el.offsetHeight - el.clientHeight)
+        for (const el of els) el.style.height = 'auto'
+        const scrollHeights = els.map((el) => el.scrollHeight)
+        for (let i = 0; i < els.length; i += 1) {
+          els[i].style.height = `${Math.max(22, scrollHeights[i] + borders[i])}px`
+        }
       })
     }, [])
 
@@ -1225,6 +1254,8 @@ const StickyNotesView = forwardRef<StickyNotesViewHandle, StickyNotesViewProps>(
     useEffect(() => {
       return () => {
         if (resizeRafIdRef.current) cancelAnimationFrame(resizeRafIdRef.current)
+        clearTimeout(stickyDeferredResizeRef.current)
+        clearTimeout(passiveFocusTimerRef.current)
         clearTimeout(copiedTimerRef.current)
         clearTimeout(bannerTimerRef.current)
         dragCleanupRef.current?.()
@@ -2141,9 +2172,20 @@ const StickyNotesView = forwardRef<StickyNotesViewHandle, StickyNotesViewProps>(
                                     item.done ? 'line-through text-ink-3' : 'text-ink'
                                   }`}
                                   placeholder="输入待办条目…"
-                                  onChange={(e) => onItemInput(item.id, e)}
+                                  onFocus={(e) => {
+                                    e.currentTarget.dataset.stickyPassiveFocus = 'true'
+                                  }}
+                                  onCompositionStart={(e) => markTextareaActiveEditing(e.currentTarget)}
+                                  onChange={(e) => {
+                                    markTextareaActiveEditing(e.currentTarget)
+                                    onItemInput(item.id, e)
+                                  }}
                                   onKeyDown={(e) => onItemKeydown(e, idx, item)}
-                                  onBlur={() => void persistNow()}
+                                  onBlur={(e) => {
+                                    e.currentTarget.dataset.stickyPassiveFocus = 'true'
+                                    clearTimeout(passiveFocusTimerRef.current)
+                                    void persistNow()
+                                  }}
                                 />
                                 {item.done ? (
                                   <span
@@ -2199,8 +2241,19 @@ const StickyNotesView = forwardRef<StickyNotesViewHandle, StickyNotesViewProps>(
                                     className="remark-input lg-glass-input w-full py-0.5 px-2 rounded-control text-xs leading-relaxed text-ink-2 placeholder:text-ink-2 resize-none overflow-hidden"
                                     aria-label="便签备注"
                                     placeholder="添加备注…"
-                                    onChange={(e) => onItemNoteInput(item.id, e)}
-                                    onBlur={() => void persistNow()}
+                                    onFocus={(e) => {
+                                      e.currentTarget.dataset.stickyPassiveFocus = 'true'
+                                    }}
+                                    onCompositionStart={(e) => markTextareaActiveEditing(e.currentTarget)}
+                                    onChange={(e) => {
+                                      markTextareaActiveEditing(e.currentTarget)
+                                      onItemNoteInput(item.id, e)
+                                    }}
+                                    onBlur={(e) => {
+                                      e.currentTarget.dataset.stickyPassiveFocus = 'true'
+                                      clearTimeout(passiveFocusTimerRef.current)
+                                      void persistNow()
+                                    }}
                                   />
                                 </div>
                               )}
@@ -2212,7 +2265,7 @@ const StickyNotesView = forwardRef<StickyNotesViewHandle, StickyNotesViewProps>(
                   </div>
                   <RbGradualBlur scrollRef={itemsScrollRef} />
                   <form
-                    data-fx-row="item"
+                    data-fx-fixed="true"
                     className="addrow lg-glass-input flex-none flex items-center gap-2 px-3 py-1.5 rounded-control text-ink-2"
                     onSubmit={commitQuickAdd}
                   >

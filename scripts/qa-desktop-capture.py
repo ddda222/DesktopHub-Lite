@@ -747,11 +747,15 @@ def _analyze_frames_and_save_artifacts(
         nonlocal first_frame_rgb, last_frame_rgb, prev_to_last_rgb, body_rect
         ts_ms.append(t_val)
         if detect_blank_body:
-            if body_rect is None:
-                cx = w // 2
-                col_luma = rgb[:, cx, :].mean(axis=1)
-                ys = np.where(col_luma > 8.0)[0]
-                if len(ys) >= 20:
+            cx = w // 2
+            col_luma = rgb[:, cx, :].mean(axis=1)
+            ys = np.where(col_luma > 8.0)[0]
+            shell_h = int(ys[-1] - ys[0]) if len(ys) >= 20 else 0
+            # 收起态 36px 胶囊帧不参与展开正文空壳检测，杜绝误报 blankFrames
+            if shell_h < 160:
+                body_nonbg_ratios.append(1.0)
+            else:
+                if body_rect is None:
                     y_top, y_bot = int(ys[0]), int(ys[-1])
                     mid_y = (y_top + y_bot) // 2
                     row_luma = rgb[mid_y, :, :].mean(axis=1)
@@ -764,17 +768,17 @@ def _analyze_frames_and_save_artifacts(
                         by1 = min(h, y_bot - 26)
                         if bx1 - bx0 >= 80 and by1 - by0 >= 80:
                             body_rect = (bx0, by0, bx1, by1)
-                if body_rect is None:
-                    bx0 = max(0, cx - 220)
-                    bx1 = min(w, cx + 220)
-                    by0 = max(0, min(h - 40, 60))
-                    by1 = min(h, max(by0 + 80, min(h - 26, 370)))
-                    body_rect = (bx0, by0, bx1, by1)
-            bx0, by0, bx1, by1 = body_rect
-            body = rgb[by0:by1:2, bx0:bx1:2]
-            med = np.median(body.reshape(-1, 3), axis=0)
-            dist = np.abs(body.astype(np.int16) - med.astype(np.int16)).mean(axis=2)
-            body_nonbg_ratios.append(float((dist > 5.0).mean()))
+                    if body_rect is None:
+                        bx0 = max(0, cx - 220)
+                        bx1 = min(w, cx + 220)
+                        by0 = max(0, min(h - 40, 60))
+                        by1 = min(h, max(by0 + 80, min(h - 26, 370)))
+                        body_rect = (bx0, by0, bx1, by1)
+                bx0, by0, bx1, by1 = body_rect
+                body = rgb[by0:by1:2, bx0:bx1:2]
+                med = np.median(body.reshape(-1, 3), axis=0)
+                dist = np.abs(body.astype(np.int16) - med.astype(np.int16)).mean(axis=2)
+                body_nonbg_ratios.append(float((dist > 5.0).mean()))
         small = rgb[::4, ::4].astype(np.int16)
         luma.append(float(small.mean()))
         xt_rows.append(rgb[h // 2, :, :].copy())
@@ -1402,6 +1406,232 @@ def crop_region(src_path: str, box: list[int], out_path: str) -> dict[str, Any]:
     return {"ok": True, "path": out_path, "size": [r - l, b - t]}
 
 
+# ---------------- CDP 内部帧序列合成与 OS 区域可见性实证（会议隐身双通道专用） ----------------
+
+
+def stitch_cdp_frames(
+    frames_dir: str,
+    fps: float = 12.0,
+    filmstrip_path: str = "",
+    title: str = "CDP Burst",
+    video_path: str = "",
+    slowmo_path: str = "",
+    kymograph_path: str = "",
+    slowmo_factor: float = 4.0,
+) -> dict[str, Any]:
+    """将 WebView2 CDP Page.captureScreenshot 连拍 PNG 序列合成为胶片、时空切片与原速/慢放视频（绕开 WDA_EXCLUDEFROMCAPTURE 屏蔽）。"""
+    fdir = Path(frames_dir)
+    if not fdir.exists():
+        return {"ok": False, "error": f"帧目录不存在: {frames_dir}"}
+    png_files = sorted(fdir.glob("*.png"))
+    if not png_files:
+        return {"ok": False, "error": f"帧目录为空: {frames_dir}"}
+
+    raw_images: list[Image.Image] = []
+    max_w = 0
+    max_h = 0
+    for fp in png_files:
+        try:
+            with Image.open(fp) as im:
+                rgb = im.convert("RGB")
+                raw_images.append(rgb)
+                if rgb.width > max_w:
+                    max_w = rgb.width
+                if rgb.height > max_h:
+                    max_h = rgb.height
+        except Exception:
+            continue
+    if not raw_images or max_w < 2 or max_h < 2:
+        return {"ok": False, "error": "未能读取任何有效 PNG 帧"}
+
+    # yuv420p 要求宽高为偶数；若连拍期间窗口尺寸发生变化则居中贴齐到最大画布避免拼接报错
+    canvas_w = max_w + (max_w % 2)
+    canvas_h = max_h + (max_h % 2)
+    frames: list[np.ndarray] = []
+    for im in raw_images:
+        if im.width == canvas_w and im.height == canvas_h:
+            frames.append(np.asarray(im, dtype=np.uint8))
+        else:
+            canvas = Image.new("RGB", (canvas_w, canvas_h), (0, 0, 0))
+            ox = max(0, (canvas_w - im.width) // 2)
+            oy = 0
+            canvas.paste(im, (ox, oy))
+            frames.append(np.asarray(canvas, dtype=np.uint8))
+
+    n = len(frames)
+    safe_fps = max(1.0, min(60.0, float(fps or 12.0)))
+    step_ms = 1000.0 / safe_fps
+    timestamps_ms = [round(i * step_ms, 1) for i in range(n)]
+    diffs: list[float] = []
+    active_frames = 0
+    flicker_spikes = 0
+    xt_rows: list[np.ndarray] = []
+    yt_cols: list[np.ndarray] = []
+    mid_y = canvas_h // 2
+    mid_x = canvas_w // 2
+    for i, arr in enumerate(frames):
+        xt_rows.append(arr[mid_y, :, :])
+        yt_cols.append(arr[:, mid_x, :])
+        if i > 0:
+            prev = frames[i - 1].astype(np.int16)
+            cur = arr.astype(np.int16)
+            diff_val = float(np.mean(np.abs(cur - prev)))
+            diffs.append(diff_val)
+            if diff_val >= 0.45:
+                active_frames += 1
+
+    # 检测孤立单帧闪烁尖峰（前后帧相似但当前帧突变）
+    for i in range(1, n - 1):
+        d_prev = diffs[i - 1]
+        d_next = diffs[i]
+        span_diff = float(np.mean(np.abs(frames[i + 1].astype(np.int16) - frames[i - 1].astype(np.int16))))
+        if d_prev > 6.0 and d_next > 6.0 and span_diff < min(d_prev, d_next) * 0.45:
+            flicker_spikes += 1
+
+    if filmstrip_path:
+        sample_count = min(6, n)
+        indices = [int(round(k * (n - 1) / max(1, sample_count - 1))) for k in range(sample_count)]
+        _save_filmstrip(frames, timestamps_ms, diffs, indices, filmstrip_path, title)
+
+    if kymograph_path and n >= 2:
+        _save_kymograph(xt_rows, yt_cols, timestamps_ms, diffs, [], kymograph_path, title)
+
+    saved_video = ""
+    saved_slowmo = ""
+    ffmpeg_exe = _get_ffmpeg_exe()
+    if ffmpeg_exe and video_path and n >= 2:
+        norm_dir = fdir / "_norm"
+        norm_dir.mkdir(parents=True, exist_ok=True)
+        try:
+            for idx, arr in enumerate(frames):
+                Image.fromarray(arr).save(norm_dir / f"f_{idx:04d}.png", format="PNG")
+            Path(video_path).parent.mkdir(parents=True, exist_ok=True)
+            cmd = [
+                ffmpeg_exe,
+                "-hide_banner",
+                "-loglevel",
+                "error",
+                "-framerate",
+                f"{safe_fps:.3f}",
+                "-i",
+                str(norm_dir / "f_%04d.png"),
+                "-r",
+                "30",
+                "-pix_fmt",
+                "yuv420p",
+                "-c:v",
+                "libx264",
+                "-preset",
+                "fast",
+                "-crf",
+                "20",
+                "-movflags",
+                "+faststart",
+                "-y",
+                video_path,
+            ]
+            proc = subprocess.run(cmd, stdin=subprocess.DEVNULL, capture_output=True, text=True)
+            if proc.returncode == 0 and Path(video_path).exists() and Path(video_path).stat().st_size > 256:
+                saved_video = video_path
+                if slowmo_path:
+                    clip_sec = max(0.35, n / safe_fps)
+                    if _export_slowmo_video(
+                        ffmpeg_exe,
+                        video_path,
+                        slowmo_path,
+                        0.0,
+                        clip_sec,
+                        float(slowmo_factor or 4.0),
+                        30,
+                    ):
+                        saved_slowmo = slowmo_path
+        finally:
+            shutil.rmtree(norm_dir, ignore_errors=True)
+
+    return {
+        "ok": True,
+        "frameCount": n,
+        "canvasSize": [canvas_w, canvas_h],
+        "fps": safe_fps,
+        "activeFrames": active_frames,
+        "maxDiffMean": round(max(diffs) if diffs else 0.0, 3),
+        "flickerSpikes": flicker_spikes,
+        "filmstripPath": filmstrip_path if filmstrip_path and Path(filmstrip_path).exists() else "",
+        "kymographPath": kymograph_path if kymograph_path and Path(kymograph_path).exists() else "",
+        "videoPath": saved_video,
+        "slowmoPath": saved_slowmo,
+    }
+
+
+def measure_roi_visibility(
+    roi: dict[str, Any],
+    backdrop_mode: str = "black",
+    out_path: str = "",
+    check_corners: bool = False,
+) -> dict[str, Any]:
+    """使用 mss 抓取屏幕指定 ROI 像素，量化目标区域在纯黑/纯白垫底下的真实 OS 可见性与四角灰方底嫌疑。"""
+    disp = get_display_info()
+    norm = _normalize_roi_even(roi or {}, disp)
+    with mss.mss() as sct:
+        shot = sct.grab(norm)
+        bgra = np.frombuffer(shot.bgra, dtype=np.uint8).reshape((shot.height, shot.width, 4))
+        rgb = bgra[:, :, [2, 1, 0]].copy()
+
+    if out_path:
+        Path(out_path).parent.mkdir(parents=True, exist_ok=True)
+        Image.fromarray(rgb).save(out_path, format="PNG")
+
+    mode = str(backdrop_mode or "black").lower()
+    if mode == "white":
+        min_ch = rgb.min(axis=2)
+        non_bg_mask = min_ch < 238
+        ref_val = 255.0
+    else:
+        max_ch = rgb.max(axis=2)
+        non_bg_mask = max_ch > 18
+        ref_val = 0.0
+
+    non_bg_pixels = int(np.count_nonzero(non_bg_mask))
+    total_pixels = int(rgb.shape[0] * rgb.shape[1])
+    non_bg_ratio = round(non_bg_pixels / max(1, total_pixels), 6)
+    visible = non_bg_ratio >= 0.008
+
+    corner_max_diff = 0.0
+    corner_means: dict[str, list[float]] = {}
+    corner_gray_plate_suspect = False
+    if check_corners and rgb.shape[0] >= 20 and rgb.shape[1] >= 20:
+        patch = 8
+        patches = {
+            "tl": rgb[:patch, :patch, :],
+            "tr": rgb[:patch, -patch:, :],
+            "bl": rgb[-patch:, :patch, :],
+            "br": rgb[-patch:, -patch:, :],
+        }
+        for name, arr in patches.items():
+            mean_rgb = [round(float(arr[:, :, c].mean()), 2) for c in range(3)]
+            corner_means[name] = mean_rgb
+            diff = max(abs(v - ref_val) for v in mean_rgb)
+            if diff > corner_max_diff:
+                corner_max_diff = diff
+        corner_max_diff = round(corner_max_diff, 2)
+        # 四角外缘平均色明显偏离纯黑/纯白垫底（>14）判定为疑似存在不透明灰方底残留
+        corner_gray_plate_suspect = corner_max_diff > 14.0
+
+    return {
+        "ok": True,
+        "roi": norm,
+        "backdropMode": mode,
+        "outPath": out_path if out_path else "",
+        "nonBgPixels": non_bg_pixels,
+        "totalPixels": total_pixels,
+        "nonBgRatio": non_bg_ratio,
+        "visible": visible,
+        "cornerMaxDiff": corner_max_diff,
+        "cornerMeans": corner_means,
+        "cornerGrayPlateSuspect": corner_gray_plate_suspect,
+    }
+
+
 # ---------------- 进程 CPU / 内存采样 ----------------
 
 
@@ -1799,6 +2029,24 @@ def main() -> None:
                     res = key_press(int(params["vk"]))
                 elif cmd == "crop_region":
                     res = crop_region(str(params["srcPath"]), list(params["box"]), str(params["outPath"]))
+                elif cmd == "stitch_cdp_frames":
+                    res = stitch_cdp_frames(
+                        str(params["framesDir"]),
+                        float(params.get("fps", 12.0)),
+                        str(params.get("filmstripPath", "")),
+                        str(params.get("title", "CDP Burst")),
+                        str(params.get("videoPath", "")),
+                        str(params.get("slowmoPath", "")),
+                        str(params.get("kymographPath", "")),
+                        float(params.get("slowmoFactor", 4.0)),
+                    )
+                elif cmd == "measure_roi_visibility":
+                    res = measure_roi_visibility(
+                        dict(params.get("roi") or {}),
+                        str(params.get("backdropMode", "black")),
+                        str(params.get("outPath", "")),
+                        bool(params.get("checkCorners", False)),
+                    )
                 elif cmd == "quit":
                     _emit({"id": req_id, "ok": True})
                     break

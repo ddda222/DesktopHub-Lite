@@ -190,9 +190,8 @@ export function computeStaticCapsuleLogicalWidth(
   const inset = shape === 'floating' ? CAPSULE_FLOATING_HORIZONTAL_INSET : CAPSULE_NOTCH_HORIZONTAL_INSET
   const minFloor = CAPSULE_LOCK_BY_VARIANT[variant] ?? CAPSULE_LOCK_BASE_WIDTH
 
-  // 左区：天气 + 时钟 + 会议模式微指示（已彻底移除收起态音乐播放声波图标预留）
+  // 左区：天气 + 时钟（会议模式改用不占宽的绝对定位微指示，确保开关前后收起态 0px 零跳宽）
   const leftParts: number[] = []
-  if (config.hasMeetingMode) leftParts.push(m.meetingIconWidth)
   if (config.hasWeather) leftParts.push(m.weatherWidth)
   if (config.hasClock) leftParts.push(m.clockWidth)
   const leftBase = leftParts.length

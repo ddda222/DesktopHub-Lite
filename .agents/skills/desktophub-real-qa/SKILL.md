@@ -41,42 +41,46 @@ description: DesktopHub-Lite 专属双轨全量 180Hz 实机验收规范 v2.0（
 
 ## 4. 三张全软件清点表（基于源码实盘）
 
-### 表 A：灵动岛主窗（`bar`）全部 10 个主功能页及子视图
+### 表 A：灵动岛主窗（`bar`）全部 9 个顶栏主功能页及子视图
 | 页面 ID | 名称 | 必检子视图 / 内部交互 | 核心按钮与数据元素 |
 | :--- | :--- | :--- | :--- |
-| `applications` | 应用 | 6 分类切换、搜索与清空、滚轮翻页、右键菜单、「桌面文件」子视图 | 分类栏全项可见性、搜索框（单层焦点环零裁剪）、应用卡片与名称、分页、右键菜单、视图 Tab |
+| `applications` | 应用 | 6 分类切换、搜索与清空、滚轮翻页、右键菜单、「桌面文件」子视图（含列表滚轮滚动）、「文件中转」子视图（平铺/列表） | 分类栏全项可见性、搜索框（单层焦点环零裁剪）、应用卡片与名称、分页、右键菜单、三合一视图 Tab |
 | `notifications` | 通知 | 「系统通知」「智能体」「微信与邮件」三分段切换、Orca 双账号看板折叠/刷新 | 顶栏 28px 分段槽与计数角标、清除/勿扰设置/刷新按钮、通知卡片与空态 |
 | `clipboard` | 剪贴板 | 历史视图、悬停卡片、记录详情、常用短语子视图 | 历史/短语切换、搜索（单层焦点环零裁剪）与清除、暂停、新建短语、筛选、批量管理、分页圆点非透明与禁 >1 行底部死白、徽章与时间戳 |
-| `translation` | 翻译与快问 | 翻译视图、AI 快问、历史记录子视图、语言下拉 | 模式切换、历史、独立窗、关闭、筛选/搜索/删除、目标语言胶囊（`ThemedSelect` 开合守卫在分流「域名规则」页验证） |
-| `files` | 文件中转 | 平铺视图、列表视图 | 视图切换、暂存工具组、选择框、元信息文本、预览/定位/移出 |
-| `audio` | 音频调音台 | 默认主视图 | 显示项管理、输出设备、配置切换/删除、静音与滑块 |
+| `translation` | 翻译与快问 | 翻译视图、AI 快问、历史记录子视图、语言下拉 | 模式切换、历史、独立窗、关闭、筛选/搜索/删除、目标语言胶囊 |
+| `audio` | 音频调音台 | 默认主视图、显示项抽屉 | 显示项管理、输出设备、配置切换/删除、静音与滑块 |
 | `pack` | 打包控制台 | 任务/脚本视图、本地端口哨兵子视图 | 视图切换、设备重检、端口输入、脚本按钮、端口范围/刷新/复制/打开 |
-| `routing` | FlClash 分流 | 快捷切换、域名规则、应用规则等全子 Tab | 脚本导入、热重载、刷新连接、视图 Tab、筛选、规则标题/标签/编辑/删除 |
-| `sticky` | 周期便利贴 | 类别切换、周期与类别设置面板 | 类别标签、新建类别、视图切换、复制要点、归档、周期设置、时间框、添加按钮 |
-| `expenses` | 消费 | 「日」「周」「月」「订阅」4 分段切换、周期翻页、手动补记与导出范围条 | 顶栏 28px 分段与动作按钮（零压盖/零重叠）、KPI 摘要条与未设月预算同行入口、分类环形图 + 消费趋势柱图（月视图 X 轴多位数刻度零截断）、每日消费明细列表 |
+| `routing` | FlClash 分流 | 快捷切换、规则管理（已迁入居中模态弹窗 `RuleEditorModal`，在此校验 `ThemedSelect` 与滑块等宽）、订阅池、流量统计 | 脚本导入、热重载、刷新连接、视图 Tab、筛选、规则标题/标签/编辑/删除、弹窗下拉等宽 |
+| `sticky` | 周期便利贴 | 当前条目列表、历史归档列表、类别切换、周期与类别设置面板 | 类别标签、新建类别、视图切换、复制汇报、归档（超期隐藏）、周期设置、时间框、添加按钮 |
+| `expenses` | 消费 | 「日」「周」「月」「订阅」4 分段切换、周期翻页、手动补记与导出范围条、明细列表真实滚轮触发图表收起/回顶还原 | 顶栏 28px 分段与动作按钮（零压盖/零重叠）、KPI 摘要条与未设月预算同行入口、分类环形图 + 消费趋势柱图（月视图 X 轴多位数刻度零截断）、每日消费明细列表与滚动容器联动 |
 
-### 表 B：全部 10 类独立 Tauri 窗口
-- `bar`（`S0–S4, S8`）：满载梯度、双态全量、真视频直录、静息功耗
-- `pop`（`S5`）：溢出面板 + 顶栏「更多」菜单（托盘抽屉已在阶段 1 移除）
+### 表 B：全部独立 Tauri 窗口（含 transparent 副窗四角防灰方底扫描）
+- `bar`（`S0–S4, S1B, S8, S10, S11, S12`）：满载梯度、双态全量、3 大分类展开/关闭 120fps 直录、会议隐身双通道实证、全列表初次加载错峰动画、消费滚动缩放图表、静息功耗
+- `pop`（`S5`）：溢出面板 + 顶栏「更多」菜单（含会议隐身开关项，托盘抽屉已在阶段 1 移除）
+- `clipboard-popup`（`S11, S13`）：`Win+V` 独立剪贴板副窗初次加载动画检测 + 黑白双底四角防灰方底扫描
 - `pin-image-*`（`S6`）：三背景透明边 + 真滚轮上放大/下缩小 120fps 视频 + `Esc` 销毁
 - `image-preview-*`（`S6`）：零双标题栏、无多余滚动条、三背景透明圆角、按钮量尺
 - `quick-look*`（`S7`）：黑白底边框、深/浅阅读模式切换、按钮量尺、`Esc` 销毁
-- `sticky-note-*`（`S7`）：黑白底透明圆角、按钮量尺、关闭销毁
+- `sticky-note-*`（`S7, S11, S13`）：黑白底透明圆角、四角防灰方底扫描、初次加载错峰检查、按钮量尺、关闭销毁
 - `translation`（`S7`）：黑白底透明圆角、按钮量尺、关闭隐藏
 - `capture`（`S7`）：全屏遮罩与提示条位置（等待首帧绘制完成）、`Esc` 安全退出
-- `settings`（`S9`）：黑白底圆角、全部 7 个分区（含外观「进阶微调」、通知与智能体下半区、应用与快捷键下半区、系统与数据点击「打开联调」进入第 7 分区「打包与联调」）
+- `settings`（`S9, S10, S13`）：黑白底圆角、四角防灰方底扫描、会议隐身开关双通道、全部 7 个分区（含外观「进阶微调」、声音设置、通知与智能体下半区、应用与快捷键下半区、系统与数据点击「打开联调」进入第 7 分区「打包与联调」）
 - `notice`（`Not Verified`）：隔离模式禁用外部系统通知监听
 
 ### 表 C：全设置项清点表（`IslandAppearance` 与相关偏好）
 | 设置项 | 取值范围 / 选项 | 压力组合覆盖 |
 | :--- | :--- | :--- |
+| `theme`（主题） | `dark` / `lumina` / `custom`（精工凹槽深/浅示范；冷灰亚克力已移除） | `S13` 切换 `dark` / `lumina` / `custom` 与透明副窗四角防灰方底扫描 |
 | `scale`（显示缩放） | `75%`–`125%`（步进 `5%`） | `S0` 必扫 `75/85/100/110/115/120/125%`；`S4` 交叉 `85/100/115/125%` |
 | `islandShape`（外壳形态） | `floating` / `notch` | `S0` `notch` + `floating`；`S4` 覆盖全部 2 种 |
 | `islandAnchor`（停靠位置） | `left` / `center` / `right` | `S4` 覆盖全部 3 种 |
 | `islandNavLayout`（导航布局） | 已按用户决策取消多布局切换，仅保留单排顶部图标坞 `dock` | 不再交叉测 `dual`/`rail`/`segment` |
 | `showSystemBay`（一体式系统舱） | 已在阶段 1 移除 | `S0` 改为核对天气徽标 + 时钟 + 外设电量 + 4 项遥测全显 |
+| `showWeather` / `showClock`（收起态 7 项自由勾选） | 与 4 项硬件指标 + 外设电量全部允许独立取消勾选 | `S0` 全开核验；`S10` 校验 `hideFromCapture` 切换锁宽偏移 |
+| `hideFromCapture`（会议 / 录屏隐身） | 开 / 关（触发 `WDA_EXCLUDEFROMCAPTURE` 与声音静音） | `S10` 双通道实证（CDP 内部连拍合成视频 + DXGI/OS 反向隐身实锤 + 状态/锁宽/静音联动 + 无损恢复） |
+| `soundPreferences`（提示音与微音效） | 总开关、音量、微音效、会议模式静音 | `S10` 校验 `muteInMeetingMode` 配置与开启自静音逻辑 |
 | `telemetryMode`（硬件微读数） | `off` / `smart` / `always` | `S0` 设为 `always` 满载实测 |
-| `telemetryStyle`（仪表样式） | `bar`/`ring`/`pulse`/`wave`/`dots`/`gauge`/`tick`/`text` | `S0` `gauge`；`S4` 覆盖 `gauge`/`pulse`/`wave` |
+| `telemetryStyle`（仪表样式） | `bar`/`ring`/`pulse`/`wave`/`dots`/`gauge`/`tick`/`text` | `S0` `gauge`；`S4` 覆盖 `gauge`/`pulse`/`wave`；`S13` 核查收起态滚字/表盘阻尼 |
 | `telemetryNet/Cpu/Gpu/Memory` | 4 项独立多选开关 | `S0` **4 项全开**并账实核对 4 段全可见且无截断 |
 | `showAppNames`（显示应用名） | 开 / 关 | `S0`/`S4` 覆盖开与关 |
 | `livingMotion`（灵动生命感） | 开 / 关 | `S4` 覆盖开与关 |
@@ -109,9 +113,14 @@ description: DesktopHub-Lite 专属双轨全量 180Hz 实机验收规范 v2.0（
 | #5 | 2026-12-21 | ① 缩放 75%/85%/100% 收起态满载遥测再次被吞（GPU/RAM 缺失，仅显 2~3 项）；② 分页列表底行被分页栏腰斩（音频通道、常用短语、域名规则第 5 行）：分页容量仍按固定行高估算，且列表条件挂载后 ResizeObserver 从未绑定；③ `S3` ThemedSelect 守卫在翻译页已无 ThemedSelect 后静默 `selectTested=false` 仍算通过；④ 自动化鼠标 `SetCursorPos` 不产生真实 `mouseleave`，导致收起态卡死并连带 S7/S9 顶边环带误报 | ① 上一轮 S0 通过基于旧锁宽，stage1 引入按缩放缩小的锁宽与天气徽章后字号/预算未随缩放换算，且单测未锁死「全缩放 4/4」；② `useContainerPageSize` 只用常量行高公式、且条件挂载列表的 ref 在挂载时为空导致测量永不触发，混合行高（账密短语/展开规则/带边距音频通道）必然溢出；③ 守卫未断言「必须命中真实 ThemedSelect」；④ QA 鼠标注入方式与真实指针事件不等价 | S0 单测新增 75/85/100/110/115/120/125% + split@100% 满载 4/4 断言；收起态胶囊内容改为按 `--capsule-scale` 整体等比缩放、预算在逻辑像素坐标系计算并校准估算常量；`useContainerPageSize` 支持实测子行真实高度（含外边距、混合行高防抖）、MutationObserver 自动重绑条件挂载节点、子节点变化自动重测；ThemedSelect 守卫改在分流「域名规则」页点击真实 `button.themed-select-trigger`；QA `mouse_move` 改用 SendInput 绝对移动以产生真实 mouseleave/mouseover 事件 |
 | #6 | 2026-12-25 | ① 展开瞬间顶栏 10 图标（含剪贴板）出现轻微横跳/亚像素抖动；② 消费页顶栏超 520px 预算导致按钮压盖日期翻页、未设月预算 KPI 死白占位、月视图柱图 X 轴多位数刻度被截成单字；③ 剪贴板常用短语分页失效留 >1 行底部死白且未激活圆点变透明隐身、搜索框出现双层硬焦点框、分流页双厚栏臃肿与站点卡片文案重复；④ 文件中转边缘动画 ~20fps 卡顿且贴顶刘海收起态底沿溢出深色半圆残影 | ① `S3`/`S4` 遗漏新增的 `expenses` 页且未遍历 `notifications` 子分段；② 自动量尺缺「分页列表底部异常死白（>1 行）」与「分页指示点背景透明度（抓 Tailwind CSS 变量透明度修饰失效）」守卫；③ 缺「复合搜索框聚焦态单层焦点环与不被 `overflow: hidden` 父容器裁切」守卫；④ 缺「展开瞬间顶栏 10 图标逐帧坐标稳定性采样」及「贴顶刘海收起态白底环带 + 边缘叠层同源 `clip-path` 校验」 | ① `S3`/`S4` 扩充至全部 10 个主功能页，新增 `notifications`（3 分段）与 `expenses`（日/周/月/订阅 + 顶栏重叠 + 月视图 X 轴刻度零截断）深检；② 新增剪贴板历史/短语空间密度（禁 >1 行死白）与分页圆点非全透明守卫；③ 新增应用/剪贴板搜索框单层焦点环与防裁剪守卫；④ `S1` 展开探针新增顶栏 10 图标（含剪贴板）逐帧横向/宽度抖动采样，同时对贴顶刘海收起态黑白双底启用 `checkDwmBorder` 残影扫描与边缘叠层 `clipPath` 校验 |
 | #7 | 2026-12-25 | 灵动岛顶栏全部 9/9 次切页均出现 116.7–191.7ms（14–23 帧 @120fps，累计 190 帧）整片纯深灰空白空壳闪断（`React.lazy` 首次抛 Promise 触发 React 19 的 300ms Suspense 节流），直至 165ms 定时器打断才突然弹现 | ① `S3` 性能探针仅统计 `rAF` 帧间隔与 `LoAF`，未能识别“帧率流畅但正文区整片空绘”；② `qa-desktop-capture.py` 的 `non_monotonic_drops` 仅抓单帧骤降，漏掉长达 14–23 帧持续空白区间；③ 缺少逐帧正文非背景像素占比自动门禁 | 在 `scripts/qa-desktop-capture.py` 新增 `detectBlankBody` 逐帧展开态正文区非背景像素占比扫描（自动识别外框、剔除顶栏与底拉条，连续 ≥2 帧 `< 0.022` 即标红 `BLANK` 并导出 `*_blank_shell.png`）；在 `scripts/qa-desktop-runner.mjs` 为 `S3_all_tabs.mp4` 启用 `detectBlankBody: true`，凡 `tabSwitchBlankFrames > 0` 直接判 `S3` FAIL 并写入 `qa-report.json` 与 `qa-summary.md` |
+| #8 | 2026-12-29 | ① 处于【消费】【分流】【汇报（便签）】分类下展开/关闭灵动岛异常；② 会议隐身开关状态同步/动效/开启自静音/托盘恢复入口异常；③ 全软件多处列表初次加载未触发错峰入场动画；④ 消费明细滚轮滚动完全未缩放顶部图表区域；⑤ 旧 `S1` 脚本存在未定义变量 `notchEdgeClip` 崩溃、旧 `S3/S4` 仍含已下线顶层页 `'files'` 与旧内联规则表单选择器 | ① `S1` 仅测了 `applications` 单页展开/收起，未覆盖 `expenses`/`routing`/`sticky` 展开/收起第 0 帧高度塌陷、`.acrylic-sheet` 样式剥落与 `ResizeObserver` 回流；② 此前 QA 模式强制 `hide_from_capture = false` 且缺「会议隐身」专项测试，也缺绕开 `WDA_EXCLUDEFROMCAPTURE` 的 CDP 内部抓帧 + DXGI 反向隐身双通道方案；③ 现有自动化只测切页空壳与单测工具函数，缺全软件 11 组列表初次加载 0–380ms WAAPI 错峰动画实时采样；④ `verify-batch2-regressions.mjs` 只单测纯函数 `stepExpenseChartCollapse`，未实测真实 DOM 滚动容器（导致未发现 `listStageRef` 的 `flex-1 min-h-0 overflow-x-hidden` 劫持垂直滚动） | 修复 `S1`/`S3`/`S4` 过时缺陷并新增 5 大专项剧本——`S1B`（消费/分流/便签/对照页展开关闭 120fps 直录 + 逐帧几何与 `.acrylic-sheet` 跳变探针）、`S10`（会议隐身双通道：CDP `Page.captureScreenshot` 高频连拍合成视频 + DXGI/OS 反向隐身实证 + 跨窗/静音/锁宽核查）、`S11`（全软件 11 组列表初次加载错峰入场动画探针 + 120fps 录屏）、`S12`（消费明细真实滚轮 120fps 录屏 + 外/内容器 `scrollTop` 与图表高度收缩/回顶还原断言）、`S13`（精工凹槽自定义主题 + 透明副窗灰方底扫描 + 收起态滚字/表盘阻尼 + `ThemedSelect` 等宽 + 桌面文件滚轮） |
 
 ## 8. 运行命令
-- **全量双轨实机测试 v2.0（跳过编译）**：
+- **全量双轨实机测试 v2.0（跳过编译，含 S0–S13）**：
   `pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/qa-desktop.ps1 -SkipBuild -DataMode real`
 - **重编后全量测试**：`pnpm run qa:desktop`
+- **4 项专项快速验证（阶段 1 复现 / 阶段 3 复测）**：
+  `pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/qa-desktop.ps1 -SkipBuild -DataMode real -Scenarios S1B,S10,S11,S12`
+- **含扩展视觉体检复测**：
+  `pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/qa-desktop.ps1 -SkipBuild -DataMode real -Scenarios S1B,S10,S11,S12,S13`
 - **指定剧本复测**：`pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/qa-desktop.ps1 -SkipBuild -Scenarios S0,S1,S4`

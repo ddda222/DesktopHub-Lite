@@ -421,6 +421,203 @@ const PROBE_INSTALL_SCRIPT = `(() => {
       }
       state = null
       return out
+    },
+    startExpandCollapseAudit() {
+      if (this._ecRaf) cancelAnimationFrame(this._ecRaf)
+      const ec = { running: true, samples: [], startAt: performance.now() }
+      this._ecState = ec
+      const tick = () => {
+        if (!ec.running) return
+        const isl = document.querySelector('.island')
+        const hit = document.querySelector('.island-hit-area')
+        const body = document.querySelector('.expanded-content')
+        const content = document.querySelector('.island-content')
+        const sheet = document.querySelector('.island-body-shell.acrylic-sheet')
+        const sheetSt = sheet ? getComputedStyle(sheet) : null
+        const cRect = content ? content.getBoundingClientRect() : null
+        const rootDs = document.documentElement.dataset
+        const sheetActive = rootDs.theme === 'lumina' || (rootDs.theme === 'custom' && rootDs.sheetActive === '1')
+        ec.samples.push({
+          t: Math.round(performance.now() - ec.startAt),
+          expanded: Boolean(isl && isl.classList.contains('expanded')),
+          collapsing: Boolean(isl && isl.classList.contains('is-collapsing')),
+          moving: Boolean(hit && hit.classList.contains('moving')),
+          islandH: isl ? Math.round(isl.clientHeight) : 0,
+          bodyH: body ? Math.round(body.clientHeight) : 0,
+          contentLeft: cRect ? Math.round(cRect.left * 10) / 10 : null,
+          sheetActive,
+          sheetMarginLeft: sheetSt ? parseFloat(sheetSt.marginLeft) || 0 : 0,
+          sheetRadius: sheetSt ? parseFloat(sheetSt.borderTopLeftRadius) || 0 : 0,
+          sheetBg: sheetSt ? sheetSt.backgroundColor : ''
+        })
+        if (ec.samples.length < 400) {
+          this._ecRaf = requestAnimationFrame(tick)
+        } else {
+          ec.running = false
+          this._ecRaf = 0
+        }
+      }
+      this._ecRaf = requestAnimationFrame(tick)
+      return true
+    },
+    stopExpandCollapseAudit() {
+      const ec = this._ecState
+      if (!ec) return null
+      ec.running = false
+      if (this._ecRaf) cancelAnimationFrame(this._ecRaf)
+      this._ecRaf = 0
+      this._ecState = null
+      const samples = ec.samples
+      let expandFrame0Collapsed = 0
+      let maxContentHeightJumpPx = 0
+      let collapseContentJumpPx = 0
+      let collapseSheetDropped = false
+      let prevExpanded = false
+      let expandedSteadyLeft = null
+      let expandedSteadyMargin = 0
+      let expandedSteadyRadius = 0
+      let prevBodyH = null
+      for (const s of samples) {
+        if (s.expanded && !prevExpanded && s.bodyH < 100) {
+          expandFrame0Collapsed += 1
+        }
+        if (s.expanded && s.bodyH >= 200) {
+          if (s.contentLeft !== null) expandedSteadyLeft = s.contentLeft
+          if (s.sheetMarginLeft > 0) expandedSteadyMargin = s.sheetMarginLeft
+          if (s.sheetRadius > 0) expandedSteadyRadius = s.sheetRadius
+        }
+        if (s.collapsing) {
+          if (s.sheetActive && ((expandedSteadyMargin > 0 && s.sheetMarginLeft === 0) || (expandedSteadyRadius > 0 && s.sheetRadius === 0))) {
+            collapseSheetDropped = true
+          }
+          if (expandedSteadyLeft !== null && s.contentLeft !== null) {
+            const jump = Math.abs(s.contentLeft - expandedSteadyLeft)
+            if (jump > collapseContentJumpPx) collapseContentJumpPx = jump
+          }
+        }
+        if (prevBodyH !== null) {
+          const dh = Math.abs(s.bodyH - prevBodyH)
+          if (dh > maxContentHeightJumpPx) maxContentHeightJumpPx = dh
+        }
+        prevBodyH = s.bodyH
+        prevExpanded = s.expanded
+      }
+      return {
+        sampleCount: samples.length,
+        expandFrame0Collapsed,
+        collapseSheetDropped,
+        collapseContentJumpPx: Number(collapseContentJumpPx.toFixed(1)),
+        maxContentHeightJumpPx,
+        expandedSteadyMargin,
+        expandedSteadyRadius,
+        firstSamples: samples.slice(0, 6),
+        collapsingSamples: samples.filter((s) => s.collapsing).slice(0, 6)
+      }
+    },
+    startStaggerAudit(containerSelector) {
+      if (this._staggerRaf) cancelAnimationFrame(this._staggerRaf)
+      const st = {
+        running: true,
+        selector: containerSelector || '.island-viewport',
+        startAt: performance.now(),
+        frames: 0,
+        rowMap: new Map(),
+        delays: new Set(),
+        maxDelayMs: 0
+      }
+      this._staggerState = st
+      const collectRows = (root) => {
+        const explicit = Array.from(root.querySelectorAll('[data-fx-row]')).filter((el) => {
+          const r = el.getBoundingClientRect()
+          if (r.width < 8 || r.height < 8) return false
+          const cs = getComputedStyle(el)
+          return cs.display !== 'none' && cs.visibility !== 'hidden'
+        })
+        if (explicit.length > 0) return explicit.slice(0, 24)
+        return Array.from(root.children).filter((el) => {
+          if (!(el instanceof HTMLElement)) return false
+          const r = el.getBoundingClientRect()
+          if (r.width < 8 || r.height < 8) return false
+          const cs = getComputedStyle(el)
+          return cs.display !== 'none' && cs.visibility !== 'hidden'
+        }).slice(0, 24)
+      }
+      const tick = () => {
+        if (!st.running) return
+        st.frames += 1
+        const root = document.querySelector(st.selector)
+        if (root) {
+          const rows = collectRows(root)
+          for (let i = 0; i < rows.length; i += 1) {
+            const el = rows[i]
+            let rec = st.rowMap.get(el)
+            if (!rec) {
+              rec = { index: i, animated: false, minOpacity: 1, sawTranslateX: false, delays: [] }
+              st.rowMap.set(el, rec)
+            }
+            const cs = getComputedStyle(el)
+            const op = parseFloat(cs.opacity)
+            if (Number.isFinite(op) && op < rec.minOpacity) rec.minOpacity = op
+            if (cs.transform && cs.transform !== 'none') {
+              const m = cs.transform.match(/matrix(?:3d)?\\(([^)]+)\\)/)
+              if (m) {
+                const nums = m[1].split(',').map((v) => parseFloat(v.trim()))
+                const tx = nums.length === 16 ? nums[12] : (nums.length >= 6 ? nums[4] : 0)
+                if (Math.abs(tx) > 1.5) rec.sawTranslateX = true
+              }
+            }
+            const anims = typeof el.getAnimations === 'function' ? el.getAnimations() : []
+            if (anims.length > 0) {
+              rec.animated = true
+              for (const anim of anims) {
+                const timing = anim.effect && typeof anim.effect.getTiming === 'function' ? anim.effect.getTiming() : null
+                const d = timing && Number.isFinite(Number(timing.delay)) ? Math.round(Number(timing.delay)) : 0
+                st.delays.add(d)
+                if (d > st.maxDelayMs) st.maxDelayMs = d
+                if (!rec.delays.includes(d)) rec.delays.push(d)
+              }
+            } else if (op < 0.95 || rec.sawTranslateX) {
+              rec.animated = true
+            }
+          }
+        }
+        if (performance.now() - st.startAt < 400 && st.frames < 60) {
+          this._staggerRaf = requestAnimationFrame(tick)
+        } else {
+          st.running = false
+          this._staggerRaf = 0
+        }
+      }
+      this._staggerRaf = requestAnimationFrame(tick)
+      return true
+    },
+    stopStaggerAudit() {
+      const st = this._staggerState
+      if (!st) return null
+      st.running = false
+      if (this._staggerRaf) cancelAnimationFrame(this._staggerRaf)
+      this._staggerRaf = 0
+      this._staggerState = null
+      // 过滤已卸载的旧页签残留节点，保证行数与动画统计仅反映当前视图
+      const rows = Array.from(st.rowMap.entries())
+        .filter(([el]) => el && el.isConnected)
+        .map(([, rec]) => rec)
+      const visibleRows = rows.length
+      const animatedRows = rows.filter((r) => r.animated).length
+      const distinctDelays = Array.from(st.delays).sort((a, b) => a - b)
+      const staggerTriggered = visibleRows >= 2
+        ? (animatedRows >= 2 && (distinctDelays.length >= 2 || rows.some((r) => r.sawTranslateX && r.minOpacity < 0.95)))
+        : animatedRows >= 1
+      return {
+        selector: st.selector,
+        sampledFrames: st.frames,
+        visibleRows,
+        animatedRows,
+        distinctDelays,
+        distinctDelayCount: distinctDelays.length,
+        maxDelayMs: st.maxDelayMs,
+        staggerTriggered
+      }
     }
   }
   return 'installed'
@@ -540,6 +737,11 @@ const UI_AUDIT_INSTALL_SCRIPT = `(() => {
           const pst = getComputedStyle(p)
           const pr = p.getBoundingClientRect()
           if (isClipBox(pst) && pr.width > 10 && pr.height > 10) {
+            // 翻译输入区底部浮钮（填入剪贴板）故意贴近底沿 -ml-1.5 与文本区对齐，排除光学贴边误报
+            if (p.classList.contains('source') && el.classList.contains('pointer-events-auto') && el.classList.contains('dhl-btn-verb')) {
+              p = p.parentElement
+              continue
+            }
             const cutL = isScrollableX(pst) ? 0 : (pr.left - r.left)
             const cutR = isScrollableX(pst) ? 0 : (r.right - pr.right)
             const cutT = isScrollableY(pst) ? 0 : (pr.top - r.top)
@@ -571,6 +773,26 @@ const UI_AUDIT_INSTALL_SCRIPT = `(() => {
           if (a.el.contains(b.el) || b.el.contains(a.el)) continue
           const bInMenu = Boolean(b.el.closest(overlaySel))
           if (aInMenu !== bInMenu) continue
+          // 行内悬停操作条覆盖同行主按钮属于设计内交互，排除误报
+          const aHoverActions = a.el.closest('.dhl-row-hover-actions, .clip-row-actions')
+          const bHoverActions = b.el.closest('.dhl-row-hover-actions, .clip-row-actions')
+          if (Boolean(aHoverActions) !== Boolean(bHoverActions)) {
+            const rowA = a.el.closest('.dhl-row-swap-on-hover')
+            if (rowA && rowA === b.el.closest('.dhl-row-swap-on-hover')) continue
+          }
+          // 翻译输入区底部「填入剪贴板」浮钮叠加于空白 textarea 下沿属设计内布局，排除误报
+          const aInTransSrc = a.el.closest('.source')
+          const bInTransSrc = b.el.closest('.source')
+          if (aInTransSrc && aInTransSrc === bInTransSrc) {
+            const aTag = a.el.tagName.toLowerCase()
+            const bTag = b.el.tagName.toLowerCase()
+            if (
+              (aTag === 'textarea' && b.el.classList.contains('dhl-btn-verb') && b.el.classList.contains('pointer-events-auto')) ||
+              (bTag === 'textarea' && a.el.classList.contains('dhl-btn-verb') && a.el.classList.contains('pointer-events-auto'))
+            ) {
+              continue
+            }
+          }
           const ix = Math.min(a.r.right, b.r.right) - Math.max(a.r.left, b.r.left)
           const iy = Math.min(a.r.bottom, b.r.bottom) - Math.max(a.r.top, b.r.top)
           if (ix > 3.5 && iy > 3.5 && ix * iy > 16) {
@@ -639,6 +861,8 @@ const UI_AUDIT_INSTALL_SCRIPT = `(() => {
         const tag = item.el.tagName.toLowerCase()
         if (tag !== 'button' && item.el.getAttribute('role') !== 'tab') continue
         if (item.el.classList.contains('app-tile')) continue
+        // 卡片主体按钮与右上角 16px 勾选复选框角色尺寸天然不同，排除误报
+        if (item.el.classList.contains('rb-spring-check') || item.el.classList.contains('stack-select-chip') || item.el.getAttribute('role') === 'checkbox') continue
         const p = item.el.parentElement
         if (!p) continue
         if (!byParent.has(p)) byParent.set(p, [])
@@ -1246,6 +1470,9 @@ function judgeMetric(status, checks) {
 }
 
 async function applyUiConfig(bar, cfg) {
+  if (cfg.theme) {
+    await bar.eval(`window.__TAURI_INTERNALS__.invoke('set_theme', { theme: ${JSON.stringify(cfg.theme)} })`)
+  }
   if (cfg.islandShape) {
     await bar.eval(`window.__TAURI_INTERNALS__.invoke('set_island_shape', { shape: ${JSON.stringify(cfg.islandShape)} })`)
   }
@@ -1253,9 +1480,10 @@ async function applyUiConfig(bar, cfg) {
     await bar.eval(`window.__TAURI_INTERNALS__.invoke('set_island_nav_layout', { layout: ${JSON.stringify(cfg.islandNavLayout)} })`)
   }
   if (cfg.appearancePatch || typeof cfg.reducedMotion === 'boolean' || cfg.anchor) {
+    const forceHideFalse = cfg.allowHideFromCapture === true ? '{}' : '{ hideFromCapture: false }'
     await bar.eval(`(async () => {
       const ui = await window.__TAURI_INTERNALS__.invoke('ui_state')
-      const nextApp = Object.assign({}, ui.islandAppearance, ${JSON.stringify(cfg.appearancePatch || {})}, { hideFromCapture: false, autoCheckUpdates: false })
+      const nextApp = Object.assign({}, ui.islandAppearance, ${JSON.stringify(cfg.appearancePatch || {})}, ${forceHideFalse}, { autoCheckUpdates: false })
       await window.__TAURI_INTERNALS__.invoke('save_island_appearance', {
         appearance: nextApp,
         anchor: ${cfg.anchor ? JSON.stringify(cfg.anchor) : 'ui.islandAnchor'},
@@ -1268,13 +1496,61 @@ async function applyUiConfig(bar, cfg) {
   await sleep(320)
 }
 
+async function startCdpScreenshotBurst(session, outDir, maxDurationMs = 2600, intervalMs = 60) {
+  fs.mkdirSync(outDir, { recursive: true })
+  await session.send('Page.enable').catch(() => {})
+  const state = { stop: false, count: 0, errors: 0, startedAt: Date.now() }
+  const loop = (async () => {
+    while (!state.stop && Date.now() - state.startedAt < maxDurationMs) {
+      const t0 = Date.now()
+      try {
+        const res = await session.send('Page.captureScreenshot', { format: 'png' })
+        if (res && res.data) {
+          const fp = path.join(outDir, `f_${String(state.count).padStart(4, '0')}.png`)
+          fs.writeFileSync(fp, Buffer.from(res.data, 'base64'))
+          state.count += 1
+        }
+      } catch {
+        state.errors += 1
+      }
+      const spent = Date.now() - t0
+      if (intervalMs > spent) await sleep(intervalMs - spent)
+    }
+  })()
+  return {
+    async stop() {
+      state.stop = true
+      await loop
+      const elapsedSec = Math.max(0.2, (Date.now() - state.startedAt) / 1000)
+      return {
+        frameCount: state.count,
+        errors: state.errors,
+        elapsedSec: Number(elapsedSec.toFixed(2)),
+        fps: Number(Math.max(1, state.count / elapsedSec).toFixed(2))
+      }
+    }
+  }
+}
+
 async function main() {
   const args = parseArgs(process.argv)
   fs.mkdirSync(args.reportDir, { recursive: true })
+  const scenarioAliases = {
+    S1_EXPAND_COLLAPSE_TABS: 'S1B',
+    MEETING_MODE: 'S10',
+    STAGGER_ALL_LISTS: 'S11',
+    EXPENSES_CHART_SCROLL: 'S12',
+    EXTENDED: 'S13'
+  }
+  const ALL_SCENARIOS = ['S0', 'S1', 'S1B', 'S2', 'S3', 'S4', 'S5', 'S6', 'S7', 'S8', 'S9', 'S10', 'S11', 'S12', 'S13']
   const wanted = new Set(
     args.scenarios === 'all'
-      ? ['S0', 'S1', 'S2', 'S3', 'S4', 'S5', 'S6', 'S7', 'S8', 'S9']
-      : args.scenarios.split(',').map((s) => s.trim().toUpperCase()).filter(Boolean)
+      ? ALL_SCENARIOS
+      : args.scenarios
+          .split(',')
+          .map((s) => s.trim().toUpperCase())
+          .filter(Boolean)
+          .map((s) => scenarioAliases[s] || s)
   )
 
   const cap = new CaptureClient()
@@ -1327,6 +1603,7 @@ async function main() {
     origUi = await bar.eval(`(async () => {
       const ui = await window.__TAURI_INTERNALS__.invoke('ui_state')
       return {
+        theme: ui.theme,
         islandShape: ui.islandShape,
         islandAnchor: ui.islandAnchor,
         islandNavLayout: ui.islandNavLayout,
@@ -1339,6 +1616,9 @@ async function main() {
           opacity: ui.islandAppearance.opacity,
           preset: ui.islandAppearance.preset,
           motion: ui.islandAppearance.motion,
+          hideFromCapture: Boolean(ui.islandAppearance.hideFromCapture),
+          showWeather: ui.islandAppearance.showWeather !== false,
+          showClock: ui.islandAppearance.showClock !== false,
           telemetryMode: ui.islandAppearance.telemetryMode,
           telemetryStyle: ui.islandAppearance.telemetryStyle,
           telemetryNet: Boolean(ui.islandAppearance.telemetryNet),
@@ -1640,8 +1920,8 @@ async function main() {
       if (colWhiteSnap.border?.checked && !colWhiteSnap.border.borderClean) {
         checks.push({ level: 'warn', msg: `收起态白底外沿环带异常（排查刘海底沿残影）: maxRunPx=${colWhiteSnap.border.maxRunPx}, suspectPixels=${colWhiteSnap.border.suspectPixels}` })
       }
-      if ((notchEdgeClip?.unclipped || []).length > 0) {
-        checks.push({ level: 'fail', msg: `贴顶刘海边缘叠层缺少同源 clip-path 裁剪: ${notchEdgeClip.unclipped.map((u) => u.sel).join(', ')}` })
+      if ((removedEdgeResidue?.found || []).length > 0) {
+        checks.push({ level: 'fail', msg: `贴顶刘海收起态检出已下线状态边缘线条节点残留: ${removedEdgeResidue.found.join(', ')}` })
       }
       const navStab = hoverProbe.navIconStability
       if (navStab && (navStab.maxLeftDriftPx > 2.5 || navStab.maxWidthDriftPx > 2.5)) {
@@ -1657,7 +1937,7 @@ async function main() {
         leaveProbe,
         revProbe,
         navIconStability: navStab || null,
-        notchEdgeClip,
+        removedEdgeResidue,
         hoverCapture: hoverRec,
         leaveCapture: leaveRec,
         revCapture: revRec,
@@ -1810,9 +2090,9 @@ async function main() {
       verifiedList.push('bar 应用面板：6 分类真实点击、搜索过滤恢复、真实滚轮翻页、应用右键菜单与桌面文件子视图')
     }
 
-    // ---------------- S3: 轨道二 · 全软件 10 主功能页 + 内部子视图 + 全按钮量尺（100% 缩放基线） ----------------
+    // ---------------- S3: 轨道二 · 全软件 9 主功能页 + 应用内子视图 + 全按钮量尺（100% 缩放基线） ----------------
     if (wanted.has('S3')) {
-      console.log('[QA] 运行 S3: 全软件 10 主功能页切换真视频 + 逐页子视图与全部按钮量尺体检')
+      console.log('[QA] 运行 S3: 全软件 9 主功能页切换真视频 + 逐页子视图与全部按钮量尺体检')
       bar.clearErrors()
       await bar.eval(`(() => {
         if (window.__hoverLogInstalled) { window.__hoverLog = []; return true }
@@ -1833,11 +2113,11 @@ async function main() {
       const curExp = await findOsWindow(cap, args.pid, (w) => w.hwnd === barOsWin.hwnd)
       await cap.call('set_backdrop', { mode: 'black', targetHwnd: curExp.hwnd, padding: 24, fixedRoi: expRoi })
 
-      const allPages = ['applications', 'notifications', 'clipboard', 'translation', 'files', 'audio', 'pack', 'routing', 'sticky', 'expenses']
+      const allPages = ['applications', 'notifications', 'clipboard', 'translation', 'audio', 'pack', 'routing', 'sticky', 'expenses']
       const tabFilm = path.join(args.reportDir, 'S3_all_tabs_filmstrip.png')
       const tabRecHandle = await startVideoRecord(cap, {
         hwnd: curExp.hwnd, durationMs: allPages.length * 420 + 400, margin: 16,
-        filmstripPath: tabFilm, title: `S3 All 10 Pages Switch (${allPages.length})`, fixedRoi: expRoi,
+        filmstripPath: tabFilm, title: `S3 All 9 Pages Switch (${allPages.length})`, fixedRoi: expRoi,
         detectBlankBody: true
       })
       const perTabMetrics = []
@@ -1922,7 +2202,7 @@ async function main() {
         if (!stillExpanded) {
           await expandIslandAndVerify(bar, cap, args.pid, barOsWin.hwnd, 3000)
         }
-        await sleep(380)
+        await sleep(680)
         const wNow = await findOsWindow(cap, args.pid, (w) => w.hwnd === barOsWin.hwnd)
         await cap.call('set_backdrop', { mode: 'black', targetHwnd: wNow.hwnd, padding: 24, fixedRoi: expRoi })
         const pSnap = path.join(args.reportDir, `S3_page_${pidName}.png`)
@@ -1945,6 +2225,53 @@ async function main() {
             await bar.eval(`document.querySelector('.applications .lg-glass-input input')?.blur()`, false)
             await sleep(60)
           }
+          // 巡检「桌面文件」与「文件中转」合并子视图（旧顶层 files 页已合并至应用面板第 3 项）
+          const dfTabOk = await bar.eval(`(() => {
+            const tabs = document.querySelectorAll('[aria-label="应用面板视图切换"] [role="tab"]')
+            if (tabs.length >= 2) { tabs[1].click(); return true }
+            return false
+          })()`, false)
+          if (dfTabOk) {
+            await sleep(300)
+            const dfSnap = path.join(args.reportDir, 'S3_applications_desktop_files.png')
+            await cap.call('capture_snapshot', { hwnd: wNow.hwnd, margin: 16, backdropMode: 'black', outPath: dfSnap, checkDwmBorder: false })
+            report.artifacts.push(dfSnap)
+            const dfAudit = await runUiAudit(bar, 'S3:applications_desktop_files', '.island-viewport')
+            report.uiAudits.push(dfAudit)
+            pageAudits.push({ page: 'applications_desktop_files', controls: dfAudit.controlCount, issues: dfAudit.totalIssues, counts: dfAudit.counts })
+          }
+          const shelfTabOk = await bar.eval(`(() => {
+            const tabs = document.querySelectorAll('[aria-label="应用面板视图切换"] [role="tab"]')
+            if (tabs.length >= 3) { tabs[2].click(); return true }
+            return false
+          })()`, false)
+          if (shelfTabOk) {
+            await sleep(300)
+            const shSnap = path.join(args.reportDir, 'S3_applications_shelf.png')
+            await cap.call('capture_snapshot', { hwnd: wNow.hwnd, margin: 16, backdropMode: 'black', outPath: shSnap, checkDwmBorder: false })
+            report.artifacts.push(shSnap)
+            const shAudit = await runUiAudit(bar, 'S3:applications_shelf', '.island-viewport')
+            report.uiAudits.push(shAudit)
+            pageAudits.push({ page: 'applications_shelf', controls: shAudit.controlCount, issues: shAudit.totalIssues, counts: shAudit.counts })
+            const listOk = await bar.eval(`(() => {
+              const tabs = Array.from(document.querySelectorAll('[aria-label="中转视图切换"] button, [aria-label="中转视图切换"] [role="tab"]'))
+              if (tabs.length >= 2) { tabs[1].click(); return true }
+              return false
+            })()`, false)
+            if (listOk) {
+              await sleep(260)
+              const fSnap = path.join(args.reportDir, 'S3_applications_shelf_alt_view.png')
+              await cap.call('capture_snapshot', { hwnd: wNow.hwnd, margin: 16, backdropMode: 'black', outPath: fSnap, checkDwmBorder: false })
+              report.artifacts.push(fSnap)
+              const fAudit = await runUiAudit(bar, 'S3:applications_shelf_alt_view', '.island-viewport')
+              report.uiAudits.push(fAudit)
+              pageAudits.push({ page: 'applications_shelf_alt_view', controls: fAudit.controlCount, issues: fAudit.totalIssues, counts: fAudit.counts })
+              await bar.eval(`document.querySelectorAll('[aria-label="中转视图切换"] button, [aria-label="中转视图切换"] [role="tab"]')[0]?.click()`, false)
+              await sleep(160)
+            }
+          }
+          await bar.eval(`document.querySelectorAll('[aria-label="应用面板视图切换"] [role="tab"]')[0]?.click()`, false)
+          await sleep(160)
         } else if (pidName === 'notifications') {
           const notifKeys = ['agent', 'messages']
           const tabCount = await bar.eval(`document.querySelectorAll('[aria-label="通知来源切换"] [role="tab"]').length`, false)
@@ -2001,7 +2328,7 @@ async function main() {
             return false
           })()`, false)
           if (switchedSnippet) {
-            await sleep(300)
+            await sleep(680)
             const snSnap = path.join(args.reportDir, 'S3_clipboard_snippets.png')
             await cap.call('capture_snapshot', { hwnd: wNow.hwnd, margin: 16, backdropMode: 'black', outPath: snSnap, checkDwmBorder: false })
             report.artifacts.push(snSnap)
@@ -2071,23 +2398,6 @@ async function main() {
             await bar.eval(`document.querySelector('button[aria-label="翻译与快问历史记录"]')?.click()`, false)
             await sleep(180)
           }
-        } else if (pidName === 'files') {
-          const listOk = await bar.eval(`(() => {
-            const tabs = Array.from(document.querySelectorAll('[aria-label="中转视图切换"] button, [aria-label="中转视图切换"] [role="tab"]'))
-            if (tabs.length >= 2) { tabs[1].click(); return true }
-            return false
-          })()`, false)
-          if (listOk) {
-            await sleep(260)
-            const fSnap = path.join(args.reportDir, 'S3_files_alt_view.png')
-            await cap.call('capture_snapshot', { hwnd: wNow.hwnd, margin: 16, backdropMode: 'black', outPath: fSnap, checkDwmBorder: false })
-            report.artifacts.push(fSnap)
-            const fAudit = await runUiAudit(bar, 'S3:files_alt_view', '.island-viewport')
-            report.uiAudits.push(fAudit)
-            pageAudits.push({ page: 'files_alt_view', controls: fAudit.controlCount, issues: fAudit.totalIssues, counts: fAudit.counts })
-            await bar.eval(`document.querySelectorAll('[aria-label="中转视图切换"] button, [aria-label="中转视图切换"] [role="tab"]')[0]?.click()`, false)
-            await sleep(180)
-          }
         } else if (pidName === 'pack') {
           const packTabs = await bar.eval(`Array.from(document.querySelectorAll('[aria-label="控制台视图"] button, [aria-label="控制台视图"] [role="tab"]')).length`, false)
           if (packTabs >= 2) {
@@ -2113,7 +2423,7 @@ async function main() {
           if (rTabs >= 2) {
             for (let ti = 1; ti < rTabs; ti++) {
               await bar.eval(`document.querySelectorAll('[aria-label="分流视图"] [role="tab"], [aria-label="分流视图"] button')[${ti}]?.click()`, false)
-              await sleep(260)
+              await sleep(680)
               const rtSnap = path.join(args.reportDir, `S3_routing_tab_${ti}.png`)
               await cap.call('capture_snapshot', { hwnd: wNow.hwnd, margin: 16, backdropMode: 'black', outPath: rtSnap, checkDwmBorder: false })
               report.artifacts.push(rtSnap)
@@ -2163,7 +2473,7 @@ async function main() {
         }
       }
 
-      // ThemedSelect 开合后收起防锁死验证（切到分流「规则」Tab →「域名」子视图，若列表行使用 OutletTriggerButton 则临时打开「添加」表单测试真实 button.themed-select-trigger）
+      // ThemedSelect 开合与滑块等宽 + 收起防锁死验证（兼容新版居中 Portal 模态弹窗 RuleEditorModal）
       await bar.eval(`window.__TAURI_INTERNALS__.invoke('select_island_page', { page: 'routing', focus: false })`)
       await sleep(260)
       await bar.eval(`(() => {
@@ -2174,22 +2484,22 @@ async function main() {
       })()`, false)
       await sleep(220)
       await bar.eval(`(() => {
-        const btns = Array.from(document.querySelectorAll('.routing-tabs-row button'))
+        const btns = Array.from(document.querySelectorAll('.routing-tabs-row button, .routing-panel button'))
         const domBtn = btns.find((b) => (b.textContent || '').trim().startsWith('域名'))
         if (domBtn) domBtn.click()
         return Boolean(domBtn)
       })()`, false)
       await sleep(180)
-      let openedRuleForm = false
+      let openedRuleModal = false
       const hasInlineSelect = await bar.eval(`Boolean(document.querySelector('button.themed-select-trigger'))`, false)
       if (!hasInlineSelect) {
-        openedRuleForm = await bar.eval(`(() => {
-          const btns = Array.from(document.querySelectorAll('.routing-toolbar button'))
-          const addBtn = btns.find((b) => (b.textContent || '').trim().includes('添加'))
+        openedRuleModal = await bar.eval(`(() => {
+          const btns = Array.from(document.querySelectorAll('.routing-panel button, .routing-toolbar button'))
+          const addBtn = btns.find((b) => (b.textContent || '').trim().includes('添加') || (b.getAttribute('aria-label') || '').includes('添加'))
           if (addBtn) { addBtn.click(); return true }
           return false
         })()`, false)
-        if (openedRuleForm) await sleep(220)
+        if (openedRuleModal) await sleep(260)
       }
       const clickedSelect = await bar.eval(`(() => {
         const trigger = Array.from(document.querySelectorAll('button.themed-select-trigger')).find((el) => {
@@ -2201,15 +2511,33 @@ async function main() {
         return true
       })()`, false)
       let selectTested = false
+      let glideWidthDeltaPx = null
       if (clickedSelect) {
-        await sleep(180)
-        selectTested = await bar.eval(`Boolean(document.querySelector('[role="listbox"]'))`, false)
+        await sleep(200)
+        const selectInfo = await bar.eval(`(() => {
+          const lb = document.querySelector('[role="listbox"]')
+          if (!lb) return { open: false, deltaPx: null }
+          const pill = lb.querySelector('.rb-glide-pill')
+          const opt = lb.querySelector('.themed-option.is-highlighted') || lb.querySelector('.themed-option')
+          let deltaPx = null
+          if (pill && opt) {
+            deltaPx = Number(Math.abs(pill.getBoundingClientRect().width - opt.getBoundingClientRect().width).toFixed(2))
+          }
+          return { open: true, deltaPx }
+        })()`, false)
+        selectTested = Boolean(selectInfo?.open)
+        glideWidthDeltaPx = selectInfo?.deltaPx ?? null
         await cap.call('key_press', { vk: VK_ESCAPE })
         await sleep(180)
       }
-      if (openedRuleForm) {
+      if (openedRuleModal) {
+        const modalStillOpen = await bar.eval(`Boolean(document.querySelector('[data-island-floating-menu="true"]'))`, false)
+        if (modalStillOpen) {
+          await cap.call('key_press', { vk: VK_ESCAPE })
+          await sleep(180)
+        }
         await bar.eval(`(() => {
-          const cancelBtn = Array.from(document.querySelectorAll('.routing-scroll-area form button')).find((b) => (b.textContent || '').trim() === '取消')
+          const cancelBtn = Array.from(document.querySelectorAll('[data-island-floating-menu="true"] button, .routing-scroll-area form button')).find((b) => (b.textContent || '').trim() === '取消')
           if (cancelBtn) cancelBtn.click()
         })()`, false)
         await sleep(150)
@@ -2223,7 +2551,8 @@ async function main() {
       const checks = []
       if (errs.length) checks.push({ level: 'fail', msg: `Console/异常: ${errs.join('; ')}` })
       if (hitchTabs.length) checks.push({ level: 'fail', msg: `慢帧/LoAF Tab: ${hitchTabs.map((t) => `${t.label}(${t.maxMs}ms)`).join(', ')}` })
-      if (!selectTested) checks.push({ level: 'fail', msg: 'ThemedSelect 守卫未命中真实下拉（分流「规则 → 域名」页找不到或未展开 button.themed-select-trigger）' })
+      if (!selectTested) checks.push({ level: 'fail', msg: 'ThemedSelect 守卫未命中真实下拉（分流「规则 → 域名」弹窗或页面找不到或未展开 button.themed-select-trigger）' })
+      if (glideWidthDeltaPx !== null && glideWidthDeltaPx > 4) checks.push({ level: 'warn', msg: `ThemedSelect 滑块与选项宽度差偏大: ${glideWidthDeltaPx}px` })
       if (!afterSelectCollapse.ok) checks.push({ level: 'fail', msg: 'ThemedSelect 开合后导致灵动岛收起锁死' })
       if (issuePages.length) checks.push({ level: 'warn', msg: `控件量尺发现异常页: ${issuePages.map((p) => `${p.page}(${p.issues})`).join(', ')}` })
       for (const group of [specialGuards.searchFocus, specialGuards.paginationDensity, specialGuards.expenses]) {
@@ -2256,23 +2585,24 @@ async function main() {
         specialGuards,
         tabSwitchBlankStats,
         selectTested,
+        glideWidthDeltaPx,
         afterSelectCollapse,
         capture: tabRec,
         consoleErrors: errs
       }
-      verifiedList.push('bar 全软件地毯式体检（100%）：全部 10 主功能页及子视图 1:1 截图 + 全控件自动量尺 + 专项密度/焦点环/消费轴守卫 + 切换真视频')
+      verifiedList.push('bar 全软件地毯式体检（100%）：全部 9 主功能页及应用内桌面文件/文件中转子视图 1:1 截图 + 全控件自动量尺 + 专项密度/焦点环/消费轴守卫 + 切换真视频')
     }
 
     // ---------------- S4: 轨道一+二 · 跨缩放(85%/100%/115%/125%) × 形态 × 停靠交叉矩阵 ----------------
     if (wanted.has('S4')) {
       console.log('[QA] 运行 S4: 跨缩放(125%/115%/85%) × 形态(floating/notch) × 停靠位置 × 主题动效开关 交叉矩阵')
-      const all10 = ['applications', 'notifications', 'clipboard', 'translation', 'files', 'audio', 'pack', 'routing', 'sticky', 'expenses']
+      const all9 = ['applications', 'notifications', 'clipboard', 'translation', 'audio', 'pack', 'routing', 'sticky', 'expenses']
       const core4 = ['applications', 'clipboard', 'sticky', 'expenses']
       const combos = [
-        { id: 'C1_scale_125_notch', recordVideo: true, snapPages: all10, auditPages: all10, cfg: { islandShape: 'notch', islandNavLayout: 'dock', anchor: 'center', reducedMotion: false, appearancePatch: { showAppNames: true, telemetryStyle: 'gauge', scale: 125, livingMotion: true } } },
-        { id: 'C2_scale_115_notch', recordVideo: false, snapPages: core4, auditPages: all10, cfg: { islandShape: 'notch', islandNavLayout: 'dock', anchor: 'center', reducedMotion: false, appearancePatch: { showAppNames: true, telemetryStyle: 'pulse', scale: 115, livingMotion: false } } },
-        { id: 'C3_scale_85_notch', recordVideo: false, snapPages: ['applications', 'clipboard', 'expenses'], auditPages: all10, cfg: { islandShape: 'notch', islandNavLayout: 'dock', anchor: 'center', reducedMotion: false, appearancePatch: { showAppNames: false, telemetryStyle: 'gauge', scale: 85, livingMotion: false } } },
-        { id: 'C4_floating_names_100', recordVideo: true, snapPages: ['applications', 'clipboard', 'expenses'], auditPages: all10, cfg: { islandShape: 'floating', islandNavLayout: 'dock', anchor: 'center', reducedMotion: false, appearancePatch: { showAppNames: true, telemetryStyle: 'gauge', scale: 100, livingMotion: false } } },
+        { id: 'C1_scale_125_notch', recordVideo: true, snapPages: all9, auditPages: all9, cfg: { islandShape: 'notch', islandNavLayout: 'dock', anchor: 'center', reducedMotion: false, appearancePatch: { showAppNames: true, telemetryStyle: 'gauge', scale: 125, livingMotion: true } } },
+        { id: 'C2_scale_115_notch', recordVideo: false, snapPages: core4, auditPages: all9, cfg: { islandShape: 'notch', islandNavLayout: 'dock', anchor: 'center', reducedMotion: false, appearancePatch: { showAppNames: true, telemetryStyle: 'pulse', scale: 115, livingMotion: false } } },
+        { id: 'C3_scale_85_notch', recordVideo: false, snapPages: ['applications', 'clipboard', 'expenses'], auditPages: all9, cfg: { islandShape: 'notch', islandNavLayout: 'dock', anchor: 'center', reducedMotion: false, appearancePatch: { showAppNames: false, telemetryStyle: 'gauge', scale: 85, livingMotion: false } } },
+        { id: 'C4_floating_names_100', recordVideo: true, snapPages: ['applications', 'clipboard', 'expenses'], auditPages: all9, cfg: { islandShape: 'floating', islandNavLayout: 'dock', anchor: 'center', reducedMotion: false, appearancePatch: { showAppNames: true, telemetryStyle: 'gauge', scale: 100, livingMotion: false } } },
         { id: 'C5_floating_wave_living', recordVideo: true, snapPages: ['applications', 'clipboard', 'expenses'], auditPages: core4, cfg: { islandShape: 'floating', islandNavLayout: 'dock', anchor: 'center', reducedMotion: false, appearancePatch: { showAppNames: false, telemetryStyle: 'wave', scale: 100, livingMotion: true } } },
         { id: 'C9_anchor_left', recordVideo: false, snapPages: ['applications'], auditPages: ['applications', 'clipboard'], cfg: { islandShape: 'floating', islandNavLayout: 'dock', anchor: 'left', reducedMotion: false, appearancePatch: { showAppNames: false, scale: 100, livingMotion: false } } },
         { id: 'C10_anchor_right', recordVideo: false, snapPages: ['applications'], auditPages: ['applications', 'clipboard'], cfg: { islandShape: 'floating', islandNavLayout: 'dock', anchor: 'right', reducedMotion: false, appearancePatch: { showAppNames: false, scale: 100, livingMotion: false } } },
@@ -2323,7 +2653,7 @@ async function main() {
         const comboAudits = []
         for (const pg of combo.auditPages) {
           await bar.eval(`window.__TAURI_INTERNALS__.invoke('select_island_page', { page: ${JSON.stringify(pg)}, focus: false })`)
-          await sleep(260)
+          await sleep(680)
           const audit = await runUiAudit(bar, `S4:${combo.id}:${pg}`, '.island-viewport')
           report.uiAudits.push(audit)
           comboAudits.push({ page: pg, issues: audit.totalIssues, counts: audit.counts })
@@ -2777,6 +3107,651 @@ async function main() {
       verifiedList.push('settings 设置窗：黑白双底圆角、全部 7 个侧栏分区（含外观进阶微调）1:1 截图、性能剖析与全控件量尺')
     }
 
+    // ---------------- S1B: 【消费】【分流】【汇报/便签】及对照分类 展开/关闭 120fps 直录 ----------------
+    if (wanted.has('S1B')) {
+      console.log('[QA] 运行 S1B: 【消费/分流/便签】与对照页【应用/剪贴板】展开→停留→关闭→再展开 120fps 直录')
+      const targetTabs = ['expenses', 'routing', 'sticky', 'applications', 'clipboard']
+      const tabResults = []
+      const checks = []
+      bar.clearErrors()
+      for (const tab of targetTabs) {
+        console.log(`  [QA][S1B] 分类展开/关闭录屏: ${tab}`)
+        await bar.eval(`window.__TAURI_INTERNALS__.invoke('select_island_page', { page: ${JSON.stringify(tab)}, focus: false })`)
+        await sleep(320)
+        const colOk = await collapseIslandAndVerify(bar, cap, args.pid, barOsWin.hwnd, disp, 3500)
+        const curWin = await findOsWindow(cap, args.pid, (w) => w.hwnd === barOsWin.hwnd)
+        await cap.call('set_backdrop', { mode: 'black', targetHwnd: curWin.hwnd, padding: 24, fixedRoi: expRoi })
+        await bar.eval(`window.__QA_PROBE_V3__.start('.island-viewport', ${refreshHz})`, false)
+        await bar.eval(`window.__QA_PROBE_V3__.startExpandCollapseAudit()`, false)
+        const filmPath = path.join(args.reportDir, `S1B_${tab}_filmstrip.png`)
+        const videoPath = path.join(args.reportDir, `S1B_${tab}_expand_collapse.mp4`)
+        const slowmoPath = path.join(args.reportDir, `S1B_${tab}_expand_collapse_slowmo.mp4`)
+        const kymoPath = path.join(args.reportDir, `S1B_${tab}_kymograph.png`)
+        const recHandle = await startVideoRecord(cap, {
+          hwnd: barOsWin.hwnd,
+          durationMs: 2400,
+          margin: 16,
+          filmstripPath: filmPath,
+          videoPath,
+          slowmoPath,
+          kymographPath: kymoPath,
+          title: `S1B Expand/Collapse [${tab}]`,
+          fixedRoi: expRoi,
+          detectBlankBody: true
+        })
+        await bar.eval(`window.__TAURI_INTERNALS__.invoke('set_island_expanded', { expanded: true, focus: false })`)
+        await sleep(600)
+        await bar.eval(`window.__TAURI_INTERNALS__.invoke('set_island_expanded', { expanded: false, focus: false })`)
+        await sleep(550)
+        await bar.eval(`window.__TAURI_INTERNALS__.invoke('set_island_expanded', { expanded: true, focus: false })`)
+        await sleep(650)
+        const rec = await recHandle.promise
+        const ecAudit = await bar.eval(`window.__QA_PROBE_V3__.stopExpandCollapseAudit()`, false)
+        const probe = await bar.eval(`window.__QA_PROBE_V3__.stop()`, false)
+        collectCaptureArtifacts(report, rec)
+        await collapseIslandAndVerify(bar, cap, args.pid, barOsWin.hwnd, disp, 3000)
+
+        const tabIssues = []
+        if (!colOk.ok) tabIssues.push({ level: 'fail', msg: '起始未能稳定收起' })
+        if ((ecAudit?.expandFrame0Collapsed || 0) > 0) tabIssues.push({ level: 'fail', msg: `展开首帧内容区高度塌陷 <100px (${ecAudit.expandFrame0Collapsed} 帧)` })
+        if (ecAudit?.collapseSheetDropped) tabIssues.push({ level: 'fail', msg: '收起态 .acrylic-sheet 内衬片边距/圆角瞬断剥落' })
+        if ((ecAudit?.collapseContentJumpPx || 0) > 4) tabIssues.push({ level: 'fail', msg: `收起瞬间内容区横向跳变 ${ecAudit.collapseContentJumpPx}px` })
+        if ((rec?.flickerSpikes || 0) > 0) tabIssues.push({ level: 'fail', msg: `单帧闪烁尖峰 ${rec.flickerSpikes}` })
+        if ((rec?.tabSwitchBlankFrames || 0) > 0) tabIssues.push({ level: 'fail', msg: `正文空壳帧 ${rec.tabSwitchBlankFrames}` })
+        if ((probe?.severeHitches || 0) > 0) tabIssues.push({ level: 'fail', msg: `严重掉帧 >33ms: ${probe.severeHitches} (max=${probe.maxMs}ms)` })
+        if ((rec?.nonMonotonicDrops || 0) > 0) tabIssues.push({ level: 'warn', msg: `非单调面积骤降 ${rec.nonMonotonicDrops}` })
+        for (const ti of tabIssues) checks.push({ level: ti.level, msg: `[${tab}] ${ti.msg}` })
+
+        tabResults.push({
+          tab,
+          colOk: colOk.ok,
+          ecAudit,
+          probe: { p95Ms: probe?.p95Ms ?? 0, maxMs: probe?.maxMs ?? 0, severeHitches: probe?.severeHitches ?? 0, loafMaxMs: probe?.loafMaxMs ?? 0 },
+          capture: {
+            flickerSpikes: rec?.flickerSpikes ?? 0,
+            freezeBursts: rec?.freezeBursts ?? 0,
+            nonMonotonicDrops: rec?.nonMonotonicDrops ?? 0,
+            blankFrames: rec?.tabSwitchBlankFrames ?? 0
+          },
+          issues: tabIssues.map((x) => `${x.level}:${x.msg}`)
+        })
+      }
+      await cap.call('set_backdrop', { mode: 'off' })
+      const errs = bar.drainErrors()
+      if (errs.length) checks.push({ level: 'fail', msg: `Console/异常: ${errs.join('; ')}` })
+      report.scenarios.S1B_expand_collapse_tabs = { ...judgeMetric('pass', checks), tabResults, consoleErrors: errs }
+      verifiedList.push('bar S1B 专项：消费/分流/便签/应用/剪贴板展开→停留→关闭→再展开 120fps 直录与逐帧几何/内衬片跳变探针')
+    }
+
+    // ---------------- S10: 会议隐身开关双通道实证（CDP 连拍视觉通道 + DXGI/OS 反向隐身通道） ----------------
+    if (wanted.has('S10')) {
+      console.log('[QA] 运行 S10: 会议/录屏隐身开关双通道实证（CDP 连拍绕过 WDA + DXGI 真隐身反向实锤）')
+      const checks = []
+      const s10Data = { channel1: {}, channel2: {}, stateChecks: {}, soundChecks: {} }
+      const cdpIslandDir = path.join(args.reportDir, 's10_cdp_island_frames')
+      const cdpSettingsDir = path.join(args.reportDir, 's10_cdp_settings_frames')
+      const s10Roi = { left: Math.max(0, Math.round(disp.width / 2 - 420)), top: 0, width: Math.min(disp.width, 840), height: 140 }
+      try {
+        bar.clearErrors()
+        await applyUiConfig(bar, { allowHideFromCapture: true, appearancePatch: { hideFromCapture: false } })
+        await collapseIslandAndVerify(bar, cap, args.pid, barOsWin.hwnd, disp, 3500)
+        await sleep(350)
+        const curCol = await findOsWindow(cap, args.pid, (w) => w.hwnd === barOsWin.hwnd)
+        await cap.call('set_backdrop', { mode: 'black', targetHwnd: curCol.hwnd, padding: 24, fixedRoi: s10Roi })
+        await sleep(220)
+
+        const widthBefore = await bar.eval(`Math.round((document.querySelector('.capsule-bar') || document.querySelector('.island'))?.getBoundingClientRect().width || 0)`, false)
+        const dxgiBeforePath = path.join(args.reportDir, 'S10_ch2_dxgi_before.png')
+        const dxgiBefore = await cap.call('measure_roi_visibility', { roi: s10Roi, backdropMode: 'black', outPath: dxgiBeforePath, checkCorners: false })
+        report.artifacts.push(dxgiBeforePath)
+        s10Data.channel2.before = dxgiBefore
+        if (!dxgiBefore.visible) checks.push({ level: 'fail', msg: `通道 2 基线异常：开启隐身前 DXGI/OS 未捕获到灵动岛 (nonBgRatio=${dxgiBefore.nonBgRatio})` })
+
+        // 通道 1A：CDP 高频连拍（绕开 WDA_EXCLUDEFROMCAPTURE），在顶栏更多菜单切换开启会议隐身 + 收起态显态
+        await expandIslandAndVerify(bar, cap, args.pid, barOsWin.hwnd, 3000)
+        await bar.eval(`document.querySelector('#island-more-trigger')?.click()`, false)
+        await sleep(220)
+        const burst1 = await startCdpScreenshotBurst(bar, cdpIslandDir, 3200, 70)
+        const clickedMoreToggle = await bar.eval(`(() => {
+          const items = Array.from(document.querySelectorAll('[role="menuitemcheckbox"]'))
+          const target = items.find((b) => (b.textContent || '').includes('会议隐身'))
+          if (!target) return false
+          target.click()
+          return true
+        })()`, false)
+        await sleep(500)
+        const stateAfterOn = await bar.eval(`(async () => {
+          const ui = await window.__TAURI_INTERNALS__.invoke('ui_state')
+          return {
+            hideFromCapture: Boolean(ui.islandAppearance?.hideFromCapture),
+            islandCaptureError: ui.islandCaptureError ?? null,
+            hasMeetingDot: Boolean(document.querySelector('.meeting-mode-dot')),
+            muteInMeetingMode: Boolean(ui.soundPreferences?.muteInMeetingMode)
+          }
+        })()`, true)
+        await collapseIslandAndVerify(bar, cap, args.pid, barOsWin.hwnd, disp, 3500)
+        await sleep(450)
+        const collapsedAfterOn = await bar.eval(`(() => {
+          const badge = document.querySelector('.capsule-meeting-badge')
+          const barEl = document.querySelector('.capsule-bar') || document.querySelector('.island')
+          return {
+            badgeVisible: Boolean(badge && badge.getBoundingClientRect().width > 2),
+            widthDuring: barEl ? Math.round(barEl.getBoundingClientRect().width) : 0
+          }
+        })()`, false)
+        const burst1Stats = await burst1.stop()
+        const stitch1 = await cap.call('stitch_cdp_frames', {
+          framesDir: cdpIslandDir,
+          fps: Math.max(4, burst1Stats.fps || 10),
+          filmstripPath: path.join(args.reportDir, 'S10_ch1_island_cdp_filmstrip.png'),
+          videoPath: path.join(args.reportDir, 'S10_ch1_island_cdp.mp4'),
+          slowmoPath: path.join(args.reportDir, 'S10_ch1_island_cdp_slowmo.mp4'),
+          kymographPath: path.join(args.reportDir, 'S10_ch1_island_cdp_kymograph.png'),
+          title: 'S10 Ch1 CDP Island Meeting Mode ON',
+          slowmoFactor: 4
+        })
+        collectCaptureArtifacts(report, stitch1)
+        const widthDelta = collapsedAfterOn.widthDuring - widthBefore
+        s10Data.channel1.island = { clickedMoreToggle, burst: burst1Stats, stitch: stitch1 }
+        s10Data.stateChecks.afterIslandToggleOn = { ...stateAfterOn, ...collapsedAfterOn, widthBefore, widthDelta }
+        s10Data.soundChecks = {
+          muteInMeetingMode: stateAfterOn.muteInMeetingMode,
+          selfMuteRisk: stateAfterOn.muteInMeetingMode && stateAfterOn.hideFromCapture
+        }
+        if (!clickedMoreToggle) checks.push({ level: 'fail', msg: '顶栏「更多」菜单未找到「会议隐身」开关项' })
+        if (!stateAfterOn.hideFromCapture) checks.push({ level: 'fail', msg: '点击「会议隐身」后 ui_state.hideFromCapture 未变为 true' })
+        if (stateAfterOn.islandCaptureError) checks.push({ level: 'fail', msg: `开启会议隐身触发 Rust capture error: ${stateAfterOn.islandCaptureError}` })
+        if (!collapsedAfterOn.badgeVisible) checks.push({ level: 'warn', msg: '开启会议隐身后收起态未见 .capsule-meeting-badge 微指示' })
+        if (Math.abs(widthDelta) > 2) checks.push({ level: 'warn', msg: `切换会议隐身导致收起态锁宽变化 ${widthDelta}px (${widthBefore} -> ${collapsedAfterOn.widthDuring})` })
+        if (s10Data.soundChecks.selfMuteRisk) checks.push({ level: 'warn', msg: 'soundPreferences.muteInMeetingMode=true，开启会议隐身时 meeting-mode-on 提示音会被自静音吞掉' })
+
+        // 通道 2B：DXGI/OS 真隐身反向实证（开启中窗口必须在系统录屏画面中彻底消失）
+        const dxgiDuringPath = path.join(args.reportDir, 'S10_ch2_dxgi_during_hidden.png')
+        const dxgiDuring = await cap.call('measure_roi_visibility', { roi: s10Roi, backdropMode: 'black', outPath: dxgiDuringPath, checkCorners: false })
+        report.artifacts.push(dxgiDuringPath)
+        const dxgiVideoPath = path.join(args.reportDir, 'S10_ch2_dxgi_during_hidden.mp4')
+        const dxgiRecHandle = await startVideoRecord(cap, {
+          hwnd: barOsWin.hwnd,
+          durationMs: 520,
+          margin: 16,
+          videoPath: dxgiVideoPath,
+          filmstripPath: path.join(args.reportDir, 'S10_ch2_dxgi_during_filmstrip.png'),
+          title: 'S10 Ch2 DXGI Verify Hidden',
+          fixedRoi: s10Roi
+        })
+        await sleep(550)
+        const dxgiDuringRec = await dxgiRecHandle.promise
+        collectCaptureArtifacts(report, dxgiDuringRec)
+        s10Data.channel2.duringHidden = { measure: dxgiDuring, videoRecorded: Boolean(dxgiDuringRec?.videoPath) }
+        if (dxgiDuring.visible || dxgiDuring.nonBgRatio >= 0.003) {
+          checks.push({ level: 'fail', msg: `通道 2 反向隐身失败：开启会议隐身后 DXGI/OS 仍看到窗口像素 (nonBgRatio=${dxgiDuring.nonBgRatio})` })
+        }
+
+        // 通道 1B：设置窗会议隐身开关回显 / 动效 / 禁用态检查 + 切换 CDP 连拍
+        await bar.eval(`window.__TAURI_INTERNALS__.invoke('open_settings', { section: 'desktop' })`).catch(() => bar.eval(`window.__TAURI_INTERNALS__.invoke('open_settings', { section: null })`))
+        const setEntry = await waitForWindowLabel(args.port, sessions, (l) => l === 'settings', 10000)
+        await sleep(500)
+        await setEntry.session.eval(`document.querySelector('[data-setting-anchor="privacy-capture"]')?.scrollIntoView({ block: 'center' })`, false)
+        await sleep(220)
+        const setAudit = await setEntry.session.eval(`(() => {
+          const anchor = document.querySelector('[data-setting-anchor="privacy-capture"]')
+          const inp = anchor?.querySelector('input[type="checkbox"]') || null
+          const sw = anchor?.querySelector('[data-dhl-part="switch"]') || null
+          const knob = sw?.querySelector('.switch-knob') || null
+          const barHint = anchor?.querySelector('.privacy-thin-bar') || null
+          const headerBadge = Array.from(document.querySelectorAll('.settings-ui header *, .settings-ui .titlebar *')).some((el) => (el.textContent || '').includes('会议隐身中'))
+          return {
+            found: Boolean(anchor && inp),
+            checked: Boolean(inp?.checked),
+            disabled: Boolean(inp?.disabled),
+            isDecorativeSpan: sw ? sw.tagName.toLowerCase() === 'span' : null,
+            knobTransition: knob ? getComputedStyle(knob).transitionProperty : '',
+            thinBarVisible: Boolean(barHint && barHint.getBoundingClientRect().height > 2),
+            headerBadge
+          }
+        })()`, false)
+        const burst2 = await startCdpScreenshotBurst(setEntry.session, cdpSettingsDir, 2600, 75)
+        await setEntry.session.eval(`document.querySelector('[data-setting-anchor="privacy-capture"] input[type="checkbox"]')?.click()`, false)
+        await sleep(500)
+        const afterOffInSettings = await bar.eval(`window.__TAURI_INTERNALS__.invoke('ui_state').then(u => Boolean(u.islandAppearance?.hideFromCapture))`, true)
+        await setEntry.session.eval(`document.querySelector('[data-setting-anchor="privacy-capture"] input[type="checkbox"]')?.click()`, false)
+        await sleep(500)
+        const afterOnInSettings = await bar.eval(`window.__TAURI_INTERNALS__.invoke('ui_state').then(u => Boolean(u.islandAppearance?.hideFromCapture))`, true)
+        const burst2Stats = await burst2.stop()
+        const stitch2 = await cap.call('stitch_cdp_frames', {
+          framesDir: cdpSettingsDir,
+          fps: Math.max(4, burst2Stats.fps || 10),
+          filmstripPath: path.join(args.reportDir, 'S10_ch1_settings_cdp_filmstrip.png'),
+          videoPath: path.join(args.reportDir, 'S10_ch1_settings_cdp.mp4'),
+          slowmoPath: path.join(args.reportDir, 'S10_ch1_settings_cdp_slowmo.mp4'),
+          kymographPath: path.join(args.reportDir, 'S10_ch1_settings_kymograph.png'),
+          title: 'S10 Ch1 CDP Settings Privacy Toggle',
+          slowmoFactor: 4
+        })
+        collectCaptureArtifacts(report, stitch2)
+        s10Data.channel1.settings = { dom: setAudit, afterOffInSettings, afterOnInSettings, burst: burst2Stats, stitch: stitch2 }
+        if (!setAudit.found || !setAudit.checked) checks.push({ level: 'fail', msg: `设置窗会议隐身回显异常: found=${setAudit.found}, checked=${setAudit.checked}` })
+        if (setAudit.isDecorativeSpan) checks.push({ level: 'warn', msg: '设置窗会议隐身开关使用了 asDecorative 静态 span（无果冻弹簧与切换微音效）' })
+        if (setAudit.knobTransition && !setAudit.knobTransition.includes('left') && !setAudit.knobTransition.includes('transform') && setAudit.knobTransition !== 'all') {
+          checks.push({ level: 'warn', msg: `设置窗开关滑块 CSS 过渡属性缺失 left/transform (${setAudit.knobTransition})` })
+        }
+        if (afterOffInSettings) checks.push({ level: 'fail', msg: '设置窗关闭会议隐身 500ms 后后端 hideFromCapture 仍为 true' })
+        if (!afterOnInSettings) checks.push({ level: 'fail', msg: '设置窗重新开启会议隐身 500ms 后后端 hideFromCapture 仍为 false' })
+        await bar.eval(`window.__TAURI_INTERNALS__.invoke('close_settings')`).catch(() => {})
+
+        // 通道 2C：关闭后 DXGI/OS 立刻恢复可见实证
+        await applyUiConfig(bar, { allowHideFromCapture: true, appearancePatch: { hideFromCapture: false } })
+        await collapseIslandAndVerify(bar, cap, args.pid, barOsWin.hwnd, disp, 3500)
+        await sleep(420)
+        const dxgiAfterPath = path.join(args.reportDir, 'S10_ch2_dxgi_after_restored.png')
+        const dxgiAfter = await cap.call('measure_roi_visibility', { roi: s10Roi, backdropMode: 'black', outPath: dxgiAfterPath, checkCorners: false })
+        report.artifacts.push(dxgiAfterPath)
+        s10Data.channel2.afterRestored = dxgiAfter
+        if (!dxgiAfter.visible) checks.push({ level: 'fail', msg: `通道 2 恢复异常：关闭会议隐身后 DXGI/OS 未恢复可见 (nonBgRatio=${dxgiAfter.nonBgRatio})` })
+      } finally {
+        await cap.call('set_backdrop', { mode: 'off' }).catch(() => {})
+        await bar.eval(`window.__TAURI_INTERNALS__.invoke('close_settings')`).catch(() => {})
+        await applyUiConfig(bar, { allowHideFromCapture: true, appearancePatch: { hideFromCapture: Boolean(origUi.appearance.hideFromCapture) } }).catch(() => {})
+      }
+      const errs = bar.drainErrors()
+      if (errs.length) checks.push({ level: 'fail', msg: `Console/异常: ${errs.join('; ')}` })
+      report.scenarios.S10_meeting_mode_dual_channel = { ...judgeMetric('pass', checks), ...s10Data, consoleErrors: errs }
+      verifiedList.push('S10 会议隐身开关双通道实证：CDP 合成器高频连拍合成视频 + DXGI/OS 真隐身反向消失/恢复验证 + 锁宽/回显/静音核查')
+    }
+
+    // ---------------- S11: 全软件 11 组列表初次加载错峰入场动画体检 + 120fps 录屏 ----------------
+    if (wanted.has('S11')) {
+      console.log('[QA] 运行 S11: 全软件 11 组列表初次加载错峰入场动画地毯式探针 + 120fps 录屏')
+      const listResults = []
+      const checks = []
+      bar.clearErrors()
+      await bar.eval(`window.__TAURI_INTERNALS__.invoke('select_island_page', { page: 'applications', focus: false })`)
+      await collapseIslandAndVerify(bar, cap, args.pid, barOsWin.hwnd, disp, 3500)
+      const curWin = await findOsWindow(cap, args.pid, (w) => w.hwnd === barOsWin.hwnd)
+      await cap.call('set_backdrop', { mode: 'black', targetHwnd: curWin.hwnd, padding: 24, fixedRoi: expRoi })
+      const staggerVideoPath = path.join(args.reportDir, 'S11_stagger_all_lists.mp4')
+      const staggerSlowmoPath = path.join(args.reportDir, 'S11_stagger_all_lists_slowmo.mp4')
+      const staggerRecHandle = await startVideoRecord(cap, {
+        hwnd: barOsWin.hwnd,
+        durationMs: 7200,
+        margin: 16,
+        filmstripPath: path.join(args.reportDir, 'S11_stagger_all_lists_filmstrip.png'),
+        videoPath: staggerVideoPath,
+        slowmoPath: staggerSlowmoPath,
+        kymographPath: path.join(args.reportDir, 'S11_stagger_kymograph.png'),
+        title: 'S11 All Lists Initial Stagger Audit',
+        fixedRoi: expRoi
+      })
+
+      const probeList = async (name, selector, actionFn, session = bar) => {
+        await session.eval(`window.__QA_PROBE_V3__.startStaggerAudit(${JSON.stringify(selector)})`, false)
+        await actionFn()
+        await sleep(420)
+        const res = await session.eval(`window.__QA_PROBE_V3__.stopStaggerAudit()`, false)
+        const entry = { name, ...res }
+        listResults.push(entry)
+        if ((entry.visibleRows || 0) >= 2 && !entry.staggerTriggered) {
+          checks.push({ level: 'fail', msg: `列表 [${name}] 初次加载未触发错峰动画 (rows=${entry.visibleRows}, animated=${entry.animatedRows}, delays=${JSON.stringify(entry.distinctDelays)})` })
+        }
+        return entry
+      }
+
+      // 1. 应用网格初次展开（同页重展）
+      await probeList('applications_initial_expand', '.app-grid', async () => {
+        await bar.eval(`window.__TAURI_INTERNALS__.invoke('set_island_expanded', { expanded: true, focus: false })`)
+      })
+      // 2. 桌面文件
+      await probeList('desktop_files', '.df-list', async () => {
+        await bar.eval(`document.querySelectorAll('[aria-label="应用面板视图切换"] [role="tab"]')[1]?.click()`, false)
+      })
+      // 3. 文件中转
+      await probeList('file_shelf', '.shelf-deck, .shelf-list, .file-shelf', async () => {
+        await bar.eval(`document.querySelectorAll('[aria-label="应用面板视图切换"] [role="tab"]')[2]?.click()`, false)
+      })
+      await bar.eval(`document.querySelectorAll('[aria-label="应用面板视图切换"] [role="tab"]')[0]?.click()`, false)
+      // 4. 通知 3 分段
+      await probeList('notifications_system', '.notifications-center', async () => {
+        await bar.eval(`window.__TAURI_INTERNALS__.invoke('select_island_page', { page: 'notifications', focus: false })`)
+      })
+      await probeList('notifications_agent', '.notifications-center', async () => {
+        await bar.eval(`document.querySelectorAll('[aria-label="通知来源切换"] [role="tab"]')[1]?.click()`, false)
+      })
+      await probeList('notifications_messages', '.notifications-center', async () => {
+        await bar.eval(`document.querySelectorAll('[aria-label="通知来源切换"] [role="tab"]')[2]?.click()`, false)
+      })
+      // 5. 剪贴板历史 & 短语
+      await probeList('clipboard_history', '.clipboard-pop .clip-list, .clipboard-pop', async () => {
+        await bar.eval(`window.__TAURI_INTERNALS__.invoke('select_island_page', { page: 'clipboard', focus: false })`)
+      })
+      await probeList('clipboard_snippets', '.clipboard-pop', async () => {
+        await bar.eval(`document.querySelectorAll('[aria-label="剪贴板功能切换"] button, [aria-label="剪贴板功能切换"] [role="tab"]')[1]?.click()`, false)
+      })
+      // 6. 翻译历史
+      await bar.eval(`window.__TAURI_INTERNALS__.invoke('select_island_page', { page: 'translation', focus: false })`)
+      await sleep(220)
+      await probeList('translation_history', '.history-list', async () => {
+        await bar.eval(`document.querySelector('button[aria-label="翻译与快问历史记录"]')?.click()`, false)
+      })
+      // 7. 音频调音台
+      await probeList('audio_sessions', '.sound-list, .audio-mixer', async () => {
+        await bar.eval(`window.__TAURI_INTERNALS__.invoke('select_island_page', { page: 'audio', focus: false })`)
+      })
+      // 8. 控制台脚本 & 端口
+      await probeList('pack_scripts', '.pack-console', async () => {
+        await bar.eval(`window.__TAURI_INTERNALS__.invoke('select_island_page', { page: 'pack', focus: false })`)
+      })
+      await probeList('pack_ports', '.port-list, .port-sentinel', async () => {
+        await bar.eval(`document.querySelectorAll('[aria-label="控制台视图"] button, [aria-label="控制台视图"] [role="tab"]')[1]?.click()`, false)
+      })
+      // 9. 分流快捷/规则/订阅
+      await probeList('routing_quick', '.routing-scroll-area', async () => {
+        await bar.eval(`window.__TAURI_INTERNALS__.invoke('select_island_page', { page: 'routing', focus: false })`)
+      })
+      await probeList('routing_rules', '.routing-scroll-area', async () => {
+        await bar.eval(`Array.from(document.querySelectorAll('[aria-label="分流视图"] [role="tab"], [aria-label="分流视图"] button')).find(b => (b.textContent||'').includes('规则'))?.click()`, false)
+      })
+      await probeList('routing_pools', '.routing-scroll-area', async () => {
+        await bar.eval(`Array.from(document.querySelectorAll('[aria-label="分流视图"] [role="tab"], [aria-label="分流视图"] button')).find(b => (b.textContent||'').includes('订阅'))?.click()`, false)
+      })
+      // 10. 便签当前 & 历史
+      await probeList('sticky_current', '.numbered-list, .sticky-workspace', async () => {
+        await bar.eval(`window.__TAURI_INTERNALS__.invoke('select_island_page', { page: 'sticky', focus: false })`)
+      })
+      await probeList('sticky_history', '.history-stage, .sticky-workspace', async () => {
+        await bar.eval(`Array.from(document.querySelectorAll('[aria-label="便签视图"] [role="tab"], [aria-label="便签视图"] button')).find(b => (b.textContent||'').includes('历史'))?.click()`, false)
+      })
+      // 11. 消费明细 & 订阅
+      await probeList('expenses_records', '.expenses-scroll-area', async () => {
+        await bar.eval(`window.__TAURI_INTERNALS__.invoke('select_island_page', { page: 'expenses', focus: false })`)
+      })
+      await probeList('expenses_subscriptions', '.expenses-scroll-area', async () => {
+        await bar.eval(`document.querySelectorAll('[aria-label="消费视图切换"] [role="tab"]')[3]?.click()`, false)
+      })
+
+      const staggerRec = await staggerRecHandle.promise
+      collectCaptureArtifacts(report, staggerRec)
+      await cap.call('set_backdrop', { mode: 'off' })
+
+      // 独立剪贴板副窗 Win+V 检测
+      try {
+        await bar.eval(`window.__TAURI_INTERNALS__.invoke('open_clipboard_popup')`)
+        const cpEntry = await waitForWindowLabel(args.port, sessions, (l) => l === 'clipboard-popup', 8000)
+        await ensureProbe(cpEntry.session)
+        await probeList('clipboard_popup_winv', '.clip-popup-list', async () => {
+          await sleep(10)
+        }, cpEntry.session)
+        await bar.eval(`window.__TAURI_INTERNALS__.invoke('hide_clipboard_popup', { restoreFocus: false })`).catch(() => {})
+      } catch (e) {
+        listResults.push({ name: 'clipboard_popup_winv', skipped: true, error: e.message })
+      }
+      // 独立便签副窗检测
+      try {
+        const firstCatId = await bar.eval(`window.__TAURI_INTERNALS__.invoke('get_sticky_notes').then(s => s?.categories?.[0]?.id || '')`)
+        if (firstCatId) {
+          await bar.eval(`window.__TAURI_INTERNALS__.invoke('open_sticky_note_window', { categoryId: ${JSON.stringify(firstCatId)}, archiveId: null })`)
+          const stEntry = await waitForWindowLabel(args.port, sessions, (l) => l.startsWith('sticky-note-'), 8000)
+          await ensureProbe(stEntry.session)
+          await probeList('sticky_standalone', '.numbered-list, .sticky-workspace', async () => {
+            await sleep(10)
+          }, stEntry.session)
+          await stEntry.session.eval(`window.__TAURI_INTERNALS__.invoke('plugin:window|close')`).catch(() => {})
+        }
+      } catch (e) {
+        listResults.push({ name: 'sticky_standalone', skipped: true, error: e.message })
+      }
+
+      await collapseIslandAndVerify(bar, cap, args.pid, barOsWin.hwnd, disp, 3000)
+      const errs = bar.drainErrors()
+      if (errs.length) checks.push({ level: 'fail', msg: `Console/异常: ${errs.join('; ')}` })
+      report.scenarios.S11_stagger_all_lists_initial_load = {
+        ...judgeMetric('pass', checks),
+        totalListsChecked: listResults.length,
+        failedLists: listResults.filter((r) => !r.skipped && (r.visibleRows || 0) >= 2 && !r.staggerTriggered).map((r) => r.name),
+        listResults,
+        consoleErrors: errs
+      }
+      verifiedList.push('S11 全列表错峰探针：覆盖主岛全部 9 页及子视图 + Win+V 独立剪贴板/便签副窗初次加载 WAAPI 错峰动画与 120fps 录屏')
+    }
+
+    // ---------------- S12: 消费明细真实滚轮缩放图表 120fps 实测 ----------------
+    if (wanted.has('S12')) {
+      console.log('[QA] 运行 S12: 【消费】明细列表真实滚轮缩放图表 120fps 实测')
+      const checks = []
+      bar.clearErrors()
+      await bar.eval(`window.__TAURI_INTERNALS__.invoke('select_island_page', { page: 'expenses', focus: false })`)
+      await expandIslandAndVerify(bar, cap, args.pid, barOsWin.hwnd, 3000)
+      await bar.eval(`document.querySelectorAll('[aria-label="消费视图切换"] [role="tab"]')[2]?.click()`, false)
+      await sleep(450)
+      const wNow = await findOsWindow(cap, args.pid, (w) => w.hwnd === barOsWin.hwnd)
+      await cap.call('set_backdrop', { mode: 'black', targetHwnd: wNow.hwnd, padding: 24, fixedRoi: expRoi })
+
+      const readScrollState = async () =>
+        bar.eval(`(() => {
+          const outer = document.querySelector('.expenses-scroll-area')
+          const inner = outer ? outer.firstElementChild : null
+          const chart = document.querySelector('.expenses-chart-collapsible')
+          const outerRect = outer ? outer.getBoundingClientRect() : null
+          return {
+            outer: outer ? { scrollTop: Math.round(outer.scrollTop), scrollHeight: Math.round(outer.scrollHeight), clientHeight: Math.round(outer.clientHeight), overflowY: getComputedStyle(outer).overflowY } : null,
+            inner: inner ? { scrollTop: Math.round(inner.scrollTop), scrollHeight: Math.round(inner.scrollHeight), clientHeight: Math.round(inner.clientHeight), overflowY: getComputedStyle(inner).overflowY } : null,
+            chart: chart ? { height: Math.round(chart.getBoundingClientRect().height), isCollapsed: chart.classList.contains('is-collapsed') } : null,
+            center: outerRect ? { cx: Math.round(outerRect.left + outerRect.width * 0.5), cy: Math.round(outerRect.top + Math.min(outerRect.height * 0.5, 90)) } : null
+          }
+        })()`, false)
+
+      const before = await readScrollState()
+      const hasOverflow =
+        Boolean(before?.outer && before.outer.scrollHeight > before.outer.clientHeight + 20) ||
+        Boolean(before?.inner && before.inner.scrollHeight > before.inner.clientHeight + 20)
+      let afterDown = null
+      let afterUp = null
+      let scrollRec = null
+      let scrollHijacked = false
+      if (!hasOverflow || !before?.center) {
+        checks.push({ level: 'warn', msg: '消费「月」视图记录不足一屏，无法触发滚轮缩放断言' })
+      } else {
+        const videoPath = path.join(args.reportDir, 'S12_expenses_chart_scroll.mp4')
+        const slowmoPath = path.join(args.reportDir, 'S12_expenses_chart_scroll_slowmo.mp4')
+        const recHandle = await startVideoRecord(cap, {
+          hwnd: wNow.hwnd,
+          durationMs: 1900,
+          margin: 16,
+          filmstripPath: path.join(args.reportDir, 'S12_expenses_chart_scroll_filmstrip.png'),
+          videoPath,
+          slowmoPath,
+          kymographPath: path.join(args.reportDir, 'S12_expenses_kymograph.png'),
+          title: 'S12 Expenses Scroll Chart Collapse',
+          fixedRoi: expRoi
+        })
+        const wx = wNow.rect[0] + before.center.cx
+        const wy = wNow.rect[1] + before.center.cy
+        await cap.call('mouse_move', { x: wx, y: wy, steps: 4, durationMs: 60 })
+        await cap.call('mouse_wheel', { x: wx, y: wy, delta: -120, count: 6, intervalMs: 55 })
+        await sleep(380)
+        afterDown = await readScrollState()
+        await cap.call('mouse_wheel', { x: wx, y: wy, delta: 120, count: 8, intervalMs: 50 })
+        await sleep(380)
+        afterUp = await readScrollState()
+        scrollRec = await recHandle.promise
+        collectCaptureArtifacts(report, scrollRec)
+
+        scrollHijacked = Boolean(
+          afterDown?.outer &&
+          afterDown?.inner &&
+          afterDown.outer.scrollTop <= 1 &&
+          afterDown.inner.scrollTop > 10
+        )
+        if (scrollHijacked) {
+          checks.push({
+            level: 'fail',
+            msg: `检测到垂直滚动劫持：外层 .expenses-scroll-area scrollTop=${afterDown.outer.scrollTop}，内层子容器 scrollTop=${afterDown.inner.scrollTop} (overflowY=${afterDown.inner.overflowY})，handleExpenseScroll 无法收到滚动事件！`
+          })
+        }
+        if (before.chart && afterDown?.chart && (!afterDown.chart.isCollapsed || afterDown.chart.height >= before.chart.height * 0.6)) {
+          checks.push({
+            level: 'fail',
+            msg: `消费明细下滚后图表未缩放收起：滚动前=${before.chart.height}px，下滚后=${afterDown.chart.height}px (isCollapsed=${afterDown.chart.isCollapsed})`
+          })
+        }
+        if (before.chart && afterUp?.chart && (afterUp.chart.isCollapsed || afterUp.chart.height < before.chart.height * 0.85)) {
+          checks.push({
+            level: 'fail',
+            msg: `消费明细回顶后图表未还原展开：滚动前=${before.chart.height}px，回顶后=${afterUp.chart.height}px (isCollapsed=${afterUp.chart.isCollapsed})`
+          })
+        }
+      }
+      await cap.call('set_backdrop', { mode: 'off' })
+      await collapseIslandAndVerify(bar, cap, args.pid, barOsWin.hwnd, disp, 3000)
+      const errs = bar.drainErrors()
+      if (errs.length) checks.push({ level: 'fail', msg: `Console/异常: ${errs.join('; ')}` })
+      report.scenarios.S12_expenses_chart_scroll = {
+        ...judgeMetric('pass', checks),
+        hasOverflow,
+        scrollHijacked,
+        before,
+        afterDown,
+        afterUp,
+        capture: scrollRec ? { flickerSpikes: scrollRec.flickerSpikes, freezeBursts: scrollRec.freezeBursts } : null,
+        consoleErrors: errs
+      }
+      verifiedList.push('S12 消费明细滚动缩放图表专项：120fps 真实滚轮直录 + 外/内 scrollTop 劫持检测 + 图表收缩/回顶还原断言')
+    }
+
+    // ---------------- S13: 全软件最新功能扩展体检（精工凹槽主题 / 透明副窗灰方底 / 收起态阻尼 / 桌面文件滚轮） ----------------
+    if (wanted.has('S13')) {
+      console.log('[QA] 运行 S13: 精工凹槽自定义主题 + 透明副窗四角防灰方底扫描 + 收起态阻尼 + 桌面文件滚轮')
+      const checks = []
+      const cornerScans = []
+      let dampingInfo = null
+      let desktopWheelInfo = null
+      const savedTheme = origUi.theme || 'dark'
+      try {
+        // 1. 收起态数字滚字/表盘阻尼检查
+        await collapseIslandAndVerify(bar, cap, args.pid, barOsWin.hwnd, disp, 3000)
+        dampingInfo = await bar.eval(`(() => {
+          const counters = document.querySelectorAll('.rb-counter, .capsule-pinned-clock')
+          const needles = Array.from(document.querySelectorAll('.tel-gauge-needle'))
+          return {
+            counterCount: counters.length,
+            needleCount: needles.length,
+            needleTransition: needles[0] ? getComputedStyle(needles[0]).transitionDuration : ''
+          }
+        })()`, false)
+
+        // 2. 桌面文件真实滚轮滚动检查
+        await expandIslandAndVerify(bar, cap, args.pid, barOsWin.hwnd, 3000)
+        await bar.eval(`window.__TAURI_INTERNALS__.invoke('select_island_page', { page: 'applications', focus: false })`)
+        await sleep(220)
+        await bar.eval(`document.querySelectorAll('[aria-label="应用面板视图切换"] [role="tab"]')[1]?.click()`, false)
+        await sleep(360)
+        const dfWin = await findOsWindow(cap, args.pid, (w) => w.hwnd === barOsWin.hwnd)
+        const dfBefore = await bar.eval(`(() => {
+          const el = document.querySelector('.df-list')
+          if (!el) return null
+          const r = el.getBoundingClientRect()
+          return { scrollTop: Math.round(el.scrollTop), scrollHeight: Math.round(el.scrollHeight), clientHeight: Math.round(el.clientHeight), cx: Math.round(r.left + r.width * 0.5), cy: Math.round(r.top + Math.min(r.height * 0.5, 80)) }
+        })()`, false)
+        if (dfBefore && dfBefore.scrollHeight > dfBefore.clientHeight + 12) {
+          await cap.call('mouse_wheel', { x: dfWin.rect[0] + dfBefore.cx, y: dfWin.rect[1] + dfBefore.cy, delta: -120, count: 4, intervalMs: 50 })
+          await sleep(260)
+          const dfAfter = await bar.eval(`Math.round(document.querySelector('.df-list')?.scrollTop || 0)`, false)
+          desktopWheelInfo = { before: dfBefore.scrollTop, after: dfAfter, overflow: dfBefore.scrollHeight - dfBefore.clientHeight, scrolled: dfAfter > dfBefore.scrollTop }
+          if (!desktopWheelInfo.scrolled) checks.push({ level: 'fail', msg: `桌面文件列表溢出 ${desktopWheelInfo.overflow}px 但真实滚轮未发生滚动` })
+        } else {
+          desktopWheelInfo = { skipped: true, reason: '桌面文件不足一屏' }
+        }
+        await collapseIslandAndVerify(bar, cap, args.pid, barOsWin.hwnd, disp, 3000)
+
+        // 3. 主题切换（dark / custom 精工凹槽）+ 透明副窗四角防灰方底扫描
+        for (const themeMode of ['dark', 'custom']) {
+          await applyUiConfig(bar, { theme: themeMode })
+          await sleep(280)
+          // 3a. settings
+          try {
+            await bar.eval(`window.__TAURI_INTERNALS__.invoke('open_settings', { section: null })`)
+            await waitForWindowLabel(args.port, sessions, (l) => l === 'settings', 8000)
+            await sleep(450)
+            const sWin = await findOsWindow(cap, args.pid, (w) => w.title.includes('设置'), 6000)
+            for (const bgMode of ['black', 'white']) {
+              await cap.call('set_backdrop', { mode: bgMode, targetHwnd: sWin.hwnd, padding: 36 })
+              await sleep(160)
+              const roi = { left: Math.max(0, sWin.rect[0] - 8), top: Math.max(0, sWin.rect[1] - 8), width: sWin.width + 16, height: sWin.height + 16 }
+              const outP = path.join(args.reportDir, `S13_settings_${themeMode}_${bgMode}.png`)
+              const scan = await cap.call('measure_roi_visibility', { roi, backdropMode: bgMode, outPath: outP, checkCorners: true })
+              report.artifacts.push(outP)
+              cornerScans.push({ win: 'settings', theme: themeMode, bgMode, ...scan })
+              if (!scan.visible || scan.nonBgRatio < 0.05) checks.push({ level: 'fail', msg: `settings (${themeMode}/${bgMode}) DXGI 捕获不可见或疑似残留隐身 (visible=${scan.visible}, nonBgRatio=${scan.nonBgRatio})` })
+              if (scan.cornerGrayPlateSuspect) checks.push({ level: 'fail', msg: `settings (${themeMode}/${bgMode}) 四角检测到疑似灰方底残留 (cornerMaxDiff=${scan.cornerMaxDiff})` })
+            }
+            await cap.call('set_backdrop', { mode: 'off' })
+            await bar.eval(`window.__TAURI_INTERNALS__.invoke('close_settings')`).catch(() => {})
+          } catch (e) {
+            cornerScans.push({ win: 'settings', theme: themeMode, error: e.message })
+          }
+          // 3b. clipboard-popup (Win+V)
+          try {
+            await bar.eval(`window.__TAURI_INTERNALS__.invoke('open_clipboard_popup')`)
+            await waitForWindowLabel(args.port, sessions, (l) => l === 'clipboard-popup', 8000)
+            await sleep(450)
+            const cWin = await findOsWindow(cap, args.pid, (w) => w.title.includes('剪贴板'), 6000)
+            for (const bgMode of ['black', 'white']) {
+              await cap.call('set_backdrop', { mode: bgMode, targetHwnd: cWin.hwnd, padding: 36 })
+              await sleep(160)
+              const roi = { left: Math.max(0, cWin.rect[0] - 8), top: Math.max(0, cWin.rect[1] - 8), width: cWin.width + 16, height: cWin.height + 16 }
+              const outP = path.join(args.reportDir, `S13_clipboard_popup_${themeMode}_${bgMode}.png`)
+              const scan = await cap.call('measure_roi_visibility', { roi, backdropMode: bgMode, outPath: outP, checkCorners: true })
+              report.artifacts.push(outP)
+              cornerScans.push({ win: 'clipboard-popup', theme: themeMode, bgMode, ...scan })
+              if (!scan.visible || scan.nonBgRatio < 0.05) checks.push({ level: 'fail', msg: `clipboard-popup (${themeMode}/${bgMode}) DXGI 捕获不可见或疑似残留隐身 (visible=${scan.visible}, nonBgRatio=${scan.nonBgRatio})` })
+              if (scan.cornerGrayPlateSuspect) checks.push({ level: 'fail', msg: `clipboard-popup (${themeMode}/${bgMode}) 四角检测到疑似灰方底残留 (cornerMaxDiff=${scan.cornerMaxDiff})` })
+            }
+            await cap.call('set_backdrop', { mode: 'off' })
+            await bar.eval(`window.__TAURI_INTERNALS__.invoke('hide_clipboard_popup', { restoreFocus: false })`).catch(() => {})
+          } catch (e) {
+            cornerScans.push({ win: 'clipboard-popup', theme: themeMode, error: e.message })
+          }
+          // 3c. sticky-note-*
+          try {
+            const firstCatId = await bar.eval(`window.__TAURI_INTERNALS__.invoke('get_sticky_notes').then(s => s?.categories?.[0]?.id || '')`)
+            if (firstCatId) {
+              await bar.eval(`window.__TAURI_INTERNALS__.invoke('open_sticky_note_window', { categoryId: ${JSON.stringify(firstCatId)}, archiveId: null })`)
+              const stEntry = await waitForWindowLabel(args.port, sessions, (l) => l.startsWith('sticky-note-'), 8000)
+              await sleep(450)
+              const stWin = await findOsWindow(cap, args.pid, (w) => w.title.includes('便利贴'), 6000)
+              for (const bgMode of ['black', 'white']) {
+                await cap.call('set_backdrop', { mode: bgMode, targetHwnd: stWin.hwnd, padding: 36 })
+                await sleep(160)
+                const roi = { left: Math.max(0, stWin.rect[0] - 8), top: Math.max(0, stWin.rect[1] - 8), width: stWin.width + 16, height: stWin.height + 16 }
+                const outP = path.join(args.reportDir, `S13_sticky_note_${themeMode}_${bgMode}.png`)
+                const scan = await cap.call('measure_roi_visibility', { roi, backdropMode: bgMode, outPath: outP, checkCorners: true })
+                report.artifacts.push(outP)
+                cornerScans.push({ win: 'sticky-note', theme: themeMode, bgMode, ...scan })
+                if (!scan.visible || scan.nonBgRatio < 0.05) checks.push({ level: 'fail', msg: `sticky-note (${themeMode}/${bgMode}) DXGI 捕获不可见或疑似残留隐身 (visible=${scan.visible}, nonBgRatio=${scan.nonBgRatio})` })
+                if (scan.cornerGrayPlateSuspect) checks.push({ level: 'fail', msg: `sticky-note (${themeMode}/${bgMode}) 四角检测到疑似灰方底残留 (cornerMaxDiff=${scan.cornerMaxDiff})` })
+              }
+              await cap.call('set_backdrop', { mode: 'off' })
+              await stEntry.session.eval(`window.__TAURI_INTERNALS__.invoke('plugin:window|close')`).catch(() => {})
+            }
+          } catch (e) {
+            cornerScans.push({ win: 'sticky-note', theme: themeMode, error: e.message })
+          }
+        }
+      } finally {
+        await cap.call('set_backdrop', { mode: 'off' }).catch(() => {})
+        await applyUiConfig(bar, { theme: savedTheme }).catch(() => {})
+      }
+      const errs = bar.drainErrors()
+      if (errs.length) checks.push({ level: 'fail', msg: `Console/异常: ${errs.join('; ')}` })
+      report.scenarios.S13_extended_visual_checks = {
+        ...judgeMetric('pass', checks),
+        dampingInfo,
+        desktopWheelInfo,
+        cornerScans,
+        consoleErrors: errs
+      }
+      verifiedList.push('S13 扩展体检：dark/custom 精工凹槽主题下 3 类透明副窗四角防灰方底扫描 + 收起态滚字/表盘阻尼 + 桌面文件滚轮')
+    }
+
     const statuses = Object.values(report.scenarios).map((s) => s.status)
     if (statuses.includes('fail')) report.overall = 'fail'
     else if (statuses.includes('warn')) report.overall = 'warn'
@@ -2826,6 +3801,56 @@ async function main() {
         }
       }
     }
+    const s1bData = report.scenarios.S1B_expand_collapse_tabs
+    if (s1bData && Array.isArray(s1bData.tabResults)) {
+      lines.push('', '## S1B 分类展开/关闭 120fps 专项（消费/分流/便签及对照页）', '')
+      lines.push('| 分类 | 首帧塌陷 | 内衬片剥落 | 收起横跳(px) | 闪烁尖峰 | 空壳帧 | 掉帧>33ms | 问题 |')
+      lines.push('| :--- | :---: | :---: | :---: | :---: | :---: | :---: | :--- |')
+      for (const r of s1bData.tabResults) {
+        lines.push(`| ${r.tab} | ${r.ecAudit?.expandFrame0Collapsed ?? 0} | ${r.ecAudit?.collapseSheetDropped ? '是' : '否'} | ${r.ecAudit?.collapseContentJumpPx ?? 0} | ${r.capture?.flickerSpikes ?? 0} | ${r.capture?.blankFrames ?? 0} | ${r.probe?.severeHitches ?? 0} | ${(r.issues || []).join('; ') || '无'} |`)
+      }
+    }
+    const s10Data = report.scenarios.S10_meeting_mode_dual_channel
+    if (s10Data) {
+      lines.push('', '## S10 会议隐身开关双通道实证', '')
+      lines.push(`- **通道 2（DXGI/OS 反向隐身）**: 开启前 visible=\`${s10Data.channel2?.before?.visible}\` (ratio=\`${s10Data.channel2?.before?.nonBgRatio}\`) → 开启中 visible=\`${s10Data.channel2?.duringHidden?.measure?.visible}\` (ratio=\`${s10Data.channel2?.duringHidden?.measure?.nonBgRatio}\`) → 关闭后 visible=\`${s10Data.channel2?.afterRestored?.visible}\` (ratio=\`${s10Data.channel2?.afterRestored?.nonBgRatio}\`)`)
+      lines.push(`- **通道 1（CDP 合成器连拍）**: 灵动岛帧数=\`${s10Data.channel1?.island?.burst?.frameCount ?? 0}\` / 设置窗帧数=\`${s10Data.channel1?.settings?.burst?.frameCount ?? 0}\` / 锁宽偏移=\`${s10Data.stateChecks?.afterIslandToggleOn?.widthDelta ?? 0}px\` / 开启自静音风险=\`${s10Data.soundChecks?.selfMuteRisk}\``)
+    }
+    const s11Data = report.scenarios.S11_stagger_all_lists_initial_load
+    if (s11Data && Array.isArray(s11Data.listResults)) {
+      lines.push('', '## S11 全软件列表初次加载错峰入场动画体检表', '')
+      lines.push('| 列表 | 可见行数 | 动画行数 | 不同延迟(ms) | 判定 |')
+      lines.push('| :--- | :---: | :---: | :--- | :---: |')
+      for (const lr of s11Data.listResults) {
+        if (lr.skipped) {
+          lines.push(`| ${lr.name} | — | — | — | SKIP (${lr.error || '跳过'}) |`)
+        } else {
+          const verdict = (lr.visibleRows || 0) < 2 ? 'N/A(少于2行)' : (lr.staggerTriggered ? 'PASS' : 'FAIL(未触发)')
+          lines.push(`| ${lr.name} | ${lr.visibleRows ?? 0} | ${lr.animatedRows ?? 0} | ${JSON.stringify(lr.distinctDelays || [])} | ${verdict} |`)
+        }
+      }
+    }
+    const s12Data = report.scenarios.S12_expenses_chart_scroll
+    if (s12Data) {
+      lines.push('', '## S12 消费明细真实滚轮缩放图表实测', '')
+      lines.push(`- **滚动劫持**: \`${s12Data.scrollHijacked ? '是（内层 listStageRef 劫持滚动）' : '否'}\``)
+      lines.push(`- **外层 \`.expenses-scroll-area\` scrollTop**: 前=\`${s12Data.before?.outer?.scrollTop ?? 'N/A'}\` / 下滚后=\`${s12Data.afterDown?.outer?.scrollTop ?? 'N/A'}\` / 回顶后=\`${s12Data.afterUp?.outer?.scrollTop ?? 'N/A'}\``)
+      lines.push(`- **内层子容器 scrollTop**: 前=\`${s12Data.before?.inner?.scrollTop ?? 'N/A'}\` / 下滚后=\`${s12Data.afterDown?.inner?.scrollTop ?? 'N/A'}\` (overflowY=\`${s12Data.before?.inner?.overflowY ?? 'N/A'}\`)`)
+      lines.push(`- **图表高度**: 前=\`${s12Data.before?.chart?.height ?? 'N/A'}px\` / 下滚后=\`${s12Data.afterDown?.chart?.height ?? 'N/A'}px\` / 回顶后=\`${s12Data.afterUp?.chart?.height ?? 'N/A'}px\``)
+    }
+    const s13Data = report.scenarios.S13_extended_visual_checks
+    if (s13Data && Array.isArray(s13Data.cornerScans)) {
+      lines.push('', '## S13 透明副窗四角防灰方底扫描（dark / custom 精工凹槽）', '')
+      lines.push('| 窗口 | 主题 | 垫底 | 四角最大色差 | 疑似灰方底 |')
+      lines.push('| :--- | :---: | :---: | :---: | :---: |')
+      for (const cs of s13Data.cornerScans) {
+        if (cs.error) {
+          lines.push(`| ${cs.win} | ${cs.theme} | — | — | 跳过(${cs.error}) |`)
+        } else {
+          lines.push(`| ${cs.win} | ${cs.theme} | ${cs.bgMode} | ${cs.cornerMaxDiff} | ${cs.cornerGrayPlateSuspect ? '是' : '否'} |`)
+        }
+      }
+    }
     lines.push('', '## 配置 vs 显示 账实核对违规汇总（专抓静默吞项/裁切/布局未生效）', '')
     if (!report.contractViolations.length) {
       lines.push('- 未检出配置与实际显示不符项。')
@@ -2860,6 +3885,8 @@ async function main() {
   } finally {
     if (barRefForRestore && origUi) {
       await applyUiConfig(barRefForRestore, {
+        theme: origUi.theme,
+        allowHideFromCapture: true,
         islandShape: origUi.islandShape,
         islandNavLayout: origUi.islandNavLayout,
         reducedMotion: origUi.islandReducedMotion,

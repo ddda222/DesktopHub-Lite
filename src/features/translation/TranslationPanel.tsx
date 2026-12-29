@@ -655,7 +655,9 @@ export function TranslationPanel({ standalone = false }: TranslationPanelProps) 
     activeKey: historyMotion.activeKey,
     dir: historyMotion.dir,
     reducedMotion,
-    enabled: historyOpen && !detailHistoryItem
+    enabled: historyOpen && !detailHistoryItem,
+    animateOnMount: true,
+    replayWhenReady: true
   })
 
   return (

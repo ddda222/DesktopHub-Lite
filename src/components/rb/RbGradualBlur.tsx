@@ -41,7 +41,17 @@ export function RbGradualBlur({ scrollRef, height = 24, className = '' }: RbGrad
       target.setAttribute('data-rb-fade-bottom', '0')
     }
 
+    let settleTimer: ReturnType<typeof setTimeout> | undefined
     const update = () => {
+      // 灵动岛展开/收起弹簧飞行期跳过 mask-image 状态切换，避免 WebView2 重建离屏层导致黑底闪烁穿帮
+      if (target.closest('.island-hit-area.moving, .island.is-collapsing')) {
+        if (settleTimer) clearTimeout(settleTimer)
+        settleTimer = setTimeout(() => {
+          settleTimer = undefined
+          update()
+        }, 220)
+        return
+      }
       const remaining = target.scrollHeight - target.clientHeight - target.scrollTop
       const shouldFade = target.scrollHeight > target.clientHeight + 4 && remaining > 4
       const nextAttr = shouldFade ? '1' : '0'
@@ -59,6 +69,7 @@ export function RbGradualBlur({ scrollRef, height = 24, className = '' }: RbGrad
       if (target.firstElementChild) ro.observe(target.firstElementChild)
     }
     return () => {
+      if (settleTimer) clearTimeout(settleTimer)
       target.removeEventListener('scroll', update)
       window.removeEventListener('resize', update)
       ro?.disconnect()

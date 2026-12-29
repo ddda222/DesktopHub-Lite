@@ -207,7 +207,10 @@
   height: 14px;
   border-radius: 50%;
   background: var(--w-text-2);
-  transition: background var(--dur-fast) var(--ease);
+  transition:
+    left var(--dur-fast) var(--ease),
+    transform var(--dur-fast) var(--ease),
+    background var(--dur-fast) var(--ease);
 }
 .settings-ui .switch.is-on,
 .settings-ui .motion-switch.switch.is-on { background: var(--w-accent); }

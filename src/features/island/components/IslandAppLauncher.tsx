@@ -22,6 +22,7 @@ import OverflowChipBar from '@/components/OverflowChipBar'
 import { PagedStrip, useContainerPageSize, usePagedItems } from '@/components/PagedStrip'
 import SlidingTabs from '@/components/SlidingTabs'
 import UiButton from '@/components/UiButton'
+import { RbHoldButton } from '@/components/rb'
 import { GlassSearch, LiquidSurface } from '@/components/liquid-glass'
 import {
   DESKTOP_FILES_VIEW_STORAGE_KEY,
@@ -694,7 +695,7 @@ const IslandAppLauncher = forwardRef<IslandAppLauncherHandle, IslandAppLauncherP
                 </button>
               </div>
             ) : (
-              <div className="flex min-w-0 flex-1 items-center justify-end gap-1.5">
+              <div className="flex min-w-0 flex-1 items-center justify-end gap-1">
                 <SlidingTabs
                   compact
                   role="group"
@@ -720,17 +721,30 @@ const IslandAppLauncher = forwardRef<IslandAppLauncherHandle, IslandAppLauncherP
                   </button>
                 </SlidingTabs>
                 {shelfSummary.count > 0 && (
-                  <button
-                    ref={shelfAddLock.ref}
-                    style={shelfAddLock.style}
-                    type="button"
-                    className="dhl-btn-verb dhl-btn-verb-md px-1.5 text-ink"
-                    disabled={shelfSummary.busy}
-                    onClick={() => void fileShelfRef.current?.pick()}
-                  >
-                    <Icon name="plus" size={13} />
-                    <span>{shelfSummary.busy && shelfSummary.activity === '选择文件中' ? '选择中…' : '添加'}</span>
-                  </button>
+                  <>
+                    <button
+                      ref={shelfAddLock.ref}
+                      style={shelfAddLock.style}
+                      type="button"
+                      className="dhl-btn-verb dhl-btn-verb-md px-1 text-ink whitespace-nowrap"
+                      disabled={shelfSummary.busy}
+                      onClick={() => void fileShelfRef.current?.pick()}
+                    >
+                      <Icon name="plus" size={12} />
+                      <span>{shelfSummary.busy && shelfSummary.activity === '选择文件中' ? '选择中…' : '添加'}</span>
+                    </button>
+                    <RbHoldButton
+                      holdDurationMs={700}
+                      variant="verb-danger"
+                      size="md"
+                      className="px-1 whitespace-nowrap"
+                      disabled={shelfSummary.busy}
+                      ariaLabel="长按清空文件中转"
+                      onHold={() => fileShelfRef.current?.clearAll()}
+                    >
+                      清空
+                    </RbHoldButton>
+                  </>
                 )}
               </div>
             )}
@@ -780,7 +794,7 @@ const IslandAppLauncher = forwardRef<IslandAppLauncherHandle, IslandAppLauncherP
                   <div
                     ref={mergedAppGridRef}
                     data-dhl-part="apps-grid"
-                    className={`app-grid grid min-h-0 flex-1 content-start gap-1.5 overflow-hidden${showAppNames ? ' with-names' : ''}${appDrag.active ? ' is-reordering' : ''}`}
+                    className={`app-grid grid min-h-0 flex-1 content-start gap-1.5 px-0.5 overflow-hidden${showAppNames ? ' with-names' : ''}${appDrag.active ? ' is-reordering' : ''}`}
                   >
                     {appPager.pageItems.map((app) => (
                       <AppTileButton

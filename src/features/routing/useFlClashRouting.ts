@@ -66,6 +66,11 @@ import {
   type SitePreset
 } from './types'
 
+// 模块级快照缓存：收起静置卸载重装后首帧直出上次有效数据，绝不在展开弹簧飞行期闪回空骨架
+let cachedRoutingSnapshot: FlClashSnapshot | null = null
+let cachedTrafficSnapshot: FlClashTrafficSnapshot | null = null
+let cachedPeakDownloadBps = 0
+
 export function useFlClashRouting(active = true) {
   const motionReduced = useReducedMotion()
   const storeDownloads = useActiveDownloadsStore((s) => s.apps)
@@ -79,9 +84,13 @@ export function useFlClashRouting(active = true) {
   const [topTab, setTopTab] = useState<RoutingTopTab>('quick')
   const [quickSection, setQuickSection] = useState<QuickSection>('sites')
   const [rulesKind, setRulesKind] = useState<RulesKind>('domains')
-  const [snapshot, setSnapshot] = useState<FlClashSnapshot>(EMPTY_SNAPSHOT)
-  const [traffic, setTraffic] = useState<FlClashTrafficSnapshot>(EMPTY_TRAFFIC)
-  const [peakDownloadBps, setPeakDownloadBps] = useState(0)
+  const [snapshot, setSnapshot] = useState<FlClashSnapshot>(
+    () => cachedRoutingSnapshot ?? EMPTY_SNAPSHOT
+  )
+  const [traffic, setTraffic] = useState<FlClashTrafficSnapshot>(
+    () => cachedTrafficSnapshot ?? EMPTY_TRAFFIC
+  )
+  const [peakDownloadBps, setPeakDownloadBps] = useState(() => cachedPeakDownloadBps)
   const [trafficDim, setTrafficDim] = useState<TrafficDimension>('outlets')
   const [loading, setLoading] = useState(false)
   const [statusPopoverOpen, setStatusPopoverOpen] = useState(false)
@@ -389,10 +398,13 @@ export function useFlClashRouting(active = true) {
   const refreshSnapshot = useCallback(
     async (silent = false) => {
       const seq = ++reqSeqRef.current
-      setLoading(true)
+      // 已有缓存快照或静默刷新时绝不置 loading=true，避免展开弹簧飞行期重绘闪白骨架
+      const showLoading = !silent && cachedRoutingSnapshot === null
+      if (showLoading) setLoading(true)
       try {
         const data = await invokeHost<FlClashSnapshot>('flclash_get_snapshot')
         if (seq !== reqSeqRef.current) return
+        cachedRoutingSnapshot = data
         setSnapshot(data)
         if (data.health) {
           applyRoutingHealthSnapshot(data.health)
@@ -404,7 +416,7 @@ export function useFlClashRouting(active = true) {
         if (seq !== reqSeqRef.current) return
         setFeedback(`读取 FlClash 状态失败：${String(err)}`, 'err')
       } finally {
-        if (seq === reqSeqRef.current) setLoading(false)
+        if (showLoading && seq === reqSeqRef.current) setLoading(false)
       }
     },
     [setFeedback]
@@ -424,6 +436,7 @@ export function useFlClashRouting(active = true) {
     async (silent = false) => {
       try {
         const data = await invokeHost<FlClashTrafficSnapshot>('flclash_get_traffic_snapshot')
+        cachedTrafficSnapshot = data
         setTraffic(data)
         if (data.recording) {
           syncActiveDownloadsFromTraffic(data)
@@ -512,7 +525,16 @@ export function useFlClashRouting(active = true) {
   }, [active, topTab, traffic.recording, refreshTraffic])
 
   useEffect(() => {
-    if (active) void refreshSnapshot(true)
+    if (!active) return
+    if (cachedRoutingSnapshot === null) {
+      void refreshSnapshot(true)
+      return
+    }
+    // 已有模块级快照缓存时延迟 280ms 静默刷新，完全错开展开弹簧飞行期
+    const timer = window.setTimeout(() => {
+      void refreshSnapshot(true)
+    }, 280)
+    return () => window.clearTimeout(timer)
   }, [active, refreshSnapshot])
 
   useEffect(() => {
@@ -539,7 +561,11 @@ export function useFlClashRouting(active = true) {
 
   useEffect(() => {
     if (liveDownloadBps > 0) {
-      setPeakDownloadBps((prev) => (liveDownloadBps > prev ? liveDownloadBps : prev))
+      setPeakDownloadBps((prev) => {
+        const next = liveDownloadBps > prev ? liveDownloadBps : prev
+        cachedPeakDownloadBps = next
+        return next
+      })
     }
   }, [liveDownloadBps])
 

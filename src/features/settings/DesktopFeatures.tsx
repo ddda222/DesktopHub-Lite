@@ -393,6 +393,7 @@ const DesktopFeatures = forwardRef<DesktopFeaturesHandle, DesktopFeaturesProps>(
           ...prev,
           motion: ui.islandAppearance.motion,
           keepCapsuleVisible: Boolean(ui.islandAppearance.keepCapsuleVisible),
+          hideFromCapture: Boolean(ui.islandAppearance.hideFromCapture),
           autoCheckUpdates: Boolean(ui.islandAppearance.autoCheckUpdates),
           showOrcaAccounts: ui.islandAppearance.showOrcaAccounts ?? true,
           orcaTrackedAccountIds: normalizeTrackedAccountIds(
@@ -462,6 +463,39 @@ const DesktopFeatures = forwardRef<DesktopFeaturesHandle, DesktopFeaturesProps>(
       }
       loadLiveStatus()
     }, [storeUi.settingsOpen, rollbackInvalidDraft, flushPendingSync, syncFromStore, loadLiveStatus])
+
+    function handleToggleHideFromCapture(next: boolean): void {
+      if (autoSyncTimerRef.current !== null) {
+        window.clearTimeout(autoSyncTimerRef.current)
+        autoSyncTimerRef.current = null
+      }
+      const nextAppearance = { ...stateRef.current.appearance, hideFromCapture: next }
+      const nextSig = buildDesktopAppearanceSignature(
+        nextAppearance,
+        stateRef.current.anchor,
+        stateRef.current.hoverMs,
+        stateRef.current.leaveMs,
+        stateRef.current.reducedMotion,
+      )
+      stateRef.current = {
+        ...stateRef.current,
+        appearance: nextAppearance,
+        currentSignature: nextSig,
+        dirty: nextSig !== stateRef.current.applied,
+      }
+      setAppearance(nextAppearance)
+      // 同帧同步 store，保证顶栏「会议隐身中」徽标、开关与提示条原子更新零撕裂
+      useHubStore.setState((prev) => ({
+        ui: {
+          ...prev.ui,
+          islandAppearance: {
+            ...prev.ui.islandAppearance,
+            hideFromCapture: next,
+          },
+        },
+      }))
+      void save(true)
+    }
 
     async function onToggleKeepCapsuleVisible(): Promise<void> {
       const next = !appearance.keepCapsuleVisible
@@ -664,20 +698,23 @@ const DesktopFeatures = forwardRef<DesktopFeaturesHandle, DesktopFeaturesProps>(
             </label>
 
             <div data-setting-anchor="privacy-capture" className="row-block">
-              <label className="set-row switch-row relative min-h-[44px] py-2 px-3 flex items-center justify-between gap-3">
+              <div className="set-row switch-row relative min-h-[44px] py-2 px-3 flex items-center justify-between gap-3">
                 <span className="set-label text-base font-medium text-ink whitespace-nowrap">会议 / 录屏隐身</span>
                 <input
                   checked={appearance.hideFromCapture}
-                  onChange={(e) =>
-                    setAppearance((prev) => ({ ...prev, hideFromCapture: e.target.checked }))
-                  }
+                  onChange={(e) => handleToggleHideFromCapture(e.target.checked)}
                   className="sr-only"
                   type="checkbox"
-                  disabled={saving}
+                  tabIndex={-1}
+                  aria-hidden="true"
                 />
-                <MotionSwitch checked={appearance.hideFromCapture} disabled={saving} asDecorative />
-              </label>
-              {(appearance.hideFromCapture || storeUi.islandAppearance.hideFromCapture) && (
+                <MotionSwitch
+                  checked={appearance.hideFromCapture}
+                  label="会议 / 录屏隐身"
+                  onToggle={() => handleToggleHideFromCapture(!appearance.hideFromCapture)}
+                />
+              </div>
+              {appearance.hideFromCapture && (
                 <div className="privacy-thin-bar flex items-center gap-2 pt-1 px-3 pb-2 border-t border-line bg-[color-mix(in_srgb,var(--success)_7%,transparent)] text-xs text-ink-2" role="status">
                   <span className="privacy-thin-dot w-1.5 h-1.5 rounded-full bg-success shrink-0" aria-hidden="true" />
                   <span>会议隐身已开启，全窗口生效，可从托盘恢复</span>

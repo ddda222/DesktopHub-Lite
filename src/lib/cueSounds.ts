@@ -863,7 +863,9 @@ export function playSoundForEvent(
   nowMs = Date.now()
 ): boolean {
   if (!prefs.enabled || prefs.volume <= 0) return false
-  if (shouldMuteForMeetingMode(prefs, hideFromCapture)) return false
+  // 切换会议隐身自身的提示音永远放行反馈，开启后的其余通知才按静音策略抑制
+  const isMeetingToggle = kind === 'meeting-mode-on' || kind === 'meeting-mode-off'
+  if (!isMeetingToggle && shouldMuteForMeetingMode(prefs, hideFromCapture)) return false
   const category = mapIslandSoundEventToCategory(kind)
   const presetId = prefs[category]
   if (!presetId || presetId === 'silent') return false

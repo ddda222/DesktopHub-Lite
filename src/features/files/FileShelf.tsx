@@ -54,6 +54,7 @@ export interface FileShelfProps {
 
 export interface FileShelfHandle {
   pick: () => Promise<void>
+  clearAll: () => void
 }
 
 interface CardMeta {
@@ -115,7 +116,9 @@ export const FileShelf = forwardRef<FileShelfHandle, FileShelfProps>(function Fi
   useDirectionalStagger(bodyRef, {
     activeKey: viewMode,
     dir: viewDir,
-    reducedMotion
+    reducedMotion,
+    animateOnMount: true,
+    replayWhenReady: true
   })
   const draggedRef = useRef(false)
   const pointerRef = useRef<{ id: string; x: number; y: number } | undefined>(undefined)
@@ -299,7 +302,17 @@ export const FileShelf = forwardRef<FileShelfHandle, FileShelfProps>(function Fi
     if (paths?.length) await addShelfFiles(paths)
   }, [])
 
-  useImperativeHandle(ref, () => ({ pick }), [pick])
+  const clearAll = useCallback((): void => {
+    const ids = entriesRef.current.map((e) => e.id)
+    if (ids.length === 0) return
+    void removeShelfFiles(ids).then(() => {
+      requestAnimationFrame(() => {
+        rootRef.current?.querySelector<HTMLButtonElement>('.undo-button')?.focus({ preventScroll: true })
+      })
+    })
+  }, [])
+
+  useImperativeHandle(ref, () => ({ pick, clearAll }), [pick, clearAll])
 
   async function remove(ids: string[]): Promise<void> {
     await removeShelfFiles([...ids])
@@ -560,7 +573,7 @@ export const FileShelf = forwardRef<FileShelfHandle, FileShelfProps>(function Fi
           </div>
         </div>
       </header>
-      ) : (missingIds.length > 0 || selected.length > 0 || entries.length > 0 || (busy && activity)) ? (
+      ) : (missingIds.length > 0 || selected.length > 0 || (busy && activity)) ? (
         <div
           data-fx-fixed="true"
           className="shelf-context-bar flex items-center justify-between gap-2 min-w-0 px-0.5 text-xs"
@@ -602,18 +615,6 @@ export const FileShelf = forwardRef<FileShelfHandle, FileShelfProps>(function Fi
               >
                 移出所选
               </button>
-            )}
-            {entries.length > 0 && (
-              <RbHoldButton
-                holdDurationMs={700}
-                variant="verb-danger"
-                size="sm"
-                disabled={busy}
-                ariaLabel="长按清空文件中转"
-                onHold={() => void remove(entries.map((e) => e.id))}
-              >
-                清空
-              </RbHoldButton>
             )}
           </div>
         </div>

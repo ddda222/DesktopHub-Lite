@@ -145,7 +145,9 @@ export function PackConsole() {
     activeKey: scriptPager.pageTurnSeq,
     dir: scriptPager.pageTurnDir,
     reducedMotion: reduced,
-    enabled: subTab === 'scripts' && scripts.length > 0
+    enabled: subTab === 'scripts' && scripts.length > 0,
+    animateOnMount: true,
+    replayWhenReady: true
   })
 
   const handlePortCountsChange = useCallback(

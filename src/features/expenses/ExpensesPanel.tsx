@@ -211,13 +211,15 @@ export default function ExpensesPanel({ active = true }: ExpensesPanelProps) {
   useDirectionalStagger(viewBodyRef, {
     activeKey: viewMotion.activeKey,
     dir: viewMotion.dir,
-    reducedMotion
+    reducedMotion,
+    replayWhenReady: true
   })
   useDirectionalStagger(listStageRef, {
     activeKey: filterTurn.seq,
     dir: filterTurn.dir,
     reducedMotion,
-    enabled: viewMode !== 'subscriptions'
+    enabled: viewMode !== 'subscriptions',
+    replayWhenReady: true
   })
 
   const todayKey = useMemo(() => getTodayDateKey(), [])
@@ -783,7 +785,7 @@ export default function ExpensesPanel({ active = true }: ExpensesPanelProps) {
     snapshot.monthlyBudgetCents !== null && snapshot.monthlyBudgetCents > 0
 
   return (
-    <div className="expenses-panel relative flex flex-1 min-h-0 flex-col gap-1.5 overflow-hidden text-ink">
+    <div className="expenses-panel relative flex h-full flex-1 min-h-0 flex-col gap-1.5 overflow-hidden text-ink">
       {/* Row 1：28px 纯字周期页签 + 条件显露静默 AI 分类 + 同步 + 唯一主钮补记 + 更多菜单 */}
       <header data-fx-fixed="true" className="dhl-page-toolbar justify-between gap-2 min-w-0">
         <SlidingTabs
@@ -1016,6 +1018,7 @@ export default function ExpensesPanel({ active = true }: ExpensesPanelProps) {
                     prefix={summary.netTotalCents < 0 ? '-¥' : '¥'}
                     value={Math.abs(summary.netTotalCents) / 100}
                     decimals={2}
+                    formatSignature={viewMode}
                   />
                 ) : (
                   '—'
@@ -1169,8 +1172,8 @@ export default function ExpensesPanel({ active = true }: ExpensesPanelProps) {
           />
         ) : (
           <>
-            {/* 每日无框消费流水（日抬头细线 + 无框发丝线行） */}
-            <div ref={listStageRef} className="flex flex-1 min-h-0 flex-col overflow-x-hidden">
+            {/* 每日无框消费流水（自然高度流，杜绝 overflow-x:hidden 触发隐式 overflow-y:auto 劫持外层滚动） */}
+            <div ref={listStageRef} className="flex shrink-0 flex-col [overflow-x:clip]">
             {dayGroups.length === 0 ? (
               <div data-fx-row="item" className="flex flex-1 min-h-[116px] flex-col items-center justify-center gap-2 py-6">
                 <span className="text-xs text-ink-2">

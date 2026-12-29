@@ -504,9 +504,9 @@ export function RbDailyBarRibbon({
       onPointerLeave={handlePointerLeave}
       onMouseLeave={handlePointerLeave}
     >
-      <div className="flex h-[16px] flex-none items-center justify-between gap-1 px-0.5">
+      <div className="flex h-[16px] flex-none items-center justify-between gap-1 pl-0.5 pr-1">
         <span className="flex-none text-meta font-medium text-ink-2">{title}</span>
-        <span className="min-w-0 truncate text-right font-mono text-meta text-ink-3 tabular-nums">
+        <span className="min-w-0 flex-none text-right font-mono text-meta text-ink-3 tabular-nums">
           {readoutText ? (
             <RibbonReadout
               text={readoutText}

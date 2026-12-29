@@ -4,7 +4,7 @@
     [string]$RealDataDir = '',
     [switch]$SkipBuild,
     [int]$Port = 0,
-    [string]$Scenarios = 'all',
+    [string]$Scenarios = 'all', # 可选逗号分隔：S0,S1,S1B,S2,S3,S4,S5,S6,S7,S8,S9,S10,S11,S12,S13（也支持 S1_EXPAND_COLLAPSE_TABS,MEETING_MODE,STAGGER_ALL_LISTS,EXPENSES_CHART_SCROLL,EXTENDED）
     [string]$WorkRoot = 'D:\codex\DesktopHub-work'
 )
 $ErrorActionPreference = 'Stop'

@@ -165,7 +165,9 @@ export default function NotificationsCenter({
   useDirectionalStagger(bodyRef, {
     activeKey: tab,
     dir: tabDir,
-    reducedMotion
+    reducedMotion,
+    animateOnMount: true,
+    replayWhenReady: true
   })
 
   useEffect(() => {

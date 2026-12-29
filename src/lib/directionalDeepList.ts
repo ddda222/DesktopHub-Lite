@@ -311,18 +311,18 @@ function collectDirectionalTargets(container: HTMLElement): MeasuredTarget[] {
   return measured
 }
 
-/** 对容器内可见区块/列表行执行翻页视角逐行错峰横向滑入动画（可随时打断、完结零残留）。 */
+/** 对容器内可见区块/列表行执行翻页视角逐行错峰横向滑入动画（可随时打断、完结零残留）。返回实际启动动画的目标数。 */
 export function runDirectionalStagger(
   container: HTMLElement | null | undefined,
   options: RunDirectionalStaggerOptions
-): void {
-  if (!container) return
+): number {
+  if (!container) return 0
   cancelDirectionalStagger(container)
 
-  if (!shouldRunDirectionalMotion(options.reducedMotion)) return
+  if (!shouldRunDirectionalMotion(options.reducedMotion)) return 0
 
   const targets = collectDirectionalTargets(container)
-  if (targets.length === 0) return
+  if (targets.length === 0) return 0
 
   const durationMs = Math.max(1, options.durationMs ?? DIRECTIONAL_STAGGER_DURATION_MS)
   const startX = computeCarouselStartX(options.dir, options.distancePx)
@@ -333,6 +333,7 @@ export function runDirectionalStagger(
   activeContainerSessions.set(container, session)
 
   // 统一写入阶段：仅操作合成层属性 transform / opacity 与动画期间临时 will-change
+  let startedCount = 0
   for (let i = 0; i < targets.length; i += 1) {
     const el = targets[i].el
     stopSingleElementJob(el)
@@ -359,6 +360,7 @@ export function runDirectionalStagger(
     )
 
     session.elements.add(el)
+    startedCount += 1
 
     const finalize = () => {
       const current = activeElementJobs.get(el)
@@ -380,4 +382,5 @@ export function runDirectionalStagger(
     anim.onfinish = finalize
     anim.oncancel = finalize
   }
+  return startedCount
 }

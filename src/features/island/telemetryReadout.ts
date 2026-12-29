@@ -673,9 +673,8 @@ export function planCollapsedCapsuleBudget(
   const logoWidth = variantLeftBadgeWidth(variant, CAPSULE_LEFT_ITEM_GAP_PX)
   const usableWidth = Math.max(0, safeContentWidth - logoWidth - CAPSULE_SUBPIXEL_GUARD_PX)
 
-  // 左区仅保留会议隐身微指示、天气与时钟，不再为收起态音乐播放声波预留宽度
+  // 左区仅保留天气与时钟，会议隐身微指示已改为绝对定位不占用弹性宽度
   const leftParts: number[] = []
-  if (input.hasMeetingMode) leftParts.push(18)
   if (input.hasWeather) leftParts.push(estimateWeatherBadgeWidth(input.weatherText))
   if (input.hasClock) leftParts.push(CAPSULE_CLOCK_WIDTH_PX)
   const leftBaseWidth = leftParts.length
@@ -1001,7 +1000,6 @@ export function estimateTelemetryMinWidth(
   const logoW = variantLeftBadgeWidth(variant, CAPSULE_LEFT_ITEM_GAP_PX)
 
   const leftParts: number[] = []
-  if (options.hasMeetingMode) leftParts.push(18)
   if (options.hasWeather) leftParts.push(estimateWeatherBadgeWidth(options.weatherText))
   if (options.hasClock) leftParts.push(CAPSULE_CLOCK_WIDTH_PX)
   const leftBase = leftParts.length

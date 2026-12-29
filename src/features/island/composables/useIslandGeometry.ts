@@ -324,6 +324,7 @@ export function useIslandGeometry(options: UseIslandGeometryOptions) {
     prevNavLayout: options.islandNavLayout,
     prevAnchor: islandAnchor,
     prevPage: options.page,
+    prevExpandedForStagger: options.expanded,
     prevExpandedForContent: options.expanded,
     prevChromeEl: null as HTMLElement | null,
     prevDropZoneActive: Boolean(options.dropZoneMorphActive),
@@ -407,11 +408,13 @@ export function useIslandGeometry(options: UseIslandGeometryOptions) {
     }
     if (o.chromeRef.current) {
       if (o.expanded) {
+        o.chromeRef.current.style.visibility = ''
         clearRestingLayerProps(o.chromeRef.current, 1)
         o.chromeRef.current.style.filter = ''
       } else {
         gsap.set(o.chromeRef.current, { clearProps: CLEAR_RESTING_LAYER_PROPS })
         gsap.set(o.chromeRef.current, { opacity: 0 })
+        o.chromeRef.current.style.visibility = 'hidden'
       }
     }
     if (o.contentRef.current) {
@@ -1265,6 +1268,12 @@ export function useIslandGeometry(options: UseIslandGeometryOptions) {
       } else if (envelopeStep.needsExpandRegion) {
         sendDesktopExpandRegionNow(stage.width, stage.height, rt.activeMotionEnvelope.width, rt.activeMotionEnvelope.height)
       }
+      if (o.panelRef.current && o.expanded) {
+        o.panelRef.current.style.setProperty(
+          '--expanded-body-height',
+          `${Math.max(200, Math.round(target.height - 48))}px`
+        )
+      }
       const durationMs = Math.max(
         o.expanded ? o.expandMs : o.collapseMs,
         o.pageSwitching ? o.pageSwitchDuration() : 0,
@@ -1468,28 +1477,36 @@ export function useIslandGeometry(options: UseIslandGeometryOptions) {
     })
   }, [options.ocrPanelOpen, ocrStatus, ocrText, wechatAttention, showAppNames, measureContent, queueGeometry])
 
-  // 分类切页：单一事实源翻页视角逐行 85ms 错峰横向滑入（纯 GPU 合成层 WAAPI，零强制 3D 层锁死，随时可中断）
+  // 分类切页与首次/同页重展：单一事实源翻页视角逐行 85ms 错峰横向滑入（纯 GPU 合成层 WAAPI，同帧仅触发一次）
   useLayoutEffect(() => {
     const prevPage = rtRef.current.prevPage
+    const prevExpanded = rtRef.current.prevExpandedForStagger
     rtRef.current.prevPage = options.page
-    if (prevPage === options.page) return
+    rtRef.current.prevExpandedForStagger = options.expanded
+    const pageChanged = prevPage !== options.page
+    const justExpanded = options.expanded && !prevExpanded
+    if (!pageChanged && !justExpanded) return
     const o = optRef.current
-    cancelDirectionalStagger(o.ordinaryPaneElRef.current)
-    if (!o.useUniformExpandedFrame) {
-      if (o.expanded && !o.blockingApproval && !o.viewingOrcaActivity && !o.ocrPanelOpen) {
-        beginPageMorph()
-      } else {
-        measureContent()
+    if (pageChanged) {
+      cancelDirectionalStagger(o.ordinaryPaneElRef.current)
+      if (!o.useUniformExpandedFrame) {
+        if (o.expanded && !o.blockingApproval && !o.viewingOrcaActivity && !o.ocrPanelOpen) {
+          beginPageMorph()
+        } else {
+          measureContent()
+        }
       }
     }
     if (!o.expanded || o.blockingApproval || o.viewingOrcaActivity || o.ocrPanelOpen) return
-    if (!prevPage || o.motionReduced) return
-    const dir = resolveDirectionalNavDir(ISLAND_SECTION_VALUES, prevPage, options.page, 1)
+    if (o.motionReduced) return
+    const dir = pageChanged && prevPage
+      ? resolveDirectionalNavDir(ISLAND_SECTION_VALUES, prevPage, options.page, 1)
+      : 1
     runDirectionalStagger(o.ordinaryPaneElRef.current, {
       dir,
       reducedMotion: o.motionReduced
     })
-  }, [options.page, beginPageMorph, measureContent])
+  }, [options.page, options.expanded, beginPageMorph, measureContent])
 
   // Shell dimensions / expanded -> runShellResize
   useEffect(() => {
@@ -1554,8 +1571,13 @@ export function useIslandGeometry(options: UseIslandGeometryOptions) {
 
     if (o.motionReduced) {
       if (ch) {
-        if (open) clearRestingLayerProps(ch, 1)
-        else gsap.set(ch, { clearProps: CLEAR_RESTING_LAYER_PROPS, opacity: 0 })
+        if (open) {
+          ch.style.visibility = ''
+          clearRestingLayerProps(ch, 1)
+        } else {
+          gsap.set(ch, { clearProps: CLEAR_RESTING_LAYER_PROPS, opacity: 0 })
+          ch.style.visibility = 'hidden'
+        }
       }
       if (co) {
         if (open) clearRestingLayerProps(co, 1)
@@ -1573,6 +1595,7 @@ export function useIslandGeometry(options: UseIslandGeometryOptions) {
         }
       })
       if (ch) {
+        ch.style.visibility = ''
         gsap.set(ch, { clearProps: CLEAR_RESTING_LAYER_PROPS })
         tl.to(
           ch,
@@ -1602,14 +1625,14 @@ export function useIslandGeometry(options: UseIslandGeometryOptions) {
         tl.fromTo(
           co,
           {
-            opacity: 0.18,
+            opacity: 0,
             y: 4
           },
           {
             opacity: 1,
             y: 0,
             duration: Math.max(0.16, spec.duration),
-            delay: Math.max(0.03, spec.delay ?? 0),
+            delay: Math.max(0.04, spec.delay ?? 0),
             ease: 'power3.out',
             clearProps: CLEAR_RESTING_LAYER_PROPS
           },
@@ -1628,6 +1651,9 @@ export function useIslandGeometry(options: UseIslandGeometryOptions) {
         duration: hideDur,
         ease: 'power2.out',
         onComplete: () => {
+          if (!optRef.current.expanded && optRef.current.chromeRef.current) {
+            optRef.current.chromeRef.current.style.visibility = 'hidden'
+          }
           rt.chromeTween = null
         }
       })

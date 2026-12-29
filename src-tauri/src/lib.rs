@@ -130,11 +130,38 @@ struct AppInfo {
     data_dir: String,
 }
 
+static TRAY_MEETING_ITEM: std::sync::OnceLock<
+    std::sync::Mutex<Option<MenuItem<tauri::Wry>>>,
+> = std::sync::OnceLock::new();
+
+fn tray_meeting_item_slot() -> &'static std::sync::Mutex<Option<MenuItem<tauri::Wry>>> {
+    TRAY_MEETING_ITEM.get_or_init(|| std::sync::Mutex::new(None))
+}
+
+fn sync_tray_meeting_item(app: &AppHandle) {
+    let hidden = app
+        .try_state::<AppState>()
+        .map(|state| state.ui.snapshot().island_appearance.hide_from_capture)
+        .unwrap_or(false);
+    let slot = tray_meeting_item_slot();
+    if let Ok(guard) = slot.lock() {
+        if let Some(item) = guard.as_ref() {
+            let label = if hidden {
+                "退出会议隐身"
+            } else {
+                "开启会议隐身"
+            };
+            let _ = item.set_text(label);
+        }
+    }
+}
+
 pub(crate) fn broadcast_ui(app: &AppHandle) {
     let Some(state) = app.try_state::<AppState>() else {
         return;
     };
     let snapshot = state.ui.snapshot();
+    sync_tray_meeting_item(app);
     for (label, _window) in app.webview_windows() {
         if label == crate::ocr::CAPTURE_WINDOW {
             continue;
@@ -340,11 +367,16 @@ fn display_window(window: &WebviewWindow) -> tauri::Result<()> {
     }
     let bar = label == windows::BAR;
     if !bar {
+        if let Err(error) = capture_privacy::sync_new_window(window.app_handle(), window) {
+            log_warn!("窗口 {label} 显示前同步屏幕共享隐藏失败：{error}");
+            return Err(tauri::Error::Io(std::io::Error::other(error)));
+        }
         windows::resume_webview(window);
     }
     #[cfg(windows)]
     let restoring = bar && !windows::is_window_visible_fast(window.app_handle(), windows::BAR);
     window.show()?;
+    capture_privacy::reapply_after_show(window.app_handle(), window);
     windows::cache_window_hwnd(window);
     #[cfg(windows)]
     if restoring {
@@ -1710,11 +1742,29 @@ fn spawn_selftest(app: AppHandle) {
 }
 
 fn build_tray(app: &AppHandle) -> Result<(), Box<dyn std::error::Error>> {
+    let initial_hidden = app
+        .try_state::<AppState>()
+        .map(|state| state.ui.snapshot().island_appearance.hide_from_capture)
+        .unwrap_or(false);
     let show = MenuItem::with_id(app, "show", "显示图标条", true, None::<&str>)?;
     let hide = MenuItem::with_id(app, "hide", "隐藏图标条", true, None::<&str>)?;
+    let toggle_meeting = MenuItem::with_id(
+        app,
+        "toggle_meeting_mode",
+        if initial_hidden {
+            "退出会议隐身"
+        } else {
+            "开启会议隐身"
+        },
+        true,
+        None::<&str>,
+    )?;
+    if let Ok(mut slot) = tray_meeting_item_slot().lock() {
+        *slot = Some(toggle_meeting.clone());
+    }
     let settings = MenuItem::with_id(app, "settings", "设置…", true, None::<&str>)?;
     let quit = MenuItem::with_id(app, "quit", "退出", true, None::<&str>)?;
-    let menu = Menu::with_items(app, &[&show, &hide, &settings, &quit])?;
+    let menu = Menu::with_items(app, &[&show, &hide, &toggle_meeting, &settings, &quit])?;
 
     let mut builder = TrayIconBuilder::with_id("main")
         .tooltip("DesktopHub Lite")
@@ -1723,6 +1773,27 @@ fn build_tray(app: &AppHandle) -> Result<(), Box<dyn std::error::Error>> {
         .on_menu_event(|app, event| match event.id.as_ref() {
             "show" => show_window(app, windows::BAR),
             "hide" => hide_window(app, windows::BAR),
+            "toggle_meeting_mode" => {
+                let handle = app.clone();
+                tauri::async_runtime::spawn_blocking(move || {
+                    let Some(state) = handle.try_state::<AppState>() else {
+                        return;
+                    };
+                    let snap = state.ui.snapshot();
+                    let mut appearance = snap.island_appearance.clone();
+                    appearance.hide_from_capture = !appearance.hide_from_capture;
+                    if let Err(error) = desktop_features::save_island_appearance(
+                        handle.clone(),
+                        appearance,
+                        snap.island_anchor,
+                        snap.island_hover_ms,
+                        snap.island_leave_ms,
+                        snap.island_reduced_motion,
+                    ) {
+                        log_warn!("托盘切换会议隐身失败：{error}");
+                    }
+                });
+            }
             "settings" => {
                 spawn_open_settings(app.clone(), None);
             }

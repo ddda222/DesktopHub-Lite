@@ -190,6 +190,10 @@ export function RbCounter({
   useEffect(() => {
     if (prevSignatureRef.current !== signature) {
       prevSignatureRef.current = signature
+      clearTimeout(throttleTimerRef.current)
+      lastEmitRef.current = performance.now()
+      // 格式/单位/占位跳变时同步刷新显示值，避免旧数值顶着新单位残留 250ms
+      setDisplayValue(safeInput)
       // 格式/单位/占位跳变时不做滚轮乱滚，改用原地柔和淡切
       if (!isRbReducedMotionNow()) {
         setMorphing(true)
@@ -204,7 +208,7 @@ export function RbCounter({
         engineRef.current.raf = 0
       }
     }
-  }, [signature])
+  }, [signature, safeInput])
 
   useEffect(() => {
     return () => clearTimeout(morphTimerRef.current)

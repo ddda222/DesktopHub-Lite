@@ -556,6 +556,7 @@
 :root[data-theme='custom'][data-theme-custom='1'] .island-hit-area:not(.moving) > .island.expanded.shape-floating {
   border-radius: var(--r-shell, var(--r-pop)) !important;
 }
+:root[data-theme='custom'][data-theme-custom='1'][data-sheet-active='1'] .island.is-collapsing > .island-body-shell.acrylic-sheet,
 :root[data-theme='custom'][data-theme-custom='1'][data-sheet-active='1'] .island.expanded > .island-body-shell.acrylic-sheet {
   width: auto;
   margin: 0 calc(var(--ear-right, 0px) + var(--sheet-inset, 0px)) var(--sheet-inset, 0px) calc(var(--ear-left, 0px) + var(--sheet-inset, 0px));
@@ -565,11 +566,13 @@
   box-shadow: var(--card-shadow);
   overflow: hidden;
 }
+:root[data-theme='custom'][data-theme-custom='1'][data-sheet-active='1'] .island.is-collapsing > .island-body-shell.acrylic-sheet .island-content,
 :root[data-theme='custom'][data-theme-custom='1'][data-sheet-active='1'] .island.expanded > .island-body-shell.acrylic-sheet .island-content {
   left: 0;
   margin-left: 0;
   width: 100%;
 }
+:root[data-theme='custom'][data-theme-custom='1'][data-sheet-active='1'] .island.is-collapsing > .island-body-shell.acrylic-sheet > .dismiss-handle,
 :root[data-theme='custom'][data-theme-custom='1'][data-sheet-active='1'] .island.expanded > .island-body-shell.acrylic-sheet > .dismiss-handle {
   left: 0;
   right: 0;

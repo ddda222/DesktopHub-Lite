@@ -388,7 +388,9 @@ export function AudioMixer({ active = true }: AudioMixerProps) {
     activeKey: sessionPager.pageTurnSeq,
     dir: sessionPager.pageTurnDir,
     reducedMotion,
-    enabled: visibleSessionEntries.length > 0
+    enabled: visibleSessionEntries.length > 0,
+    animateOnMount: true,
+    replayWhenReady: true
   })
 
   const visibilitySummary = useMemo(

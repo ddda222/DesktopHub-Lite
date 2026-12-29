@@ -925,6 +925,7 @@ export function applyUiState(ui: UiState): void {
   const keepMotion = prev.ui.islandAppearance?.motion
   const keepCapsule = prev.ui.islandAppearance?.keepCapsuleVisible ?? false
   const keepShowAppNames = prev.ui.islandAppearance?.showAppNames !== false
+  const keepHideFromCapture = Boolean(prev.ui.islandAppearance?.hideFromCapture)
   const fallbackAppearance = defaultIslandAppearance()
   const baseAppearance: IslandAppearance = ui.islandAppearance
     ? {
@@ -934,6 +935,7 @@ export function applyUiState(ui: UiState): void {
           ? Boolean(keepCapsule)
           : Boolean(ui.islandAppearance.keepCapsuleVisible),
         showAppNames: appearanceBusy ? keepShowAppNames : ui.islandAppearance.showAppNames !== false,
+        hideFromCapture: appearanceBusy ? keepHideFromCapture : Boolean(ui.islandAppearance.hideFromCapture),
         particleEffects: ui.islandAppearance.particleEffects === true,
         startupSplash: ui.islandAppearance.startupSplash !== false,
         showWeather: ui.islandAppearance.showWeather !== false,
@@ -964,7 +966,8 @@ export function applyUiState(ui: UiState): void {
         ...fallbackAppearance,
         motion: motionBusy && keepMotion ? keepMotion : fallbackAppearance.motion,
         keepCapsuleVisible: keepCapsuleBusy ? Boolean(keepCapsule) : fallbackAppearance.keepCapsuleVisible,
-        showAppNames: appearanceBusy ? keepShowAppNames : fallbackAppearance.showAppNames
+        showAppNames: appearanceBusy ? keepShowAppNames : fallbackAppearance.showAppNames,
+        hideFromCapture: appearanceBusy ? keepHideFromCapture : fallbackAppearance.hideFromCapture
       }
 
   const validPanels = [

@@ -54,11 +54,13 @@
 /* 展开中途反向收起时保持 Flex 结构与顶栏位置稳定，避免 .capsule-bar 把正文区向下推挤形成双层腰斩 */
 .island.is-collapsing { display: flex; flex-direction: column; }
 .island.is-collapsing > .island-top-shell { flex: none; padding-top: 8px; }
-.island.is-collapsing > .island-body-shell { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; }
-/* 展开/收起动画途中锁定内容区目标高度，由外层壳体 overflow:hidden 平滑揭开/收拢，避免收起第 0 帧弹回 auto 闪现 */
+.island.is-collapsing > .island-body-shell,
+.island:not(.expanded) > .island-body-shell { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; }
+/* 展开/收起及 bodyKeepAlive 静置态全程锁定内容区目标高度，由外层壳体 overflow:hidden 平滑揭开/收拢，彻底消灭收起态 4009/222/84px 高度突变与闪现 */
 .island-hit-area.moving > .island.expanded > .island-body-shell > .expanded-content,
 .island-hit-area.moving > .island.is-collapsing > .island-body-shell > .expanded-content,
-.island.is-collapsing > .island-body-shell > .expanded-content {
+.island.is-collapsing > .island-body-shell > .expanded-content,
+.island:not(.expanded) > .island-body-shell > .expanded-content {
   flex: none;
   height: var(--expanded-body-height, 408px);
   min-height: var(--expanded-body-height, 408px);

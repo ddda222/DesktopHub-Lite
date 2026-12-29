@@ -52,7 +52,9 @@ export function FlClashRoutingPanel({ active = true }: FlClashRoutingPanelProps)
     activeKey: scrollStageKey,
     dir: scrollStageDir,
     reducedMotion: vm.motionReduced,
-    startWave: topTabChanged ? 1 : 0
+    startWave: topTabChanged ? 1 : 0,
+    animateOnMount: true,
+    replayWhenReady: true
   })
 
   return (

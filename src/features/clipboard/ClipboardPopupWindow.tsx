@@ -6,7 +6,6 @@
 import {
   useCallback,
   useEffect,
-  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -14,6 +13,7 @@ import {
   type PointerEvent as ReactPointerEvent
 } from 'react'
 import { getCurrentWindow } from '@tauri-apps/api/window'
+import { useDirectionalStagger } from '@/components/DirectionalPane'
 import Icon from '@/components/Icon'
 import OverlayScrollbarRail from '@/components/OverlayScrollbar'
 import SlidingTabs from '@/components/SlidingTabs'
@@ -88,6 +88,7 @@ export function ClipboardPopupView() {
   const [thumbs, setThumbs] = useState<Record<string, { url?: string; missing?: boolean }>>({})
   const [tab, setTab] = useState<PopupTab>('all')
   const [tabDir, setTabDir] = useState<1 | -1>(1)
+  const [openSeq, setOpenSeq] = useState(0)
   const [query, setQuery] = useState('')
   const [activeIndex, setActiveIndex] = useState(0)
   const [kbdNavActive, setKbdNavActive] = useState(false)
@@ -219,6 +220,7 @@ export function ClipboardPopupView() {
         setQuery('')
         setActiveIndex(0)
         setErrorMsg(null)
+        setOpenSeq((v) => v + 1)
         void loadData()
         window.requestAnimationFrame(() => {
           searchRef.current?.focus()
@@ -317,18 +319,14 @@ export function ClipboardPopupView() {
     el?.scrollIntoView({ block: 'nearest' })
   }, [activeIndex, tab])
 
-  // 切页时单次纯合成层微滑入（无常驻 rAF，respect reducedMotion）。
-  useLayoutEffect(() => {
-    const el = listRef.current
-    if (!el || reducedMotion) return
-    el.style.opacity = '0.72'
-    el.style.transform = `translate3d(${tabDir * 10}px, 0, 0)`
-    const raf = window.requestAnimationFrame(() => {
-      el.style.opacity = '1'
-      el.style.transform = 'translate3d(0, 0, 0)'
-    })
-    return () => window.cancelAnimationFrame(raf)
-  }, [tab, tabDir, reducedMotion])
+  // 独立剪贴板副窗初次显示、异步首达与切页统一走纯 GPU 合成层错峰滑入
+  useDirectionalStagger(listRef, {
+    activeKey: `${tab}:${openSeq}`,
+    dir: tabDir,
+    reducedMotion,
+    animateOnMount: true,
+    replayWhenReady: true
+  })
 
   const elastic = useElasticDelete(listRef, '.clip-popup-row', reducedMotion, `${tab}:${rows.length}`)
 
@@ -726,6 +724,7 @@ export function ClipboardPopupView() {
                     }}
                     role="option"
                     aria-selected={isKbdFocus}
+                    data-fx-row="item"
                     data-dhl-part="clipboard-item"
                     data-kbd-focus={isKbdFocus ? 'true' : 'false'}
                     className={`clip-popup-row${isKbdFocus ? ' is-kbd-focus' : ''}${

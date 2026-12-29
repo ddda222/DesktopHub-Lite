@@ -218,9 +218,11 @@ export function OverflowTooltip({
     const onBlur = () => closeNow()
     window.addEventListener('scroll', onScroll, true)
     window.addEventListener('blur', onBlur)
+    document.addEventListener('visibilitychange', onBlur)
     return () => {
       window.removeEventListener('scroll', onScroll, true)
       window.removeEventListener('blur', onBlur)
+      document.removeEventListener('visibilitychange', onBlur)
     }
   }, [visible, closeNow])
 

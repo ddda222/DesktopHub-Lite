@@ -217,6 +217,8 @@
   position: relative;
   display: inline-block;
   flex: none;
+  height: 1.15em;
+  line-height: 1.15;
   overflow: hidden;
   vertical-align: baseline;
   opacity: var(--rb-counter-shown, 1);
@@ -230,20 +232,20 @@
 
 .rb-counter__window {
   position: absolute;
-  inset: -0.1em 0;
+  inset: 0;
   overflow: hidden;
   mask-image: linear-gradient(
     to bottom,
     transparent 0%,
-    black var(--rb-counter-fade, 0.22em),
-    black calc(100% - var(--rb-counter-fade, 0.22em)),
+    black 12%,
+    black 88%,
     transparent 100%
   );
   -webkit-mask-image: linear-gradient(
     to bottom,
     transparent 0%,
-    black var(--rb-counter-fade, 0.22em),
-    black calc(100% - var(--rb-counter-fade, 0.22em)),
+    black 12%,
+    black 88%,
     transparent 100%
   );
 }
@@ -1356,17 +1358,14 @@
 .rb-dbr__readout {
   display: inline-grid;
   justify-items: end;
+  max-width: 100%;
+  overflow: visible;
   white-space: pre;
   font-variant-numeric: tabular-nums;
 }
 
 .rb-dbr__readout::before {
-  content: attr(data-measure);
-  visibility: hidden;
-  grid-area: 1 / 1;
-  height: 0;
-  overflow: hidden;
-  pointer-events: none;
+  content: none;
 }
 
 .rb-dbr__digits {

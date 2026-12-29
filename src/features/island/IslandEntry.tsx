@@ -2164,6 +2164,9 @@ export default function IslandEntry() {
       : '',
     !blockingApproval && !viewingOrcaActivity && !ocrPanelOpen && page === 'expenses'
       ? 'has-expenses-pane'
+      : '',
+    !blockingApproval && !viewingOrcaActivity && !ocrPanelOpen && page === 'sticky'
+      ? 'has-sticky-pane'
       : ''
   ]
     .filter(Boolean)
@@ -2686,7 +2689,9 @@ export default function IslandEntry() {
                                   ? ' feature-pane--notifications'
                                   : displayPage === 'expenses'
                                     ? ' feature-pane--expenses'
-                                    : ''
+                                    : displayPage === 'sticky'
+                                      ? ' feature-pane--sticky'
+                                      : ''
                           }`}
                           onScroll={ctx.closeContextMenu}
                         >

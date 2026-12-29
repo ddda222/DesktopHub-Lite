@@ -78,12 +78,15 @@ export interface UseDirectionalStaggerOptions {
   startWave?: number
   /** 默认 false：避免页内首次挂载时与一级分类切换动画双重抢写。 */
   animateOnMount?: boolean
+  /** 异步数据首次到达补播：若首帧扫描目标不足 2 项，待子树出现 >=2 项时仅补播一次，避免后台轮询反复抖动。 */
+  replayWhenReady?: boolean
 }
 
 /**
  * 翻页视角逐行 85ms 错峰横向滑入 Hook：
  * - activeKey 变化时触发纯 GPU 合成层错峰动画，连点随时打断；
- * - 卸载或禁用时立即清理在途动画与内联样式。
+ * - replayWhenReady 为真时，冷加载空帧后待异步列表渲染 >=2 行单次补播；
+ * - 卸载或禁用时立即清理在途动画、监听与内联样式。
  */
 export function useDirectionalStagger(
   containerRef: RefObject<HTMLElement | null>,
@@ -95,13 +98,18 @@ export function useDirectionalStagger(
     reducedMotion,
     enabled = true,
     startWave = 0,
-    animateOnMount = false
+    animateOnMount = false,
+    replayWhenReady = false
   } = options
   const storeReduced = useReducedMotion()
   const effectiveReduced = Boolean(reducedMotion || storeReduced)
   const prevKeyRef = useRef<string | number | null>(animateOnMount ? null : activeKey)
+  const replayedKeyRef = useRef<string | number | null>(null)
+  const readyObserverRef = useRef<MutationObserver | null>(null)
 
   useLayoutEffect(() => {
+    readyObserverRef.current?.disconnect()
+    readyObserverRef.current = null
     const el = containerRef.current
     if (!enabled) {
       cancelDirectionalStagger(el)
@@ -110,16 +118,54 @@ export function useDirectionalStagger(
     }
     if (prevKeyRef.current === activeKey) return
     prevKeyRef.current = activeKey
-    runDirectionalStagger(el, {
+    const started = runDirectionalStagger(el, {
       dir,
       reducedMotion: effectiveReduced,
       startWave
     })
-  }, [containerRef, activeKey, dir, effectiveReduced, enabled, startWave])
+    if (
+      replayWhenReady &&
+      el &&
+      !effectiveReduced &&
+      started < 2 &&
+      replayedKeyRef.current !== activeKey &&
+      typeof MutationObserver !== 'undefined'
+    ) {
+      let rafId = 0
+      const observer = new MutationObserver(() => {
+        if (rafId || replayedKeyRef.current === activeKey) return
+        rafId = requestAnimationFrame(() => {
+          rafId = 0
+          const currentEl = containerRef.current
+          if (!currentEl || replayedKeyRef.current === activeKey) return
+          const retryCount = currentEl.querySelectorAll('[data-fx-row]').length
+          if (retryCount >= 2) {
+            replayedKeyRef.current = activeKey
+            observer.disconnect()
+            if (readyObserverRef.current === observer) readyObserverRef.current = null
+            runDirectionalStagger(currentEl, {
+              dir,
+              reducedMotion: effectiveReduced,
+              startWave
+            })
+          }
+        })
+      })
+      observer.observe(el, { childList: true, subtree: true })
+      readyObserverRef.current = observer
+      return () => {
+        if (rafId) cancelAnimationFrame(rafId)
+        observer.disconnect()
+        if (readyObserverRef.current === observer) readyObserverRef.current = null
+      }
+    }
+  }, [containerRef, activeKey, dir, effectiveReduced, enabled, startWave, replayWhenReady])
 
   useEffect(() => {
     const el = containerRef.current
     return () => {
+      readyObserverRef.current?.disconnect()
+      readyObserverRef.current = null
       cancelDirectionalStagger(el)
     }
   }, [containerRef])
@@ -140,6 +186,7 @@ export function DirectionalPane({
   enabled = true,
   startWave = 0,
   animateOnMount = false,
+  replayWhenReady = false,
   className,
   style,
   scrollRef,
@@ -152,7 +199,8 @@ export function DirectionalPane({
     reducedMotion,
     enabled,
     startWave,
-    animateOnMount
+    animateOnMount,
+    replayWhenReady
   })
   return (
     <div

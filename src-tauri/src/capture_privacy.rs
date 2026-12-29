@@ -152,9 +152,58 @@ pub fn apply_to_window(window: &tauri::WebviewWindow, hidden: bool) -> Result<()
     apply_to_window_tracking(window, hidden).map(|_| ())
 }
 
-type WindowHwndTarget = (String, Result<isize, String>);
+/// 纯 Win32 强制刷新指定窗口捕获亲和度（跳过 previous == target 短路，用于窗口隐藏后重新 show 的 DWM 合成复位）。
+fn apply_to_hwnd_force(label: &str, hwnd_raw: isize, hidden: bool) -> Result<(), String> {
+    #[cfg(windows)]
+    {
+        use ::windows::Win32::Foundation::HWND;
+        use ::windows::Win32::UI::WindowsAndMessaging::{
+            GetWindowDisplayAffinity, SetWindowDisplayAffinity, WINDOW_DISPLAY_AFFINITY,
+        };
+        let hwnd = HWND(hwnd_raw as *mut std::ffi::c_void);
+        let target = WINDOW_DISPLAY_AFFINITY(select_capture_affinity_flag(hidden));
+        unsafe {
+            let mut previous = 0u32;
+            let _ = GetWindowDisplayAffinity(hwnd, &mut previous);
+            SetWindowDisplayAffinity(hwnd, target)
+                .map_err(|error| format!("无法强制刷新屏幕共享隐藏状态（{label}）：{error}"))?;
+            let mut actual = 0u32;
+            if GetWindowDisplayAffinity(hwnd, &mut actual).is_err() || actual != target.0 {
+                let _ = SetWindowDisplayAffinity(hwnd, WINDOW_DISPLAY_AFFINITY(previous));
+                return Err(format!(
+                    "系统未确认刷新屏幕共享隐藏状态（{label}，期望 {}，实际 {}）",
+                    target.0, actual
+                ));
+            }
+        }
+        Ok(())
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = (label, hwnd_raw, hidden);
+        Ok(())
+    }
+}
 
-/// 在 `PRIVACY_STATE` 锁外预先采集主窗与全部子窗的原生 HWND 句柄。
+/// 窗口执行 `show()` 后强制按当前权威状态重新下发捕获亲和度，根治复用窗口残留 `WDA_EXCLUDEFROMCAPTURE`。
+pub fn reapply_after_show(app: &AppHandle, window: &tauri::WebviewWindow) {
+    let label = window.label();
+    let Ok(hwnd_raw) = extract_window_hwnd_raw(window) else {
+        return;
+    };
+    let initial_ui_hidden = read_ui_hidden(app);
+    let window_hidden = is_window_hidden(label);
+    let guard = PRIVACY_STATE.lock().unwrap_or_else(|e| e.into_inner());
+    let global_hidden = guard.desired_enabled.unwrap_or(initial_ui_hidden);
+    let target = resolve_effective_window_hidden(global_hidden, window_hidden);
+    if let Err(error) = apply_to_hwnd_force(label, hwnd_raw, target) {
+        crate::log_warn!("窗口 {label} 显示后强制刷新屏幕共享隐藏状态失败：{error}");
+    }
+}
+
+type WindowHwndTarget = (String, Result<isize, String>, bool);
+
+/// 在 `PRIVACY_STATE` 锁外预先采集主窗与全部子窗的原生 HWND 句柄及当前可见性。
 fn collect_window_hwnds(app: &AppHandle) -> Result<((String, isize), Vec<WindowHwndTarget>), String> {
     let bar = app
         .get_webview_window(windows::BAR)
@@ -166,9 +215,62 @@ fn collect_window_hwnds(app: &AppHandle) -> Result<((String, isize), Vec<WindowH
             continue;
         }
         let hwnd = extract_window_hwnd_raw(&window);
-        others.push((label, hwnd));
+        let is_visible = window.is_visible().unwrap_or(false);
+        others.push((label, hwnd, is_visible));
     }
     Ok((bar_hwnd, others))
+}
+
+/// 可测试核心：对预采集的窗口目标集合批量应用捕获亲和度。
+/// - 开启隐身时：主窗或任意当前可见子窗失败则回滚并返回 Err；
+/// - 开启隐身时：当前处于隐藏态的子窗失败仅告警继续（不误触发主岛 hold_on_error 隐藏，待其下次 show 时强制同步）；
+/// - 关闭隐身时：尽力解除全部窗口（含隐藏复用窗）的保护，单项失败仅记录告警。
+fn apply_capture_affinity_targets<F>(
+    bar: &(String, isize),
+    others: &[WindowHwndTarget],
+    per_window_hidden: &HashSet<String>,
+    hidden: bool,
+    mut apply_one: F,
+) -> Result<(), String>
+where
+    F: FnMut(&str, isize, bool) -> Result<bool, String>,
+{
+    let mut changed: Vec<(&str, isize, bool)> = Vec::new();
+    let bar_target = resolve_effective_window_hidden(hidden, per_window_hidden.contains(windows::BAR));
+    if apply_one(&bar.0, bar.1, bar_target)? {
+        changed.push((&bar.0, bar.1, !bar_target));
+    }
+
+    for (label, hwnd_res, is_visible) in others {
+        let target = resolve_effective_window_hidden(hidden, per_window_hidden.contains(label));
+        let step_result = match hwnd_res {
+            Ok(hwnd_raw) => apply_one(label, *hwnd_raw, target),
+            Err(err) => Err(err.clone()),
+        };
+        match step_result {
+            Ok(true) => {
+                if let Ok(hwnd_raw) = hwnd_res {
+                    changed.push((label.as_str(), *hwnd_raw, !target));
+                }
+            }
+            Ok(false) => {}
+            Err(error) => {
+                if hidden && *is_visible {
+                    // 开启会议隐身时，可见子窗被系统拒绝才回滚本次已改动窗口并报错。
+                    for (prev_label, prev_hwnd, restore_to) in changed.into_iter().rev() {
+                        let _ = apply_one(prev_label, prev_hwnd, restore_to);
+                    }
+                    return Err(error);
+                }
+                if hidden {
+                    crate::log_warn!("隐藏子窗 {label} 同步屏幕共享隐藏失败（已忽略，显示前将强制重申）：{error}");
+                } else {
+                    crate::log_warn!("关闭窗口 {label} 屏幕共享隐藏失败：{error}");
+                }
+            }
+        }
+    }
+    Ok(())
 }
 
 /// 对预采集的 HWND 列表批量应用捕获亲和度（纯 Win32 调用，绝不等待主线程 `rx.recv()`）。
@@ -181,40 +283,9 @@ fn apply_capture_affinity_to_hwnds(
         .lock()
         .unwrap_or_else(|e| e.into_inner())
         .clone();
-
-    let mut changed: Vec<(&str, isize, bool)> = Vec::new();
-    let bar_target = resolve_effective_window_hidden(hidden, per_window_hidden.contains(windows::BAR));
-    // 主窗口失败直接返回 Err，保持现有 hold_on_error 保护语义。
-    if apply_to_hwnd_tracking(&bar.0, bar.1, bar_target)? {
-        changed.push((&bar.0, bar.1, !bar_target));
-    }
-
-    for (label, hwnd_res) in others {
-        let target = resolve_effective_window_hidden(hidden, per_window_hidden.contains(label));
-        let step_result = match hwnd_res {
-            Ok(hwnd_raw) => apply_to_hwnd_tracking(label, *hwnd_raw, target),
-            Err(err) => Err(err.clone()),
-        };
-        match step_result {
-            Ok(true) => {
-                if let Ok(hwnd_raw) = hwnd_res {
-                    changed.push((label.as_str(), *hwnd_raw, !target));
-                }
-            }
-            Ok(false) => {}
-            Err(error) => {
-                if hidden {
-                    // 开启会议隐身时，任意子窗或弹层被系统拒绝均回滚本次已改动窗口并报错。
-                    for (prev_label, prev_hwnd, restore_to) in changed.into_iter().rev() {
-                        let _ = apply_to_hwnd_tracking(prev_label, prev_hwnd, restore_to);
-                    }
-                    return Err(error);
-                }
-                crate::log_warn!("关闭窗口 {label} 屏幕共享隐藏失败：{error}");
-            }
-        }
-    }
-    Ok(())
+    apply_capture_affinity_targets(bar, others, &per_window_hidden, hidden, |label, hwnd, target| {
+        apply_to_hwnd_tracking(label, hwnd, target)
+    })
 }
 
 /// 遍历当前所有已创建的 Tauri 窗口统一同步捕获亲和度。
@@ -696,5 +767,68 @@ mod tests {
             applied
         };
         assert_eq!(after_disable, Some(false));
+    }
+
+    #[test]
+    fn hidden_child_failure_does_not_rollback_bar_when_enabling_meeting_mode() {
+        let bar = (windows::BAR.to_string(), 100);
+        let others = vec![("settings".to_string(), Ok(200), false)];
+        let empty = HashSet::new();
+        let mut calls = Vec::new();
+        let res = apply_capture_affinity_targets(&bar, &others, &empty, true, |label, _hwnd, target| {
+            calls.push((label.to_string(), target));
+            if label == "settings" {
+                Err("隐藏子窗暂不可设".into())
+            } else {
+                Ok(true)
+            }
+        });
+        assert!(res.is_ok(), "隐藏子窗失败不得误触发主岛回滚隐藏");
+        assert_eq!(calls, vec![(windows::BAR.to_string(), true), ("settings".to_string(), true)]);
+    }
+
+    #[test]
+    fn visible_child_failure_still_rolls_back_bar_when_enabling_meeting_mode() {
+        let bar = (windows::BAR.to_string(), 100);
+        let others = vec![("settings".to_string(), Ok(200), true)];
+        let empty = HashSet::new();
+        let mut calls = Vec::new();
+        let res = apply_capture_affinity_targets(&bar, &others, &empty, true, |label, _hwnd, target| {
+            calls.push((label.to_string(), target));
+            if label == "settings" {
+                Err("可见子窗拒绝".into())
+            } else {
+                Ok(true)
+            }
+        });
+        assert_eq!(res.unwrap_err(), "可见子窗拒绝");
+        assert_eq!(
+            calls,
+            vec![
+                (windows::BAR.to_string(), true),
+                ("settings".to_string(), true),
+                (windows::BAR.to_string(), false)
+            ]
+        );
+    }
+
+    #[test]
+    fn reused_hidden_window_resets_to_wda_none_after_disabling_meeting_mode() {
+        let bar = (windows::BAR.to_string(), 100);
+        let others = vec![("settings".to_string(), Ok(200), false)];
+        let empty = HashSet::new();
+        let mut seen = Vec::new();
+        apply_capture_affinity_targets(&bar, &others, &empty, false, |label, _hwnd, target| {
+            seen.push((label.to_string(), target));
+            Ok(true)
+        })
+        .unwrap();
+        assert_eq!(
+            seen,
+            vec![
+                (windows::BAR.to_string(), false),
+                ("settings".to_string(), false)
+            ]
+        );
     }
 }

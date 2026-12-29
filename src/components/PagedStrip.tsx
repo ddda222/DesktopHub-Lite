@@ -30,12 +30,14 @@ export function useContainerPageSize(
   const rejectedRef = useRef<{
     first: HTMLElement | null
     altFirst: HTMLElement | null
+    width: number
     height: number
     fit: number
   } | null>(null)
   const lastExpandAttemptRef = useRef<{
     fromFirst: HTMLElement | null
     fromCount: number
+    width: number
     height: number
   } | null>(null)
   const observedElRef = useRef<HTMLElement | null>(null)
@@ -44,6 +46,7 @@ export function useContainerPageSize(
   const rafRef = useRef(0)
   const lastCacheRef = useRef<{
     el: HTMLElement
+    clientWidth: number
     clientHeight: number
     scrollHeight: number
     childCount: number
@@ -54,6 +57,7 @@ export function useContainerPageSize(
   const measure = useCallback(() => {
     const el = containerRef.current
     if (!el) return
+    const w = el.clientWidth
     const h = el.clientHeight
     if (h < itemHeightPx * 0.6) return
     const kids = measureChildren
@@ -63,8 +67,13 @@ export function useContainerPageSize(
     const firstChild = kids[0] ?? null
     const lastChild = kids.length > 0 ? kids[kids.length - 1] : null
     const prevCache = lastCacheRef.current
-    // 同批次测量缓存：未发生尺寸或直接子节点变更时跳过重复 getComputedStyle / offsetHeight 循环
-    if (prevCache && prevCache.el === el && prevCache.clientHeight === h) {
+    // 同批次测量缓存：未发生宽高尺寸或直接子节点变更时跳过重复 getComputedStyle / offsetHeight 循环
+    if (
+      prevCache &&
+      prevCache.el === el &&
+      prevCache.clientWidth === w &&
+      prevCache.clientHeight === h
+    ) {
       if (!measureChildren) return
       if (
         prevCache.scrollHeight === scrollH &&
@@ -77,6 +86,7 @@ export function useContainerPageSize(
     }
     lastCacheRef.current = {
       el,
+      clientWidth: w,
       clientHeight: h,
       scrollHeight: scrollH,
       childCount: kids.length,
@@ -84,7 +94,10 @@ export function useContainerPageSize(
       lastChild
     }
 
-    if (rejectedRef.current && Math.abs(rejectedRef.current.height - h) > 2) {
+    if (
+      rejectedRef.current &&
+      (Math.abs(rejectedRef.current.height - h) > 2 || Math.abs(rejectedRef.current.width - w) > 2)
+    ) {
       rejectedRef.current = null
       lastExpandAttemptRef.current = null
     }
@@ -109,11 +122,12 @@ export function useContainerPageSize(
       }
       if (count < kids.length) {
         const attempt = lastExpandAttemptRef.current
-        if (attempt && Math.abs(attempt.height - h) <= 2) {
+        if (attempt && Math.abs(attempt.height - h) <= 2 && Math.abs(attempt.width - w) <= 2) {
           const capped = Math.max(1, Math.min(count, attempt.fromCount))
           rejectedRef.current = {
             first: kids[0],
             altFirst: attempt.fromFirst,
+            width: w,
             height: h,
             fit: capped
           }
@@ -123,6 +137,7 @@ export function useContainerPageSize(
           rejectedRef.current = {
             first: kids[0],
             altFirst: null,
+            width: w,
             height: h,
             fit: Math.max(1, count)
           }
@@ -148,6 +163,7 @@ export function useContainerPageSize(
           lastExpandAttemptRef.current = {
             fromFirst: kids[0],
             fromCount: count,
+            width: w,
             height: h
           }
         } else {

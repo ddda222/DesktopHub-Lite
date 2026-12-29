@@ -100,7 +100,9 @@ export const PortSentinel = forwardRef<PortSentinelHandle, PortSentinelProps>(
     useDirectionalStagger(portBodyRef, {
       activeKey: portMotion.activeKey,
       dir: portMotion.dir,
-      reducedMotion
+      reducedMotion,
+      animateOnMount: true,
+      replayWhenReady: true
     })
 
     useEffect(() => {

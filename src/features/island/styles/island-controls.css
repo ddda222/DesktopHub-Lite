@@ -123,10 +123,11 @@
   align-self: flex-end;
   margin-right: calc(var(--ear-right, 0px) + var(--content-gutter));
 }
-/* 纯收起态下 .island-chrome 脱流并锚定最终 top: 8px，展开第 0ms 零垂直拉跳 */
+/* 纯收起态下 .island-chrome 脱流并锚定最终 top: 8px，彻底消隐顶栏 10 图标淡影且展开第 0ms 零垂直拉跳 */
 .island:not(.expanded):not(.is-collapsing) > .island-top-shell:not(.is-drop-zone-active) > .island-chrome {
   position: absolute;
   top: 8px;
+  opacity: 0;
   visibility: hidden;
   pointer-events: none;
 }

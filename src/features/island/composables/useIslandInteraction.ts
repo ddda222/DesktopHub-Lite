@@ -495,6 +495,7 @@ export function useIslandInteraction(options: UseIslandInteractionOptions) {
       (document.hasFocus() &&
         active instanceof HTMLElement &&
         !!o.elementRef.current?.contains(active) &&
+        active.dataset.stickyPassiveFocus !== 'true' &&
         (active instanceof HTMLTextAreaElement ||
           active instanceof HTMLSelectElement ||
           active.isContentEditable ||

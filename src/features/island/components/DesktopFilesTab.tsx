@@ -190,7 +190,9 @@ const DesktopFilesTab = forwardRef<DesktopFilesTabHandle, DesktopFilesTabProps>(
     useDirectionalStagger(dfBodyRef, {
       activeKey: viewMode,
       dir: viewDir,
-      reducedMotion: effectiveReduced
+      reducedMotion: effectiveReduced,
+      animateOnMount: true,
+      replayWhenReady: true
     })
 
     useEffect(() => {
@@ -574,9 +576,9 @@ const DesktopFilesTab = forwardRef<DesktopFilesTabHandle, DesktopFilesTabProps>(
                         <OverflowTooltip
                           as="p"
                           text={selectedItem.name}
-                          displayText={smartTruncateFilename(selectedItem.name, 28)}
+                          displayText={smartTruncateFilename(selectedItem.name, 26)}
                           group="desktop-files-preview"
-                          className="m-0 line-clamp-2 break-all text-body font-semibold leading-snug text-ink"
+                          className="m-0 truncate text-body font-semibold leading-snug text-ink"
                         />
                         <p className="m-0 mt-1 font-mono text-meta text-ink-3 tabular-nums">
                           {badgeForItem(selectedItem)} · {formatRelativeTime(selectedItem.modifiedMs) || '未知时间'} · {formatFileSize(selectedItem.size, selectedItem.isDir)}

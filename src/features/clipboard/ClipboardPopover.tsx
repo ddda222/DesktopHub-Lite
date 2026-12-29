@@ -190,6 +190,7 @@ export function ClipboardPopover({ embedded = false, onReadingExplanation }: Cli
   const paused = useHubStore((s) => s.ui.paused)
   const panel = useHubStore((s) => s.ui.panel)
   const reducedMotion = useHubStore((s) => s.ui.islandReducedMotion)
+  const islandScale = useHubStore((s) => s.ui.islandAppearance.scale)
   const motionPreset = useActiveMotionPreset()
 
   const isHistoryView = clipboardView === 'history'
@@ -269,7 +270,7 @@ export function ClipboardPopover({ embedded = false, onReadingExplanation }: Cli
     [snippetGroups]
   )
 
-  // 固定高度自适应分页（适配 456px 高度无死白，支持滚轮翻页与 PageDown）
+  // 固定高度自适应分页（适配 456px 高度无死白，支持滚轮翻页与 PageDown，缩放变更自动重算）
   const clipPageSize = useContainerPageSize(
     listRef,
     42,
@@ -277,22 +278,22 @@ export function ClipboardPopover({ embedded = false, onReadingExplanation }: Cli
     7,
     2,
     10,
-    isHistoryView ? filteredClips.length > 0 : false,
+    `${isHistoryView ? (filteredClips.length > 0 ? '1' : '0') : 'off'}:${islandScale}`,
     true
   )
   const allVisibleCredSnippet = useMemo(
     () => filteredSnippets.length > 0 && filteredSnippets.every((s) => s.kind === 'credential'),
     [filteredSnippets]
   )
-  const snippetItemHeight = allVisibleCredSnippet ? 76 : 42
+  const snippetItemHeight = allVisibleCredSnippet ? 66 : 42
   const snippetPageSize = useContainerPageSize(
     snippetListRef,
     snippetItemHeight,
     0,
-    allVisibleCredSnippet ? 3 : 6,
+    allVisibleCredSnippet ? 4 : 6,
     1,
     10,
-    !isHistoryView ? filteredSnippets.length > 0 : false,
+    `${!isHistoryView ? (filteredSnippets.length > 0 ? '1' : '0') : 'off'}:${islandScale}`,
     true
   )
   const clipPager = usePagedItems(
@@ -379,7 +380,8 @@ export function ClipboardPopover({ embedded = false, onReadingExplanation }: Cli
     activeKey: clipMotion.activeKey,
     dir: clipMotion.dir,
     reducedMotion,
-    enabled: isHistoryView && !detailClip
+    enabled: isHistoryView && !detailClip,
+    replayWhenReady: true
   })
 
   const prevActiveIndexRef = useRef(activeIndex)
@@ -749,7 +751,8 @@ export function ClipboardPopover({ embedded = false, onReadingExplanation }: Cli
     activeKey: snippetMotion.activeKey,
     dir: snippetMotion.dir,
     reducedMotion,
-    enabled: !isHistoryView && !editingSnippet
+    enabled: !isHistoryView && !editingSnippet,
+    replayWhenReady: true
   })
   const [customGroupMode, setCustomGroupMode] = useState(false)
   const [customGroupName, setCustomGroupName] = useState('')
@@ -1951,7 +1954,6 @@ export function ClipboardPopover({ embedded = false, onReadingExplanation }: Cli
                     <button
                       type="button"
                       className="block p-0 border-0 bg-transparent rounded-control cursor-zoom-in focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
-                      title="查看大图预览"
                       aria-label="打开独立图片预览窗口"
                       onClick={() => void previewImage(detailClip.id)}
                     >
@@ -2172,7 +2174,7 @@ export function ClipboardPopover({ embedded = false, onReadingExplanation }: Cli
                           data-dhl-part="clipboard-item"
                           data-kbd-focus={isKbdFocus ? 'true' : 'false'}
                           className={[
-                            'row dhl-row-flat shrink-0 group relative flex w-full items-center gap-2 h-[42px] py-1 px-1.5',
+                            'row dhl-row-flat shrink-0 group relative flex w-full items-center gap-2 h-[42px] py-1 pl-2 pr-2.5 overflow-hidden',
                             !selecting ? 'dhl-row-swap-on-hover' : '',
                             isKbdFocus ? 'is-kbd-focus' : '',
                             isBatchSelected ? 'is-batch-selected' : '',
@@ -2197,7 +2199,7 @@ export function ClipboardPopover({ embedded = false, onReadingExplanation }: Cli
                               type="button"
                               className="relative inline-flex w-[44px] h-[28px] flex-none items-center justify-center overflow-hidden rounded-badge border border-line bg-[var(--well-bg)] p-0 cursor-zoom-in transition-transform duration-[var(--dur-fast)] ease-[var(--ease-out)] hover:scale-[1.04] active:scale-[0.96] disabled:cursor-not-allowed disabled:opacity-55"
                               disabled={isImageBroken(clip)}
-                              title={isImageBroken(clip) ? '图片文件已缺失' : '查看大图预览'}
+                              title={isImageBroken(clip) ? '图片文件已缺失' : undefined}
                               aria-label={isImageBroken(clip) ? '图片文件已缺失' : '查看大图预览'}
                               onClick={(e) => {
                                 e.stopPropagation()
@@ -2220,7 +2222,7 @@ export function ClipboardPopover({ embedded = false, onReadingExplanation }: Cli
                             </button>
                           )}
                           <button
-                            className="flex min-w-0 flex-1 items-center gap-2 bg-transparent border-0 p-0 text-left cursor-pointer transition-transform duration-[var(--dur-fast)] ease-[var(--ease-out)] active:scale-[0.99]"
+                            className="flex min-w-0 flex-1 items-center gap-2 overflow-hidden bg-transparent border-0 p-0 text-left cursor-pointer transition-transform duration-[var(--dur-fast)] ease-[var(--ease-out)] active:scale-[0.99]"
                             type="button"
                             tabIndex={-1}
                             title={selecting ? undefined : '点击复制'}
@@ -2281,7 +2283,7 @@ export function ClipboardPopover({ embedded = false, onReadingExplanation }: Cli
                           </button>
                           {!selecting && (
                             <>
-                              <span className="dhl-row-rest-meta flex-none font-mono text-meta text-ink-3 tabular-nums transition-opacity duration-[var(--dur-fast)]">
+                              <span className="dhl-row-rest-meta shrink-0 whitespace-nowrap pr-0.5 font-mono text-meta text-ink-3 tabular-nums transition-opacity duration-[var(--dur-fast)]">
                                 {relativeTime(clip.copiedAt)}
                               </span>
                               <div className="clip-row-actions dhl-row-hover-actions absolute right-1 top-1/2 -translate-y-1/2 flex-none items-center gap-0.5">
@@ -2914,14 +2916,14 @@ export function ClipboardPopover({ embedded = false, onReadingExplanation }: Cli
                       data-dhl-part="clipboard-item"
                       data-kbd-focus={isKbdFocus ? 'true' : 'false'}
                       className={[
-                        'snippet-row dhl-row-flat group relative shrink-0 flex items-center gap-2 min-h-[42px] py-1.5 px-1.5',
+                        'snippet-row dhl-row-flat group relative shrink-0 flex items-center gap-2 min-h-[42px] py-1 px-2',
                         isKbdFocus ? 'is-kbd-focus' : ''
                       ]
                         .filter(Boolean)
                         .join(' ')}
                       data-index={index}
                     >
-                    <div className="min-w-0 flex-1 flex flex-col gap-1.5">
+                    <div className="min-w-0 flex-1 flex flex-col gap-1">
                       <button
                         className="flex min-w-0 w-full items-center gap-2 bg-transparent border-0 p-0 text-left cursor-pointer"
                         type="button"
@@ -2983,11 +2985,11 @@ export function ClipboardPopover({ embedded = false, onReadingExplanation }: Cli
                       </button>
 
                       {isCred && (
-                        <div className="flex flex-wrap items-center gap-1.5 pl-8">
+                        <div className="flex flex-wrap items-center gap-1 pl-8">
                           <UiButton
                             variant="secondary"
                             size="sm"
-                            className={accountCopied ? '!border-success/35 !bg-success-weak !text-success' : ''}
+                            className={`!h-[22px] !min-h-[22px]${accountCopied ? ' !border-success/35 !bg-success-weak !text-success' : ''}`}
                             aria-label={accountCopied ? `已复制账号：${snippet.title}` : `复制账号：${snippet.title}`}
                             onClick={() => void onCopySnippet(snippet, false, 'account')}
                           >

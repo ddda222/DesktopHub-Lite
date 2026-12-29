@@ -403,7 +403,7 @@ export function RoutingHeaderAndModals(props: RoutingHeaderAndModalsProps) {
             <>
               <div className="flex items-baseline gap-2 min-w-0">
                 <span className="dhl-hero-num dhl-hero-num-lg">
-                  <RbCounter value={totalRulesCount} throttleMs={200} />
+                  <RbCounter key="hero-rules" value={totalRulesCount} throttleMs={200} />
                 </span>
                 <span className="dhl-hero-sub">
                   条规则 · {snapshot.config.domainRules.length} 域名 · {snapshot.config.appRules.length} 应用
@@ -419,43 +419,59 @@ export function RoutingHeaderAndModals(props: RoutingHeaderAndModalsProps) {
                 添加
               </RbSpecularButton>
             </>
-          ) : topTab === 'pools' ? (
-            <>
-              <div className="flex items-baseline gap-2 min-w-0">
-                <span className="dhl-hero-num dhl-hero-num-lg">
-                  <RbCounter
-                    value={slotAssignments.length > 0 ? healthySlotCount : healthyProfileCount}
-                    suffix={`/${slotAssignments.length > 0 ? slotCapacity : profiles.length}`}
-                    throttleMs={250}
-                  />
-                </span>
-                <span className="dhl-hero-sub">
-                  {slotAssignments.length > 0 ? '槽位健康' : '订阅健康'}
-                </span>
-              </div>
-              <div className="flex flex-none items-center gap-[3px]" aria-label="16 槽位健康状态">
-                {Array.from({ length: Math.min(16, slotCapacity) }).map((_, idx) => {
-                  const slot = slotAssignments[idx]
-                  const cls = !slot
-                    ? 'bg-[var(--glass-chip-bg)]'
-                    : slot.fallbackUsed
-                      ? 'bg-warning'
-                      : 'bg-success'
-                  return (
-                    <span
-                      key={idx}
-                      className={`routing-slot-dot ${cls}`}
-                      title={
-                        slot
-                          ? `${slot.slotName} · ${slot.fallbackUsed ? '已回退' : `${slot.ruleCount} 规则`}`
-                          : `槽位 ${idx + 1} 空闲`
-                      }
+          ) : topTab === 'pools' ? (() => {
+            const hasSlots = slotAssignments.length > 0
+            const slotsOverCapacity = hasSlots && slotAssignments.length > slotCapacity
+            const hasFallbackSlot = hasSlots && slotAssignments.some((s) => s.fallbackUsed)
+            const numerator = hasSlots ? healthySlotCount : healthyProfileCount
+            const denominator = hasSlots ? slotCapacity : profiles.length
+            const isWarn = slotsOverCapacity || hasFallbackSlot
+            const statusText = !hasSlots
+              ? '订阅健康'
+              : slotsOverCapacity
+                ? '槽位超额'
+                : hasFallbackSlot
+                  ? '部分回退'
+                  : '槽位健康'
+            return (
+              <>
+                <div className="flex items-baseline gap-2 min-w-0">
+                  <span className={`dhl-hero-num dhl-hero-num-lg${isWarn ? ' text-warning' : ''}`}>
+                    <RbCounter
+                      key="hero-pools"
+                      value={numerator}
+                      suffix={`/${denominator}`}
+                      throttleMs={250}
                     />
-                  )
-                })}
-              </div>
-            </>
-          ) : (
+                  </span>
+                  <span className={`dhl-hero-sub${isWarn ? ' text-warning' : ''}`}>
+                    {statusText}
+                  </span>
+                </div>
+                <div className="flex flex-none items-center gap-[3px]" aria-label="16 槽位健康状态">
+                  {Array.from({ length: Math.min(16, slotCapacity) }).map((_, idx) => {
+                    const slot = slotAssignments[idx]
+                    const cls = !slot
+                      ? 'bg-[var(--glass-chip-bg)]'
+                      : slotsOverCapacity || slot.fallbackUsed
+                        ? 'bg-warning'
+                        : 'bg-success'
+                    return (
+                      <span
+                        key={idx}
+                        className={`routing-slot-dot ${cls}`}
+                        title={
+                          slot
+                            ? `${slot.slotName} · ${slot.fallbackUsed ? '已回退' : `${slot.ruleCount} 规则`}`
+                            : `槽位 ${idx + 1} 空闲`
+                        }
+                      />
+                    )
+                  })}
+                </div>
+              </>
+            )
+          })() : (
             <>
               <div className="flex items-baseline gap-2 min-w-0">
                 <span className="dhl-hero-num dhl-hero-num-lg min-w-[88px] flex-none tabular-nums">
@@ -463,6 +479,7 @@ export function RoutingHeaderAndModals(props: RoutingHeaderAndModalsProps) {
                     const total = splitBytesForRolling(traffic.totalBytes)
                     return (
                       <RbCounter
+                        key="hero-traffic"
                         value={total.value}
                         decimals={total.decimals}
                         suffix={total.suffix}

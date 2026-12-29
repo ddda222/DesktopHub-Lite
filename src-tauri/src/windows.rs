@@ -1442,6 +1442,7 @@ pub fn place_pop(app: &AppHandle, handle: &WindowsHandle) {
 #[allow(dead_code)]
 pub fn ensure_pop(app: &AppHandle) -> Result<WebviewWindow, String> {
     if let Some(window) = app.get_webview_window(POP) {
+        crate::capture_privacy::sync_new_window(app, &window)?;
         return Ok(window);
     }
     ensure_not_main_thread_for_webview_build(POP)?;
@@ -1478,6 +1479,7 @@ pub fn ensure_pop(app: &AppHandle) -> Result<WebviewWindow, String> {
 /// 严禁在 UI 主线程、同步命令或事件回调内直接调用，否则会导致 Windows WebView2 死锁。
 pub fn ensure_settings(app: &AppHandle) -> Result<WebviewWindow, String> {
     if let Some(window) = app.get_webview_window(SETTINGS) {
+        crate::capture_privacy::sync_new_window(app, &window)?;
         return Ok(window);
     }
     ensure_not_main_thread_for_webview_build(SETTINGS)?;
@@ -1641,6 +1643,7 @@ pub fn sync_all_native_window_themes(app: &AppHandle, theme: &str) {
 /// 严禁在 UI 主线程、同步命令或事件回调内直接调用，否则会导致 Windows WebView2 死锁。
 pub fn ensure_translation(app: &AppHandle) -> Result<WebviewWindow, String> {
     if let Some(window) = app.get_webview_window(TRANSLATION) {
+        crate::capture_privacy::sync_new_window(app, &window)?;
         return Ok(window);
     }
     ensure_not_main_thread_for_webview_build(TRANSLATION)?;
@@ -1748,6 +1751,7 @@ pub(crate) fn install_transparent_popup_guard(window: &WebviewWindow, track_clip
 /// 严禁在 UI 主线程、同步命令或事件回调内直接调用，否则会导致 Windows WebView2 死锁。
 pub fn ensure_clipboard_popup(app: &AppHandle) -> Result<WebviewWindow, String> {
     if let Some(window) = app.get_webview_window(CLIPBOARD_POPUP) {
+        crate::capture_privacy::sync_new_window(app, &window)?;
         return Ok(window);
     }
     ensure_not_main_thread_for_webview_build(CLIPBOARD_POPUP)?;
@@ -1791,6 +1795,7 @@ pub fn ensure_clipboard_popup(app: &AppHandle) -> Result<WebviewWindow, String> 
 /// 严禁在 UI 主线程、同步命令或事件回调内直接调用，否则会导致 Windows WebView2 死锁。
 pub fn ensure_alt_tab_switcher(app: &AppHandle) -> Result<WebviewWindow, String> {
     if let Some(window) = app.get_webview_window(ALT_TAB_SWITCHER) {
+        crate::capture_privacy::sync_new_window(app, &window)?;
         return Ok(window);
     }
     ensure_not_main_thread_for_webview_build(ALT_TAB_SWITCHER)?;
