@@ -245,6 +245,7 @@ export function ImagePreviewWindow() {
         <LiquidAmbientBackdrop intensity="vivid" inset={6} radius={18} />
         <LiquidSurface
           variant="shell"
+          data-dhl-part="preview-window-shell"
           className="relative z-10 flex flex-col flex-1 min-h-0 w-full rounded-shell overflow-hidden"
         >
         <header

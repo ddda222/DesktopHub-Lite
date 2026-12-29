@@ -46,11 +46,12 @@ export function IslandPackStrip({
       transition={pillTransition}
     >
       <div
+        data-dhl-part="island-pack-strip"
         className={`capsule-pack-strip is-${packLiveBadge.toLowerCase()} relative mx-2 mt-[2px] flex h-[22px] items-center gap-[6px] overflow-hidden rounded-chip border border-line bg-surface-2 px-2 text-xs text-ink transition-colors`}
         role="status"
         onClick={onOpenPackConsole}
       >
-        <span className="pack-badge flex-none rounded-chip lg-glass-chip px-1.5 py-[1px] font-mono text-[10px] font-semibold uppercase tracking-wide text-ink-2">{packLiveBadge}</span>
+        <span data-dhl-part="badge" className="pack-badge flex-none rounded-chip lg-glass-chip px-1.5 py-[1px] font-mono text-[10px] font-semibold uppercase tracking-wide text-ink-2">{packLiveBadge}</span>
         <span ref={bindPackInfoTextEl} className="pack-msg min-w-0 flex-1 truncate text-xs text-ink-2" title={packLiveSummary}>
           {packLiveSummary}
         </span>

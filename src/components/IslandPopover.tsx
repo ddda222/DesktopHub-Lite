@@ -341,6 +341,7 @@ export function IslandPopover({
     <div
       ref={popoverRef}
       data-island-floating-menu="true"
+      data-dhl-part="popover"
       data-placement={placement}
       role={role}
       aria-label={ariaLabel}

@@ -155,6 +155,7 @@ export function OverflowGrid() {
         {categoryName} · 全部 {visibleApps.length} 个应用
       </div>
       <div
+        data-dhl-part="apps-grid"
         className={`ov-grid scroll-y flex-1 min-h-0 overflow-y-auto overscroll-contain grid content-start gap-1 ${
           !showAppNames
             ? 'is-icon-only grid-cols-[repeat(auto-fill,minmax(40px,1fr))] auto-rows-[40px]'

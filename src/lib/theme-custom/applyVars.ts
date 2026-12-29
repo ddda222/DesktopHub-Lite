@@ -31,6 +31,7 @@ import {
   type ThemeZoneId,
 } from '@/lib/themeCustomV3'
 import { getGradientDitherUrl, getProceduralTextureUrl } from '@/lib/themeTextures'
+import { syncCustomCssInjection } from './customCssInjector'
 import { DEFAULT_THEME_CUSTOM_VARS } from './presetsData'
 import {
   CUSTOM_CSS_KEYS,
@@ -160,6 +161,7 @@ function clearAllCustomState(root: HTMLElement): void {
   for (const key of CUSTOM_CSS_KEYS) {
     root.style.removeProperty(key)
   }
+  syncCustomCssInjection(false, null, root.ownerDocument ?? document)
   notifyThemeCustomState({ ...DEFAULT_THEME_CUSTOM_VARS, enabled: false }, DEFAULT_THEME_CUSTOM_V3)
 }
 
@@ -1122,6 +1124,7 @@ export function applyThemeCustomVars(vars: ThemeCustomVars, v3Override?: ThemeCu
   applyControls(root, vars, v3, surface, border, sem)
   applyIconsAndCharts(root, vars, v3, surface, border, sem)
   applyCapsuleAndMotion(root, vars, v3, border.cardHighlight)
+  syncCustomCssInjection(true, v3.customCss, root.ownerDocument ?? document)
 
   notifyThemeCustomState(vars, v3)
 }

@@ -164,7 +164,12 @@ export function RbSquishSwitch({
 
   if (asDecorative) {
     return (
-      <span className={switchClass} aria-hidden="true">
+      <span
+        data-dhl-part="switch"
+        data-active={checked ? 'true' : 'false'}
+        className={switchClass}
+        aria-hidden="true"
+      >
         <span className="switch-knob" />
       </span>
     )
@@ -173,6 +178,8 @@ export function RbSquishSwitch({
   return (
     <button
       ref={trackRef}
+      data-dhl-part="switch"
+      data-active={checked ? 'true' : 'false'}
       className={switchClass}
       type="button"
       role="switch"

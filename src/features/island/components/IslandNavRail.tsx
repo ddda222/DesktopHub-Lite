@@ -51,6 +51,8 @@ function NavRailButton({
     <button
       ref={btnRef}
       type="button"
+      data-dhl-part="island-topbar-item"
+      data-active={selected ? 'true' : 'false'}
       aria-label={section.label}
       aria-pressed={selected}
       tabIndex={tabStop ? 0 : -1}
@@ -104,6 +106,8 @@ export default function IslandNavRail({
   return (
     <nav
       ref={setRailModeNavRef}
+      data-dhl-part="island-topbar"
+      data-layout="rail"
       className="mode-nav is-rail choreo-tier-1 lg-glass-panel relative overflow-hidden flex w-[36px] flex-none flex-col items-center gap-[3px] rounded-card py-1.5"
       aria-label="灵动岛功能"
       inert={!expanded || undefined}

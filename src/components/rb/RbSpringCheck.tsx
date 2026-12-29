@@ -42,6 +42,8 @@ export function RbSpringCheck({
   return (
     <button
       type="button"
+      data-dhl-part="checkbox"
+      data-active={checked ? 'true' : 'false'}
       role="checkbox"
       aria-checked={checked}
       aria-label={ariaLabel ?? label}

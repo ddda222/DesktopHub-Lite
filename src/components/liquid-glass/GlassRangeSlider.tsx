@@ -79,6 +79,7 @@ export function GlassRangeSlider({
 
   return (
     <div
+      data-dhl-part="slider"
       className={`glass-range-slider${dragging ? ' is-dragging' : ''}${hovered ? ' is-hovered' : ''}${
         disabled ? ' is-disabled' : ''
       }${className ? ` ${className}` : ''}`}

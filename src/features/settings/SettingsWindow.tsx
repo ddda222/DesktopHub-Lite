@@ -22,6 +22,8 @@ import { loadInnerLitConfig } from '@/lib/innerLitConfig'
 import IslandInnerLitLayer from '@/features/island/components/IslandInnerLitLayer'
 import {
   loadThemeCustomV3,
+  loadThemeCustomVars,
+  saveThemeCustomState,
   subscribeThemeCustomState,
   type ThemeEdgeLightV3,
 } from '@/lib/themeCustomVars'
@@ -627,6 +629,31 @@ export default function SettingsWindow({ standalone = false }: SettingsWindowPro
     }
   }
 
+  // 全局紧急停用自定义 CSS 快捷键：Ctrl+Alt+Shift+R（即时清空并广播到全部窗口）
+  useEffect(() => {
+    const onEmergencyShortcut = (event: KeyboardEvent) => {
+      if (!event.ctrlKey || !event.altKey || !event.shiftKey) return
+      if (event.key.toLowerCase() !== 'r') return
+      event.preventDefault()
+      event.stopPropagation()
+      const latestVars = loadThemeCustomVars()
+      const latestV3 = loadThemeCustomV3()
+      const nextV3 = {
+        ...latestV3,
+        customCss: {
+          ...latestV3.customCss,
+          enabled: false,
+        },
+      }
+      saveThemeCustomState({ ...latestVars, enabled: true }, nextV3, { immediate: true })
+      window.dispatchEvent(new CustomEvent('dhl:custom-css-emergency-disabled'))
+    }
+    window.addEventListener('keydown', onEmergencyShortcut, true)
+    return () => {
+      window.removeEventListener('keydown', onEmergencyShortcut, true)
+    }
+  }, [])
+
   useEffect(() => {
     returnFocusRef.current =
       document.activeElement instanceof HTMLElement ? document.activeElement : null
@@ -703,6 +730,7 @@ export default function SettingsWindow({ standalone = false }: SettingsWindowPro
       >
         <LiquidSurface
           variant="shell"
+          data-dhl-part="settings-shell"
           className="col-span-full row-span-full grid grid-cols-[inherit] grid-rows-[inherit] w-full h-full rounded-shell overflow-hidden"
         >
         <InnerLitLayer
@@ -739,7 +767,7 @@ export default function SettingsWindow({ standalone = false }: SettingsWindowPro
           cornerRadius={18}
         />
         {/* 左侧边栏：与画板一致的实色内凹双栏层级 */}
-        <aside className="sidebar relative z-[1] bg-[var(--w-sidebar)] border-r border-line py-3 px-2 flex flex-col gap-3 h-full min-h-0 overflow-x-hidden overflow-y-auto [scrollbar-gutter:stable]">
+        <aside className="sidebar relative z-[1] bg-[var(--w-sidebar)] border-r border-line py-3 px-2 flex flex-col gap-3 h-full min-h-0 overflow-x-hidden overflow-y-auto [scrollbar-gutter:stable]" data-dhl-part="settings-sidebar">
           <div
             className="window-brand flex items-center gap-2 p-1 min-w-0 cursor-grab touch-none select-none"
             data-tauri-drag-region
@@ -773,6 +801,7 @@ export default function SettingsWindow({ standalone = false }: SettingsWindowPro
                     <span className="nav-label flex-1 min-w-0 truncate">{item.label}</span>
                     {item.id === 'apps' && discovery.pending.length > 0 && (
                       <span
+                        data-dhl-part="badge"
                         className="nav-badge shrink-0 min-w-[17px] h-[17px] px-1 inline-flex items-center justify-center rounded-full bg-accent text-accent-text text-xs font-semibold tabular-nums leading-none"
                         title={`发现 ${discovery.pending.length} 个新安装应用待分类`}
                       >
@@ -787,7 +816,7 @@ export default function SettingsWindow({ standalone = false }: SettingsWindowPro
         </aside>
 
         {/* 右侧主内容区 */}
-        <main className="main relative z-[1] flex flex-col h-full min-w-0 min-h-0 overflow-hidden bg-[var(--surface)]">
+        <main data-dhl-part="settings-content" className="main relative z-[1] flex flex-col h-full min-w-0 min-h-0 overflow-hidden bg-[var(--surface)]">
           <header
             className="main-head shrink-0 h-11 pr-4 pl-5 bg-[rgba(255,255,255,0.015)] border-b border-line flex items-center justify-between gap-3 cursor-grab touch-none select-none"
             data-tauri-drag-region
@@ -1065,7 +1094,7 @@ export default function SettingsWindow({ standalone = false }: SettingsWindowPro
             >
               <div data-setting-anchor="clipboard-core" className="sec-group flex flex-col">
                 <div className="sec-title flex items-baseline justify-between gap-2 text-sm font-semibold text-ink-3 mb-2 ml-1 tracking-[0.01em]">记录与上限</div>
-                <div className="list-box lg-glass-card rounded-card overflow-hidden">
+                <div className="list-box lg-glass-card rounded-card overflow-hidden" data-dhl-part="settings-card">
                   <div className="set-row relative min-h-[44px] py-2 px-3 flex items-center justify-between gap-3">
                     <span className="set-label text-base font-medium text-ink whitespace-nowrap">暂停记录剪贴板</span>
                     <MotionSwitch
@@ -1280,7 +1309,7 @@ export default function SettingsWindow({ standalone = false }: SettingsWindowPro
             >
               <div data-setting-anchor="translation-core" className="sec-group flex flex-col">
                 <div className="sec-title flex items-baseline justify-between gap-2 text-sm font-semibold text-ink-3 mb-2 ml-1 tracking-[0.01em]">模型配置</div>
-                <div className="list-box list-box-padded lg-glass-card rounded-card overflow-hidden p-3">
+                <div className="list-box list-box-padded lg-glass-card rounded-card overflow-hidden p-3" data-dhl-part="settings-card">
                   <div className="field-grid grid grid-cols-2 gap-3">
                     <div className="field flex flex-col gap-1 min-w-0">
                       <span className="field-label text-sm font-medium text-ink-2 break-words">服务商</span>
@@ -1377,7 +1406,7 @@ export default function SettingsWindow({ standalone = false }: SettingsWindowPro
 
               <div className="sec-group flex flex-col">
                 <div className="sec-title flex items-baseline justify-between gap-2 text-sm font-semibold text-ink-3 mb-2 ml-1 tracking-[0.01em]">凭据安全</div>
-                <div className="list-box lg-glass-card rounded-card overflow-hidden">
+                <div className="list-box lg-glass-card rounded-card overflow-hidden" data-dhl-part="settings-card">
                   <div className="set-row relative min-h-[44px] py-2 px-3 flex items-center justify-between gap-3">
                     <span className="set-text flex-1 min-w-0 flex flex-col gap-px">
                       <span className="set-label text-base font-medium text-ink whitespace-nowrap">API 密钥</span>
@@ -1511,7 +1540,7 @@ export default function SettingsWindow({ standalone = false }: SettingsWindowPro
                 </div>
 
                 {!import.meta.env.DEV && (
-                  <div className="list-box lg-glass-card rounded-card overflow-hidden">
+                  <div className="list-box lg-glass-card rounded-card overflow-hidden" data-dhl-part="settings-card">
                     <div className="set-row relative min-h-[44px] py-2 px-3 flex items-center justify-between gap-3">
                       <span className="set-text flex-1 min-w-0 flex flex-col gap-px">
                         <span className="set-label text-base font-medium text-ink whitespace-nowrap">开发者与打包联调</span>

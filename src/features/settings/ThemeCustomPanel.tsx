@@ -81,6 +81,7 @@ import {
   ThemeIconsChartsSection,
 } from './theme-custom/ThemeElevationControlsSection'
 import { ThemeEdgeLightSection } from './theme-custom/ThemeEdgeLightSection'
+import { ThemeCustomCssSection } from './theme-custom/ThemeCustomCssSection'
 import { ThemeTexturesSection } from './theme-custom/ThemeTexturesSection'
 import { ThemeTypographySection } from './theme-custom/ThemeTypographySection'
 import { ThemeZonesSection } from './theme-custom/ThemeZonesSection'
@@ -573,7 +574,12 @@ export function ThemeCustomPanel() {
   const imageBytes = globalBackdropAsset?.bytes ?? estimateDataUrlBytes(resolvedGlobalImageUrl)
 
   return (
-    <div className="sec-group flex flex-col gap-2" role="region" aria-label="自定义预设与参数">
+    <div
+      data-dhl-safe-guard-chain="true"
+      className="sec-group flex flex-col gap-2"
+      role="region"
+      aria-label="自定义预设与参数"
+    >
       <div className="sec-title flex items-center justify-between gap-2 flex-wrap text-sm font-semibold text-ink-3 ml-1 tracking-[0.01em]">
         <span>自定义预设与参数</span>
         <div className="flex items-center gap-1.5 flex-wrap justify-end">
@@ -638,7 +644,7 @@ export function ThemeCustomPanel() {
       />
 
       {/* 预设库与基准模板 */}
-      <div className="list-box lg-glass-card rounded-card overflow-hidden">
+      <div data-dhl-part="settings-card" className="list-box lg-glass-card rounded-card overflow-hidden">
         <div className="set-row relative min-h-[44px] py-2 px-3 flex items-center justify-between gap-3 flex-wrap">
           <span className="set-label text-sm font-medium text-ink whitespace-nowrap">预设</span>
           <div className="flex items-center gap-1.5 flex-wrap justify-end flex-1 min-w-0">
@@ -734,6 +740,17 @@ export function ThemeCustomPanel() {
           </div>
         </div>
       </div>
+
+      {/* 原生自定义 CSS 工作区（含防写坏护盾、跨窗吸管与 AI 示例导出） */}
+      <ThemeCustomCssSection
+        vars={vars}
+        v3={v3}
+        presetName={activePreset?.name}
+        onUpdateCustomCss={(nextCustomCss, immediate = false) =>
+          commit(varsRef.current, { ...v3Ref.current, customCss: nextCustomCss }, immediate)
+        }
+        onStatus={flashStatus}
+      />
 
       {/* 8 大简洁折叠分组（默认仅展开首组，保持设置窗流畅顺滑） */}
       <div className="flex flex-col gap-2">

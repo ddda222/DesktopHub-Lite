@@ -647,7 +647,7 @@ export function PackConsole() {
     'lg-glass-input w-full h-7 px-2 rounded-control text-ink text-body placeholder:text-ink-3'
 
   return (
-    <div className="pack-console flex flex-1 h-full min-h-0 flex-col gap-2 min-w-0 overflow-hidden text-ink">
+    <div data-dhl-part="console-panel" className="pack-console flex flex-1 h-full min-h-0 flex-col gap-2 min-w-0 overflow-hidden text-ink">
       <div data-fx-fixed="true" className="dhl-page-toolbar justify-between gap-2 min-w-0">
         <SlidingTabs
           activeKey={subTab}
@@ -657,6 +657,8 @@ export function PackConsole() {
           <button
             type="button"
             role="tab"
+            data-dhl-part="tab-item"
+            data-active={subTab === 'scripts' ? 'true' : 'false'}
             className={`subtab-btn dhl-tab-text${subTab === 'scripts' ? ' is-active is-on' : ''}`}
             aria-selected={subTab === 'scripts'}
             onClick={() => setSubTab('scripts')}
@@ -666,6 +668,8 @@ export function PackConsole() {
           <button
             type="button"
             role="tab"
+            data-dhl-part="tab-item"
+            data-active={subTab === 'ports' ? 'true' : 'false'}
             className={`subtab-btn dhl-tab-text${subTab === 'ports' ? ' is-active is-on' : ''}`}
             aria-selected={subTab === 'ports'}
             onClick={() => setSubTab('ports')}

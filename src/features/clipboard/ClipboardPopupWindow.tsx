@@ -463,7 +463,7 @@ export function ClipboardPopupView() {
   return (
     <main className="clip-popup-root" onKeyDown={handleKeyDown}>
       <LiquidAmbientBackdrop intensity="vivid" inset={14} radius={18} />
-      <LiquidSurface variant="shell" className="clip-popup-shell rounded-shell">
+      <LiquidSurface variant="shell" data-dhl-part="clipboard-popup-shell" className="clip-popup-shell rounded-shell">
         <div
           className="clip-popup-drag-strip"
           data-tauri-drag-region
@@ -473,11 +473,12 @@ export function ClipboardPopupView() {
           <span className="clip-popup-drag-pill" />
         </div>
         <header
+          data-dhl-part="clipboard-popup-header"
           className="clip-popup-header"
           data-tauri-drag-region
           onPointerDown={handleStartDrag}
         >
-          <div className="clip-popup-search lg-glass-input">
+          <div data-dhl-part="input" className="clip-popup-search lg-glass-input">
             <Icon name="search" size={14} className="shrink-0 text-ink-3" aria-hidden="true" />
             <input
               ref={searchRef}
@@ -537,6 +538,8 @@ export function ClipboardPopupView() {
                 key={key}
                 type="button"
                 role="tab"
+                data-dhl-part="tab-item"
+                data-active={tab === key ? 'true' : 'false'}
                 aria-selected={tab === key}
                 className={`dhl-tab-text${tab === key ? ' is-active' : ''}`}
                 onClick={() => switchTab(key)}
@@ -551,6 +554,7 @@ export function ClipboardPopupView() {
         <div className="clip-popup-list-wrap">
           <div
             ref={listRef}
+            data-dhl-part="clipboard-popup-list"
             className="clip-popup-list dhl-overlay-scroll-hide"
             role="listbox"
             aria-label="剪贴板条目列表"
@@ -598,6 +602,8 @@ export function ClipboardPopupView() {
                     }}
                     role="option"
                     aria-selected={isActive}
+                    data-dhl-part="clipboard-item"
+                    data-active={isActive ? 'true' : 'false'}
                     className={`clip-popup-row${isActive ? ' is-active' : ''}${
                       isDeleting ? ' dhl-row-deleting' : ''
                     }`}

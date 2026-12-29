@@ -19,6 +19,8 @@ export interface RbElasticSliderProps {
   maxStretch?: number
   ariaLabel: string
   ariaValuetext?: string
+  /** 语义部位钩子名（默认 slider，调音台传入 audio-slider） */
+  dataPart?: string
   className?: string
   onChange: (next: number) => void
   onCommit?: (next: number) => void
@@ -52,6 +54,7 @@ export function RbElasticSlider({
   maxStretch,
   ariaLabel,
   ariaValuetext,
+  dataPart = 'slider',
   className = '',
   onChange,
   onCommit
@@ -329,6 +332,7 @@ export function RbElasticSlider({
 
   return (
     <div
+      data-dhl-part={dataPart}
       className={`rb-elastic-slider is-${variant}${muted ? ' is-muted' : ''}${
         dragging ? ' is-dragging' : ''
       }${disabled ? ' is-disabled' : ''} ${className}`.trim()}

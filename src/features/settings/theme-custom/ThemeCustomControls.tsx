@@ -143,7 +143,7 @@ export function RangeRow({
   onChange,
 }: RangeRowProps) {
   return (
-    <div className="set-row relative min-h-[36px] py-1.5 flex items-center justify-between gap-3">
+    <div data-dhl-part="row" className="set-row relative min-h-[36px] py-1.5 flex items-center justify-between gap-3">
       <label className="set-label text-sm font-medium text-ink whitespace-nowrap" htmlFor={id}>
         {label}
       </label>
@@ -211,7 +211,7 @@ export interface ColorRowProps {
 
 export function ColorRow({ label, value, presets, onChange }: ColorRowProps) {
   return (
-    <div className="set-row relative min-h-[38px] py-1.5 flex items-center justify-between gap-3">
+    <div data-dhl-part="row" className="set-row relative min-h-[38px] py-1.5 flex items-center justify-between gap-3">
       <span className="set-label text-sm font-medium text-ink whitespace-nowrap">{label}</span>
       <ColorHexControl value={value} label={label} presets={presets} onChange={onChange} />
     </div>
@@ -237,7 +237,7 @@ export function AutoColorRow({
   const isAuto = value === 'auto'
   const isTransparent = value === 'transparent'
   return (
-    <div className="set-row relative min-h-[38px] py-1.5 flex items-center justify-between gap-2 flex-wrap">
+    <div data-dhl-part="row" className="set-row relative min-h-[38px] py-1.5 flex items-center justify-between gap-2 flex-wrap">
       <span className="set-label text-sm font-medium text-ink whitespace-nowrap">{label}</span>
       <div className="flex items-center gap-1.5 flex-wrap justify-end">
         <UiButton
@@ -300,7 +300,7 @@ export function ColorOpacityRow({
   const id = `theme-param-${opacityKey}`
   const clamped = Math.max(min, Math.min(max, opacityValue))
   return (
-    <div className="set-row relative py-2 flex flex-col gap-1.5">
+    <div data-dhl-part="row" className="set-row relative py-2 flex flex-col gap-1.5">
       <div className="flex items-center justify-between gap-3">
         <span className="set-label text-sm font-medium text-ink whitespace-nowrap">{label}</span>
         <ColorHexControl value={colorValue} label={label} presets={presets} onChange={onColorChange} />
@@ -415,7 +415,7 @@ export function GradientEditor({ idPrefix, spec, onChange }: GradientEditorProps
         style={{ background: buildAdvancedGradientCss(spec) }}
         aria-label="高级渐变预览"
       />
-      <div className="set-row min-h-[36px] flex items-center justify-between gap-2">
+      <div data-dhl-part="row" className="set-row min-h-[36px] flex items-center justify-between gap-2">
         <span className="text-xs text-ink-2">渐变类型</span>
         <SegmentedControl
           value={spec.type}
@@ -439,7 +439,7 @@ export function GradientEditor({ idPrefix, spec, onChange }: GradientEditorProps
       {(spec.type === 'radial' || spec.type === 'conic') && (
         <>
           {spec.type === 'radial' && (
-            <div className="set-row min-h-[36px] flex items-center justify-between gap-2">
+            <div data-dhl-part="row" className="set-row min-h-[36px] flex items-center justify-between gap-2">
               <span className="text-xs text-ink-2">扩散形状</span>
               <SegmentedControl
                 value={spec.shape}
@@ -602,7 +602,7 @@ export function GradientEditor({ idPrefix, spec, onChange }: GradientEditorProps
 
       {/* 低功耗微动与防色带 */}
       <div className="flex flex-col gap-1.5 pt-2 border-t border-line">
-        <div className="set-row min-h-[34px] flex items-center justify-between gap-2">
+        <div data-dhl-part="row" className="set-row min-h-[34px] flex items-center justify-between gap-2">
           <span className="text-xs text-ink-2">微动模式</span>
           <SegmentedControl
             value={spec.flow}
@@ -646,7 +646,7 @@ export function GradientEditor({ idPrefix, spec, onChange }: GradientEditorProps
             </div>
           </>
         )}
-        <div className="set-row min-h-[34px] flex items-center justify-between gap-2">
+        <div data-dhl-part="row" className="set-row min-h-[34px] flex items-center justify-between gap-2">
           <span className="text-xs text-ink-2">防色带</span>
           <MotionSwitch
             checked={spec.dither}

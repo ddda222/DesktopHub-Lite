@@ -17,7 +17,7 @@
 import type { ComponentType } from 'react'
 import { createRoot } from 'react-dom/client'
 import { readUiState, resolveWindowLabel, windowLabel } from '@/lib/desktop/desktop'
-import { initThemeCustomVarsSync, syncThemeCustomVarsForTheme } from '@/lib/themeCustomVars'
+import { initThemeCustomVarsSync, resolveDhlWindowId, syncThemeCustomVarsForTheme } from '@/lib/themeCustomVars'
 import { initInnerLitConfigSync } from '@/lib/innerLitConfig'
 import { normalizeThemeMode } from '@/lib/themes'
 
@@ -145,9 +145,10 @@ async function syncLightUiState(): Promise<void> {
 }
 
 async function mountApp(): Promise<void> {
-  // 先用同步初始 label 立即写入 shell 与默认 dark 主题，避免异步 IPC 前出现浅色/白屏闪烁。
+  // 先用同步初始 label 立即写入 shell、data-dhl-window 与默认 dark 主题，避免异步 IPC 前出现浅色/白屏闪烁。
   const initialTarget = pickRoot(windowLabel)
   document.documentElement.dataset.shell = initialTarget.shell
+  document.documentElement.dataset.dhlWindow = resolveDhlWindowId(initialTarget.shell)
   document.documentElement.dataset.theme = document.documentElement.dataset.theme || 'dark'
 
   let target = initialTarget
@@ -155,6 +156,7 @@ async function mountApp(): Promise<void> {
     await resolveWindowLabel()
     target = pickRoot(windowLabel)
     document.documentElement.dataset.shell = target.shell
+    document.documentElement.dataset.dhlWindow = resolveDhlWindowId(target.shell)
   } catch {
     // 窗口 label 探测失败时保留同步回退路由
   }

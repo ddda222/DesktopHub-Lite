@@ -37,6 +37,8 @@ export function GlassSearch({
   return (
     <div
       ref={hostRef}
+      data-dhl-part="input"
+      data-focused={focused ? 'true' : 'false'}
       className={`glass-search-box app-search-box lg-glass-input relative flex h-[28px] items-center gap-1.5 rounded-tile px-2 text-ink transition-colors${
         focused ? ' is-focused' : ''
       }${hasValue ? ' has-value' : ''}${className ? ` ${className}` : ''}`}

@@ -1241,7 +1241,7 @@ const StickyNotesView = forwardRef<StickyNotesViewHandle, StickyNotesViewProps>(
       .join(' ')
 
     return (
-      <section ref={workspaceRef} className={workspaceClass} aria-label="周期汇报便利贴">
+      <section ref={workspaceRef} data-dhl-part="sticky-panel" className={workspaceClass} aria-label="周期汇报便利贴">
         {lockedArchive ? (
           <>
             <div className="locked-archive-bar flex-none flex items-center justify-between gap-2 pb-2 mb-2 border-b border-line">
@@ -2132,6 +2132,7 @@ const StickyNotesView = forwardRef<StickyNotesViewHandle, StickyNotesViewProps>(
                                 />
                                 <textarea
                                   ref={(el) => bindItemRef(item.id, el)}
+                                  data-dhl-part="textarea"
                                   value={item.text}
                                   rows={1}
                                   className={`dhl-bare-textarea item-input flex-1 min-w-0 py-0.5 px-1.5 rounded-inner border border-transparent bg-transparent resize-none text-body leading-[1.42] placeholder:text-ink-3 overflow-hidden focus:bg-[var(--well-bg)] focus:border-[var(--line-strong)] ${
@@ -2190,6 +2191,7 @@ const StickyNotesView = forwardRef<StickyNotesViewHandle, StickyNotesViewProps>(
                                 <div className="note-remark-row pl-12 pr-6 pt-0.5">
                                   <textarea
                                     ref={(el) => bindRemarkRef(item.id, el)}
+                                    data-dhl-part="textarea"
                                     value={item.note}
                                     rows={1}
                                     className="remark-input lg-glass-input w-full py-0.5 px-2 rounded-control text-xs leading-relaxed text-ink-2 placeholder:text-ink-2 resize-none overflow-hidden"

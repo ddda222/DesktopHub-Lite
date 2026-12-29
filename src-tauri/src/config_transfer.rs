@@ -79,6 +79,72 @@ pub async fn export_theme_custom_json(
     }).await.map_err(|_| "导出任务未完成")?
 }
 
+fn sanitize_theme_text_file_name(raw: Option<String>, ext: &str) -> String {
+    let fallback = format!("desktophub-theme-ai-template.{ext}");
+    let Some(name) = raw else { return fallback; };
+    let trimmed = name.trim();
+    if trimmed.is_empty() { return fallback; }
+    let base = trimmed.rsplit(['/', '\\']).next().unwrap_or(trimmed).trim();
+    let cleaned: String = base
+        .chars()
+        .filter(|ch| !matches!(ch, '<' | '>' | ':' | '"' | '/' | '\\' | '|' | '?' | '*') && !ch.is_control())
+        .collect();
+    let cleaned = cleaned.trim().trim_matches('.');
+    if cleaned.is_empty() { return fallback; }
+    let suffix = format!(".{ext}");
+    if cleaned.to_ascii_lowercase().ends_with(&suffix) {
+        cleaned.to_string()
+    } else {
+        format!("{cleaned}{suffix}")
+    }
+}
+
+/// 弹出原生 Windows 保存文件对话框，将自定义主题 AI 模板 `.css` 或开发包 `.md` 原子写入用户自选路径。
+#[tauri::command]
+pub async fn export_theme_text_file(
+    app: AppHandle,
+    window: WebviewWindow,
+    content: String,
+    default_file_name: Option<String>,
+    file_kind: String,
+) -> Result<Option<String>, String> {
+    settings_only(&window)?;
+    let (filter_label, ext): (&'static str, &'static str) = match file_kind.trim().to_ascii_lowercase().as_str() {
+        "css" => ("CSS 样式文件", "css"),
+        "md" => ("Markdown 文档", "md"),
+        _ => return Err("仅支持导出 .css 或 .md 文件".into()),
+    };
+    let bytes = content.into_bytes();
+    if bytes.is_empty() { return Err("导出内容为空".into()); }
+    if bytes.len() > MAX_THEME_EXPORT_BYTES { return Err("导出文件超过 8 MiB 上限".into()); }
+    let file_name = sanitize_theme_text_file_name(default_file_name, ext);
+    let dialog = app
+        .dialog()
+        .file()
+        .add_filter(filter_label, &[ext])
+        .set_file_name(&file_name);
+    tauri::async_runtime::spawn_blocking(move || {
+        let Some(file) = dialog.blocking_save_file() else { return Ok(None); };
+        let mut path = file.into_path().map_err(|_| "只支持本地文件路径")?;
+        let ext_ok = path
+            .extension()
+            .and_then(|s| s.to_str())
+            .is_some_and(|e| e.eq_ignore_ascii_case(ext));
+        if !ext_ok {
+            let mut name = path.file_name().unwrap_or_default().to_os_string();
+            name.push(".");
+            name.push(ext);
+            path.set_file_name(name);
+        }
+        let state = app.state::<AppState>();
+        let parent = path.parent().ok_or("保存位置无效")?.canonicalize().map_err(|_| "无法读取保存目录")?;
+        let root = state.store.root().canonicalize().map_err(|_| "无法读取配置目录")?;
+        if parent.starts_with(root) { return Err("请选择应用 data 目录之外的保存位置".into()); }
+        crate::storage::write_file_atomic(&path, &bytes)?;
+        Ok(Some(path.to_string_lossy().into_owned()))
+    }).await.map_err(|_| "导出任务未完成")?
+}
+
 #[tauri::command]
 pub async fn export_configuration(app: AppHandle, window: WebviewWindow) -> Result<Option<String>, String> {
     settings_only(&window)?;
@@ -176,7 +242,7 @@ pub async fn apply_configuration_import(app: AppHandle, window: WebviewWindow, t
 
 #[cfg(test)]
 mod tests {
-    use super::sanitize_theme_export_file_name;
+    use super::{sanitize_theme_export_file_name, sanitize_theme_text_file_name};
 
     #[test]
     fn sanitize_theme_export_name_handles_empty_and_paths() {
@@ -189,6 +255,20 @@ mod tests {
         assert_eq!(
             sanitize_theme_export_file_name(Some("desktophub-theme-20261222-174500.json".into())),
             "desktophub-theme-20261222-174500.json"
+        );
+    }
+
+    #[test]
+    fn sanitize_theme_text_name_enforces_extension_and_strips_paths() {
+        assert_eq!(sanitize_theme_text_file_name(None, "css"), "desktophub-theme-ai-template.css");
+        assert_eq!(sanitize_theme_text_file_name(Some("   ".into()), "md"), "desktophub-theme-ai-template.md");
+        assert_eq!(
+            sanitize_theme_text_file_name(Some("D:\\tmp\\ai:kit*2026".into()), "css"),
+            "aikit2026.css"
+        );
+        assert_eq!(
+            sanitize_theme_text_file_name(Some("desktophub-theme-ai-kit.md".into()), "md"),
+            "desktophub-theme-ai-kit.md"
         );
     }
 }

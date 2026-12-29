@@ -484,7 +484,11 @@ export default function IslandCapsuleBar(props: IslandCapsuleBarProps) {
   )
 
   return (
-    <div className={`${barClassName} relative`}>
+    <div
+      data-dhl-part="island-collapsed"
+      data-expanded={expanded ? 'true' : 'false'}
+      className={`${barClassName} relative`}
+    >
       {/* 严格限制在安全内壁之内：先裁切安全框，再按逻辑宽排版后统一整体缩放，彻底杜绝按钮被挤出右耳翼 */}
       <div className="capsule-safe-frame">
         <div className="capsule-scale-stage">

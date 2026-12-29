@@ -395,7 +395,10 @@ const IslandToolbar = forwardRef<IslandToolbarHandle, IslandToolbarProps>(functi
       <header
         className={`${headerClasses} relative rounded-card bg-transparent`}
       >
-        <div className={`topbar relative flex h-[34px] w-full items-center border-b border-line${moreMenuOpen || moreMenuRendered ? ' is-more-open z-[30]' : ''}`}>
+        <div
+          data-dhl-part="island-topbar"
+          className={`topbar relative flex h-[34px] w-full items-center border-b border-line${moreMenuOpen || moreMenuRendered ? ' is-more-open z-[30]' : ''}`}
+        >
           <nav
             ref={setDockModeNavRef}
             data-keep=""
@@ -425,6 +428,8 @@ const IslandToolbar = forwardRef<IslandToolbarHandle, IslandToolbarProps>(functi
                 <button
                   key={section.value}
                   data-page={section.value}
+                  data-dhl-part="island-topbar-item"
+                  data-active={selected ? 'true' : 'false'}
                   type="button"
                   className={`d-item relative z-[1] inline-flex h-[26px] min-w-0 flex-1 items-center justify-center gap-1 rounded-full px-1 text-xs font-medium transition-colors hover:text-ink ${selectedClass}`}
                   tabIndex={index === dockTabStopIndex ? 0 : -1}

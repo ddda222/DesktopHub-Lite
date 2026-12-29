@@ -195,6 +195,7 @@ export function StickyNoteWindow() {
         <LiquidAmbientBackdrop intensity="vivid" inset={6} radius={18} />
         <LiquidSurface
           variant="shell"
+          data-dhl-part="sticky-window-shell"
           className="relative z-10 flex flex-col flex-1 min-h-0 w-full rounded-shell overflow-hidden"
         >
         <header
@@ -206,7 +207,7 @@ export function StickyNoteWindow() {
               {windowTitle}
             </span>
             {privacy.effectiveHidden && (
-              <span className="sticky-win-badge is-privacy shrink-0 px-1.5 py-px rounded-full bg-[color-mix(in_srgb,var(--success)_16%,transparent)] text-success text-[10.5px] font-semibold">
+              <span data-dhl-part="badge" className="sticky-win-badge is-privacy shrink-0 px-1.5 py-px rounded-full bg-[color-mix(in_srgb,var(--success)_16%,transparent)] text-success text-[10.5px] font-semibold">
                 防录屏
               </span>
             )}

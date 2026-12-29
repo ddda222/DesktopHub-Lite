@@ -43,6 +43,7 @@ export function SettingsDisclosure({
 
   return (
     <section
+      data-dhl-part="settings-card"
       className={`settings-disclosure lg-glass-card rounded-card overflow-hidden${isOpen ? ' is-open' : ''}`}
     >
       <button

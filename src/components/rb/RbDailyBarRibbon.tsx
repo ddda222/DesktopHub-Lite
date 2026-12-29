@@ -31,6 +31,8 @@ export interface RbDailyBarRibbonProps {
   formatFullCny: (cents: number) => string
   formatCompactCny: (cents: number) => string
   onSelectBar: (date: string) => void
+  /** 语义部位钩子名（消费页传入 expenses-bars） */
+  dataPart?: string
   className?: string
 }
 
@@ -246,6 +248,7 @@ export function RbDailyBarRibbon({
   formatFullCny,
   formatCompactCny,
   onSelectBar,
+  dataPart,
   className = ''
 }: RbDailyBarRibbonProps) {
   const reduced = useRbReducedMotion()
@@ -496,6 +499,7 @@ export function RbDailyBarRibbon({
 
   return (
     <div
+      data-dhl-part={dataPart}
       className={`rb-dbr flex min-w-0 flex-1 flex-col justify-between ${className}`.trim()}
       onPointerLeave={handlePointerLeave}
       onMouseLeave={handlePointerLeave}

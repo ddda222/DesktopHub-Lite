@@ -433,6 +433,7 @@ export default function NotificationsCenter({
 
   return (
     <section
+      data-dhl-part="notifications-panel"
       className="notifications-center flex flex-1 h-full min-h-0 flex-col gap-2 overflow-hidden text-ink"
       aria-label="通知中心"
     >
@@ -447,6 +448,8 @@ export default function NotificationsCenter({
           <button
             type="button"
             role="tab"
+            data-dhl-part="tab-item"
+            data-active={tab === 'system' ? 'true' : 'false'}
             aria-selected={tab === 'system'}
             className={`notif-seg-btn dhl-tab-text${tab === 'system' ? ' is-active is-on' : ''}`}
             onClick={() => setTab('system')}
@@ -461,6 +464,8 @@ export default function NotificationsCenter({
           <button
             type="button"
             role="tab"
+            data-dhl-part="tab-item"
+            data-active={tab === 'agent' ? 'true' : 'false'}
             aria-selected={tab === 'agent'}
             className={`notif-seg-btn dhl-tab-text${tab === 'agent' ? ' is-active is-on' : ''}`}
             onClick={() => setTab('agent')}
@@ -481,6 +486,8 @@ export default function NotificationsCenter({
           <button
             type="button"
             role="tab"
+            data-dhl-part="tab-item"
+            data-active={tab === 'messages' ? 'true' : 'false'}
             aria-selected={tab === 'messages'}
             className={`notif-seg-btn dhl-tab-text${tab === 'messages' ? ' is-active is-on' : ''}`}
             onClick={() => setTab('messages')}
@@ -630,6 +637,7 @@ export default function NotificationsCenter({
                         data-fx-row="item"
                         data-delete-id={sysKey}
                         data-scroll-group={formatScrollDateGroup(item.createdAt, tickNow)}
+                        data-dhl-part="notification-card"
                         role="listitem"
                         className={`notif-row dhl-row-flat group relative flex cursor-pointer flex-col gap-0.5 px-2 py-2 pr-8${
                           sysElasticDelete.isDeleting(sysKey) ? ' dhl-row-deleting' : ''
@@ -776,6 +784,7 @@ export default function NotificationsCenter({
                     data-scroll-group={formatScrollDateGroup(item.timestampMs, tickNow)}
                     role="listitem"
                     className={`notif-row dhl-row-flat dhl-row-swap-on-hover group relative flex cursor-pointer flex-col gap-1 px-2 py-2${item.unread ? ' is-unread' : ''}${agentElasticDelete.isDeleting(item.id) ? ' dhl-row-deleting' : ''}`}
+                    data-dhl-part="notification-card"
                     onClick={() => void handleFocusFeed(item)}
                   >
                     <div className="flex min-w-0 items-center justify-between gap-2">
@@ -856,6 +865,7 @@ export default function NotificationsCenter({
           {wechatAttention ? (
             <div
               data-fx-row="item"
+              data-dhl-part="notification-card"
               className="notif-card is-unread flex flex-none items-center justify-between gap-2 rounded-card px-3 py-2"
               role="status"
             >

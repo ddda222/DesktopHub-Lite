@@ -110,3 +110,65 @@ export {
   resetAllZonesToInherit,
 } from './theme-custom/zoneSync'
 export type { ZoneGlobalParamPatch, ZoneSyncResult } from './theme-custom/zoneSync'
+
+export {
+  CUSTOM_CSS_STYLE_ID,
+  CUSTOM_CSS_SAFEGUARD_ID,
+  CUSTOM_CSS_SAFEGUARD_CSS,
+  sanitizeCustomCss,
+  validateCustomCss,
+  compileCustomCss,
+  syncCustomCssInjection,
+} from './theme-custom/customCssInjector'
+export type {
+  CustomCssIssue,
+  CustomCssValidationResult,
+  SanitizedCssResult,
+  CompiledCustomCssResult,
+} from './theme-custom/customCssInjector'
+
+export {
+  DHL_WINDOW_CATALOG,
+  DHL_PART_CATALOG,
+  DHL_PART_CATEGORY_LABELS,
+  DHL_CSS_VAR_GROUPS,
+  resolveDhlWindowId,
+  getWindowMeta,
+  getPartMeta,
+  getPartsByCategory,
+} from './theme-custom/semanticCatalog'
+export type {
+  DhlWindowId,
+  DhlWindowMeta,
+  DhlPartCategory,
+  DhlPartMeta,
+  DhlCssVarMeta,
+  DhlCssVarGroupMeta,
+} from './theme-custom/semanticCatalog'
+
+export {
+  collectComputedThemeVars,
+  buildAiCssTemplate,
+  buildAiPromptMarkdown,
+  buildAiCssTemplateFileName,
+  buildAiKitMarkdownFileName,
+  saveThemeTextFile,
+  copyThemeTextToClipboard,
+} from './theme-custom/aiThemeKit'
+export type { AiThemeKitConfig } from './theme-custom/aiThemeKit'
+
+export {
+  DHL_CSS_PICKER_STATE_EVENT,
+  DHL_CSS_PICKER_RESULT_EVENT,
+  buildPickerCssSnippet,
+  initElementPicker,
+  isElementPickerActive,
+  setElementPickerActive,
+  subscribeElementPickerState,
+  subscribeElementPickerResult,
+} from './theme-custom/elementPicker'
+export type {
+  ElementPickerStatePayload,
+  ElementPickerResult,
+  ElementPickerStyleSnapshot,
+} from './theme-custom/elementPicker'

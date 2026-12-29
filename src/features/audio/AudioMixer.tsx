@@ -190,6 +190,7 @@ function SlimVolumeSlider({
       disabled={disabled}
       muted={muted}
       variant={variant}
+      dataPart="audio-slider"
       maxStretch={variant === 'master' ? 10 : 8}
       ariaLabel={ariaLabel}
       ariaValuetext={ariaValuetext}
@@ -1141,6 +1142,7 @@ export function AudioMixer({ active = true }: AudioMixerProps) {
 
   return (
     <section
+      data-dhl-part="audio-mixer"
       className="audio-mixer relative flex flex-1 h-full min-h-0 flex-col gap-3 overflow-hidden text-ink text-body"
       aria-label="控制中心与调音台"
     >
@@ -1194,6 +1196,7 @@ export function AudioMixer({ active = true }: AudioMixerProps) {
               <div
                 key={`dev-${row.id}`}
                 data-fx-row="item"
+                data-dhl-part="row"
                 className="drawer-row dhl-row-flat flex items-center justify-between gap-2 px-1 py-2"
               >
                 <span className="drawer-row-text flex-1 min-w-0 flex flex-col gap-0.5">
@@ -1231,6 +1234,7 @@ export function AudioMixer({ active = true }: AudioMixerProps) {
               <div
                 key={`app-${row.id}`}
                 data-fx-row="item"
+                data-dhl-part="row"
                 className="drawer-row dhl-row-flat flex items-center justify-between gap-2 px-1 py-2"
               >
                 <span className="drawer-row-text flex-1 min-w-0 flex flex-col gap-0.5">

@@ -2192,6 +2192,7 @@ pub fn run() {
             config_transfer::cancel_configuration_import,
             config_transfer::apply_configuration_import,
             config_transfer::export_theme_custom_json,
+            config_transfer::export_theme_text_file,
             full_backup::full_backup_export_zip,
             full_backup::full_backup_inspect_zip,
             full_backup::full_backup_import_zip,

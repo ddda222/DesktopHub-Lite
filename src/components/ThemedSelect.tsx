@@ -514,6 +514,8 @@ export function ThemedSelect({
         id={id}
         ref={triggerRef}
         type="button"
+        data-dhl-part="select-trigger"
+        data-open={open ? 'true' : 'false'}
         className={triggerClass}
         role="combobox"
         disabled={disabled}
@@ -552,6 +554,8 @@ export function ThemedSelect({
             ref={(el) => {
               menuRef.current = el
             }}
+            data-dhl-part="popover"
+            data-placement={placement}
             className={`themed-select-menu size-${size} place-${placement} fixed z-[120] flex flex-col overflow-hidden bg-[var(--glass-chip-bg)] border border-[var(--glass-chip-border)] rounded-menu shadow-[var(--glass-surface-shadow),0_0_0_1px_var(--glass-selected-border)] text-ink font-sans`}
             role="listbox"
             aria-label={ariaLabel}

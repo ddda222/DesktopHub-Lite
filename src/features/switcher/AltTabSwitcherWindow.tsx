@@ -514,7 +514,7 @@ export function AltTabSwitcherView() {
       }}
     >
       {style === 'coverflow' ? (
-        <div className="alttab-cf-stage">
+        <div className="alttab-cf-stage" data-dhl-part="alttab-shell" data-style="coverflow">
           {searchBarNode}
 
           <div
@@ -552,6 +552,8 @@ export function AltTabSwitcherView() {
                     key={win.hwnd}
                     role="option"
                     aria-selected={isActive}
+                    data-dhl-part="alttab-card"
+                    data-active={isActive ? 'true' : 'false'}
                     className={`alttab-cf-card${isActive ? ' is-active' : ''}`}
                     style={cardStyle}
                   >
@@ -588,7 +590,7 @@ export function AltTabSwitcherView() {
           </div>
 
           {current ? (
-            <div className="alttab-cf-meta">
+            <div className="alttab-cf-meta" data-dhl-part="alttab-caption">
               {renderAppIcon(current, 'alttab-cap-icon')}
               <span className="alttab-cf-title">{current.title}</span>
               <span className="alttab-cf-sub">{current.appName || current.exeName}</span>
@@ -629,7 +631,12 @@ export function AltTabSwitcherView() {
           ) : null}
         </div>
       ) : (
-        <LiquidSurface variant="shell" className="alttab-spotlight-shell rounded-shell">
+        <LiquidSurface
+          variant="shell"
+          data-dhl-part="alttab-shell"
+          data-style="spotlight"
+          className="alttab-spotlight-shell rounded-shell"
+        >
           {searchBarNode}
 
           <div className="alttab-sp-grid-wrap">
@@ -656,6 +663,8 @@ export function AltTabSwitcherView() {
                       }}
                       role="option"
                       aria-selected={isActive}
+                      data-dhl-part="alttab-card"
+                      data-active={isActive ? 'true' : 'false'}
                       className={`alttab-sp-item${isActive ? ' is-active' : ''}${
                         isDeleting ? ' dhl-row-deleting' : ''
                       }`}
@@ -701,7 +710,7 @@ export function AltTabSwitcherView() {
             <OverlayScrollbarRail scrollRef={gridRef} compact />
           </div>
 
-          <footer className="alttab-sp-caption">
+          <footer className="alttab-sp-caption" data-dhl-part="alttab-caption">
             <div className="alttab-sp-cap-main">
               {current ? renderAppIcon(current, 'alttab-cap-icon') : null}
               <span className="alttab-sp-cap-title">

@@ -760,6 +760,8 @@ export default function ExpensesPanel({ active = true }: ExpensesPanelProps) {
                 key={tab}
                 type="button"
                 role="tab"
+                data-dhl-part="tab-item"
+                data-active={selected ? 'true' : 'false'}
                 aria-selected={selected}
                 className={`expenses-mode-btn dhl-tab-text${selected ? ' is-active is-on' : ''}`}
                 onClick={() => onSwitchView(tab)}
@@ -872,7 +874,7 @@ export default function ExpensesPanel({ active = true }: ExpensesPanelProps) {
           </div>
         )
       ) : (
-        <div data-fx-row="item" className="flex flex-none flex-col gap-1 border-b border-line pb-2">
+        <div data-fx-row="item" data-dhl-part="expenses-hero" className="flex flex-none flex-col gap-1 border-b border-line pb-2">
           {/* 轻翻月与筛选撤销行（min-h-28px 给 24px 筛选胶囊留出完整上下描边安全余量） */}
           <div className="flex min-h-[28px] items-center justify-between gap-2 py-0.5 min-w-0">
             <div className="flex min-w-0 flex-1 items-center gap-1">
@@ -1041,6 +1043,7 @@ export default function ExpensesPanel({ active = true }: ExpensesPanelProps) {
             <div data-fx-row="item" className="flex h-[120px] flex-none items-stretch gap-2.5 border-b border-line pb-2 pt-0.5">
               {/* 左栏：48 段放射刻度分类环形图（React Bits ContextMeter）+ 紧凑联动图例 */}
               <div
+                data-dhl-part="expenses-donut"
                 className="flex w-[224px] flex-none items-center gap-2 border-r border-line pr-2"
                 onMouseLeave={() => setHoveredCat(null)}
               >
@@ -1100,6 +1103,7 @@ export default function ExpensesPanel({ active = true }: ExpensesPanelProps) {
 
               {/* 右栏：消费趋势柱状图（React Bits ActivityRibbon + WakeSlider 邻近聚焦） */}
               <RbDailyBarRibbon
+                dataPart="expenses-bars"
                 title={
                   periodMode === 'day'
                     ? '近 7 日'

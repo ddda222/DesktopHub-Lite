@@ -121,6 +121,7 @@ export function SegmentedControl<T extends string = string>({
     return (
       <div
         className={gridClass}
+        data-dhl-part="segmented"
         role="radiogroup"
         aria-label={label}
         data-name={name}
@@ -185,7 +186,7 @@ export function SegmentedControl<T extends string = string>({
     .join(' ')
 
   return (
-    <span ref={groupRef} className={`${rootClass} relative`} role="radiogroup" aria-label={label}>
+    <span ref={groupRef} data-dhl-part="segmented" className={`${rootClass} relative`} role="radiogroup" aria-label={label}>
       <GlassLens
         containerRef={groupRef}
         activeKey={value ?? null}

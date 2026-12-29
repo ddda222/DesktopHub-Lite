@@ -82,6 +82,11 @@ export const UiButton = forwardRef<HTMLButtonElement, UiButtonProps>(function Ui
     .filter(Boolean)
     .join(' ')
 
+  const {
+    'data-dhl-part': customPart,
+    ...buttonRest
+  } = rest as typeof rest & { 'data-dhl-part'?: string }
+
   return (
     <button
       ref={(node) => {
@@ -95,7 +100,9 @@ export const UiButton = forwardRef<HTMLButtonElement, UiButtonProps>(function Ui
       disabled={disabled || loading}
       aria-busy={loading || undefined}
       data-loading={loading ? 'true' : undefined}
-      {...rest}
+      data-dhl-part={customPart ?? `btn-${variant}`}
+      data-active={active ? 'true' : 'false'}
+      {...buttonRest}
     >
       {loading ? (
         <span className="dhl-btn-spinner" aria-hidden="true" />

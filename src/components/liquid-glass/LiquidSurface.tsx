@@ -35,9 +35,11 @@ export function LiquidSurface({
 }: LiquidSurfaceProps) {
   const hasRadius = /(^|\s)!?rounded-/.test(className)
   const layerCls = variant === 'pill' ? 'lg-glass-chip' : 'lg-glass-card'
+  const defaultPart = variant === 'card' ? 'card' : variant === 'pill' ? 'chip' : undefined
   return (
     <div
       data-surface-variant={variant}
+      data-dhl-part={defaultPart}
       className={`liquid-surface relative ${layerCls} ${hasRadius ? '' : DEFAULT_RADIUS[variant]} ${className}`}
       {...rest}
     >

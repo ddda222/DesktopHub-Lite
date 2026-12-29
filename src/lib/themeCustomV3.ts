@@ -309,6 +309,23 @@ export interface ThemeGlobalImageV3 {
   tintOpacity: number
 }
 
+export interface ThemeCustomCssSnippet {
+  id: string
+  name: string
+  enabled: boolean
+  css: string
+}
+
+export interface ThemeCustomCssConfig {
+  enabled: boolean
+  css: string
+  snippets: ThemeCustomCssSnippet[]
+}
+
+export const MAX_CUSTOM_CSS_CHARS = 100_000
+export const MAX_CUSTOM_CSS_SNIPPETS = 24
+export const MAX_CUSTOM_CSS_TOTAL_CHARS = 160_000
+
 export interface ThemeCustomV3 {
   baseTemplate: 'graphite' | 'acrylic'
   tone: 'dark' | 'light'
@@ -326,6 +343,7 @@ export interface ThemeCustomV3 {
   icons: ThemeIconsV3
   charts: ThemeChartsV3
   effects: ThemeEffectsV3
+  customCss: ThemeCustomCssConfig
 }
 
 export const THEME_ZONE_IDS: readonly ThemeZoneId[] = [
@@ -630,6 +648,66 @@ export function createDefaultShadowLayer(
   }
 }
 
+export function createDefaultCustomCssConfig(): ThemeCustomCssConfig {
+  return {
+    enabled: false,
+    css: '',
+    snippets: [],
+  }
+}
+
+export function normalizeCustomCssConfig(raw: unknown): ThemeCustomCssConfig {
+  const src = raw && typeof raw === 'object' && !Array.isArray(raw)
+    ? (raw as Record<string, unknown>)
+    : {}
+  const enabled = src.enabled === true
+  const rawMainCss = typeof src.css === 'string' ? src.css : ''
+  const css =
+    rawMainCss.length > MAX_CUSTOM_CSS_CHARS
+      ? rawMainCss.slice(0, MAX_CUSTOM_CSS_CHARS)
+      : rawMainCss
+  let usedChars = css.length
+
+  const snippets: ThemeCustomCssSnippet[] = []
+  const seenIds = new Set<string>()
+  const rawSnippets = Array.isArray(src.snippets) ? src.snippets : []
+  for (let idx = 0; idx < rawSnippets.length && snippets.length < MAX_CUSTOM_CSS_SNIPPETS; idx++) {
+    const item = rawSnippets[idx]
+    if (!item || typeof item !== 'object' || Array.isArray(item)) continue
+    const rec = item as Record<string, unknown>
+    const rawId = typeof rec.id === 'string' ? rec.id.trim().replace(/\s+/g, '-') : ''
+    let id = rawId || `snippet-${idx + 1}`
+    if (seenIds.has(id)) {
+      let suffix = 2
+      while (seenIds.has(`${id}-${suffix}`)) suffix += 1
+      id = `${id}-${suffix}`
+    }
+    seenIds.add(id)
+
+    const rawName = typeof rec.name === 'string' ? rec.name.trim().replace(/\s+/g, ' ') : ''
+    const name = rawName ? [...rawName].slice(0, 32).join('') : `片段 ${idx + 1}`
+    const snippetEnabled = typeof rec.enabled === 'boolean' ? rec.enabled : true
+    const rawSnippetCss = typeof rec.css === 'string' ? rec.css : ''
+    const remainingBudget = Math.max(0, MAX_CUSTOM_CSS_TOTAL_CHARS - usedChars)
+    const maxLen = Math.min(MAX_CUSTOM_CSS_CHARS, remainingBudget)
+    const snippetCss = rawSnippetCss.length > maxLen ? rawSnippetCss.slice(0, maxLen) : rawSnippetCss
+    usedChars += snippetCss.length
+
+    snippets.push({
+      id,
+      name,
+      enabled: snippetEnabled,
+      css: snippetCss,
+    })
+  }
+
+  return {
+    enabled,
+    css,
+    snippets,
+  }
+}
+
 export function createDefaultThemeCustomV3(): ThemeCustomV3 {
   const categoryAccents = {} as Record<ThemeCategoryId, string>
   for (const id of THEME_CATEGORY_IDS) {
@@ -775,6 +853,7 @@ export function createDefaultThemeCustomV3(): ThemeCustomV3 {
     effects: {
       edgeLight: createDefaultEdgeLightV3(),
     },
+    customCss: createDefaultCustomCssConfig(),
   }
 }
 
@@ -1331,6 +1410,7 @@ export function normalizeThemeCustomV3(raw: unknown): ThemeCustomV3 {
     effects: {
       edgeLight: normalizeEdgeLightV3(effectsSrc.edgeLight),
     },
+    customCss: normalizeCustomCssConfig(src.customCss),
   }
 }
 

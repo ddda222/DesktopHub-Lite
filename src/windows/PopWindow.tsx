@@ -101,6 +101,7 @@ export function PopWindow() {
         <div ref={shellRef} className="pop-shell relative z-10 w-fit max-w-full inline-flex flex-col">
           <LiquidSurface
             variant="shell"
+            data-dhl-part="pop-window-shell"
             className={effectivePanel ? 'w-fit max-w-full rounded-[20px]' : 'pop-shell-empty w-fit max-w-full rounded-[20px] !border-0 !bg-transparent'}
           >
             <GsapPresence

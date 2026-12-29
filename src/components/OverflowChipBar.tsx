@@ -305,6 +305,8 @@ export function OverflowChipBar({
             <button
               key={item.id}
               data-chip-btn=""
+              data-dhl-part="chip"
+              data-active={selected ? 'true' : 'false'}
               type="button"
               className={classes}
               aria-pressed={selected}

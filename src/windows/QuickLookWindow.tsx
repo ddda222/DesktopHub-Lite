@@ -710,6 +710,7 @@ export function QuickLookWindow() {
         <LiquidAmbientBackdrop intensity="vivid" inset={6} radius={18} />
         <LiquidSurface
           variant="shell"
+          data-dhl-part="preview-window-shell"
           className="relative z-10 flex flex-col flex-1 min-h-0 w-full rounded-shell overflow-hidden"
         >
         <header className="ql-chrome dhl-subwin-chrome bg-transparent">
@@ -725,7 +726,7 @@ export function QuickLookWindow() {
               {headerTitle}
             </span>
             {alwaysOnTop && (
-              <span className="ql-pin-badge shrink-0 px-1.5 py-px rounded-full bg-accent-weak border border-[color-mix(in_srgb,var(--accent)_45%,var(--line))] text-accent text-xs font-semibold">
+              <span data-dhl-part="badge" className="ql-pin-badge shrink-0 px-1.5 py-px rounded-full bg-accent-weak border border-[color-mix(in_srgb,var(--accent)_45%,var(--line))] text-accent text-xs font-semibold">
                 置顶
               </span>
             )}

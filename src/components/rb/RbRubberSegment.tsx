@@ -354,6 +354,7 @@ export function RbRubberSegment<T extends string = string>({
   return (
     <div
       ref={trackRef}
+      data-dhl-part="segmented"
       role="radiogroup"
       aria-label={label}
       aria-disabled={disabled || undefined}

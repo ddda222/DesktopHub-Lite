@@ -1504,6 +1504,7 @@ export function ClipboardPopover({ embedded = false, onReadingExplanation }: Cli
 
   return (
     <div
+      data-dhl-part="clipboard-panel"
       className="pop clipboard-pop relative flex flex-1 h-full min-h-0 w-full min-w-0 flex-col gap-2 overflow-hidden p-0 text-ink"
       role={embedded ? 'region' : 'dialog'}
       aria-label={isHistoryView ? '剪贴板历史' : '常用短语'}
@@ -1522,6 +1523,8 @@ export function ClipboardPopover({ embedded = false, onReadingExplanation }: Cli
               className={`mode-tab dhl-tab-text${isHistoryView ? ' is-active is-on' : ''}`}
               type="button"
               role="tab"
+              data-dhl-part="tab-item"
+              data-active={isHistoryView ? 'true' : 'false'}
               aria-selected={isHistoryView}
               onClick={() => switchView('history')}
             >
@@ -1532,6 +1535,8 @@ export function ClipboardPopover({ embedded = false, onReadingExplanation }: Cli
               className={`mode-tab dhl-tab-text${!isHistoryView ? ' is-active is-on' : ''}`}
               type="button"
               role="tab"
+              data-dhl-part="tab-item"
+              data-active={!isHistoryView ? 'true' : 'false'}
               aria-selected={!isHistoryView}
               onClick={() => switchView('snippets')}
             >
@@ -2135,6 +2140,8 @@ export function ClipboardPopover({ embedded = false, onReadingExplanation }: Cli
                           key={clip.id}
                           data-fx-row="item"
                           data-delete-id={clip.id}
+                          data-dhl-part="clipboard-item"
+                          data-active={isActive ? 'true' : 'false'}
                           className={[
                             'row dhl-row-flat shrink-0 group relative flex w-full items-center gap-2 h-[42px] py-1 px-1.5',
                             !selecting ? 'dhl-row-swap-on-hover' : '',
@@ -2199,6 +2206,7 @@ export function ClipboardPopover({ embedded = false, onReadingExplanation }: Cli
                           >
                             {(clip.kind !== 'image' || selecting) && (
                               <span
+                                data-dhl-part="badge"
                                 className="clip-badge inline-flex w-[44px] flex-none items-center justify-center rounded-badge border px-1 py-[2px] font-mono text-meta font-medium uppercase leading-none"
                                 style={{ background: badge.background, color: badge.color, borderColor: badge.borderColor }}
                               >
@@ -2802,6 +2810,8 @@ export function ClipboardPopover({ embedded = false, onReadingExplanation }: Cli
                   <div
                     key={snippet.id}
                     data-fx-row="item"
+                    data-dhl-part="clipboard-item"
+                    data-active={isActive ? 'true' : 'false'}
                     className={[
                       'snippet-row dhl-row-flat group relative shrink-0 flex items-center gap-2 min-h-[42px] py-1.5 px-1.5',
                       isActive ? 'is-active bg-[var(--hover)]' : ''

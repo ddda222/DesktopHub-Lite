@@ -19,6 +19,7 @@ import {
   type ThemeCustomV3,
 } from '@/lib/themeCustomV3'
 import { applyThemeCustomVars } from './applyVars'
+import { initElementPicker } from './elementPicker'
 import { parseImportedThemeDocument } from './importExport'
 import { DEFAULT_THEME_CUSTOM_VARS } from './presetsData'
 import { normalizeImageDataUrl, normalizeThemeCustomVars } from './registry'
@@ -732,4 +733,6 @@ export function initThemeCustomVarsSync(): void {
     THEME_CUSTOM_VARS_EVENT,
     applyIncomingThemeSyncPayload
   ).catch(() => {})
+
+  initElementPicker()
 }

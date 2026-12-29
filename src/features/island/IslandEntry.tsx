@@ -2248,6 +2248,8 @@ export default function IslandEntry() {
         <div
           ref={panelRef}
           className={panelClassName}
+          data-dhl-part="island-shell"
+          data-expanded={expanded ? 'true' : 'false'}
           data-motion={motionMode}
           data-shape={islandShape}
           data-nav-layout={islandNavLayout}
@@ -2592,6 +2594,8 @@ export default function IslandEntry() {
 
           <div
             ref={cardShellElRef}
+            data-dhl-part="island-expanded"
+            data-expanded={expanded ? 'true' : 'false'}
             className="island-body-shell acrylic-sheet"
           >
 
@@ -2602,7 +2606,7 @@ export default function IslandEntry() {
             >
               <div className="island-body-frame">
                 <div className="island-body-main">
-                  <div ref={contentRef} className="island-content relative min-h-0 flex-none">
+                  <div ref={contentRef} data-dhl-part="island-content" className="island-content relative min-h-0 flex-none">
                     <Suspense fallback={null}>
                       {ocrPanelOpen && (expanded || geometryMoving) ? (
                         <ResolvedOcrResultPanel />

@@ -56,6 +56,7 @@ export function FlClashRoutingPanel({ active = true }: FlClashRoutingPanelProps)
 
   return (
     <section
+      data-dhl-part="routing-panel"
       className="routing-panel relative flex flex-1 min-h-0 h-full flex-col gap-2 min-w-0 overflow-hidden text-ink"
       aria-label="FlClash 分流管理"
     >

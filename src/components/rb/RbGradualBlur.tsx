@@ -36,6 +36,7 @@ export function RbGradualBlur({ scrollRef, height = 24, className = '' }: RbGrad
     if (!target) return undefined
 
     target.style.setProperty('--rb-blur-height', `${Math.max(8, Math.round(height))}px`)
+    target.setAttribute('data-dhl-gradual-blur', 'true')
     if (!target.hasAttribute('data-rb-fade-bottom')) {
       target.setAttribute('data-rb-fade-bottom', '0')
     }
@@ -61,6 +62,7 @@ export function RbGradualBlur({ scrollRef, height = 24, className = '' }: RbGrad
       target.removeEventListener('scroll', update)
       window.removeEventListener('resize', update)
       ro?.disconnect()
+      target.removeAttribute('data-dhl-gradual-blur')
       target.removeAttribute('data-rb-fade-bottom')
       target.style.removeProperty('--rb-blur-height')
     }
@@ -69,6 +71,7 @@ export function RbGradualBlur({ scrollRef, height = 24, className = '' }: RbGrad
   return (
     <span
       ref={anchorRef}
+      data-dhl-part="gradual-blur"
       className={`rb-gradual-blur-anchor ${className}`.trim()}
       hidden
       aria-hidden="true"

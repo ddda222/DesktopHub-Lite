@@ -660,6 +660,7 @@ export function TranslationPanel({ standalone = false }: TranslationPanelProps) 
 
   return (
     <section
+      data-dhl-part="translation-panel"
       className={`panel translation-panel flex flex-col overflow-hidden text-ink text-base ${
         standalone ? 'w-full h-full flex-1 min-h-0' : 'w-full flex-1 min-h-0'
       }`}
@@ -680,6 +681,8 @@ export function TranslationPanel({ standalone = false }: TranslationPanelProps) 
             <button
               type="button"
               role="tab"
+              data-dhl-part="tab-item"
+              data-active={!historyOpen && !isAskMode ? 'true' : 'false'}
               className={`mode-tab dhl-tab-text h-7 min-h-7 pl-0 pr-1.5${!historyOpen && !isAskMode ? ' is-active is-on' : ''}`}
               aria-selected={!historyOpen && !isAskMode}
               onClick={() => {
@@ -694,6 +697,8 @@ export function TranslationPanel({ standalone = false }: TranslationPanelProps) 
             <button
               type="button"
               role="tab"
+              data-dhl-part="tab-item"
+              data-active={!historyOpen && isAskMode ? 'true' : 'false'}
               className={`mode-tab dhl-tab-text h-7 min-h-7 px-1.5${!historyOpen && isAskMode ? ' is-active is-on' : ''}`}
               aria-selected={!historyOpen && isAskMode}
               onClick={() => {
@@ -1212,6 +1217,7 @@ export function TranslationPanel({ standalone = false }: TranslationPanelProps) 
                   <div className="field relative flex-1 min-h-0 flex flex-col">
                     <textarea
                       ref={sourceTextareaRef}
+                      data-dhl-part="textarea"
                       maxLength={MAX_CHARS}
                       className="dhl-bare-textarea textarea flex-1 block w-full min-h-0 h-full pt-1 px-0 pb-2 border-0 bg-transparent shadow-none text-ink font-sans text-body leading-[1.68] resize-none placeholder:text-ink-3 outline-none"
                       value={source}
@@ -1395,6 +1401,7 @@ export function TranslationPanel({ standalone = false }: TranslationPanelProps) 
               <div className="field lg-glass-trough relative rounded-control">
                 <textarea
                   ref={askTextareaRef}
+                  data-dhl-part="textarea"
                   maxLength={MAX_CHARS}
                   className="dhl-bare-textarea textarea block w-full h-[64px] min-h-[58px] pt-2 px-2.5 pb-5 border-0 bg-transparent shadow-none text-ink font-sans text-body leading-[1.58] resize-none placeholder:text-ink-3 outline-none"
                   value={askInput}

@@ -191,7 +191,7 @@ export function SlidingTabs({
     .join(' ')
 
   return (
-    <nav ref={navRef} className={cls} role={role} aria-label={ariaLabel}>
+    <nav ref={navRef} data-dhl-part="tabs" className={cls} role={role} aria-label={ariaLabel}>
       {children}
       <SlidingTabIndicator
         containerRef={navRef}

@@ -237,6 +237,7 @@ function AppTileButton({
     <button
       ref={mergedRef}
       data-app-id={app.id}
+      data-dhl-part="app-tile"
       data-fx-row="grid-cell"
       draggable={false}
       className={classes.join(' ')}
@@ -586,6 +587,8 @@ const IslandAppLauncher = forwardRef<IslandAppLauncherHandle, IslandAppLauncherP
               <button
                 type="button"
                 role="tab"
+                data-dhl-part="tab-item"
+                data-active={activeTab === 'apps' ? 'true' : 'false'}
                 className={`launcher-mode-btn dhl-tab-text${activeTab === 'apps' ? ' is-active is-on' : ''}`}
                 aria-selected={activeTab === 'apps'}
                 onClick={() => setActiveTab('apps')}
@@ -595,6 +598,8 @@ const IslandAppLauncher = forwardRef<IslandAppLauncherHandle, IslandAppLauncherP
               <button
                 type="button"
                 role="tab"
+                data-dhl-part="tab-item"
+                data-active={activeTab === 'files' ? 'true' : 'false'}
                 className={`launcher-mode-btn dhl-tab-text${activeTab === 'files' ? ' is-active is-on' : ''}`}
                 aria-selected={activeTab === 'files'}
                 onMouseEnter={warmDesktopFilesTab}
@@ -611,6 +616,8 @@ const IslandAppLauncher = forwardRef<IslandAppLauncherHandle, IslandAppLauncherP
               <button
                 type="button"
                 role="tab"
+                data-dhl-part="tab-item"
+                data-active={activeTab === 'shelf' ? 'true' : 'false'}
                 className={`launcher-mode-btn dhl-tab-text${activeTab === 'shelf' ? ' is-active is-on' : ''}`}
                 aria-selected={activeTab === 'shelf'}
                 onMouseEnter={warmFileShelfTab}
@@ -770,6 +777,7 @@ const IslandAppLauncher = forwardRef<IslandAppLauncherHandle, IslandAppLauncherP
                 >
                   <div
                     ref={mergedAppGridRef}
+                    data-dhl-part="apps-grid"
                     className={`app-grid grid min-h-0 flex-1 content-start gap-1.5 overflow-hidden${showAppNames ? ' with-names' : ''}${appDrag.active ? ' is-reordering' : ''}`}
                   >
                     {appPager.pageItems.map((app) => (

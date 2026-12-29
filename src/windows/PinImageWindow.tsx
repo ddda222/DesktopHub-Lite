@@ -407,7 +407,7 @@ export function PinImageWindow() {
       onWheel={handleWheel}
       onDoubleClick={() => void handleClose()}
     >
-      <LiquidSurface variant="card" className="pin-frame relative w-full h-full flex items-center justify-center rounded-card overflow-hidden cursor-grab active:cursor-grabbing">
+      <LiquidSurface variant="card" data-dhl-part="pin-window-shell" className="pin-frame relative w-full h-full flex items-center justify-center rounded-card overflow-hidden cursor-grab active:cursor-grabbing">
         {loading ? (
           <div className="pin-empty p-4 text-sm text-ink-2 text-center">正在加载贴图…</div>
         ) : errorText ? (
