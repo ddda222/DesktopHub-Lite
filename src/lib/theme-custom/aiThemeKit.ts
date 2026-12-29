@@ -117,7 +117,7 @@ export function buildAiCssTemplate(
 ): string {
   const presetLabel = escapeCssComment(config.presetName?.trim() || '当前自定义主题')
   const toneLabel = config.v3.tone === 'light' ? '浅色（light）' : '深色（dark）'
-  const templateLabel = config.v3.baseTemplate === 'acrylic' ? '亚克力（acrylic）' : '石墨（graphite）'
+  const templateLabel = '石墨（graphite）'
   const sections: string[] = []
 
   /* ---------- 段 1：给 AI 的阅读指南与 6 条硬红线 ---------- */
@@ -129,16 +129,16 @@ export function buildAiCssTemplate(
  *
  * 这是什么软件：
  * - DesktopHub-Lite 是 Windows 11 Tauri / WebView2 顶部灵动岛 + 独立副窗桌面工具箱。
- * - 主灵动岛展开态内容基准尺寸约 504×456 px（外框含安全边距约 528px）；收起态自动锁宽。
+ * - 已全量放开外观、物理光影材质（多段渐变/多层 inset 阴影/凹槽与浮雕列表行/徽章）、排版间距尺寸网格、动效曲线与单文件日夜双色变体。
  * - 全部自定义 CSS 必须以 html[data-theme="custom"] 作为作用域根选择器，切回内置主题会自动卸载零残留。
  * - 可按窗口精确作用域控制样式：html[data-theme="custom"][data-dhl-window="<windowId>"]。
  *
- * 请严守以下 6 条硬红线（违背任意一条都会造成严重破损）：
- * 1) 收起态 [data-dhl-part="island-collapsed"] 严禁修改 width / min-width / max-width，防止打破 0px 锁宽与缩放预算。
+ * 请严守以下 6 条避坑与安全红线：
+ * 1) 贴顶刘海 [data-dhl-part="island-shell"][data-shape="notch"] 外层矩形禁止画 border/outline/box-shadow，避免耳朵外侧竖线与底沿亮缝。
  * 2) clipboard-popup 与 alt-tab-switcher 属于透明副窗：html, body, #app, #root 必须保持 background: transparent；
- *    所有底色、渐变、背景图与阴影只能画在 [data-dhl-part="clipboard-popup-shell"] / [data-dhl-part="alttab-shell"] 圆角壳内（否则会露出黑方底）。
- * 3) 严禁使用 ${FORBIDDEN_ALL_TRANSITION} 或常驻高耗 GPU 的无限循环动画（仅动画 transform 与 opacity，列表与切换保持利落克制）。
- * 4) 严禁给顶栏导航图标 [data-dhl-part="island-topbar-item"] 添加 ::after 悬浮提示气泡。
+ *    所有底色、渐变、背景图与阴影只能画在圆角外壳内部（否则会露出黑方底）。
+ * 3) 严禁使用 ${FORBIDDEN_ALL_TRANSITION} 或常驻高耗 GPU 的无限循环动画（仅动画 transform 与 opacity，保持 180Hz 丝滑）。
+ * 4) 严禁给顶栏导航图标 [data-dhl-part="island-topbar-item"] 添加 ::after 悬浮提示气泡；复合搜索框内层 <input> 保持透明无边框。
  * 5) 必须保持高文字对比度（正文 >= 4.5:1）；背景图或复杂渐变主题请配合 --custom-text-shadow 与暗化遮罩保障清晰度。
  * 6) 严禁隐藏或禁用 [data-dhl-safe-guard="true"] 安全控制栏与 [data-theme-reset-safe="1"] 恢复默认按钮。
  *

@@ -168,6 +168,14 @@ export interface ThemeSurfacesV3 {
   altTabBg: string
   stickyBg: string
   previewBg: string
+  cardBg: string
+  cardHoverBg: string
+  wellBg: string
+  topbarSlotBg: string
+  topbarSlotHoverBg: string
+  topbarSlotActiveBg: string
+  topbarSlotShadow: string
+  topbarSlotActiveShadow: string
 }
 
 export interface ThemeButtonShadowSpec {
@@ -200,6 +208,7 @@ export interface ThemeButtonsConfig {
   activeBg: string
   activeFg: string
   activeBorder: string
+  activeShadow: string
   specularColor: string
   holdFillColor: string
   holdFillFg: string
@@ -280,6 +289,12 @@ export interface ThemeElevationV3 {
   cardShadowLayers: ThemeShadowLayer[]
   popShadowCustom: boolean
   popShadowLayers: ThemeShadowLayer[]
+  shellShadowCss: string
+  collapsedShadowCss: string
+  cardShadowCss: string
+  cardHoverShadowCss: string
+  popShadowCss: string
+  wellShadowCss: string
   tileShadowStrength: number | 'auto'
   innerGlowColor: string
   innerGlowSize: number
@@ -339,7 +354,12 @@ export interface ThemeControlsV3 {
   segTrack: string
   segThumb: string
   segThumbText: string
+  segTrackShadow: string
+  segThumbShadow: string
   inputBg: string
+  inputFocusBg: string
+  inputShadow: string
+  inputFocusShadow: string
   inputBorder: string
   inputBorderFocus: string
   placeholderColor: string
@@ -421,9 +441,170 @@ export const MAX_CUSTOM_CSS_CHARS = 100_000
 export const MAX_CUSTOM_CSS_SNIPPETS = 24
 export const MAX_CUSTOM_CSS_TOTAL_CHARS = 160_000
 
+export type ThemeRowSurfaceMode = 'flat' | 'concave' | 'convex'
+export type ThemeRowAccentBarMode = 'off' | 'solid' | 'active' | 'semantic'
+
+export interface ThemeRowAccentBarV3 {
+  mode: ThemeRowAccentBarMode
+  width: number
+  heightPct: number
+  radius: number
+  insetX: number
+  color: string
+  activeColor: string
+}
+
+export interface ThemeListRowV3 {
+  surfaceMode: ThemeRowSurfaceMode
+  bg: string
+  hoverBg: string
+  activeBg: string
+  border: string
+  hoverBorder: string
+  activeBorder: string
+  borderWidth: number | 'auto'
+  radius: number | 'auto'
+  shadow: string
+  hoverShadow: string
+  activeShadow: string
+  accentBar: ThemeRowAccentBarV3
+}
+
+export interface ThemeBadgeToneV3 {
+  bg: string
+  fg: string
+  border: string
+  shadow: string
+  textShadow: string
+}
+
+export interface ThemeRoundBtnV3 {
+  bg: string
+  hoverBg: string
+  activeBg: string
+  fg: string
+  border: string
+  shadow: string
+  hoverShadow: string
+  activeShadow: string
+  size: number | 'auto'
+}
+
+export interface ThemeBadgesV3 {
+  default: ThemeBadgeToneV3
+  active: ThemeBadgeToneV3
+  success: ThemeBadgeToneV3
+  warning: ThemeBadgeToneV3
+  danger: ThemeBadgeToneV3
+  neutral: ThemeBadgeToneV3
+  roundBtn: ThemeRoundBtnV3
+  radius: number | 'auto'
+  borderWidth: number | 'auto'
+  paddingX: number | 'auto'
+  paddingY: number | 'auto'
+  fontSize: number | 'auto'
+  fontWeight: number | 'auto'
+}
+
+export type ThemeTopbarAlign = 'auto' | 'space-between' | 'center' | 'flex-start' | 'space-evenly'
+
+export interface ThemeLayoutV3 {
+  /* 壳体与窗口几何 */
+  expandedWidth: number | 'auto'
+  expandedMaxHeight: number | 'auto'
+  collapsedHeight: number | 'auto'
+  collapsedWidthScale: number | 'auto'
+  collapsedPaddingX: number | 'auto'
+  /* 顶栏图标坞 */
+  topbarHeight: number | 'auto'
+  topbarPaddingX: number | 'auto'
+  topbarPaddingY: number | 'auto'
+  topbarIconSize: number | 'auto'
+  topbarGap: number | 'auto'
+  topbarAlign: ThemeTopbarAlign
+  topbarSlotRadius: number | 'auto'
+  /* 独立副窗几何 */
+  settingsSidebarWidth: number | 'auto'
+  settingsContentMaxWidth: number | 'auto'
+  clipboardPopupPadding: number | 'auto'
+  clipboardPopupRadius: number | 'auto'
+  alttabCardWidth: number | 'auto'
+  alttabCardHeight: number | 'auto'
+  alttabColumns: number | 'auto'
+  alttabGap: number | 'auto'
+  stickyPadding: number | 'auto'
+  pinPadding: number | 'auto'
+  /* 容器与区块间距 */
+  panelPaddingX: number | 'auto'
+  panelPaddingY: number | 'auto'
+  sectionGap: number | 'auto'
+  headingGap: number | 'auto'
+  cardPaddingX: number | 'auto'
+  cardPaddingY: number | 'auto'
+  cardGap: number | 'auto'
+  listRowGap: number | 'auto'
+  listRowPaddingX: number | 'auto'
+  listRowPaddingY: number | 'auto'
+  listRowMinHeight: number | 'auto'
+  listRowColumnGap: number | 'auto'
+  /* 网格布局 */
+  gridColumns: number | 'auto'
+  gridMinItemWidth: number | 'auto'
+  gridGap: number | 'auto'
+  /* 控件尺寸 */
+  btnHeightSm: number | 'auto'
+  btnHeightMd: number | 'auto'
+  btnHeightLg: number | 'auto'
+  btnPaddingXSm: number | 'auto'
+  btnPaddingXMd: number | 'auto'
+  btnPaddingXLg: number | 'auto'
+  btnIconSize: number | 'auto'
+  btnIconGap: number | 'auto'
+  inputHeight: number | 'auto'
+  inputPaddingX: number | 'auto'
+  selectHeight: number | 'auto'
+  selectMenuPadding: number | 'auto'
+  selectOptionHeight: number | 'auto'
+  segHeight: number | 'auto'
+  segPadding: number | 'auto'
+  segThumbRadius: number | 'auto'
+  segThumbPaddingX: number | 'auto'
+  /* 细粒度字阶 */
+  fontSizeTitle: number | 'auto'
+  fontSizeSubtitle: number | 'auto'
+  fontSizeBody: number | 'auto'
+  fontSizeMeta: number | 'auto'
+  fontSizeMono: number | 'auto'
+  lineHeightBase: number | 'auto'
+}
+
+export interface ThemeMotionV3 {
+  durationScale: number
+  easeInteractive: string
+  easeSpring: string
+  pressScale: number | 'auto'
+  staggerMs: number | 'auto'
+}
+
+export type ThemeVariantMode = 'single' | 'light' | 'dark' | 'auto'
+
+export interface ThemeVariantOverlay {
+  tone?: 'light' | 'dark'
+  params?: Record<string, unknown>
+  v3?: Record<string, unknown>
+  customCss?: Partial<ThemeCustomCssConfig> | string
+}
+
+export interface ThemeVariantsV3 {
+  light?: ThemeVariantOverlay
+  dark?: ThemeVariantOverlay
+}
+
 export interface ThemeCustomV3 {
   baseTemplate: 'graphite' | 'acrylic'
   tone: 'dark' | 'light'
+  variantMode: ThemeVariantMode
+  variants?: ThemeVariantsV3
   backdropAssetId: string
   globalGradient: ThemeGradientSpec
   globalImage: ThemeGlobalImageV3
@@ -435,6 +616,10 @@ export interface ThemeCustomV3 {
   radius: ThemeRadiusV3
   borders: ThemeBordersV3
   surfaces: ThemeSurfacesV3
+  listRow: ThemeListRowV3
+  badges: ThemeBadgesV3
+  layout: ThemeLayoutV3
+  motion: ThemeMotionV3
   glass: ThemeGlassV3
   controls: ThemeControlsV3
   semantic: ThemeSemanticV3
@@ -759,6 +944,153 @@ export function createDefaultSurfacesV3(): ThemeSurfacesV3 {
     altTabBg: 'auto',
     stickyBg: 'auto',
     previewBg: 'auto',
+    cardBg: 'auto',
+    cardHoverBg: 'auto',
+    wellBg: 'auto',
+    topbarSlotBg: 'auto',
+    topbarSlotHoverBg: 'auto',
+    topbarSlotActiveBg: 'auto',
+    topbarSlotShadow: 'auto',
+    topbarSlotActiveShadow: 'auto',
+  }
+}
+
+export function createDefaultListRowV3(): ThemeListRowV3 {
+  return {
+    surfaceMode: 'flat',
+    bg: 'auto',
+    hoverBg: 'auto',
+    activeBg: 'auto',
+    border: 'auto',
+    hoverBorder: 'auto',
+    activeBorder: 'auto',
+    borderWidth: 'auto',
+    radius: 'auto',
+    shadow: 'auto',
+    hoverShadow: 'auto',
+    activeShadow: 'auto',
+    accentBar: {
+      mode: 'off',
+      width: 3,
+      heightPct: 64,
+      radius: 999,
+      insetX: 6,
+      color: 'auto',
+      activeColor: 'auto',
+    },
+  }
+}
+
+function createDefaultBadgeToneV3(): ThemeBadgeToneV3 {
+  return {
+    bg: 'auto',
+    fg: 'auto',
+    border: 'auto',
+    shadow: 'auto',
+    textShadow: 'auto',
+  }
+}
+
+export function createDefaultBadgesV3(): ThemeBadgesV3 {
+  return {
+    default: createDefaultBadgeToneV3(),
+    active: createDefaultBadgeToneV3(),
+    success: createDefaultBadgeToneV3(),
+    warning: createDefaultBadgeToneV3(),
+    danger: createDefaultBadgeToneV3(),
+    neutral: createDefaultBadgeToneV3(),
+    roundBtn: {
+      bg: 'auto',
+      hoverBg: 'auto',
+      activeBg: 'auto',
+      fg: 'auto',
+      border: 'auto',
+      shadow: 'auto',
+      hoverShadow: 'auto',
+      activeShadow: 'auto',
+      size: 'auto',
+    },
+    radius: 'auto',
+    borderWidth: 'auto',
+    paddingX: 'auto',
+    paddingY: 'auto',
+    fontSize: 'auto',
+    fontWeight: 'auto',
+  }
+}
+
+export function createDefaultLayoutV3(): ThemeLayoutV3 {
+  return {
+    expandedWidth: 'auto',
+    expandedMaxHeight: 'auto',
+    collapsedHeight: 'auto',
+    collapsedWidthScale: 'auto',
+    collapsedPaddingX: 'auto',
+    topbarHeight: 'auto',
+    topbarPaddingX: 'auto',
+    topbarPaddingY: 'auto',
+    topbarIconSize: 'auto',
+    topbarGap: 'auto',
+    topbarAlign: 'auto',
+    topbarSlotRadius: 'auto',
+    settingsSidebarWidth: 'auto',
+    settingsContentMaxWidth: 'auto',
+    clipboardPopupPadding: 'auto',
+    clipboardPopupRadius: 'auto',
+    alttabCardWidth: 'auto',
+    alttabCardHeight: 'auto',
+    alttabColumns: 'auto',
+    alttabGap: 'auto',
+    stickyPadding: 'auto',
+    pinPadding: 'auto',
+    panelPaddingX: 'auto',
+    panelPaddingY: 'auto',
+    sectionGap: 'auto',
+    headingGap: 'auto',
+    cardPaddingX: 'auto',
+    cardPaddingY: 'auto',
+    cardGap: 'auto',
+    listRowGap: 'auto',
+    listRowPaddingX: 'auto',
+    listRowPaddingY: 'auto',
+    listRowMinHeight: 'auto',
+    listRowColumnGap: 'auto',
+    gridColumns: 'auto',
+    gridMinItemWidth: 'auto',
+    gridGap: 'auto',
+    btnHeightSm: 'auto',
+    btnHeightMd: 'auto',
+    btnHeightLg: 'auto',
+    btnPaddingXSm: 'auto',
+    btnPaddingXMd: 'auto',
+    btnPaddingXLg: 'auto',
+    btnIconSize: 'auto',
+    btnIconGap: 'auto',
+    inputHeight: 'auto',
+    inputPaddingX: 'auto',
+    selectHeight: 'auto',
+    selectMenuPadding: 'auto',
+    selectOptionHeight: 'auto',
+    segHeight: 'auto',
+    segPadding: 'auto',
+    segThumbRadius: 'auto',
+    segThumbPaddingX: 'auto',
+    fontSizeTitle: 'auto',
+    fontSizeSubtitle: 'auto',
+    fontSizeBody: 'auto',
+    fontSizeMeta: 'auto',
+    fontSizeMono: 'auto',
+    lineHeightBase: 'auto',
+  }
+}
+
+export function createDefaultMotionV3(): ThemeMotionV3 {
+  return {
+    durationScale: 1,
+    easeInteractive: 'auto',
+    easeSpring: 'auto',
+    pressScale: 'auto',
+    staggerMs: 'auto',
   }
 }
 
@@ -897,6 +1229,7 @@ export function createDefaultThemeCustomV3(): ThemeCustomV3 {
   return {
     baseTemplate: 'graphite',
     tone: 'dark',
+    variantMode: 'single',
     backdropAssetId: '',
     globalGradient: createDefaultGradientSpec(),
     globalImage: {
@@ -921,6 +1254,7 @@ export function createDefaultThemeCustomV3(): ThemeCustomV3 {
       activeBg: 'auto',
       activeFg: 'auto',
       activeBorder: 'auto',
+      activeShadow: 'auto',
       specularColor: 'auto',
       holdFillColor: 'auto',
       holdFillFg: 'auto',
@@ -980,6 +1314,12 @@ export function createDefaultThemeCustomV3(): ThemeCustomV3 {
       popShadowLayers: [
         createDefaultShadowLayer({ x: 0, y: 16, blur: 38, spread: 0, color: '#000000', opacity: 56 }),
       ],
+      shellShadowCss: 'auto',
+      collapsedShadowCss: 'auto',
+      cardShadowCss: 'auto',
+      cardHoverShadowCss: 'auto',
+      popShadowCss: 'auto',
+      wellShadowCss: 'auto',
       tileShadowStrength: 'auto',
       innerGlowColor: 'auto',
       innerGlowSize: 0,
@@ -992,6 +1332,10 @@ export function createDefaultThemeCustomV3(): ThemeCustomV3 {
     radius: createDefaultRadiusV3(),
     borders: createDefaultBordersV3(),
     surfaces: createDefaultSurfacesV3(),
+    listRow: createDefaultListRowV3(),
+    badges: createDefaultBadgesV3(),
+    layout: createDefaultLayoutV3(),
+    motion: createDefaultMotionV3(),
     glass: {
       allowSeeThrough: false,
       opacityFloor: 96,
@@ -1012,7 +1356,12 @@ export function createDefaultThemeCustomV3(): ThemeCustomV3 {
       segTrack: 'auto',
       segThumb: 'auto',
       segThumbText: 'auto',
+      segTrackShadow: 'auto',
+      segThumbShadow: 'auto',
       inputBg: 'auto',
+      inputFocusBg: 'auto',
+      inputShadow: 'auto',
+      inputFocusShadow: 'auto',
       inputBorder: 'auto',
       inputBorderFocus: 'auto',
       placeholderColor: 'auto',
@@ -1133,12 +1482,80 @@ function parseChannelToken(raw: string): number | null {
   return clampByte(n)
 }
 
-/** 宽容颜色解析器：完整支持 #RGB/#RGBA/#RRGGBB/RRGGBB/#RRGGBBAA、rgb()/rgba() 与 transparent，严格拦截 CSS 注入。 */
+function hasBalancedParens(input: string): boolean {
+  let depth = 0
+  for (let i = 0; i < input.length; i += 1) {
+    const ch = input[i]
+    if (ch === '(') depth += 1
+    else if (ch === ')') {
+      depth -= 1
+      if (depth < 0) return false
+    }
+  }
+  return depth === 0
+}
+
+function parseHueDeg(raw: string): number | null {
+  const s = raw.trim().toLowerCase()
+  if (!s) return null
+  if (s.endsWith('deg')) {
+    const n = Number(s.slice(0, -3))
+    return Number.isFinite(n) ? ((n % 360) + 360) % 360 : null
+  }
+  if (s.endsWith('turn')) {
+    const n = Number(s.slice(0, -4))
+    return Number.isFinite(n) ? (((n * 360) % 360) + 360) % 360 : null
+  }
+  if (s.endsWith('rad')) {
+    const n = Number(s.slice(0, -3))
+    return Number.isFinite(n) ? ((((n * 180) / Math.PI) % 360) + 360) % 360 : null
+  }
+  if (s.endsWith('grad')) {
+    const n = Number(s.slice(0, -4))
+    return Number.isFinite(n) ? (((n * 0.9) % 360) + 360) % 360 : null
+  }
+  const n = Number(s)
+  return Number.isFinite(n) ? ((n % 360) + 360) % 360 : null
+}
+
+function parsePercent01(raw: string): number | null {
+  const s = raw.trim()
+  if (!s.endsWith('%')) return null
+  const n = Number(s.slice(0, -1))
+  if (!Number.isFinite(n)) return null
+  return Math.max(0, Math.min(1, n / 100))
+}
+
+function hslToRgb(h: number, s: number, l: number): [number, number, number] {
+  const c = (1 - Math.abs(2 * l - 1)) * s
+  const hp = h / 60
+  const x = c * (1 - Math.abs((hp % 2) - 1))
+  let r1 = 0
+  let g1 = 0
+  let b1 = 0
+  if (hp >= 0 && hp < 1) {
+    r1 = c; g1 = x
+  } else if (hp < 2) {
+    r1 = x; g1 = c
+  } else if (hp < 3) {
+    g1 = c; b1 = x
+  } else if (hp < 4) {
+    g1 = x; b1 = c
+  } else if (hp < 5) {
+    r1 = x; b1 = c
+  } else {
+    r1 = c; b1 = x
+  }
+  const m = l - c / 2
+  return [clampByte((r1 + m) * 255), clampByte((g1 + m) * 255), clampByte((b1 + m) * 255)]
+}
+
+/** 宽容颜色解析器：完整支持 #RGB/#RGBA/#RRGGBB/RRGGBB/#RRGGBBAA、rgb()/rgba()、hsl()/hsla() 与 transparent，严格拦截 CSS 注入。 */
 export function parseFlexibleColor(value: unknown): ParsedFlexibleColor | null {
   if (typeof value !== 'string') return null
   const trimmed = value.trim()
-  if (!trimmed || trimmed.length > 96) return null
-  if (/[;{}<>@\\]|url\s*\(|var\s*\(/i.test(trimmed)) return null
+  if (!trimmed || trimmed.length > 120) return null
+  if (/[;{}<>@\\]|url\s*\(|var\s*\(|expression\s*\(|javascript\s*:/i.test(trimmed)) return null
   const lower = trimmed.toLowerCase()
   if (lower === 'transparent') {
     return { hex: '#000000', alpha: 0, hasAlpha: true, isTransparent: true }
@@ -1194,7 +1611,105 @@ export function parseFlexibleColor(value: unknown): ParsedFlexibleColor | null {
     }
     return { hex: rgbToHex(r, g, b), alpha, hasAlpha, isTransparent: alpha === 0 }
   }
+  const hslMatch = lower.match(/^hsla?\(([^)]+)\)$/)
+  if (hslMatch) {
+    const inner = hslMatch[1].trim()
+    let hslParts: string[]
+    let alphaPart: string | null = null
+    if (inner.includes(',')) {
+      const cols = inner.split(',').map((s) => s.trim())
+      if (cols.length !== 3 && cols.length !== 4) return null
+      hslParts = cols.slice(0, 3)
+      alphaPart = cols.length === 4 ? cols[3] : null
+    } else {
+      const slashSplit = inner.split('/')
+      if (slashSplit.length > 2) return null
+      hslParts = slashSplit[0].trim().split(/\s+/)
+      if (hslParts.length !== 3) return null
+      if (slashSplit.length === 2) alphaPart = slashSplit[1].trim()
+    }
+    const h = parseHueDeg(hslParts[0])
+    const s = parsePercent01(hslParts[1])
+    const l = parsePercent01(hslParts[2])
+    if (h === null || s === null || l === null) return null
+    const [r, g, b] = hslToRgb(h, s, l)
+    let alpha = 1
+    let hasAlpha = false
+    if (alphaPart !== null) {
+      const parsedAlpha = parseAlphaToken(alphaPart)
+      if (parsedAlpha === null) return null
+      alpha = parsedAlpha
+      hasAlpha = true
+    }
+    return { hex: rgbToHex(r, g, b), alpha, hasAlpha, isTransparent: alpha === 0 }
+  }
   return null
+}
+
+const CSS_GRADIENT_FN_RE = /(?:repeating-)?(?:linear|radial|conic)-gradient\s*\(|color-mix\s*\(/i
+
+/** 判断字符串是否为安全的渐变/混色表达式（非单色）。 */
+export function isCssGradientPaint(value: unknown): boolean {
+  if (typeof value !== 'string') return false
+  const trimmed = value.trim()
+  if (!trimmed || trimmed.length > 1200) return false
+  if (/[;{}<>@\\]|url\s*\(|expression\s*\(|javascript\s*:|data\s*:/i.test(trimmed)) return false
+  return CSS_GRADIENT_FN_RE.test(trimmed) && hasBalancedParens(trimmed)
+}
+
+/** 从纯色或渐变表达式中提取首个颜色的 hex（用于渐变按钮文字自动对比度兜底）。 */
+export function extractFirstColorHex(paint: string): string | null {
+  const direct = parseFlexibleColor(paint)
+  if (direct && !direct.isTransparent) return direct.hex
+  const colorRe = /#[0-9a-fA-F]{3,8}\b|rgba?\([^)]+\)|hsla?\([^)]+\)/g
+  let m: RegExpExecArray | null
+  while ((m = colorRe.exec(paint))) {
+    const parsed = parseFlexibleColor(m[0])
+    if (parsed && !parsed.isTransparent) return parsed.hex
+  }
+  return null
+}
+
+/** 宽容表面绘制值校验器：同时放行纯色（含 hsl/rgba/transparent）与任意安全的多段 CSS 渐变/color-mix。 */
+export function normalizePaintOrAuto(value: unknown, fallback = 'auto', allowTransparent = true): string {
+  if (value === 'auto' || value === undefined || value === null || value === '') return fallback
+  if (typeof value !== 'string') return fallback
+  const trimmed = value.trim().replace(/\s+/g, ' ')
+  if (!trimmed || trimmed.length > 1200) return fallback
+  const lower = trimmed.toLowerCase()
+  if (lower === 'auto') return 'auto'
+  if (lower === 'none') return 'none'
+  if (lower === 'transparent') return allowTransparent ? 'transparent' : fallback
+  const parsed = parseFlexibleColor(trimmed)
+  if (parsed) return formatNormalizedColor(parsed, allowTransparent)
+  if (/[;{}<>@\\]|url\s*\(|expression\s*\(|javascript\s*:|data\s*:|@import/i.test(trimmed)) {
+    return fallback
+  }
+  if (CSS_GRADIENT_FN_RE.test(trimmed) && hasBalancedParens(trimmed) && /^[0-9a-zA-Z#%(),.\s/+-]+$/.test(trimmed)) {
+    return trimmed
+  }
+  return fallback
+}
+
+/** 安全校验动效曲线值（auto / linear / ease / ease-out / ease-in-out / cubic-bezier(...) / linear(...)）。 */
+export function normalizeCssEasingOrAuto(value: unknown, fallback = 'auto'): string {
+  if (value === 'auto' || value === undefined || value === null || value === '') return fallback
+  if (typeof value !== 'string') return fallback
+  const trimmed = value.trim().replace(/\s+/g, ' ')
+  if (!trimmed || trimmed.length > 200) return fallback
+  const lower = trimmed.toLowerCase()
+  if (lower === 'auto') return 'auto'
+  if (lower === 'linear' || lower === 'ease' || lower === 'ease-out' || lower === 'ease-in-out') {
+    return lower
+  }
+  if (/[;{}<>@\\]|url\s*\(|expression\s*\(|javascript\s*:/i.test(trimmed)) return fallback
+  if (
+    /^(?:cubic-bezier|linear)\([0-9.,%\s+-]+\)$/i.test(trimmed) &&
+    hasBalancedParens(trimmed)
+  ) {
+    return trimmed
+  }
+  return fallback
 }
 
 /** 将已解析颜色格式化为标准安全 CSS 颜色字符串（不透明保留 #rrggbb，带透明输出 rgba(...)）。 */
@@ -1211,13 +1726,14 @@ export function formatNormalizedColor(parsed: ParsedFlexibleColor, allowTranspar
   return `rgba(${r}, ${g}, ${b}, ${parsed.alpha.toFixed(3)})`
 }
 
-/** 校验并放行合法单/多层 CSS box-shadow / text-shadow 字符串（严格拦截注入）。 */
+/** 校验并放行合法单/多层 CSS box-shadow / text-shadow 字符串（支持至 640 字符多层 inset+接触影，严格拦截注入）。 */
 export function sanitizeCssShadowString(raw: unknown): string | null {
   if (typeof raw !== 'string') return null
   const cleaned = raw.trim().replace(/\s+/g, ' ')
-  if (!cleaned || cleaned.length > 240) return null
-  if (/[;{}<>@\\]|url\s*\(|expression\s*\(|var\s*\(/i.test(cleaned)) return null
+  if (!cleaned || cleaned.length > 640) return null
+  if (/[;{}<>@\\]|url\s*\(|expression\s*\(|var\s*\(|javascript\s*:/i.test(cleaned)) return null
   if (!/^[0-9a-zA-Z#%(),.\s/+-]+$/.test(cleaned)) return null
+  if (!hasBalancedParens(cleaned)) return null
   return cleaned
 }
 
@@ -1463,6 +1979,11 @@ function normalizeBorderSpec(raw: unknown): ThemeBorderSpec {
 
 function normalizeShadowOrAuto(raw: unknown): string {
   if (raw === 'auto' || raw === undefined || raw === null || raw === '') return 'auto'
+  if (Array.isArray(raw)) {
+    const layers = normalizeShadowLayers(raw, [])
+    if (layers.length === 0) return 'auto'
+    return buildMultiLayerShadowCss(layers)
+  }
   if (typeof raw !== 'string') return 'auto'
   const lower = raw.trim().toLowerCase()
   if (lower === 'auto') return 'auto'
@@ -1492,8 +2013,18 @@ function normalizeButtonTextShadowSpec(raw: unknown): ThemeButtonTextShadowSpec 
 }
 
 function normalizeButtonShadowSpec(raw: unknown): ThemeButtonShadowSpec {
+  if (Array.isArray(raw)) {
+    const layers = normalizeShadowLayers(raw, [])
+    if (layers.length > 0) {
+      return { ...createDefaultButtonShadowSpec(), preset: 'custom', css: buildMultiLayerShadowCss(layers) }
+    }
+    return createDefaultButtonShadowSpec()
+  }
   if (typeof raw === 'string') {
     const lower = raw.trim().toLowerCase()
+    if (lower === 'auto' || !lower) {
+      return createDefaultButtonShadowSpec()
+    }
     if (lower === 'none') {
       return { ...createDefaultButtonShadowSpec(), preset: 'none' }
     }
@@ -1522,7 +2053,7 @@ function normalizeButtonShadowSpec(raw: unknown): ThemeButtonShadowSpec {
         : 32
   const safeCss = sanitizeCssShadowString(src.css)
   return {
-    preset,
+    preset: safeCss && preset === 'auto' ? 'custom' : preset,
     x: clampNum(src.x, -16, 16, 0),
     y: clampNum(src.y, -16, 16, 2),
     blur: clampNum(src.blur, 0, 32, 8),
@@ -1536,10 +2067,13 @@ function normalizeButtonShadowSpec(raw: unknown): ThemeButtonShadowSpec {
 
 function normalizeButtonStateSpec(raw: unknown): ThemeButtonStateSpec {
   const src = raw && typeof raw === 'object' ? (raw as Record<string, unknown>) : {}
-  const bgParsed = parseFlexibleColor(src.bg)
+  const bgPaint = normalizePaintOrAuto(src.bg, 'auto', true)
+  const bgIsGradient = isCssGradientPaint(bgPaint)
+  const bgParsed = bgIsGradient ? null : parseFlexibleColor(src.bg)
   const bdParsed = parseFlexibleColor(src.border)
-  const bgOpacity =
-    src.bgOpacity !== undefined && src.bgOpacity !== null && src.bgOpacity !== '' && src.bgOpacity !== 'auto'
+  const bgOpacity = bgIsGradient
+    ? 'auto'
+    : src.bgOpacity !== undefined && src.bgOpacity !== null && src.bgOpacity !== '' && src.bgOpacity !== 'auto'
       ? clampAutoNum(src.bgOpacity, 0, 100, 'auto')
       : bgParsed?.hasAlpha && !bgParsed.isTransparent
         ? clampNum(Math.round(bgParsed.alpha * 100), 0, 100, 100)
@@ -1554,12 +2088,13 @@ function normalizeButtonStateSpec(raw: unknown): ThemeButtonStateSpec {
         ? clampNum(Math.round(bdParsed.alpha * 100), 0, 100, 100)
         : 'auto'
   return {
-    bg:
-      bgParsed?.isTransparent
+    bg: bgIsGradient
+      ? bgPaint
+      : bgParsed?.isTransparent
         ? 'transparent'
         : bgParsed
           ? bgParsed.hex
-          : normalizeColorOrAuto(src.bg, 'auto', true),
+          : normalizePaintOrAuto(src.bg, 'auto', true),
     bgOpacity,
     fg: normalizeColorOrAuto(src.fg, 'auto', true),
     border:
@@ -1577,9 +2112,9 @@ function normalizeButtonStateSpec(raw: unknown): ThemeButtonStateSpec {
 function normalizeSelectControlV3(raw: unknown): ThemeSelectControlV3 {
   const src = raw && typeof raw === 'object' ? (raw as Record<string, unknown>) : {}
   return {
-    bg: normalizeColorOrAuto(src.bg, 'auto', true),
-    hoverBg: normalizeColorOrAuto(src.hoverBg, 'auto', true),
-    openBg: normalizeColorOrAuto(src.openBg, 'auto', true),
+    bg: normalizePaintOrAuto(src.bg, 'auto', true),
+    hoverBg: normalizePaintOrAuto(src.hoverBg, 'auto', true),
+    openBg: normalizePaintOrAuto(src.openBg, 'auto', true),
     fg: normalizeColorOrAuto(src.fg, 'auto', true),
     textShadow: normalizeButtonTextShadowSpec(src.textShadow),
     border: normalizeColorOrAuto(src.border, 'auto', true),
@@ -1589,16 +2124,16 @@ function normalizeSelectControlV3(raw: unknown): ThemeSelectControlV3 {
     radius: clampAutoNum(src.radius, 0, 999, 'auto'),
     shadow: normalizeShadowOrAuto(src.shadow),
     chevronColor: normalizeColorOrAuto(src.chevronColor, 'auto', true),
-    menuBg: normalizeColorOrAuto(src.menuBg, 'auto', true),
+    menuBg: normalizePaintOrAuto(src.menuBg, 'auto', true),
     menuBorder: normalizeColorOrAuto(src.menuBorder, 'auto', true),
     menuBorderWidth: clampAutoNum(src.menuBorderWidth, 0, 3, 'auto', 0.5),
     menuBorderStyle: normalizeBorderStyleOrAuto(src.menuBorderStyle),
     menuRadius: clampAutoNum(src.menuRadius, 0, 28, 'auto'),
     menuShadow: normalizeShadowOrAuto(src.menuShadow),
-    optionHoverBg: normalizeColorOrAuto(src.optionHoverBg, 'auto', true),
+    optionHoverBg: normalizePaintOrAuto(src.optionHoverBg, 'auto', true),
     optionHoverBorder: normalizeColorOrAuto(src.optionHoverBorder, 'auto', true),
     optionHoverRadius: clampAutoNum(src.optionHoverRadius, 0, 24, 'auto'),
-    optionSelectedBg: normalizeColorOrAuto(src.optionSelectedBg, 'auto', true),
+    optionSelectedBg: normalizePaintOrAuto(src.optionSelectedBg, 'auto', true),
     optionSelectedFg: normalizeColorOrAuto(src.optionSelectedFg, 'auto', true),
     optionSelectedRing: normalizeColorOrAuto(src.optionSelectedRing, 'auto', true),
     optionCheckColor: normalizeColorOrAuto(src.optionCheckColor, 'auto', true),
@@ -1640,15 +2175,272 @@ function normalizeBordersV3(raw: unknown): ThemeBordersV3 {
 function normalizeSurfacesV3(raw: unknown): ThemeSurfacesV3 {
   const src = raw && typeof raw === 'object' ? (raw as Record<string, unknown>) : {}
   return {
-    islandTopbarBg: normalizeColorOrAuto(src.islandTopbarBg, 'auto', true),
+    islandTopbarBg: normalizePaintOrAuto(src.islandTopbarBg, 'auto', true),
     islandTopbarBorder: normalizeColorOrAuto(src.islandTopbarBorder, 'auto', true),
-    settingsSidebarBg: normalizeColorOrAuto(src.settingsSidebarBg, 'auto', true),
-    settingsHeaderBg: normalizeColorOrAuto(src.settingsHeaderBg, 'auto', true),
+    settingsSidebarBg: normalizePaintOrAuto(src.settingsSidebarBg, 'auto', true),
+    settingsHeaderBg: normalizePaintOrAuto(src.settingsHeaderBg, 'auto', true),
     settingsHeaderBorder: normalizeColorOrAuto(src.settingsHeaderBorder, 'auto', true),
-    clipboardPopupBg: normalizeColorOrAuto(src.clipboardPopupBg, 'auto', true),
-    altTabBg: normalizeColorOrAuto(src.altTabBg, 'auto', true),
-    stickyBg: normalizeColorOrAuto(src.stickyBg, 'auto', true),
-    previewBg: normalizeColorOrAuto(src.previewBg, 'auto', true),
+    clipboardPopupBg: normalizePaintOrAuto(src.clipboardPopupBg, 'auto', true),
+    altTabBg: normalizePaintOrAuto(src.altTabBg, 'auto', true),
+    stickyBg: normalizePaintOrAuto(src.stickyBg, 'auto', true),
+    previewBg: normalizePaintOrAuto(src.previewBg, 'auto', true),
+    cardBg: normalizePaintOrAuto(src.cardBg, 'auto', true),
+    cardHoverBg: normalizePaintOrAuto(src.cardHoverBg, 'auto', true),
+    wellBg: normalizePaintOrAuto(src.wellBg, 'auto', true),
+    topbarSlotBg: normalizePaintOrAuto(src.topbarSlotBg, 'auto', true),
+    topbarSlotHoverBg: normalizePaintOrAuto(src.topbarSlotHoverBg, 'auto', true),
+    topbarSlotActiveBg: normalizePaintOrAuto(src.topbarSlotActiveBg, 'auto', true),
+    topbarSlotShadow: normalizeShadowOrAuto(src.topbarSlotShadow),
+    topbarSlotActiveShadow: normalizeShadowOrAuto(src.topbarSlotActiveShadow),
+  }
+}
+
+function normalizeListRowV3(raw: unknown): ThemeListRowV3 {
+  const d = createDefaultListRowV3()
+  const src = raw && typeof raw === 'object' ? (raw as Record<string, unknown>) : {}
+  const abSrc = src.accentBar && typeof src.accentBar === 'object'
+    ? (src.accentBar as Record<string, unknown>)
+    : {}
+  const surfaceMode: ThemeRowSurfaceMode =
+    src.surfaceMode === 'concave' || src.surfaceMode === 'convex' ? src.surfaceMode : 'flat'
+  const barMode: ThemeRowAccentBarMode =
+    abSrc.mode === 'solid' || abSrc.mode === 'active' || abSrc.mode === 'semantic' ? abSrc.mode : 'off'
+  return {
+    surfaceMode,
+    bg: normalizePaintOrAuto(src.bg, 'auto', true),
+    hoverBg: normalizePaintOrAuto(src.hoverBg, 'auto', true),
+    activeBg: normalizePaintOrAuto(src.activeBg, 'auto', true),
+    border: normalizeColorOrAuto(src.border, 'auto', true),
+    hoverBorder: normalizeColorOrAuto(src.hoverBorder, 'auto', true),
+    activeBorder: normalizeColorOrAuto(src.activeBorder, 'auto', true),
+    borderWidth: clampAutoNum(src.borderWidth, 0, 2, 'auto', 0.5),
+    radius: clampAutoNum(src.radius, 0, 24, 'auto'),
+    shadow: normalizeShadowOrAuto(src.shadow),
+    hoverShadow: normalizeShadowOrAuto(src.hoverShadow),
+    activeShadow: normalizeShadowOrAuto(src.activeShadow),
+    accentBar: {
+      mode: barMode,
+      width: clampNum(abSrc.width, 2, 6, d.accentBar.width),
+      heightPct: clampNum(abSrc.heightPct, 40, 85, d.accentBar.heightPct),
+      radius: clampNum(abSrc.radius, 0, 999, d.accentBar.radius),
+      insetX: clampNum(abSrc.insetX, 0, 12, d.accentBar.insetX),
+      color: normalizeColorOrAuto(abSrc.color, 'auto', true),
+      activeColor: normalizeColorOrAuto(abSrc.activeColor, 'auto', true),
+    },
+  }
+}
+
+function normalizeBadgeToneV3(raw: unknown): ThemeBadgeToneV3 {
+  const src = raw && typeof raw === 'object' ? (raw as Record<string, unknown>) : {}
+  return {
+    bg: normalizePaintOrAuto(src.bg, 'auto', true),
+    fg: normalizeColorOrAuto(src.fg, 'auto', true),
+    border: normalizeColorOrAuto(src.border, 'auto', true),
+    shadow: normalizeShadowOrAuto(src.shadow),
+    textShadow: normalizeShadowOrAuto(src.textShadow),
+  }
+}
+
+function normalizeBadgesV3(raw: unknown): ThemeBadgesV3 {
+  const src = raw && typeof raw === 'object' ? (raw as Record<string, unknown>) : {}
+  const rbSrc = src.roundBtn && typeof src.roundBtn === 'object'
+    ? (src.roundBtn as Record<string, unknown>)
+    : {}
+  return {
+    default: normalizeBadgeToneV3(src.default),
+    active: normalizeBadgeToneV3(src.active),
+    success: normalizeBadgeToneV3(src.success),
+    warning: normalizeBadgeToneV3(src.warning),
+    danger: normalizeBadgeToneV3(src.danger),
+    neutral: normalizeBadgeToneV3(src.neutral),
+    roundBtn: {
+      bg: normalizePaintOrAuto(rbSrc.bg, 'auto', true),
+      hoverBg: normalizePaintOrAuto(rbSrc.hoverBg, 'auto', true),
+      activeBg: normalizePaintOrAuto(rbSrc.activeBg, 'auto', true),
+      fg: normalizeColorOrAuto(rbSrc.fg, 'auto', true),
+      border: normalizeColorOrAuto(rbSrc.border, 'auto', true),
+      shadow: normalizeShadowOrAuto(rbSrc.shadow),
+      hoverShadow: normalizeShadowOrAuto(rbSrc.hoverShadow),
+      activeShadow: normalizeShadowOrAuto(rbSrc.activeShadow),
+      size: clampAutoNum(rbSrc.size, 20, 32, 'auto'),
+    },
+    radius: clampAutoNum(src.radius, 0, 999, 'auto'),
+    borderWidth: clampAutoNum(src.borderWidth, 0, 2, 'auto', 0.5),
+    paddingX: clampAutoNum(src.paddingX, 2, 16, 'auto'),
+    paddingY: clampAutoNum(src.paddingY, 0, 8, 'auto'),
+    fontSize: clampAutoNum(src.fontSize, 9, 14, 'auto'),
+    fontWeight: clampAutoNum(src.fontWeight, 400, 700, 'auto', 100),
+  }
+}
+
+function normalizeLayoutV3(raw: unknown): ThemeLayoutV3 {
+  const src = raw && typeof raw === 'object' ? (raw as Record<string, unknown>) : {}
+  const topbarAlign: ThemeTopbarAlign =
+    src.topbarAlign === 'space-between' ||
+    src.topbarAlign === 'center' ||
+    src.topbarAlign === 'flex-start' ||
+    src.topbarAlign === 'space-evenly'
+      ? src.topbarAlign
+      : 'auto'
+  return {
+    expandedWidth: clampAutoNum(src.expandedWidth, 340, 720, 'auto'),
+    expandedMaxHeight: clampAutoNum(src.expandedMaxHeight, 260, 680, 'auto'),
+    collapsedHeight: clampAutoNum(src.collapsedHeight, 28, 48, 'auto'),
+    collapsedWidthScale: clampAutoNum(src.collapsedWidthScale, 85, 135, 'auto'),
+    collapsedPaddingX: clampAutoNum(src.collapsedPaddingX, 6, 24, 'auto'),
+    topbarHeight: clampAutoNum(src.topbarHeight, 28, 48, 'auto'),
+    topbarPaddingX: clampAutoNum(src.topbarPaddingX, 0, 16, 'auto'),
+    topbarPaddingY: clampAutoNum(src.topbarPaddingY, 0, 10, 'auto'),
+    topbarIconSize: clampAutoNum(src.topbarIconSize, 12, 22, 'auto'),
+    topbarGap: clampAutoNum(src.topbarGap, 0, 14, 'auto'),
+    topbarAlign,
+    topbarSlotRadius: clampAutoNum(src.topbarSlotRadius, 0, 999, 'auto'),
+    settingsSidebarWidth: clampAutoNum(src.settingsSidebarWidth, 136, 260, 'auto'),
+    settingsContentMaxWidth: clampAutoNum(src.settingsContentMaxWidth, 520, 1200, 'auto'),
+    clipboardPopupPadding: clampAutoNum(src.clipboardPopupPadding, 4, 24, 'auto'),
+    clipboardPopupRadius: clampAutoNum(src.clipboardPopupRadius, 0, 32, 'auto'),
+    alttabCardWidth: clampAutoNum(src.alttabCardWidth, 140, 340, 'auto'),
+    alttabCardHeight: clampAutoNum(src.alttabCardHeight, 96, 240, 'auto'),
+    alttabColumns: clampAutoNum(src.alttabColumns, 2, 6, 'auto'),
+    alttabGap: clampAutoNum(src.alttabGap, 4, 24, 'auto'),
+    stickyPadding: clampAutoNum(src.stickyPadding, 4, 24, 'auto'),
+    pinPadding: clampAutoNum(src.pinPadding, 0, 16, 'auto'),
+    panelPaddingX: clampAutoNum(src.panelPaddingX, 8, 28, 'auto'),
+    panelPaddingY: clampAutoNum(src.panelPaddingY, 4, 24, 'auto'),
+    sectionGap: clampAutoNum(src.sectionGap, 4, 24, 'auto'),
+    headingGap: clampAutoNum(src.headingGap, 2, 16, 'auto'),
+    cardPaddingX: clampAutoNum(src.cardPaddingX, 6, 24, 'auto'),
+    cardPaddingY: clampAutoNum(src.cardPaddingY, 4, 20, 'auto'),
+    cardGap: clampAutoNum(src.cardGap, 4, 20, 'auto'),
+    listRowGap: clampAutoNum(src.listRowGap, 0, 16, 'auto'),
+    listRowPaddingX: clampAutoNum(src.listRowPaddingX, 4, 20, 'auto'),
+    listRowPaddingY: clampAutoNum(src.listRowPaddingY, 2, 16, 'auto'),
+    listRowMinHeight: clampAutoNum(src.listRowMinHeight, 28, 68, 'auto'),
+    listRowColumnGap: clampAutoNum(src.listRowColumnGap, 4, 20, 'auto'),
+    gridColumns: clampAutoNum(src.gridColumns, 3, 10, 'auto'),
+    gridMinItemWidth: clampAutoNum(src.gridMinItemWidth, 36, 140, 'auto'),
+    gridGap: clampAutoNum(src.gridGap, 2, 20, 'auto'),
+    btnHeightSm: clampAutoNum(src.btnHeightSm, 20, 32, 'auto'),
+    btnHeightMd: clampAutoNum(src.btnHeightMd, 24, 38, 'auto'),
+    btnHeightLg: clampAutoNum(src.btnHeightLg, 28, 44, 'auto'),
+    btnPaddingXSm: clampAutoNum(src.btnPaddingXSm, 4, 18, 'auto'),
+    btnPaddingXMd: clampAutoNum(src.btnPaddingXMd, 6, 22, 'auto'),
+    btnPaddingXLg: clampAutoNum(src.btnPaddingXLg, 8, 28, 'auto'),
+    btnIconSize: clampAutoNum(src.btnIconSize, 20, 36, 'auto'),
+    btnIconGap: clampAutoNum(src.btnIconGap, 2, 12, 'auto'),
+    inputHeight: clampAutoNum(src.inputHeight, 24, 40, 'auto'),
+    inputPaddingX: clampAutoNum(src.inputPaddingX, 6, 18, 'auto'),
+    selectHeight: clampAutoNum(src.selectHeight, 24, 40, 'auto'),
+    selectMenuPadding: clampAutoNum(src.selectMenuPadding, 2, 12, 'auto'),
+    selectOptionHeight: clampAutoNum(src.selectOptionHeight, 24, 42, 'auto'),
+    segHeight: clampAutoNum(src.segHeight, 22, 38, 'auto'),
+    segPadding: clampAutoNum(src.segPadding, 1, 6, 'auto'),
+    segThumbRadius: clampAutoNum(src.segThumbRadius, 0, 999, 'auto'),
+    segThumbPaddingX: clampAutoNum(src.segThumbPaddingX, 4, 18, 'auto'),
+    fontSizeTitle: clampAutoNum(src.fontSizeTitle, 12, 24, 'auto'),
+    fontSizeSubtitle: clampAutoNum(src.fontSizeSubtitle, 11, 18, 'auto'),
+    fontSizeBody: clampAutoNum(src.fontSizeBody, 11, 17, 'auto'),
+    fontSizeMeta: clampAutoNum(src.fontSizeMeta, 9, 14, 'auto'),
+    fontSizeMono: clampAutoNum(src.fontSizeMono, 10, 16, 'auto'),
+    lineHeightBase: clampAutoNum(src.lineHeightBase, 1.15, 1.8, 'auto', 0.05),
+  }
+}
+
+function normalizeMotionV3(raw: unknown): ThemeMotionV3 {
+  const src = raw && typeof raw === 'object' ? (raw as Record<string, unknown>) : {}
+  return {
+    durationScale: clampNum(src.durationScale, 0.3, 2.5, 1, 0.05),
+    easeInteractive: normalizeCssEasingOrAuto(src.easeInteractive, 'auto'),
+    easeSpring: normalizeCssEasingOrAuto(src.easeSpring, 'auto'),
+    pressScale: clampAutoNum(src.pressScale, 0.9, 1, 'auto', 0.01),
+    staggerMs: clampAutoNum(src.staggerMs, 0, 60, 'auto'),
+  }
+}
+
+/** 深度合并纯对象（数组与标量直接覆盖，跳过 undefined 与原型污染键）。 */
+export function deepMergePlain<T>(base: T, patch: Record<string, unknown> | undefined | null): T {
+  if (!patch || typeof patch !== 'object' || Array.isArray(patch)) return base
+  const out: Record<string, unknown> =
+    base && typeof base === 'object' && !Array.isArray(base)
+      ? { ...(base as Record<string, unknown>) }
+      : {}
+  for (const [k, v] of Object.entries(patch)) {
+    if (k === '__proto__' || k === 'constructor' || k === 'prototype') continue
+    if (v === undefined) continue
+    if (v && typeof v === 'object' && !Array.isArray(v)) {
+      const prev = out[k]
+      out[k] = prev && typeof prev === 'object' && !Array.isArray(prev)
+        ? deepMergePlain(prev, v as Record<string, unknown>)
+        : deepMergePlain({}, v as Record<string, unknown>)
+    } else {
+      out[k] = Array.isArray(v) ? v.map((item) => (item && typeof item === 'object' && !Array.isArray(item) ? { ...(item as Record<string, unknown>) } : item)) : v
+    }
+  }
+  return out as T
+}
+
+function sanitizeVariantOverlay(raw: unknown, fallbackTone: 'light' | 'dark'): ThemeVariantOverlay | undefined {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return undefined
+  const src = raw as Record<string, unknown>
+  const overlay: ThemeVariantOverlay = {
+    tone: src.tone === 'light' || src.tone === 'dark' ? src.tone : fallbackTone,
+  }
+  const paramsOut: Record<string, unknown> = {}
+  if (src.params && typeof src.params === 'object' && !Array.isArray(src.params)) {
+    Object.assign(paramsOut, src.params as Record<string, unknown>)
+  }
+  // 兼容扁平变体写法：把除保留字段外的顶层字段归入 params
+  const reservedKeys = new Set(['tone', 'params', 'v3', 'customCss', 'variants', 'variantMode'])
+  for (const [k, v] of Object.entries(src)) {
+    if (!reservedKeys.has(k) && !k.startsWith('_') && v !== undefined) {
+      if (!(k in paramsOut)) paramsOut[k] = v
+    }
+  }
+  if (Object.keys(paramsOut).length > 0) {
+    overlay.params = paramsOut
+  }
+  if (src.v3 && typeof src.v3 === 'object' && !Array.isArray(src.v3)) {
+    const cleanV3 = { ...(src.v3 as Record<string, unknown>) }
+    delete cleanV3.variants
+    delete cleanV3.variantMode
+    overlay.v3 = cleanV3
+  }
+  if (typeof src.customCss === 'string') {
+    overlay.customCss = src.customCss.slice(0, MAX_CUSTOM_CSS_CHARS)
+  } else if (src.customCss && typeof src.customCss === 'object' && !Array.isArray(src.customCss)) {
+    const cc = src.customCss as Record<string, unknown>
+    overlay.customCss = {
+      ...(typeof cc.enabled === 'boolean' ? { enabled: cc.enabled } : {}),
+      ...(typeof cc.css === 'string' ? { css: cc.css.slice(0, MAX_CUSTOM_CSS_CHARS) } : {}),
+      ...(Array.isArray(cc.snippets) ? { snippets: normalizeCustomCssConfig({ enabled: true, css: '', snippets: cc.snippets }).snippets } : {}),
+    }
+  }
+  if (!overlay.params && !overlay.v3 && !overlay.customCss) return undefined
+  return overlay
+}
+
+function normalizeVariantsV3(raw: unknown): ThemeVariantsV3 | undefined {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return undefined
+  const src = raw as Record<string, unknown>
+  const light = sanitizeVariantOverlay(src.light, 'light')
+  const dark = sanitizeVariantOverlay(src.dark, 'dark')
+  if (!light && !dark) return undefined
+  return {
+    ...(light ? { light } : {}),
+    ...(dark ? { dark } : {}),
+  }
+}
+
+export function hasThemeVariants(v3: Pick<ThemeCustomV3, 'variants'> | null | undefined): boolean {
+  return Boolean(v3?.variants && (v3.variants.light || v3.variants.dark))
+}
+
+export function resolveSystemPrefersDark(): boolean {
+  if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return true
+  try {
+    return window.matchMedia('(prefers-color-scheme: dark)').matches
+  } catch {
+    return true
   }
 }
 
@@ -1669,7 +2461,7 @@ function normalizeShadowLayer(raw: unknown, fallback: ThemeShadowLayer): ThemeSh
 function normalizeShadowLayers(raw: unknown, fallback: ThemeShadowLayer[]): ThemeShadowLayer[] {
   if (!Array.isArray(raw)) return fallback.map((l) => ({ ...l }))
   return raw
-    .slice(0, 3)
+    .slice(0, 6)
     .map((item, idx) => normalizeShadowLayer(item, fallback[idx] ?? createDefaultShadowLayer()))
 }
 
@@ -1786,10 +2578,22 @@ export function normalizeThemeCustomV3(raw: unknown): ThemeCustomV3 {
   ]
   const effectsSrc =
     src.effects && typeof src.effects === 'object' ? (src.effects as Record<string, unknown>) : {}
+  const variants = normalizeVariantsV3(src.variants)
+  const variantMode: ThemeVariantMode =
+    src.variantMode === 'light' ||
+    src.variantMode === 'dark' ||
+    src.variantMode === 'auto' ||
+    src.variantMode === 'single'
+      ? src.variantMode
+      : variants
+        ? 'auto'
+        : 'single'
 
   return {
     baseTemplate: src.baseTemplate === 'acrylic' ? 'acrylic' : 'graphite',
     tone: src.tone === 'light' ? 'light' : 'dark',
+    variantMode,
+    ...(variants ? { variants } : {}),
     backdropAssetId: normalizeAssetIdSafe(src.backdropAssetId),
     globalGradient: normalizeGradientSpec(src.globalGradient, d.globalGradient),
     globalImage: {
@@ -1805,11 +2609,12 @@ export function normalizeThemeCustomV3(raw: unknown): ThemeCustomV3 {
     buttons: {
       borderWidth: clampNum(btnSrc.borderWidth, 0, 2, 1, 0.5),
       radius: clampAutoNum(btnSrc.radius, 0, 999, 'auto'),
-      activeBg: normalizeColorOrAuto(btnSrc.activeBg, 'auto', true),
+      activeBg: normalizePaintOrAuto(btnSrc.activeBg, 'auto', true),
       activeFg: normalizeColorOrAuto(btnSrc.activeFg, 'auto', true),
       activeBorder: normalizeColorOrAuto(btnSrc.activeBorder, 'auto', true),
+      activeShadow: normalizeShadowOrAuto(btnSrc.activeShadow),
       specularColor: normalizeColorOrAuto(btnSrc.specularColor, 'auto', true),
-      holdFillColor: normalizeColorOrAuto(btnSrc.holdFillColor, 'auto', true),
+      holdFillColor: normalizePaintOrAuto(btnSrc.holdFillColor, 'auto', true),
       holdFillFg: normalizeColorOrAuto(btnSrc.holdFillFg, 'auto', true),
       kinds,
     },
@@ -1859,6 +2664,12 @@ export function normalizeThemeCustomV3(raw: unknown): ThemeCustomV3 {
       ),
       popShadowCustom: elevSrc.popShadowCustom === true,
       popShadowLayers: normalizeShadowLayers(elevSrc.popShadowLayers, d.elevation.popShadowLayers),
+      shellShadowCss: normalizeShadowOrAuto(elevSrc.shellShadowCss),
+      collapsedShadowCss: normalizeShadowOrAuto(elevSrc.collapsedShadowCss),
+      cardShadowCss: normalizeShadowOrAuto(elevSrc.cardShadowCss),
+      cardHoverShadowCss: normalizeShadowOrAuto(elevSrc.cardHoverShadowCss),
+      popShadowCss: normalizeShadowOrAuto(elevSrc.popShadowCss),
+      wellShadowCss: normalizeShadowOrAuto(elevSrc.wellShadowCss),
       tileShadowStrength: clampAutoNum(elevSrc.tileShadowStrength, 0, 100, 'auto'),
       innerGlowColor: normalizeColorOrAuto(elevSrc.innerGlowColor, 'auto'),
       innerGlowSize: clampNum(elevSrc.innerGlowSize, 0, 24, 0),
@@ -1871,27 +2682,36 @@ export function normalizeThemeCustomV3(raw: unknown): ThemeCustomV3 {
     radius: normalizeRadiusV3(src.radius),
     borders: normalizeBordersV3(src.borders),
     surfaces: normalizeSurfacesV3(src.surfaces),
+    listRow: normalizeListRowV3(src.listRow),
+    badges: normalizeBadgesV3(src.badges),
+    layout: normalizeLayoutV3(src.layout),
+    motion: normalizeMotionV3(src.motion),
     glass: {
       allowSeeThrough: glassSrc.allowSeeThrough === true,
       opacityFloor: clampNum(glassSrc.opacityFloor, 10, 100, 96),
       innerBlur: clampAutoNum(glassSrc.innerBlur, 0, 24, 'auto'),
     },
     controls: {
-      switchTrackOff: normalizeColorOrAuto(ctrlSrc.switchTrackOff, 'auto', true),
+      switchTrackOff: normalizePaintOrAuto(ctrlSrc.switchTrackOff, 'auto', true),
       switchTrackOffOpacity: clampAutoNum(ctrlSrc.switchTrackOffOpacity, 0, 100, 'auto'),
-      switchTrackOn: normalizeColorOrAuto(ctrlSrc.switchTrackOn, 'auto', true),
-      switchKnobOff: normalizeColorOrAuto(ctrlSrc.switchKnobOff, 'auto', true),
-      switchKnobOn: normalizeColorOrAuto(ctrlSrc.switchKnobOn, 'auto', true),
+      switchTrackOn: normalizePaintOrAuto(ctrlSrc.switchTrackOn, 'auto', true),
+      switchKnobOff: normalizePaintOrAuto(ctrlSrc.switchKnobOff, 'auto', true),
+      switchKnobOn: normalizePaintOrAuto(ctrlSrc.switchKnobOn, 'auto', true),
       switchGlow: clampNum(ctrlSrc.switchGlow, 0, 100, 0),
-      sliderTrack: normalizeColorOrAuto(ctrlSrc.sliderTrack, 'auto', true),
-      sliderFill: normalizeColorOrAuto(ctrlSrc.sliderFill, 'auto', true),
-      sliderThumbBg: normalizeColorOrAuto(ctrlSrc.sliderThumbBg, 'auto', true),
+      sliderTrack: normalizePaintOrAuto(ctrlSrc.sliderTrack, 'auto', true),
+      sliderFill: normalizePaintOrAuto(ctrlSrc.sliderFill, 'auto', true),
+      sliderThumbBg: normalizePaintOrAuto(ctrlSrc.sliderThumbBg, 'auto', true),
       sliderThumbBorder: normalizeColorOrAuto(ctrlSrc.sliderThumbBorder, 'auto', true),
       sliderGlow: clampNum(ctrlSrc.sliderGlow, 0, 100, 32),
-      segTrack: normalizeColorOrAuto(ctrlSrc.segTrack, 'auto', true),
-      segThumb: normalizeColorOrAuto(ctrlSrc.segThumb, 'auto', true),
+      segTrack: normalizePaintOrAuto(ctrlSrc.segTrack, 'auto', true),
+      segThumb: normalizePaintOrAuto(ctrlSrc.segThumb, 'auto', true),
       segThumbText: normalizeColorOrAuto(ctrlSrc.segThumbText, 'auto', true),
-      inputBg: normalizeColorOrAuto(ctrlSrc.inputBg, 'auto', true),
+      segTrackShadow: normalizeShadowOrAuto(ctrlSrc.segTrackShadow),
+      segThumbShadow: normalizeShadowOrAuto(ctrlSrc.segThumbShadow),
+      inputBg: normalizePaintOrAuto(ctrlSrc.inputBg, 'auto', true),
+      inputFocusBg: normalizePaintOrAuto(ctrlSrc.inputFocusBg, 'auto', true),
+      inputShadow: normalizeShadowOrAuto(ctrlSrc.inputShadow),
+      inputFocusShadow: normalizeShadowOrAuto(ctrlSrc.inputFocusShadow),
       inputBorder: normalizeColorOrAuto(ctrlSrc.inputBorder, 'auto', true),
       inputBorderFocus: normalizeColorOrAuto(ctrlSrc.inputBorderFocus, 'auto', true),
       placeholderColor: normalizeColorOrAuto(ctrlSrc.placeholderColor, 'auto', true),
@@ -2101,11 +2921,11 @@ export function buildTextShadowSet(
   }
 }
 
-/** 将 0–3 层阴影对象数组拼装为标准 CSS box-shadow。 */
+/** 将 0–6 层阴影对象数组拼装为标准 CSS box-shadow。 */
 export function buildMultiLayerShadowCss(layers: readonly ThemeShadowLayer[]): string {
   const active = layers
     .filter((l) => l.enabled && l.opacity > 0)
-    .slice(0, 3)
+    .slice(0, 6)
     .map((l) => {
       const prefix = l.inset ? 'inset ' : ''
       return `${prefix}${l.x}px ${l.y}px ${l.blur}px ${l.spread}px ${toRgba(l.color, l.opacity / 100)}`
@@ -2211,6 +3031,7 @@ export const V3_CUSTOM_CSS_KEYS: readonly string[] = [
   '--btn-active-bg',
   '--btn-active-fg',
   '--btn-active-bd',
+  '--btn-active-sh',
   '--btn-specular-color',
   '--btn-hold-fill',
   '--btn-hold-fill-fg',
@@ -2250,6 +3071,128 @@ export const V3_CUSTOM_CSS_KEYS: readonly string[] = [
   '--win-alttab-bg',
   '--win-sticky-bg',
   '--win-preview-bg',
+  '--custom-card-hover-bg',
+  '--card-hover-shadow',
+  '--well-shadow',
+  '--topbar-slot-bg',
+  '--topbar-slot-hover-bg',
+  '--topbar-slot-active-bg',
+  '--topbar-slot-shadow',
+  '--topbar-slot-active-shadow',
+  '--seg-track-shadow',
+  '--input-focus-bg',
+  '--input-shadow',
+  '--input-focus-shadow',
+  /* 列表行材质与左侧状态竖条 */
+  '--row-bg',
+  '--row-hover-bg',
+  '--row-active-bg',
+  '--row-bd',
+  '--row-hover-bd',
+  '--row-active-bd',
+  '--row-bw',
+  '--row-radius',
+  '--row-shadow',
+  '--row-hover-shadow',
+  '--row-active-shadow',
+  '--row-accent-w',
+  '--row-accent-h',
+  '--row-accent-r',
+  '--row-accent-x',
+  '--row-accent-color',
+  '--row-accent-active-color',
+  /* 微拟物小胶囊 / 徽章 / 圆形微按钮 */
+  ...(['default', 'active', 'success', 'warning', 'danger', 'neutral'] as const).flatMap((t) => [
+    `--badge-${t}-bg`,
+    `--badge-${t}-fg`,
+    `--badge-${t}-bd`,
+    `--badge-${t}-sh`,
+    `--badge-${t}-tsh`,
+  ]),
+  '--badge-radius',
+  '--badge-bw',
+  '--badge-px',
+  '--badge-py',
+  '--badge-fs',
+  '--badge-fw',
+  '--round-btn-bg',
+  '--round-btn-hover-bg',
+  '--round-btn-active-bg',
+  '--round-btn-fg',
+  '--round-btn-bd',
+  '--round-btn-sh',
+  '--round-btn-hover-sh',
+  '--round-btn-active-sh',
+  '--round-btn-size',
+  /* 全放开排版布局与尺寸变量 */
+  '--layout-expanded-w',
+  '--layout-expanded-max-h',
+  '--layout-collapsed-h',
+  '--layout-collapsed-scale',
+  '--layout-collapsed-px',
+  '--layout-topbar-h',
+  '--layout-topbar-px',
+  '--layout-topbar-py',
+  '--layout-topbar-icon-size',
+  '--layout-topbar-gap',
+  '--layout-topbar-align',
+  '--layout-topbar-slot-r',
+  '--layout-settings-sidebar-w',
+  '--layout-settings-content-max-w',
+  '--layout-clip-popup-pad',
+  '--layout-clip-popup-r',
+  '--layout-alttab-card-w',
+  '--layout-alttab-card-h',
+  '--layout-alttab-cols',
+  '--layout-alttab-gap',
+  '--layout-sticky-pad',
+  '--layout-pin-pad',
+  '--layout-panel-px',
+  '--layout-panel-py',
+  '--layout-section-gap',
+  '--layout-heading-gap',
+  '--layout-card-px',
+  '--layout-card-py',
+  '--layout-card-gap',
+  '--layout-row-gap',
+  '--layout-row-px',
+  '--layout-row-py',
+  '--layout-row-min-h',
+  '--layout-row-col-gap',
+  '--layout-grid-cols',
+  '--layout-grid-min-w',
+  '--layout-grid-gap',
+  '--layout-btn-h-sm',
+  '--layout-btn-h-md',
+  '--layout-btn-h-lg',
+  '--layout-btn-px-sm',
+  '--layout-btn-px-md',
+  '--layout-btn-px-lg',
+  '--layout-btn-icon-size',
+  '--layout-btn-icon-gap',
+  '--layout-input-h',
+  '--layout-input-px',
+  '--layout-select-h',
+  '--layout-select-menu-pad',
+  '--layout-select-opt-h',
+  '--layout-seg-h',
+  '--layout-seg-pad',
+  '--layout-seg-thumb-r',
+  '--layout-seg-thumb-px',
+  '--layout-fs-title',
+  '--layout-fs-subtitle',
+  '--layout-fs-body',
+  '--layout-fs-meta',
+  '--layout-fs-mono',
+  '--layout-line-height',
+  /* 动效曲线与错峰间隔 */
+  '--ease-out',
+  '--ease-enter',
+  '--ease',
+  '--ease-spring-soft',
+  '--ease-spring',
+  '--seg-ease',
+  '--motion-stagger-ms',
   /* 细粒度文字色与页签/徽章 */
   '--text-heading',
   '--tab-fg',
@@ -2409,4 +3352,10 @@ export const V3_CUSTOM_DATASET_KEYS: readonly string[] = [
   'winAlttabCustom',
   'winStickyCustom',
   'winPreviewCustom',
+  'customVariantMode',
+  'dhlRowSurface',
+  'dhlRowAccentBar',
+  'badgesV2',
+  'layoutCustom',
+  'topbarSurface',
 ] as const

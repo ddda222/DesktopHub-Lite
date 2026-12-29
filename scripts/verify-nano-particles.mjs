@@ -269,7 +269,7 @@ test('startupCoalesce: 2.38s 时序零回归、终态最后 60ms 无残球且 ma
 
 test('colors & static-scan: 钛银调色盘非蓝约束、零禁用渲染 API 且开机动画完全解耦', async () => {
   const { readNanoCoalescePalette, colorWithAlpha, hexToRgbTuple } = await loadTs('src/lib/particles/colors.ts')
-  for (const theme of ['dark', 'acrylic']) {
+  for (const theme of ['dark']) {
     const palette = readNanoCoalescePalette(theme)
     for (const [k, v] of Object.entries(palette)) {
       const [r, g, b] = hexToRgbTuple(v)

@@ -392,7 +392,7 @@ html[data-theme="custom"] [data-dhl-part="island-shell"] {
     const guardIdx = head.children.findIndex((c) => c.id === CUSTOM_CSS_SAFEGUARD_ID)
     assert.ok(styleIdx >= 0 && guardIdx === styleIdx + 1, '护盾必须紧跟用户样式节点之后')
 
-    for (const builtin of ['dark', 'acrylic', 'lumina']) {
+    for (const builtin of ['dark', 'lumina']) {
       dataset.theme = builtin
       applyThemeCustomVars({ ...DEFAULT_THEME_CUSTOM_VARS, enabled: true }, v3)
       assert.equal(doc.getElementById(CUSTOM_CSS_STYLE_ID), null, `${builtin} 主题必须清空用户样式节点`)
@@ -487,7 +487,6 @@ test('4. buildAiCssTemplate 与 buildAiPromptMarkdown 合法语法、中文语�
 
   for (const marker of [
     '给 AI 的阅读指南与 6 条硬红线',
-    '504×456',
     'background: transparent',
     'transition: all',
     'data-dhl-safe-guard="true"',

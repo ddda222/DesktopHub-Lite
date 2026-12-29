@@ -53,10 +53,9 @@ pub fn valid_theme(theme: &str) -> bool {
     )
 }
 
-/// 保留极简石墨（dark）、冷灰亚克力（acrylic）、流光内照（lumina）与自定义（custom），其余历史主题统一归一化为极简石墨（dark）。
+/// 保留极简石墨（dark）、流光内照（lumina）与自定义（custom），已移除的历史主题（含 acrylic）统一归一化为极简石墨（dark）。
 pub fn normalize_theme(theme: &str) -> String {
     match theme {
-        THEME_ACRYLIC => THEME_ACRYLIC.to_string(),
         THEME_LUMINA => THEME_LUMINA.to_string(),
         THEME_CUSTOM => THEME_CUSTOM.to_string(),
         _ => THEME_DARK.to_string(),
@@ -472,13 +471,13 @@ mod tests {
         ] {
             assert!(valid_theme(valid), "保留主题应有效：{valid}");
             let expected = match valid {
-                THEME_ACRYLIC => THEME_ACRYLIC,
                 THEME_LUMINA => THEME_LUMINA,
                 THEME_CUSTOM => THEME_CUSTOM,
                 _ => THEME_DARK,
             };
             assert_eq!(normalize_theme(valid), expected);
         }
+        assert_eq!(normalize_theme("acrylic"), THEME_DARK);
 
         // 已删除的液态玻璃与疾速赛车主题不得再属于有效主题白名单，且启动加载时须平滑回退到默认深色
         for removed in ["liquid-glass", "racing", "liquid", "unknown-theme"] {

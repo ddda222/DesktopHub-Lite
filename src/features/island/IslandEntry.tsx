@@ -104,6 +104,7 @@ import {
   loadThemeCustomV3,
   subscribeThemeCustomState,
   type ThemeEdgeLightV3,
+  type ThemeLayoutV3,
 } from '@/lib/themeCustomVars'
 import { preloadExpenseSnapshot } from '@/features/expenses/expenseCache'
 import { preloadStickyNotes } from '@/features/sticky/stickyCache'
@@ -759,9 +760,10 @@ export default function IslandEntry() {
   const [customEdgeState, setCustomEdgeState] = useState<{
     edgeLight: ThemeEdgeLightV3
     tone: 'dark' | 'light'
+    layout: ThemeLayoutV3
   }>(() => {
     const initial = loadThemeCustomV3()
-    return { edgeLight: initial.effects.edgeLight, tone: initial.tone }
+    return { edgeLight: initial.effects.edgeLight, tone: initial.tone, layout: initial.layout }
   })
 
   useEffect(() => {
@@ -769,16 +771,18 @@ export default function IslandEntry() {
     const cur = loadThemeCustomV3()
     setCustomEdgeState((prev) =>
       prev.tone === cur.tone &&
-      JSON.stringify(prev.edgeLight) === JSON.stringify(cur.effects.edgeLight)
+      JSON.stringify(prev.edgeLight) === JSON.stringify(cur.effects.edgeLight) &&
+      JSON.stringify(prev.layout) === JSON.stringify(cur.layout)
         ? prev
-        : { edgeLight: cur.effects.edgeLight, tone: cur.tone }
+        : { edgeLight: cur.effects.edgeLight, tone: cur.tone, layout: cur.layout }
     )
     return subscribeThemeCustomState((_vars, nextV3) => {
       setCustomEdgeState((prev) =>
         prev.tone === nextV3.tone &&
-        JSON.stringify(prev.edgeLight) === JSON.stringify(nextV3.effects.edgeLight)
+        JSON.stringify(prev.edgeLight) === JSON.stringify(nextV3.effects.edgeLight) &&
+        JSON.stringify(prev.layout) === JSON.stringify(nextV3.layout)
           ? prev
-          : { edgeLight: nextV3.effects.edgeLight, tone: nextV3.tone }
+          : { edgeLight: nextV3.effects.edgeLight, tone: nextV3.tone, layout: nextV3.layout }
       )
     })
   }, [activeTheme])
@@ -943,7 +947,8 @@ export default function IslandEntry() {
     telemetryStyle: capsule.telemetryStyle,
     isContextMenuOpen: contextMenuOpen,
     isAppContextMenuOpen: appContextMenuOpen,
-    getDodgeStageMinWidth: () => dodgeBridgeRef.current?.dodgeStageMinWidth ?? 0
+    getDodgeStageMinWidth: () => dodgeBridgeRef.current?.dodgeStageMinWidth ?? 0,
+    customLayout: activeTheme === 'custom' ? customEdgeState.layout : null
   })
 
   const {

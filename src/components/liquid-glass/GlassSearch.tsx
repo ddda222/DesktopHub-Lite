@@ -53,7 +53,7 @@ export function GlassSearch({
       </span>
       <input
         ref={inputRef}
-        className="relative z-[1] min-w-0 flex-1 border-0 bg-transparent text-body text-ink outline-none placeholder:text-ink-3"
+        className="dhl-bare-input relative z-[1] min-w-0 flex-1 border-0 bg-transparent text-body text-ink outline-none placeholder:text-ink-3"
         value={value}
         type="text"
         spellCheck={false}

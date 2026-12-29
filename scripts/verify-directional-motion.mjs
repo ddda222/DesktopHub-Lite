@@ -387,7 +387,6 @@ test('PagedStrip 翻页方向状态机：正反翻页递增 turnSeq，原地/边
 test('OverflowChipBar 无框选中态统一与全仓九大页逐行错峰查缺补漏守卫', () => {
   const chipStyleFiles = [
     ['src/features/island/styles/island-controls.css', /overflow-chip-bar button\.selected\s*\{[^}]*background:\s*transparent;/s],
-    ['src/styles/acrylic-theme.css', /overflow-chip-bar button\.selected\s*\{[^}]*background:\s*transparent;/s],
     ['src/styles/lumina-theme.css', /overflow-chip-bar button\.selected\s*\{[^}]*background:\s*transparent;/s],
     ['src/styles/theme-custom.css', /overflow-chip-bar button\.selected\s*\{[^}]*background:\s*transparent\s*!important;/s]
   ]

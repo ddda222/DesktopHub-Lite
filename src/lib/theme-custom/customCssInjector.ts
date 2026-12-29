@@ -115,6 +115,33 @@ body:has([data-dhl-safe-guard="true"]),
   filter: none !important;
   transform: none !important;
   clip-path: none !important;
+}
+/* 贴顶刘海几何护盾：严禁外部 CSS 给外层矩形画边框/阴影，防止耳朵外侧出现竖线与底沿亮缝 */
+html[data-theme="custom"] .island.shape-notch,
+html[data-theme="custom"] [data-dhl-part="island-shell"][data-shape="notch"] {
+  background: transparent !important;
+  background-image: none !important;
+  border: 0 !important;
+  outline: none !important;
+  box-shadow: none !important;
+  border-radius: 0 !important;
+}
+/* 复合搜索框内层输入框透明护盾：杜绝外圆胶囊内部套直角方框 */
+html[data-theme="custom"] :is(.lg-glass-input, .lg-glass-trough, .clip-popup-search, .ql-sheet-search-box, [data-dhl-part="input"]) :is(input, textarea, select),
+html[data-theme="custom"] :is(.lg-glass-input, .lg-glass-trough, .clip-popup-search, .ql-sheet-search-box, [data-dhl-part="input"]) :is(input, textarea, select):is(:hover, :focus, :focus-visible) {
+  border: 0 !important;
+  outline: none !important;
+  box-shadow: none !important;
+  background: transparent !important;
+  background-image: none !important;
+  border-radius: 0 !important;
+}
+/* Alt+Tab 外层透视容器透明护盾：仅允许内部圆角画框描边与阴影，杜绝直角外框穿帮 */
+html[data-theme="custom"] .alttab-switcher-root :is(.alttab-cf-card, .alttab-sp-item) {
+  background: transparent !important;
+  border: 0 !important;
+  outline: none !important;
+  box-shadow: none !important;
 }`
 
 const REMOTE_IMPORT_RE =

@@ -1548,7 +1548,7 @@ export function ClipboardPopover({ embedded = false, onReadingExplanation }: Cli
             <Icon className="shrink-0 text-ink-3" name="search" size={13} />
             <input
               ref={searchRef}
-              className="min-w-0 flex-1 bg-transparent border-0 text-body text-ink placeholder:text-ink-3 outline-none"
+              className="dhl-bare-input min-w-0 flex-1 bg-transparent border-0 text-body text-ink placeholder:text-ink-3 outline-none"
               type="text"
               spellCheck={false}
               autoComplete="off"

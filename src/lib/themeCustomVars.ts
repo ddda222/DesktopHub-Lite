@@ -69,7 +69,13 @@ export {
   CUSTOM_THEME_VARS_STYLE_ID,
   buildGradientCss,
   applyThemeCustomVars,
+  resolveEffectiveThemeState,
 } from './theme-custom/applyVars'
+
+export {
+  BUILTIN_THEME_PRESETS,
+  isBuiltinThemePresetId,
+} from './theme-custom/builtinPresets'
 
 export {
   buildThemeExportFileName,

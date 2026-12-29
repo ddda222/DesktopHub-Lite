@@ -1310,7 +1310,7 @@ export const QuickLookViewer = forwardRef<QuickLookViewerHandle, QuickLookViewer
                       value={sheetQuery}
                       onChange={(e) => setSheetQuery(e.target.value)}
                       type="search"
-                      className="ql-sheet-search w-28 bg-transparent border-0 text-xs text-[var(--ql-text)] placeholder:text-[var(--ql-text-3)] focus:outline-none"
+                      className="ql-sheet-search dhl-bare-input w-28 bg-transparent border-0 text-xs text-[var(--ql-text)] placeholder:text-[var(--ql-text-3)] focus:outline-none"
                       placeholder="搜索单元格…"
                       aria-label="搜索表格单元格"
                     />

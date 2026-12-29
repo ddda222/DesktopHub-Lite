@@ -40,6 +40,8 @@ import {
   estimateDataUrlBytes,
   exportAiThemeJson,
   flushPendingThemeCustomVars,
+  hasThemeVariants,
+  isBuiltinThemePresetId,
   loadThemeCustomPresets,
   loadThemeCustomV3,
   loadThemeCustomVars,
@@ -60,6 +62,9 @@ import {
   type ThemeCustomPresetStore,
   type ThemeCustomV3,
   type ThemeCustomVars,
+  type ThemeRowAccentBarMode,
+  type ThemeRowSurfaceMode,
+  type ThemeVariantMode,
   type ThemeZoneId,
 } from '@/lib/themeCustomVars'
 import { setTheme, useHubStore } from '@/store'
@@ -91,6 +96,25 @@ const BG_MODE_OPTIONS: SegmentedOption<ThemeBgMode>[] = [
   { value: 'solid', label: '纯色' },
   { value: 'gradient', label: '渐变' },
   { value: 'image', label: '图片' },
+]
+
+const VARIANT_MODE_OPTIONS: SegmentedOption<ThemeVariantMode>[] = [
+  { value: 'light', label: '浅色' },
+  { value: 'dark', label: '深色' },
+  { value: 'auto', label: '自动' },
+]
+
+const ROW_SURFACE_OPTIONS: SegmentedOption<ThemeRowSurfaceMode>[] = [
+  { value: 'flat', label: '扁平' },
+  { value: 'concave', label: '凹槽' },
+  { value: 'convex', label: '浮雕' },
+]
+
+const ROW_ACCENT_BAR_OPTIONS: SegmentedOption<ThemeRowAccentBarMode>[] = [
+  { value: 'off', label: '关' },
+  { value: 'active', label: '活跃' },
+  { value: 'solid', label: '单色' },
+  { value: 'semantic', label: '语义' },
 ]
 
 const SUCCESS_PRESETS = [
@@ -253,7 +277,7 @@ export function ThemeCustomPanel() {
     flashStatus('info', '已恢复默认')
   }
 
-  const applyBaseTemplate = (key: 'acrylic' | 'graphite') => {
+  const applyBaseTemplate = (key: 'graphite') => {
     const tpl = THEME_BASE_TEMPLATES[key]
     setPresetStore(setActiveThemeCustomPresetId(null))
     const nextV3: ThemeCustomV3 = { ...v3, baseTemplate: key }
@@ -674,18 +698,49 @@ export function ThemeCustomPanel() {
 
       {/* 预设库与基准模板 */}
       <div data-dhl-part="settings-card" className="list-box lg-glass-card rounded-card overflow-hidden">
-        <div className="set-row relative min-h-[44px] py-2 px-3 flex items-center justify-between gap-3 flex-wrap">
-          <span className="set-label text-sm font-medium text-ink whitespace-nowrap">预设</span>
-          <div className="flex items-center gap-1.5 flex-wrap justify-end flex-1 min-w-0">
+        <div className="set-row relative min-h-[44px] py-2 px-3 flex flex-col gap-2">
+          <div className="flex items-center justify-between gap-2">
+            <span className="set-label text-sm font-medium text-ink whitespace-nowrap">预设</span>
+            {hasThemeVariants(v3) && (
+              <SegmentedControl
+                value={v3.variantMode === 'light' || v3.variantMode === 'dark' ? v3.variantMode : 'auto'}
+                options={VARIANT_MODE_OPTIONS}
+                name="theme-variant-mode"
+                label="日夜变体"
+                size="sm"
+                onChange={(variantMode) => updateV3({ ...v3, variantMode }, true)}
+              />
+            )}
+          </div>
+          <div className="grid grid-cols-2 gap-1.5 w-full">
             {presetStore.presets.length === 0 ? (
               <span className="text-xs text-ink-3">暂无预设</span>
             ) : (
               presetStore.presets.map((preset) => {
                 const isActive = preset.id === presetStore.activePresetId
+                const isBuiltin = preset.source === 'builtin' || isBuiltinThemePresetId(preset.id)
+                const swatches =
+                  preset.swatches && preset.swatches.length === 4
+                    ? preset.swatches
+                    : [
+                        preset.vars.bgColor,
+                        preset.vars.wellColor,
+                        preset.vars.cardColor,
+                        preset.vars.accentColor,
+                      ]
+                const tag =
+                  preset.badgeLabel ??
+                  (preset.v3 && hasThemeVariants(preset.v3)
+                    ? '双色'
+                    : preset.v3?.listRow.surfaceMode === 'concave'
+                      ? '凹槽'
+                      : isBuiltin
+                        ? '内置'
+                        : '')
                 return (
-                  <span
+                  <div
                     key={preset.id}
-                    className={`inline-flex items-center gap-1 h-[26px] pl-2 pr-1 rounded-control border text-xs font-medium transition-colors ${
+                    className={`flex items-center gap-1.5 min-h-[34px] pl-2 pr-1.5 py-1 rounded-control border transition-colors ${
                       isActive
                         ? 'border-[var(--accent)] bg-[var(--accent-weak)] text-ink'
                         : 'border-line bg-[var(--well-bg)] text-ink-2 hover:bg-[var(--hover)]'
@@ -693,21 +748,37 @@ export function ThemeCustomPanel() {
                   >
                     <button
                       type="button"
-                      className="bg-transparent border-0 p-0 text-inherit cursor-pointer max-w-[140px] truncate"
+                      className="flex flex-1 min-w-0 items-center gap-2 bg-transparent border-0 p-0 text-left text-inherit cursor-pointer"
                       aria-pressed={isActive}
                       onClick={() => handleSelectPreset(preset.id)}
                     >
-                      {preset.name}
+                      <span className="inline-flex shrink-0 -space-x-1" aria-hidden="true">
+                        {swatches.map((hex, i) => (
+                          <span
+                            key={i}
+                            className="h-3 w-3 rounded-full border border-black/20"
+                            style={{ background: hex }}
+                          />
+                        ))}
+                      </span>
+                      <span className="min-w-0 flex-1 truncate text-xs font-medium">{preset.name}</span>
+                      {tag ? (
+                        <span className="shrink-0 rounded-full border border-line bg-[var(--glass-chip-bg)] px-1.5 py-0.5 text-[10px] leading-none text-ink-3">
+                          {tag}
+                        </span>
+                      ) : null}
                     </button>
-                    <button
-                      type="button"
-                      aria-label={`删除预设：${preset.name}`}
-                      className="inline-flex h-4 w-4 items-center justify-center rounded-full border-0 bg-transparent text-ink-3 hover:bg-[var(--hover)] hover:text-ink cursor-pointer"
-                      onClick={() => handleDeletePreset(preset.id, preset.name)}
-                    >
-                      ×
-                    </button>
-                  </span>
+                    {!isBuiltin && (
+                      <button
+                        type="button"
+                        aria-label={`删除预设：${preset.name}`}
+                        className="inline-flex h-4 w-4 shrink-0 items-center justify-center rounded-full border-0 bg-transparent text-ink-3 hover:bg-[var(--hover)] hover:text-ink cursor-pointer"
+                        onClick={() => handleDeletePreset(preset.id, preset.name)}
+                      >
+                        ×
+                      </button>
+                    )}
+                  </div>
                 )
               })
             )}
@@ -727,7 +798,7 @@ export function ThemeCustomPanel() {
             }}
             className="control control-sm rounded-control flex-1 min-w-0"
           />
-          {activePreset && (
+          {activePreset && activePreset.source !== 'builtin' && !isBuiltinThemePresetId(activePreset.id) && (
             <UiButton
               variant="secondary"
               size="md"
@@ -762,9 +833,6 @@ export function ThemeCustomPanel() {
           <div className="flex items-center gap-1.5">
             <UiButton variant="secondary" size="sm" onClick={() => applyBaseTemplate('graphite')}>
               石墨基准
-            </UiButton>
-            <UiButton variant="secondary" size="sm" onClick={() => applyBaseTemplate('acrylic')}>
-              亚克力基准
             </UiButton>
           </div>
         </div>
@@ -1381,6 +1449,100 @@ export function ThemeCustomPanel() {
             <RegistryRangeRow paramKey="segDurMs" value={vars.segDurMs} onChange={(segDurMs) => update({ segDurMs })} />
             <RegistryRangeRow paramKey="panelEnterDurMs" value={vars.panelEnterDurMs} onChange={(panelEnterDurMs) => update({ panelEnterDurMs })} />
             <RegistryRangeRow paramKey="btnPressScale" value={vars.btnPressScale} onChange={(btnPressScale) => update({ btnPressScale })} />
+          </div>
+        </SettingsDisclosure>
+
+        {/* 8b. 质感与排版密度（Item #196 全放开极简短标签快捷区） */}
+        <SettingsDisclosure
+          title="排版与密度"
+          summary={`${v3.listRow.surfaceMode === 'concave' ? '凹槽' : v3.listRow.surfaceMode === 'convex' ? '浮雕' : '扁平'} · 行距 ${v3.layout.listRowGap === 'auto' ? '默认' : `${v3.layout.listRowGap}px`}`}
+          defaultOpen={false}
+        >
+          <div className="flex flex-col divide-y divide-line">
+            <div className="set-row min-h-[40px] py-1.5 flex items-center justify-between gap-3">
+              <span className="set-label text-sm font-medium text-ink whitespace-nowrap">列表行形态</span>
+              <SegmentedControl
+                value={v3.listRow.surfaceMode}
+                options={ROW_SURFACE_OPTIONS}
+                name="theme-row-surface"
+                label="列表行形态"
+                size="sm"
+                onChange={(surfaceMode) =>
+                  updateV3({ ...v3, listRow: { ...v3.listRow, surfaceMode } }, true)
+                }
+              />
+            </div>
+            <div className="set-row min-h-[40px] py-1.5 flex items-center justify-between gap-3">
+              <span className="set-label text-sm font-medium text-ink whitespace-nowrap">左侧状态竖条</span>
+              <SegmentedControl
+                value={v3.listRow.accentBar.mode}
+                options={ROW_ACCENT_BAR_OPTIONS}
+                name="theme-row-accent-bar"
+                label="左侧状态竖条"
+                size="sm"
+                onChange={(mode) =>
+                  updateV3({
+                    ...v3,
+                    listRow: { ...v3.listRow, accentBar: { ...v3.listRow.accentBar, mode } },
+                  }, true)
+                }
+              />
+            </div>
+            <RangeRow
+              id="layout-expanded-w"
+              label="展开宽度"
+              value={v3.layout.expandedWidth === 'auto' ? 528 : v3.layout.expandedWidth}
+              min={340}
+              max={720}
+              unit="px"
+              onChange={(expandedWidth) =>
+                updateV3({ ...v3, layout: { ...v3.layout, expandedWidth } })
+              }
+            />
+            <RangeRow
+              id="layout-expanded-h"
+              label="展开高度"
+              value={v3.layout.expandedMaxHeight === 'auto' ? 456 : v3.layout.expandedMaxHeight}
+              min={260}
+              max={680}
+              unit="px"
+              onChange={(expandedMaxHeight) =>
+                updateV3({ ...v3, layout: { ...v3.layout, expandedMaxHeight } })
+              }
+            />
+            <RangeRow
+              id="layout-row-gap"
+              label="列表行距"
+              value={v3.layout.listRowGap === 'auto' ? 4 : v3.layout.listRowGap}
+              min={0}
+              max={20}
+              unit="px"
+              onChange={(listRowGap) =>
+                updateV3({ ...v3, layout: { ...v3.layout, listRowGap } })
+              }
+            />
+            <RangeRow
+              id="layout-card-px"
+              label="卡片内距"
+              value={v3.layout.cardPaddingX === 'auto' ? 12 : v3.layout.cardPaddingX}
+              min={4}
+              max={28}
+              unit="px"
+              onChange={(cardPaddingX) =>
+                updateV3({ ...v3, layout: { ...v3.layout, cardPaddingX } })
+              }
+            />
+            <RangeRow
+              id="layout-grid-cols"
+              label="网格列数"
+              value={v3.layout.gridColumns === 'auto' ? 7 : v3.layout.gridColumns}
+              min={3}
+              max={9}
+              unit="列"
+              onChange={(gridColumns) =>
+                updateV3({ ...v3, layout: { ...v3.layout, gridColumns } })
+              }
+            />
           </div>
         </SettingsDisclosure>
 

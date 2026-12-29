@@ -291,12 +291,10 @@ test('UI 细节精修 14 项关键底座与光学契约回归', () => {
   const tokensCss = readSrc('styles/tokens.css')
   const motionPresets = readSrc('lib/motionPresets.ts')
   const themeMotion = readSrc('lib/themeMotion.ts')
-  const acrylicCss = readSrc('styles/acrylic-theme.css')
   assert.ok(tokensCss.includes('--btn-press-transform: scale(0.97)'), 'tokens.css 按压比例应统一为 0.97')
   assert.ok(tokensCss.includes('--danger-solid:'), 'tokens.css 应定义 --danger-solid')
   assert.ok(motionPresets.includes('buttonTap: { scale: 0.97 }'), 'motionPresets.ts buttonTap 应为 0.97')
   assert.ok(themeMotion.includes('buttonTap: { scale: 0.97 }'), 'themeMotion.ts buttonTap 应同步为 0.97')
-  assert.ok(acrylicCss.includes('cubic-bezier(0.23, 1, 0.32, 1)'), 'acrylic-theme.css --ease-out 应与石墨主题同步')
 
   const odometer = readSrc('features/island/components/OdometerText.tsx')
   assert.ok(!odometer.includes('setRenderedOffsets'), 'OdometerText 不得在 rAF 内调用 React setState')

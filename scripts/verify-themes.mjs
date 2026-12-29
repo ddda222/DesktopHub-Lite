@@ -71,12 +71,13 @@ check('暗黑主题核心语义 CSS 变量完整', missingVars.length === 0, `�
 
 const themesTs = fs.existsSync(themesTsPath) ? fs.readFileSync(themesTsPath, 'utf8') : ''
 check(
-  'src/lib/themes.ts 定义 dark/acrylic/lumina/custom 4 个互斥主题',
+  'src/lib/themes.ts 定义 dark/lumina/custom 3 个互斥主题且已删除冷灰亚克力',
   themesTs.includes("'dark'") &&
-    themesTs.includes("'acrylic'") &&
+    !themesTs.includes("'acrylic'") &&
     themesTs.includes("'lumina'") &&
     themesTs.includes("'custom'") &&
-    themesTs.includes('THEME_MODES')
+    themesTs.includes('THEME_MODES') &&
+    !fs.existsSync(path.join(ROOT, 'src/styles/acrylic-theme.css'))
 )
 
 const legacyThemes = [

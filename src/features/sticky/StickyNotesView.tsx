@@ -2237,7 +2237,7 @@ const StickyNotesView = forwardRef<StickyNotesViewHandle, StickyNotesViewProps>(
                         onChange={(e) => setHistoryQuery(e.target.value)}
                         type="search"
                         placeholder="搜索归档"
-                        className="w-full min-w-0 bg-transparent border-0 text-xs text-ink placeholder:text-ink-2"
+                        className="dhl-bare-input w-full min-w-0 bg-transparent border-0 text-xs text-ink placeholder:text-ink-2"
                       />
                     </label>
                   )}

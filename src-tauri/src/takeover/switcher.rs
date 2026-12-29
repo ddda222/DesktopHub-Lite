@@ -22,8 +22,8 @@ pub const ALTTAB_WINDOW_REMOVED_EVENT: &str = "alttab-window-removed";
 pub const ALTTAB_FOCUS_SEARCH_EVENT: &str = "alttab-focus-search";
 pub const ALTTAB_SESSION_CLOSED_EVENT: &str = "alttab-session-closed";
 
-const MAX_THUMB_W: u32 = 480;
-const MAX_THUMB_H: u32 = 300;
+const MAX_THUMB_W: u32 = 560;
+const MAX_THUMB_H: u32 = 350;
 const MAX_THUMB_WINDOWS: usize = 16;
 const THUMB_HOT_TTL: Duration = Duration::from_secs(3);
 const THUMB_CACHE_MAX: usize = 32;
@@ -172,8 +172,8 @@ pub fn compute_thumbnail_dimensions(
 pub fn compute_switcher_layout_for_style(count: usize, style: &str) -> (f64, f64, usize) {
     let normalized = super::config::normalize_alt_tab_style(style);
     if normalized == super::config::ALT_TAB_STYLE_COVERFLOW {
-        // 方案 B：全透明无外盒 3D 封面流画布，为左右侧转卡片、按需搜索条、信息胶囊、指示点与阴影留足空间。
-        return (900.0, 440.0, 1);
+        // 方案 B：全透明无外盒 3D 封面流画布（无搜索条，放大居中封面并留足投影与光晕缓冲）。
+        return (1040.0, 500.0, 1);
     }
     match count {
         0..=1 => (440.0, 328.0, 1),
@@ -1383,17 +1383,7 @@ pub fn handle_key_action(app: &AppHandle, action: TakeoverKeyAction) {
             }
         }
         TakeoverKeyAction::AltTabStartSearch => {
-            keys::set_switcher_pinned(true);
-            let generation = {
-                let mut sess = session_lock().lock().unwrap_or_else(|e| e.into_inner());
-                sess.pinned_search = true;
-                sess.generation
-            };
-            let _ = app.emit_to(
-                crate::windows::ALT_TAB_SWITCHER,
-                ALTTAB_FOCUS_SEARCH_EVENT,
-                generation,
-            );
+            // 顶部搜索框已移除，忽略遗留事件且不再置 SWITCHER_PINNED 防止误锁松开 Alt 提交。
         }
         TakeoverKeyAction::AltTabCommit => {
             if keys::SWITCHER_PINNED.load(Ordering::SeqCst) {
@@ -1561,13 +1551,13 @@ mod tests {
         assert_eq!(compute_switcher_layout_for_style(8, "spotlight"), (900.0, 456.0, 4));
         assert_eq!(compute_switcher_layout_for_style(10, "spotlight"), (900.0, 536.0, 4));
 
-        // 方案 B coverflow 固定宽画布单行横移
-        assert_eq!(compute_switcher_layout_for_style(1, "coverflow"), (900.0, 440.0, 1));
-        assert_eq!(compute_switcher_layout_for_style(6, "coverflow"), (900.0, 440.0, 1));
-        assert_eq!(compute_switcher_layout_for_style(12, "coverflow"), (900.0, 440.0, 1));
+        // 方案 B coverflow 固定宽画布单行横移（无搜索框放大一档）
+        assert_eq!(compute_switcher_layout_for_style(1, "coverflow"), (1040.0, 500.0, 1));
+        assert_eq!(compute_switcher_layout_for_style(6, "coverflow"), (1040.0, 500.0, 1));
+        assert_eq!(compute_switcher_layout_for_style(12, "coverflow"), (1040.0, 500.0, 1));
 
-        // 非法样式回退 spotlight
-        assert_eq!(compute_switcher_layout_for_style(3, "unknown"), (816.0, 328.0, 3));
+        // 非法样式回退默认 coverflow
+        assert_eq!(compute_switcher_layout_for_style(3, "unknown"), (1040.0, 500.0, 1));
     }
 
     #[test]

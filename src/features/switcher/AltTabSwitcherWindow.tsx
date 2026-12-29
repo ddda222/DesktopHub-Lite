@@ -1,6 +1,6 @@
 /**
  * Alt+Tab 自定义窗口切换器业务视图（方案 A 无框镜面景深 + 方案 B 居中 3D 封面流）：
- * - 平时极度纯粹无常驻搜索框；仅按 `/` 或点击底部 `/ 筛选` 小胶囊才滑出轻量无框搜索条并驻留；
+ * - 纯粹无搜索框设计，切出即聚焦切换器宿主并监听全局键盘事件，零输入框依赖；
  * - 实时监听 takeover-state-changed 中的 altTabStyle，设置页切换无需重启即时生效；
  * - 两段式零延迟呈现：首帧即时绘制应用图标/标题/热缓存缩略图，后台批回后柔和淡入；
  * - 最小化窗口改为居中大应用图标 + 轻巧一行「已最小化 · 应用名」；悬停卡片右上角浮现圆形 `×` 关窗按钮。
@@ -12,7 +12,6 @@ import {
   useRef,
   useState,
   type CSSProperties,
-  type KeyboardEvent as ReactKeyboardEvent,
   type WheelEvent as ReactWheelEvent
 } from 'react'
 import Icon from '@/components/Icon'
@@ -25,7 +24,6 @@ import {
   closeSwitchWindow,
   getTakeoverState,
   listSwitchWindows,
-  onAltTabFocusSearch,
   onAltTabSelectionChanged,
   onAltTabSessionClosed,
   onAltTabSessionOpen,
@@ -34,7 +32,6 @@ import {
   onTakeoverStateChanged,
   onUiState,
   readUiState,
-  setTakeoverSwitcherPinned,
   type AltTabStyle,
   type SwitchWindowItem
 } from '@/lib/desktop/desktop'
@@ -45,7 +42,7 @@ import { useHubStore } from '@/store'
 import './alt-tab-switcher.css'
 
 function normalizeStyle(raw?: string | null): AltTabStyle {
-  return raw === 'coverflow' ? 'coverflow' : 'spotlight'
+  return raw === 'spotlight' ? 'spotlight' : 'coverflow'
 }
 
 function getInitialChar(win: SwitchWindowItem): string {
@@ -84,7 +81,7 @@ function renderThumbMedia(win: SwitchWindowItem, isActive: boolean) {
             draggable={false}
           />
         ) : (
-          <Icon name="window-new" size={32} className="text-ink-3" aria-hidden="true" />
+          <Icon name="window-new" size={34} className="text-ink-3" aria-hidden="true" />
         )}
         <div className="alttab-thumb-min-label">
           <span className="alttab-min-dot" aria-hidden="true" />
@@ -106,7 +103,7 @@ function renderThumbMedia(win: SwitchWindowItem, isActive: boolean) {
             draggable={false}
           />
         ) : (
-          <Icon name="window-new" size={28} className="text-ink-3" aria-hidden="true" />
+          <Icon name="window-new" size={30} className="text-ink-3" aria-hidden="true" />
         )}
         <span className="alttab-thumb-placeholder-app">{win.appName || win.exeName}</span>
       </div>
@@ -126,17 +123,14 @@ const MAX_DOTS = 12
 
 export function AltTabSwitcherView() {
   const reducedMotion = useHubStore((s) => s.ui.islandReducedMotion)
-  const [style, setStyle] = useState<AltTabStyle>('spotlight')
+  const [style, setStyle] = useState<AltTabStyle>('coverflow')
   const [windows, setWindows] = useState<SwitchWindowItem[]>([])
   const [selectedIndex, setSelectedIndex] = useState(0)
   const [columns, setColumns] = useState(3)
   const [generation, setGeneration] = useState(0)
-  const [search, setSearch] = useState('')
-  const [searchOpen, setSearchOpen] = useState(false)
-  const [pinnedSearch, setPinnedSearch] = useState(false)
 
+  const mainRef = useRef<HTMLElement | null>(null)
   const gridRef = useRef<HTMLDivElement | null>(null)
-  const searchRef = useRef<HTMLInputElement | null>(null)
   const cardRefs = useRef<Array<HTMLDivElement | null>>([])
   const wheelLockRef = useRef(0)
   const genRef = useRef(0)
@@ -186,9 +180,6 @@ export function AltTabSwitcherView() {
         setSelectedIndex(snap.selectedIndex)
         setColumns(Math.max(1, snap.columns))
         if (snap.style) setStyle(normalizeStyle(snap.style))
-        const pinned = Boolean(snap.pinnedSearch)
-        setPinnedSearch(pinned)
-        setSearchOpen(pinned)
       })
       .catch(() => {})
 
@@ -209,10 +200,9 @@ export function AltTabSwitcherView() {
         setSelectedIndex(snap.selectedIndex)
         setColumns(Math.max(1, snap.columns))
         if (snap.style) setStyle(normalizeStyle(snap.style))
-        setSearch('')
-        const pinned = Boolean(snap.pinnedSearch)
-        setPinnedSearch(pinned)
-        setSearchOpen(pinned)
+        window.requestAnimationFrame(() => {
+          mainRef.current?.focus({ preventScroll: true })
+        })
       })
     )
     register(
@@ -246,21 +236,8 @@ export function AltTabSwitcherView() {
       })
     )
     register(
-      onAltTabFocusSearch((gen) => {
-        if (gen !== genRef.current) return
-        setPinnedSearch(true)
-        setSearchOpen(true)
-        window.requestAnimationFrame(() => {
-          searchRef.current?.focus()
-          searchRef.current?.select()
-        })
-      })
-    )
-    register(
       onAltTabSessionClosed(() => {
-        setSearch('')
-        setSearchOpen(false)
-        setPinnedSearch(false)
+        setSelectedIndex(0)
       })
     )
 
@@ -270,19 +247,8 @@ export function AltTabSwitcherView() {
     }
   }, [applyThemeFromUi])
 
-  const filtered = useMemo(() => {
-    const q = search.trim().toLowerCase()
-    if (!q) return windows
-    return windows.filter(
-      (w) =>
-        w.title.toLowerCase().includes(q) ||
-        w.appName.toLowerCase().includes(q) ||
-        w.exeName.toLowerCase().includes(q)
-    )
-  }, [windows, search])
-
-  const clampedIndex = filtered.length > 0 ? Math.min(selectedIndex, filtered.length - 1) : 0
-  const current = filtered[clampedIndex] ?? null
+  const clampedIndex = windows.length > 0 ? Math.min(selectedIndex, windows.length - 1) : 0
+  const current = windows[clampedIndex] ?? null
 
   useEffect(() => {
     if (style === 'spotlight') {
@@ -294,34 +260,8 @@ export function AltTabSwitcherView() {
     gridRef,
     '.alttab-sp-item',
     reducedMotion,
-    `${style}:${generation}:${filtered.length}`
+    `${style}:${generation}:${windows.length}`
   )
-
-  const openSearchBar = useCallback(() => {
-    setSearchOpen(true)
-    if (!pinnedSearch) {
-      setPinnedSearch(true)
-      void setTakeoverSwitcherPinned(true)
-    }
-    window.requestAnimationFrame(() => {
-      searchRef.current?.focus()
-      searchRef.current?.select()
-    })
-  }, [pinnedSearch])
-
-  const closeSearchBar = useCallback(() => {
-    setSearchOpen(false)
-    setSearch('')
-    if (pinnedSearch) {
-      setPinnedSearch(false)
-      void setTakeoverSwitcherPinned(false)
-    }
-  }, [pinnedSearch])
-
-  const toggleSearchBar = useCallback(() => {
-    if (searchOpen) closeSearchBar()
-    else openSearchBar()
-  }, [closeSearchBar, openSearchBar, searchOpen])
 
   const handleActivate = useCallback((hwnd: number) => {
     void activateSwitchWindow(hwnd)
@@ -344,170 +284,124 @@ export function AltTabSwitcherView() {
     [elastic, style]
   )
 
-  const handleKeyDown = useCallback(
-    (e: ReactKeyboardEvent<HTMLElement>) => {
-      const inInput = document.activeElement === searchRef.current
-      if (e.key === 'Escape') {
+  // 通过最新回调 ref 挂载全局键盘监听，确保移除搜索输入框后无需元素聚焦仍 100% 灵敏响应
+  const keyHandlerRef = useRef<(e: KeyboardEvent) => void>(() => {})
+  keyHandlerRef.current = (e: KeyboardEvent) => {
+    if (e.key === 'Escape') {
+      e.preventDefault()
+      handleCancel()
+      return
+    }
+    if ((e.key === 'Delete' || ((e.key === 'w' || e.key === 'W') && !e.ctrlKey && !e.metaKey))) {
+      e.preventDefault()
+      if (current) void handleCloseTarget(current.hwnd)
+      return
+    }
+    if (!e.ctrlKey && !e.metaKey && !e.altKey && /^[1-9]$/.test(e.key)) {
+      const idx = Number(e.key) - 1
+      if (windows[idx]) {
         e.preventDefault()
-        if (searchOpen || search) closeSearchBar()
-        else handleCancel()
-        return
+        handleActivate(windows[idx].hwnd)
       }
-      if (e.key === '/' && !inInput) {
-        e.preventDefault()
-        openSearchBar()
-        return
+      return
+    }
+    if (windows.length === 0) return
+    if (e.key === 'Tab') {
+      e.preventDefault()
+      setSelectedIndex((i) => (i + (e.shiftKey ? windows.length - 1 : 1)) % windows.length)
+      return
+    }
+    if (e.key === 'ArrowRight') {
+      e.preventDefault()
+      setSelectedIndex((i) => (i + 1) % windows.length)
+      return
+    }
+    if (e.key === 'ArrowLeft') {
+      e.preventDefault()
+      setSelectedIndex((i) => (i - 1 + windows.length) % windows.length)
+      return
+    }
+    if (e.key === 'ArrowDown') {
+      e.preventDefault()
+      if (style === 'coverflow') {
+        setSelectedIndex((i) => (i + 1) % windows.length)
+      } else {
+        const cols = Math.max(1, columns)
+        setSelectedIndex((i) => (i + cols < windows.length ? i + cols : i % cols))
       }
-      if (e.key === 'Delete' && !inInput) {
-        e.preventDefault()
-        if (current) void handleCloseTarget(current.hwnd)
-        return
+      return
+    }
+    if (e.key === 'ArrowUp') {
+      e.preventDefault()
+      if (style === 'coverflow') {
+        setSelectedIndex((i) => (i - 1 + windows.length) % windows.length)
+      } else {
+        const cols = Math.max(1, columns)
+        setSelectedIndex((i) => {
+          if (i >= cols) return i - cols
+          const col = i % cols
+          const lastStart = Math.floor((windows.length - 1) / cols) * cols
+          return lastStart + col < windows.length ? lastStart + col : windows.length - 1
+        })
       }
-      if (!inInput && !e.ctrlKey && !e.metaKey && !e.altKey && /^[1-9]$/.test(e.key)) {
-        const idx = Number(e.key) - 1
-        if (filtered[idx]) {
-          e.preventDefault()
-          handleActivate(filtered[idx].hwnd)
-        }
-        return
-      }
-      if (filtered.length === 0) return
-      if (e.key === 'Tab') {
-        e.preventDefault()
-        setSelectedIndex((i) => (i + (e.shiftKey ? filtered.length - 1 : 1)) % filtered.length)
-        return
-      }
-      if (e.key === 'ArrowRight' && !inInput) {
-        e.preventDefault()
-        setSelectedIndex((i) => (i + 1) % filtered.length)
-        return
-      }
-      if (e.key === 'ArrowLeft' && !inInput) {
-        e.preventDefault()
-        setSelectedIndex((i) => (i - 1 + filtered.length) % filtered.length)
-        return
-      }
-      if (e.key === 'ArrowDown' && !inInput) {
-        e.preventDefault()
-        if (style === 'coverflow') {
-          setSelectedIndex((i) => (i + 1) % filtered.length)
-        } else {
-          const cols = Math.max(1, columns)
-          setSelectedIndex((i) => (i + cols < filtered.length ? i + cols : i % cols))
-        }
-        return
-      }
-      if (e.key === 'ArrowUp' && !inInput) {
-        e.preventDefault()
-        if (style === 'coverflow') {
-          setSelectedIndex((i) => (i - 1 + filtered.length) % filtered.length)
-        } else {
-          const cols = Math.max(1, columns)
-          setSelectedIndex((i) => {
-            if (i >= cols) return i - cols
-            const col = i % cols
-            const lastStart = Math.floor((filtered.length - 1) / cols) * cols
-            return lastStart + col < filtered.length ? lastStart + col : filtered.length - 1
-          })
-        }
-        return
-      }
-      if (e.key === 'Enter') {
-        e.preventDefault()
-        if (current) handleActivate(current.hwnd)
-      }
-    },
-    [
-      closeSearchBar,
-      columns,
-      current,
-      filtered,
-      handleActivate,
-      handleCancel,
-      handleCloseTarget,
-      openSearchBar,
-      search,
-      searchOpen,
-      style
-    ]
-  )
+      return
+    }
+    if (e.key === 'Enter') {
+      e.preventDefault()
+      if (current) handleActivate(current.hwnd)
+    }
+  }
+
+  useEffect(() => {
+    const listener = (e: KeyboardEvent) => keyHandlerRef.current(e)
+    window.addEventListener('keydown', listener)
+    return () => window.removeEventListener('keydown', listener)
+  }, [])
 
   const handleCoverFlowWheel = useCallback(
     (e: ReactWheelEvent<HTMLDivElement>) => {
-      if (filtered.length <= 1) return
+      if (windows.length <= 1) return
       const now = Date.now()
       if (now - wheelLockRef.current < 90) return
       const delta = Math.abs(e.deltaX) > Math.abs(e.deltaY) ? e.deltaX : e.deltaY
       if (Math.abs(delta) < 12) return
       wheelLockRef.current = now
-      setSelectedIndex((i) => (i + (delta > 0 ? 1 : filtered.length - 1)) % filtered.length)
+      setSelectedIndex((i) => (i + (delta > 0 ? 1 : windows.length - 1)) % windows.length)
     },
-    [filtered.length]
+    [windows.length]
   )
 
   const effectiveCols = useMemo(() => {
-    const count = filtered.length
+    const count = windows.length
     if (count <= 1) return 1
     if (count === 2) return 2
     if (count === 3) return 3
     if (count === 4) return 2
     if (count <= 6) return 3
     return Math.min(4, Math.max(1, columns))
-  }, [columns, filtered.length])
+  }, [columns, windows.length])
 
   const gridStyle = useMemo<CSSProperties>(
     () => ({ '--switcher-cols': effectiveCols }) as CSSProperties,
     [effectiveCols]
   )
 
-  const countLabel = search.trim()
-    ? `${filtered.length} / ${windows.length} 个窗口`
-    : `${windows.length} 个窗口`
+  const countLabel = `${windows.length} 个窗口`
 
   // Cover Flow 超过 12 个窗口时使用滑动窗口指示点 + 页码文本，避免点位拥挤
   const dotWindow = useMemo(() => {
-    const total = filtered.length
+    const total = windows.length
     if (total <= MAX_DOTS) return { start: 0, end: total }
     const half = Math.floor(MAX_DOTS / 2)
     const start = Math.max(0, Math.min(clampedIndex - half, total - MAX_DOTS))
     return { start, end: start + MAX_DOTS }
-  }, [clampedIndex, filtered.length])
-
-  const searchBarNode = searchOpen ? (
-    <div className="alttab-ghost-search">
-      <Icon name="search" size={13} className="shrink-0 text-ink-3" aria-hidden="true" />
-      <input
-        ref={searchRef}
-        type="text"
-        value={search}
-        placeholder="输入关键词筛选窗口…"
-        aria-label="筛选窗口标题或应用名"
-        onChange={(e) => {
-          setSearch(e.target.value)
-          setSelectedIndex(0)
-        }}
-      />
-      {search ? (
-        <button
-          type="button"
-          className="alttab-ghost-search-clear"
-          aria-label="清空筛选关键词"
-          onClick={() => {
-            setSearch('')
-            setSelectedIndex(0)
-            searchRef.current?.focus()
-          }}
-        >
-          <Icon name="close" size={11} aria-hidden="true" />
-        </button>
-      ) : null}
-    </div>
-  ) : null
+  }, [clampedIndex, windows.length])
 
   return (
     <main
+      ref={mainRef}
+      tabIndex={-1}
       className={`alttab-switcher-root is-${style}`}
-      onKeyDown={handleKeyDown}
       onWheel={style === 'coverflow' ? handleCoverFlowWheel : undefined}
       onClick={(e) => {
         if (e.target === e.currentTarget) handleCancel()
@@ -515,30 +409,28 @@ export function AltTabSwitcherView() {
     >
       {style === 'coverflow' ? (
         <div className="alttab-cf-stage" data-dhl-part="alttab-shell" data-style="coverflow">
-          {searchBarNode}
-
           <div
             className="alttab-cf-track"
             role="listbox"
             aria-label="3D 封面流窗口列表"
           >
-            {filtered.length === 0 ? (
-              <div className="alttab-cf-empty">无匹配窗口</div>
+            {windows.length === 0 ? (
+              <div className="alttab-cf-empty">暂无可切换窗口</div>
             ) : (
-              filtered.map((win, idx) => {
+              windows.map((win, idx) => {
                 const diff = idx - clampedIndex
                 const abs = Math.abs(diff)
                 const isActive = diff === 0
                 const tx =
                   diff === 0
                     ? 0
-                    : Math.sign(diff) * (212 + Math.max(0, abs - 1) * 116)
-                const tz = -abs * 118
+                    : Math.sign(diff) * (252 + Math.max(0, abs - 1) * 132)
+                const tz = -abs * 124
                 const ry =
                   diff === 0
                     ? 0
                     : -Math.sign(diff) * Math.min(34, 22 + (abs - 1) * 7)
-                const sc = diff === 0 ? 1 : Math.max(0.72, 0.86 - (abs - 1) * 0.08)
+                const sc = diff === 0 ? 1.03 : Math.max(0.7, 0.84 - (abs - 1) * 0.08)
                 const opacity = abs > 2 ? 0 : isActive ? 1 : abs === 1 ? 0.68 : 0.34
                 const cardStyle: CSSProperties = {
                   transform: `translate3d(${tx}px, 0, ${tz}px) rotateY(${ry}deg) scale(${sc})`,
@@ -552,8 +444,6 @@ export function AltTabSwitcherView() {
                     key={win.hwnd}
                     role="option"
                     aria-selected={isActive}
-                    data-dhl-part="alttab-card"
-                    data-active={isActive ? 'true' : 'false'}
                     className={`alttab-cf-card${isActive ? ' is-active' : ''}`}
                     style={cardStyle}
                   >
@@ -567,7 +457,11 @@ export function AltTabSwitcherView() {
                         else handleActivate(win.hwnd)
                       }}
                     >
-                      <div className="alttab-thumb-frame alttab-cf-thumb">
+                      <div
+                        data-dhl-part="alttab-card"
+                        data-active={isActive ? 'true' : 'false'}
+                        className="alttab-thumb-frame alttab-cf-thumb"
+                      >
                         {renderThumbMedia(win, isActive)}
                       </div>
                     </button>
@@ -594,20 +488,12 @@ export function AltTabSwitcherView() {
               {renderAppIcon(current, 'alttab-cap-icon')}
               <span className="alttab-cf-title">{current.title}</span>
               <span className="alttab-cf-sub">{current.appName || current.exeName}</span>
-              <button
-                type="button"
-                className="alttab-search-trigger"
-                aria-label={searchOpen ? '收起筛选' : '打开窗口筛选'}
-                onClick={toggleSearchBar}
-              >
-                {searchOpen ? '收起' : '/ 筛选'}
-              </button>
             </div>
           ) : null}
 
-          {filtered.length > 0 ? (
+          {windows.length > 0 ? (
             <div className="alttab-cf-dots" role="tablist" aria-label="窗口定位指示点">
-              {filtered.slice(dotWindow.start, dotWindow.end).map((win, offset) => {
+              {windows.slice(dotWindow.start, dotWindow.end).map((win, offset) => {
                 const realIdx = dotWindow.start + offset
                 const active = realIdx === clampedIndex
                 return (
@@ -622,9 +508,9 @@ export function AltTabSwitcherView() {
                   />
                 )
               })}
-              {filtered.length > MAX_DOTS ? (
+              {windows.length > MAX_DOTS ? (
                 <span className="alttab-cf-dot-count">
-                  {clampedIndex + 1} / {filtered.length}
+                  {clampedIndex + 1} / {windows.length}
                 </span>
               ) : null}
             </div>
@@ -637,11 +523,9 @@ export function AltTabSwitcherView() {
           data-style="spotlight"
           className="alttab-spotlight-shell rounded-shell"
         >
-          {searchBarNode}
-
           <div className="alttab-sp-grid-wrap">
-            {filtered.length === 0 ? (
-              <div className="alttab-empty">无匹配窗口</div>
+            {windows.length === 0 ? (
+              <div className="alttab-empty">暂无可切换窗口</div>
             ) : (
               <div
                 ref={gridRef}
@@ -650,7 +534,7 @@ export function AltTabSwitcherView() {
                 role="listbox"
                 aria-label="可切换窗口列表"
               >
-                {filtered.map((win, idx) => {
+                {windows.map((win, idx) => {
                   const isActive = idx === clampedIndex
                   const isDeleting = elastic.isDeleting(String(win.hwnd))
                   const shortcutNum = idx < 9 ? idx + 1 : null
@@ -663,8 +547,6 @@ export function AltTabSwitcherView() {
                       }}
                       role="option"
                       aria-selected={isActive}
-                      data-dhl-part="alttab-card"
-                      data-active={isActive ? 'true' : 'false'}
                       className={`alttab-sp-item${isActive ? ' is-active' : ''}${
                         isDeleting ? ' dhl-row-deleting' : ''
                       }`}
@@ -676,7 +558,11 @@ export function AltTabSwitcherView() {
                         aria-label={`${win.title}，${win.appName}`}
                         onClick={() => handleActivate(win.hwnd)}
                       >
-                        <div className="alttab-thumb-frame alttab-sp-thumb">
+                        <div
+                          data-dhl-part="alttab-card"
+                          data-active={isActive ? 'true' : 'false'}
+                          className="alttab-thumb-frame alttab-sp-thumb"
+                        >
                           {renderThumbMedia(win, isActive)}
                           <div className="alttab-sp-icon-badge" aria-hidden="true">
                             {renderAppIcon(win, 'alttab-sp-badge-img')}
@@ -724,14 +610,6 @@ export function AltTabSwitcherView() {
               <span className="alttab-sp-count" role="status" aria-live="polite">
                 {countLabel}
               </span>
-              <button
-                type="button"
-                className="alttab-search-trigger"
-                aria-label={searchOpen ? '收起筛选' : '打开窗口筛选'}
-                onClick={toggleSearchBar}
-              >
-                {searchOpen ? '收起筛选' : '/ 筛选'}
-              </button>
             </div>
           </footer>
         </LiquidSurface>

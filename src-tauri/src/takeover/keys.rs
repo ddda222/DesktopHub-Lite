@@ -40,7 +40,7 @@ const VK_VOLUME_DOWN: u16 = 0xAE;
 const VK_VOLUME_UP: u16 = 0xAF;
 const VK_KEY_N: u16 = 0x4E;
 const VK_KEY_V: u16 = 0x56;
-const VK_OEM_2: u16 = 0xBF;
+const VK_KEY_W: u16 = 0x57;
 const VK_KEY_1: u16 = 0x31;
 const VK_KEY_9: u16 = 0x39;
 const VK_NUMPAD1: u16 = 0x61;
@@ -419,7 +419,7 @@ impl KeyMachine {
                 }
             }
 
-            if vk == VK_DELETE {
+            if vk == VK_DELETE || (vk == VK_KEY_W && !self.ctrl_down() && !self.win) {
                 if self.alt {
                     self.alt_kept = true;
                 }
@@ -429,20 +429,6 @@ impl KeyMachine {
                     send_mask: false,
                     action: fire.then_some(TakeoverKeyAction::AltTabCloseSelected),
                     ..Default::default()
-                };
-            }
-
-            if vk == VK_OEM_2 && !self.shift && !self.ctrl_down() && !self.win {
-                if self.alt {
-                    self.alt_kept = true;
-                }
-                let fire = down && !was;
-                return KeyDecision {
-                    swallow: true,
-                    send_mask: false,
-                    action: fire.then_some(TakeoverKeyAction::AltTabStartSearch),
-                    set_switcher_active: fire.then_some(true),
-                    set_switcher_pinned: fire.then_some(true),
                 };
             }
         }
@@ -998,12 +984,11 @@ mod tests {
         assert_eq!(del.action, Some(TakeoverKeyAction::AltTabCloseSelected));
         assert!(del.swallow);
 
-        let pin = m.step(VK_OEM_2, true, &active_flags, 85, false);
-        assert_eq!(pin.action, Some(TakeoverKeyAction::AltTabStartSearch));
-        assert_eq!(pin.set_switcher_pinned, Some(true));
-        assert_eq!(pin.set_switcher_active, Some(true));
+        let close_w = m.step(VK_KEY_W, true, &active_flags, 85, false);
+        assert_eq!(close_w.action, Some(TakeoverKeyAction::AltTabCloseSelected));
+        assert!(close_w.swallow);
 
-        // 3. 搜索驻留态：松开 Alt 不提交，普通字母/数字/方向键放行，Esc 仍取消并双清零
+        // 3. 兼容驻留态：松开 Alt 不提交，普通字母/数字/方向键放行，Esc 仍取消并双清零
         let pinned_flags = HookFlags {
             switcher_active: true,
             switcher_pinned: true,

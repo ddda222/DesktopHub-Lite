@@ -219,6 +219,7 @@ export interface ThemeAiExportDocument {
     strictRules: readonly string[]
     colorFormats: string
     autoActivateHint: string
+    examples: Record<string, unknown>
     outputFormat: string
   }
   _docs: {
@@ -230,6 +231,7 @@ export interface ThemeAiExportDocument {
   exportedAt: string
   baseTemplate: 'graphite' | 'acrylic'
   tone: 'dark' | 'light'
+  variantMode?: ThemeCustomV3['variantMode']
   presetName?: string
   params: ThemeCustomVars
   v3: Omit<ThemeCustomV3, 'customCss'> & {
@@ -249,6 +251,8 @@ export interface ThemeExportDocumentV3 {
   origin: string
   baseTemplate: 'graphite' | 'acrylic'
   tone: 'dark' | 'light'
+  variantMode?: ThemeCustomV3['variantMode']
+  variants?: ThemeCustomV3['variants']
   presetName?: string
   groups: Record<ThemeParamGroupId, ThemeExportGroup>
   params: ThemeCustomVars
@@ -270,7 +274,7 @@ export const THEME_CUSTOM_SYNC_DEBOUNCE_MS = 120
 export const THEME_CUSTOM_VARS_EVENT = 'theme-custom-vars-changed'
 export const WINDOW_SYNC_SENDER_ID = `theme-sync-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`
 
-export type ThemeCustomPresetSource = 'imported' | 'saved' | 'migrated'
+export type ThemeCustomPresetSource = 'imported' | 'saved' | 'migrated' | 'builtin'
 
 export interface ThemeCustomPreset {
   id: string
@@ -279,6 +283,10 @@ export interface ThemeCustomPreset {
   v3?: ThemeCustomV3
   updatedAt: number
   source: ThemeCustomPresetSource
+  /** 预设卡片可选形态标签（如「精工凹槽」「浅/深双色」） */
+  badgeLabel?: string
+  /** 预设四色预览条：[底板, 凹槽/卡片, 凸起按键, 强调色] */
+  swatches?: readonly [string, string, string, string]
 }
 
 export interface ThemeCustomPresetStore {

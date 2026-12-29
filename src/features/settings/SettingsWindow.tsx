@@ -96,7 +96,6 @@ const directionOptions: { value: TranslateDirection; label: string }[] = [
 
 const THEME_OPTIONS: SegmentedOption<ThemeMode>[] = [
   { value: 'dark', label: THEME_LABELS.dark },
-  { value: 'acrylic', label: THEME_LABELS.acrylic },
   { value: 'lumina', label: THEME_LABELS.lumina },
   { value: 'custom', label: THEME_LABELS.custom },
 ]

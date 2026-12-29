@@ -482,6 +482,7 @@ export function ClipboardPopupView() {
             <Icon name="search" size={14} className="shrink-0 text-ink-3" aria-hidden="true" />
             <input
               ref={searchRef}
+              className="dhl-bare-input"
               type="text"
               value={query}
               placeholder="搜索剪贴板与短语…"

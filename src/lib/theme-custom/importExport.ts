@@ -20,9 +20,12 @@ import {
   createDefaultButtonShadowSpec,
   createDefaultGradientSpec,
   createDefaultThemeCustomV3,
+  hasThemeVariants,
   normalizeThemeCustomV3,
   parseFlexibleColor,
   type ThemeCustomV3,
+  type ThemeVariantMode,
+  type ThemeVariantsV3,
 } from '@/lib/themeCustomV3'
 import { DEFAULT_THEME_CUSTOM_VARS, THEME_BASE_TEMPLATES } from './presetsData'
 import { COLOR_OPACITY_PAIRS, THEME_PARAM_GROUPS, THEME_PARAM_REGISTRY, normalizeThemeCustomVars } from './registry'
@@ -140,27 +143,33 @@ function buildAiThemeDocs(): { params: Record<string, string>; v3: Record<string
   }
 
   const v3: Record<string, string> = {
-    'baseTemplate': '底模板[graphite|acrylic]',
-    'tone': '明暗基调[dark|light]',
+    'baseTemplate': '底模板[graphite]（兼容读取历史acrylic）',
+    'tone': '主明暗基调[dark|light]',
+    'variantMode': '单文件日夜模式[single|light|dark|auto]；含variants时自动升为auto',
+    'variants': '单文件双色配对{light?:{tone,params,v3,customCss},dark?:{tone,params,v3,customCss}}',
     'backdropAssetId': '全局壁纸ID（留空）',
     'globalGradient': '高级渐变{enabled,type(linear/radial/conic/mesh),angle,cx,cy,shape,stops,meshPoints,flow,flowSeconds,flowZones,dither}；改stops自动开启',
     'globalImage': '全局背景图{fit,posX,posY,scale,tintColor,tintOpacity}',
     'textures': '质感叠层(2层){kind(none/grain/paper/brushed/wood/stone),intensity,scale,angle,blend,tint,zones}；非none自动给强度',
     'zones.<collapsed|expanded|settings|popover|windows>': '5分区背景{source(inherit/solid/gradient/image),color,opacity,gradient,fit,posX,posY,scale,imageOpacity,dim,imageBlur,tintColor,tintOpacity}；填值自动切source',
     'buttons.borderWidth/radius': '按钮描边(0-2px)与圆角(0-999px，999胶囊，默认不钳8px)',
-    'buttons.activeBg/activeFg/activeBorder': '按钮激活态底色/字色/边框色',
+    'buttons.activeBg/activeFg/activeBorder/activeShadow': '按钮激活态背景(支持渐变)/字色/边框色/多层阴影',
     'buttons.specularColor/holdFillColor/holdFillFg': '镜面微光色、长按蓄力填充底色/字色',
-    'buttons.kinds.<primary|secondary|ghost|danger|verb|icon>.<rest|hover|active|disabled>': '6类×4态按钮(verb动词轻钮/icon纯图标钮)：{bg,bgOpacity,fg,border,borderOpacity,shadow,textShadow}',
-    'typography': '字体(fontSans/fontMono/fontWeightBase/Strong/letterSpacing/fontScale 90-115%)、标题/页签/徽章/输入字色与textShadow(改参数自动升custom并解sync)',
-    'elevation': '外壳/卡片描边粗细线型(solid/dashed/dotted/double/none)、多层阴影数组(*ShadowLayers，改内容自动开Custom)、内发光与内衬片',
-    'radius': 'lockConcentric默认false(填多大生效多大)；13项独立圆角(shell/bar/card/tile/button/input/select/menu/chip/badge/checkbox/segmented/scrollbar)',
+    'buttons.kinds.<primary|secondary|ghost|danger|verb|icon>.<rest|hover|active|disabled>': '6类×4态按钮：{bg(纯色或渐变),bgOpacity,fg,border,borderOpacity,shadow(单层对象/多层数组/CSS多层阴影串),textShadow}',
+    'typography': '字体(fontSans/fontMono/fontWeightBase/Strong/letterSpacing/fontScale 90-115%)、标题/页签/徽章/输入字色与textShadow',
+    'elevation': '外壳/卡片描边与线型、多层阴影数组(*ShadowLayers)与CSS直写多层阴影(*ShadowCss: shell/collapsed/card/cardHover/pop/well)、内发光与内衬片',
+    'radius': 'lockConcentric默认false；13项独立圆角(shell/bar/card/tile/button/input/select/menu/chip/badge/checkbox/segmented/scrollbar)',
     'borders': '6类独立边框(shell/card/input/select/menu/segmented)：{color,width,style}',
-    'surfaces': '灵动岛顶栏/设置侧栏与顶栏/4副窗(clipboardPopupBg/altTabBg/stickyBg/previewBg)独立底色',
+    'surfaces': '灵动岛顶栏/顶栏槽位渐变与阴影/卡片与凹槽渐变/设置侧栏与顶栏/4副窗独立底色',
+    'listRow': '列表行物理材质{surfaceMode(flat/concave/convex),bg/hoverBg/activeBg(支持渐变),border/hoverBorder/activeBorder,borderWidth,radius,shadow/hoverShadow/activeShadow,accentBar{mode(off/solid/active/semantic),width,heightPct,radius,insetX,color,activeColor}}',
+    'badges': '微拟物小胶囊/徽章/圆钮{default/active/success/warning/danger/neutral{bg,fg,border,shadow,textShadow},roundBtn{bg,hoverBg,activeBg,fg,border,shadow,hoverShadow,activeShadow,size},radius,borderWidth,paddingX,paddingY,fontSize,fontWeight}',
+    'layout': '全放开排版尺寸(支持auto)：壳体(expandedWidth 340-720/expandedMaxHeight 260-680/collapsedHeight 28-48/collapsedWidthScale 80-125%/collapsedPaddingX)、顶栏(height/padding/iconSize/gap/align/slotRadius)、副窗(settingsSidebarWidth/alttabCardWidth/alttabColumns等)、间距密度(panel/section/card/listRow)、网格(gridColumns/gridMinItemWidth/gridGap)、控件尺寸(btn/input/select/seg)、字阶(title/subtitle/body/meta/mono/lineHeight)',
+    'motion': '动效手感{durationScale,easeInteractive,easeSpring,pressScale,staggerMs}（仅动画transform/opacity）',
     'glass': 'allowSeeThrough/opacityFloor(10-100%，bgOpacity<96自动解锁)/innerBlur',
-    'controls': '开关/滑块/分段器/输入框/占位符/光标/复选框(含弹簧勾选)/滚动条/焦点环/选区；select含触发框/菜单/选项交互全部25项',
-    'semantic/icons/charts': '4语义微色、图标色与线宽与9分类强调色、图表色板(semantic/accent-ramp/custom)',
+    'controls': '开关/滑块/分段器(含segTrack/segThumb渐变与segTrackShadow/segThumbShadow)/输入框(含inputFocusBg/inputShadow/inputFocusShadow)/占位符/光标/复选框/滚动条/焦点环/选区/select下拉25项',
+    'semantic/icons/charts': '4语义微色、图标色与线宽与9分类强调色、图表色板',
     'effects.edgeLight': '边缘流光(默认关闭，trigger默认hover)',
-    'customCss': '可选补充CSS{css,snippets}；填非空css且未显式enabled:false会自动开启',
+    'customCss': '可选终极补充CSS{enabled,css,snippets}；填非空css且未显式enabled:false自动开启',
   }
 
   return { params, v3 }
@@ -227,15 +236,21 @@ export function exportAiThemeDocument(
 
   const doc: ThemeAiExportDocument = {
     _aiGuide: {
-      purpose: 'DesktopHub-Lite 单文件语义化视觉主题模板（不含图片 base64，改完直接导入即全软件 10 类窗口生效）。',
+      purpose: 'DesktopHub-Lite 无死角单文件语义化主题模板（不含图片 base64，导入即对全软件 10 类窗口秒切换生效）。',
       strictRules: [
-        '只允许修改视觉外观（颜色/透明度/阴影/文字阴影/圆角/边框/材质/渐变/字体），严禁新增或修改任何排版尺寸字段（如 padding/gap/margin/grid/flex/width/height/位置）。',
-        '保留合法 JSON 结构，可直接保留或删去所有以 _ 开头的说明键（导入器会自动忽略）。',
-        '不要编造图片 base64 或修改收起态锁宽，保证正文与背景对比度清晰可读。',
-        '透明副窗（clipboard-popup / alt-tab-switcher）的全局底色应留在外壳/分区配置内，不要通过 customCss 给 html/body/#app 涂实底。',
+        '已全面放开外观、物理光影材质（多段渐变 / 多层 inset+外接触影 / 凹槽与凸起列表行 / 微拟物徽章）、排版尺寸间距网格（v3.layout）、动效曲线（v3.motion）、单文件日夜双色配对（variants.light/dark）及同文件 customCss。',
+        '保留合法 JSON 结构，可保留或删去以 _ 开头的中文说明键（导入器自动忽略）。',
+        '避坑保护：贴顶刘海 .island.shape-notch 外层矩形禁止画 border/outline/box-shadow；复合搜索框内层 <input> 必须保持透明无框；.dhl-page-toolbar 不建议套外框以免与搜索框双框重叠；透明副窗（clipboard-popup / alt-tab-switcher）不要给 html/body/#app 涂实底。',
+        '安全红线：禁止隐藏 [data-theme-reset-safe="1"] / [data-dhl-safe-guard="true"] 紧急恢复控件，禁止引入 url(javascript:...) 或远程 @import。',
       ],
-      colorFormats: '所有颜色字段均支持 #RGB、#RGBA、#RRGGBB、#RRGGBBAA、rgb()、rgba()、transparent（部分槽位支持 auto）。',
-      autoActivateHint: '只需直接修改具体数值即可，导入器会自动激活透底/按钮阴影/文字阴影/多层阴影/高级渐变/分区覆盖/纹理/customCss 对应开关。',
+      colorFormats: '所有颜色/背景字段均支持 #RGB/#RGBA/#RRGGBB/#RRGGBBAA/rgb()/rgba()/hsl()/hsla()/transparent/color-mix()/linear-gradient()/radial-gradient()/conic-gradient()（部分槽位支持 auto）。',
+      autoActivateHint: '只需直接填写具体数值、渐变、多层 box-shadow 字符串、listRow、badges、layout、variants 或 customCss，导入器 12 大智能门控会自动激活对应开关，绝不静默丢弃。',
+      examples: {
+        multiLayerInsetButton: 'inset 0 1px 0 rgba(255,255,255,0.42), inset 0 -1px 0 rgba(0,0,0,0.16), 0 2px 6px rgba(55,168,81,0.34)',
+        concaveListRow: '{ "surfaceMode": "concave", "bg": "linear-gradient(180deg, #E1E4EA 0%, #F0F1F5 100%)", "shadow": "inset 0 1.5px 3px rgba(15,23,42,0.11), 0 1px 0 rgba(255,255,255,0.92)", "accentBar": { "mode": "semantic", "width": 3, "radius": 99 } }',
+        dualVariants: '{ "variantMode": "auto", "variants": { "light": { "tone": "light", "params": { "bgColor": "#F5F6F9" } }, "dark": { "tone": "dark", "params": { "bgColor": "#25272C" } } } }',
+        layoutDensity: '{ "expandedWidth": 540, "expandedMaxHeight": 480, "listRowGap": 8, "listRowPaddingX": 12, "gridColumns": 6 }',
+      },
       outputFormat: '请直接返回完整合法的 JSON 对象（可用 ```json 代码块包裹），不要省略未改动字段。',
     },
     _docs: buildAiThemeDocs(),
@@ -244,6 +259,8 @@ export function exportAiThemeDocument(
     exportedAt: formatLocalIsoTimestamp(options?.now),
     baseTemplate: exportV3.baseTemplate,
     tone: exportV3.tone,
+    ...(exportV3.variantMode !== 'single' ? { variantMode: exportV3.variantMode } : {}),
+    ...(exportV3.variants ? { variants: exportV3.variants } : {}),
     ...(cleanName ? { presetName: cleanName } : {}),
     params: exportParams,
     v3: exportV3,
@@ -548,6 +565,55 @@ function applySmartAutoActivate(
     v3.customCss.enabled = true
   }
 
+  // 门控 9：按钮或组件直接传入合法多层 CSS box-shadow 字符串 → 自动激活 custom 阴影（不截断）
+  for (const kind of THEME_BUTTON_KINDS) {
+    const rawKind = isPlainObject(rawBtnKinds[kind]) ? rawBtnKinds[kind] : {}
+    for (const state of THEME_BUTTON_STATES) {
+      const rawState = isPlainObject(rawKind[state]) ? rawKind[state] : {}
+      const sh = v3.buttons.kinds[kind][state].shadow
+      if (typeof rawState.shadow === 'string' && rawState.shadow.trim() && rawState.shadow.trim() !== 'auto' && sh.css) {
+        sh.preset = 'custom'
+      } else if (Array.isArray(rawState.shadow) && rawState.shadow.length > 0 && sh.css) {
+        sh.preset = 'custom'
+      }
+    }
+  }
+
+  // 门控 10：listRow 填写了凹槽/浮雕参数或竖条色 → 自动激活对应开关（兼容模板默认 flat / off）
+  const rawListRow = isPlainObject(rawV3.listRow) ? rawV3.listRow : {}
+  if (
+    v3.listRow.surfaceMode === 'flat' &&
+    (rawListRow.bg !== undefined || rawListRow.shadow !== undefined || rawListRow.activeBg !== undefined)
+  ) {
+    if (
+      (v3.listRow.bg && v3.listRow.bg !== 'auto') ||
+      (v3.listRow.shadow && v3.listRow.shadow !== 'auto') ||
+      (v3.listRow.activeBg && v3.listRow.activeBg !== 'auto')
+    ) {
+      v3.listRow.surfaceMode = 'concave'
+    }
+  }
+  const rawAccentBar = isPlainObject(rawListRow.accentBar) ? rawListRow.accentBar : {}
+  if (
+    v3.listRow.accentBar.mode === 'off' &&
+    ((typeof rawAccentBar.color === 'string' && rawAccentBar.color !== 'auto') ||
+      (typeof rawAccentBar.activeColor === 'string' && rawAccentBar.activeColor !== 'auto'))
+  ) {
+    v3.listRow.accentBar.mode = 'solid'
+  }
+
+  // 门控 11：badges 存在任意自定义字段（由 applyBadgesMaterial 自动检测非 auto，此处确保 roundBtn 归一化有效）
+  // 已在 normalizeThemeCustomV3 与 applyBadgesMaterial 闭环处理
+
+  // 门控 12：存在双色 variants 且未显式指定 variantMode（或仍为 single）→ 自动升为 auto 跟随系统
+  const explicitVariantMode = rawObj.variantMode ?? rawV3.variantMode
+  if (
+    hasThemeVariants(v3) &&
+    (explicitVariantMode === undefined || explicitVariantMode === 'single')
+  ) {
+    v3.variantMode = 'auto'
+  }
+
   return { vars: nextVars, v3 }
 }
 export function exportThemeCustomVarsDocument(
@@ -567,13 +633,11 @@ export function exportThemeCustomVarsDocument(
   }
 
   const baseTheme =
-    options?.baseTheme === 'acrylic'
-      ? 'acrylic'
-      : options?.baseTheme === 'lumina'
-        ? 'lumina'
-        : options?.baseTheme === 'custom'
-          ? 'custom'
-          : 'dark'
+    options?.baseTheme === 'lumina'
+      ? 'lumina'
+      : options?.baseTheme === 'custom'
+        ? 'custom'
+        : 'dark'
   const groups = {} as Record<ThemeParamGroupId, ThemeExportGroup>
 
   for (const groupMeta of THEME_PARAM_GROUPS) {
@@ -782,9 +846,34 @@ export function parseImportedThemeDocument(
     }
   }
 
-  const normalizedV3 = normalizeThemeCustomV3(obj.v3)
+  const rawV3Input: Record<string, unknown> = isPlainObject(obj.v3) ? { ...obj.v3 } : {}
+  if (obj.variantMode !== undefined && rawV3Input.variantMode === undefined) {
+    rawV3Input.variantMode = obj.variantMode
+  }
+  if (isPlainObject(obj.variants)) {
+    const mergedVariants: ThemeVariantsV3 = isPlainObject(rawV3Input.variants)
+      ? { ...(rawV3Input.variants as ThemeVariantsV3) }
+      : {}
+    if (isPlainObject(obj.variants.light)) {
+      mergedVariants.light = obj.variants.light as ThemeVariantsV3['light']
+    }
+    if (isPlainObject(obj.variants.dark)) {
+      mergedVariants.dark = obj.variants.dark as ThemeVariantsV3['dark']
+    }
+    rawV3Input.variants = mergedVariants
+  }
+  const normalizedV3 = normalizeThemeCustomV3(rawV3Input)
   if (baseTplKey) normalizedV3.baseTemplate = baseTplKey
   if (obj.tone === 'light' || obj.tone === 'dark') normalizedV3.tone = obj.tone
+  const topVariantMode = obj.variantMode
+  if (
+    topVariantMode === 'single' ||
+    topVariantMode === 'light' ||
+    topVariantMode === 'dark' ||
+    topVariantMode === 'auto'
+  ) {
+    normalizedV3.variantMode = topVariantMode as ThemeVariantMode
+  }
 
   // 若旧 v1/v2 内嵌了 bgImageDataUrl，严格校验魔数并自动去重升格至 assets
   let inlineDataUrl = ''

@@ -696,9 +696,10 @@ test('主题严格互斥与 JSON 预设库（导入/多预设/切换/另存/删�
     assert.equal(mig.migrated, true)
     assert.equal(mig.shouldSwitchToCustom, true)
     assert.equal(store.get(THEME_CUSTOM_MIGRATED_STORAGE_KEY), '1')
-    assert.equal(loadThemeCustomPresets().presets.length, 1)
+    assert.equal(loadThemeCustomPresets().presets.filter((p) => p.source !== 'builtin').length, 1)
+    assert.equal(loadThemeCustomPresets().presets.filter((p) => p.source === 'builtin').length, 3)
 
-    for (const builtin of ['dark', 'acrylic', 'lumina']) {
+    for (const builtin of ['dark', 'lumina']) {
       dataset.theme = builtin
       syncThemeCustomVarsForTheme(builtin)
       assert.equal(dataset.themeCustom, undefined, `内置主题 ${builtin} 下不得挂 data-theme-custom`)
@@ -827,7 +828,6 @@ test('批次1回归：像素底座 Token、UiButton/ui-primitives、12项 v3 断
   const uiButton = read('src/components/UiButton.tsx')
   const segCtrl = read('src/components/SegmentedControl.tsx')
   const customCss = read('src/styles/theme-custom.css')
-  const acrylicCss = read('src/styles/acrylic-theme.css')
   const audioCss = read('src/features/audio/audio.css')
   const trafficChart = read('src/features/routing/TrafficChartView.tsx')
 
@@ -912,9 +912,8 @@ test('批次1回归：像素底座 Token、UiButton/ui-primitives、12项 v3 断
   }
   assert.ok(customCss.includes(":has(> .glass-lens-host):has(:is([data-page='applications']"))
 
-  // acrylic-theme.css 彻底清理旧版自定义主题与右键菜单覆写
-  assert.ok(!acrylicCss.includes("[data-theme-custom='1']"), 'acrylic-theme.css 不得残留旧版 data-theme-custom 覆写')
-  assert.ok(!/data-theme-custom[\s\S]*\.island-ctx-menu/.test(acrylicCss), 'acrylic-theme.css 不得残留自定义右键菜单覆写')
+  // acrylic-theme.css 已彻底删除
+  assert.equal(fs.existsSync(path.join(root, 'src/styles/acrylic-theme.css')), false, 'acrylic-theme.css 必须已删除')
 
   // audio.css & TrafficChartView.tsx 局部硬编码清理
   assert.ok(audioCss.includes('var(--scrollbar-w') && audioCss.includes('var(--scrollbar-thumb'))
@@ -1574,19 +1573,26 @@ test('跨窗口 inlineAssets 0ms 同步、localStorage 配额隔离、hydrate �
   }
 })
 
-test('Item #195：单文件 AI 语义 JSON、宽容颜色解析、8 大隐形门控自动激活、style 标签注入与零排版字段', async () => {
+test('Item #196：全放开物理光影材质 + 排版布局 + 日夜双色 variants + 3 套精工凹槽预设 + Bug 1-4 防回归', async () => {
   const {
+    BUILTIN_THEME_PRESETS,
+    CUSTOM_CSS_SAFEGUARD_CSS,
     CUSTOM_CSS_STYLE_ID,
     CUSTOM_THEME_VARS_STYLE_ID,
     DEFAULT_THEME_CUSTOM_VARS,
     applyThemeCustomVars,
     createDefaultThemeCustomV3,
+    deleteThemeCustomPreset,
     exportAiThemeJson,
+    hasThemeVariants,
+    normalizePaintOrAuto,
     parseFlexibleColor,
     parseImportedThemeDocument,
+    resolveEffectiveThemeState,
+    sanitizeCssShadowString,
   } = await loadTsModule('src/lib/themeCustomVars.ts')
 
-  // 1) 新导出 AI JSON 无 groups 重复块、无 base64 assets、含 _aiGuide 与全量中文 _docs、体积精简
+  // 1) 新导出 AI JSON 无 groups 重复块、无 base64 assets、含新 _aiGuide 与完整中文 _docs
   const aiText = exportAiThemeJson(
     {
       ...DEFAULT_THEME_CUSTOM_VARS,
@@ -1601,9 +1607,10 @@ test('Item #195：单文件 AI 语义 JSON、宽容颜色解析、8 大隐形门
   assert.equal('assets' in aiDoc, false, 'AI 模板严禁内嵌 base64 assets')
   assert.equal(aiDoc.params.bgImageDataUrl, '')
   assert.ok(!aiText.includes(SAMPLE_PNG_B64), 'AI 模板不得包含图片 base64')
-  assert.ok(aiDoc._aiGuide && Array.isArray(aiDoc._aiGuide.strictRules))
+  assert.ok(aiDoc._aiGuide && Array.isArray(aiDoc._aiGuide.strictRules) && aiDoc._aiGuide.examples)
+  assert.ok(aiDoc._aiGuide.strictRules.some((r) => r.includes('全面放开')), '_aiGuide 必须声明已全面放开排版与物理材质')
   assert.ok(aiDoc._docs && aiDoc._docs.params && aiDoc._docs.v3)
-  assert.ok(aiText.length >= 5_000 && aiText.length <= 26_000, `AI JSON 应精简在 5–26KB，实际 ${aiText.length}B`)
+  assert.ok(aiDoc._docs.v3.listRow && aiDoc._docs.v3.badges && aiDoc._docs.v3.layout && aiDoc._docs.v3.variants)
   for (const [k, desc] of Object.entries(aiDoc._docs.params)) {
     assert.ok(/[\u4e00-\u9fa5]/.test(desc), `_docs.params.${k} 应含中文说明`)
   }
@@ -1611,58 +1618,34 @@ test('Item #195：单文件 AI 语义 JSON、宽容颜色解析、8 大隐形门
     assert.ok(/[\u4e00-\u9fa5]/.test(desc), `_docs.v3.${k} 应含中文说明`)
   }
 
-  // 2) 零排版布局字段守卫（仅允许视觉描边/滚动条/焦点环粗细及图表网格线/顶部高光透明度）
-  const forbiddenLayoutRe = /^(?:padding|margin|gap|grid|flex|width|height|top|left|right|bottom)/i
-  const allowedWidthKeys = new Set(['borderWidth', 'shellBorderWidth', 'cardBorderWidth', 'scrollbarWidth', 'focusRingWidth', 'tabIndicatorHeight'])
-  const allowedVisualPaths = [
-    /^v3\.elevation\.topSheenOpacity$/,
-    /^v3\.borders\.[^.]+\.width$/,
-    /^v3\.charts\.grid$/,
-  ]
-  const collectKeys = (obj, prefix = '', out = []) => {
-    if (!obj || typeof obj !== 'object') return out
-    if (Array.isArray(obj)) {
-      for (const item of obj) collectKeys(item, prefix, out)
-      return out
-    }
-    for (const [k, v] of Object.entries(obj)) {
-      if (k.startsWith('_')) continue
-      const fullPath = prefix ? `${prefix}.${k}` : k
-      out.push({ key: k, path: fullPath })
-      collectKeys(v, fullPath, out)
-    }
-    return out
-  }
-  const leakedLayoutKeys = collectKeys(aiDoc)
-    .filter(({ key, path }) => (
-      forbiddenLayoutRe.test(key)
-      && !allowedWidthKeys.has(key)
-      && !allowedVisualPaths.some((re) => re.test(path))
-    ))
-    .map(({ path }) => path)
-  assert.deepEqual(leakedLayoutKeys, [], `AI JSON 严禁暴露排版布局字段: ${leakedLayoutKeys.join(', ')}`)
-
-  // 3) 宽容颜色解析器：#RGB / #RGBA / #RRGGBBAA / rgb() / rgba() / transparent
+  // 2) 宽容颜色/多段渐变/多层盒阴影校验
   assert.equal(parseFlexibleColor('#f80')?.hex, '#ff8800')
   assert.equal(parseFlexibleColor('#ff880080')?.hasAlpha, true)
   assert.equal(parseFlexibleColor('rgb(16, 32, 48)')?.hex, '#102030')
   assert.equal(parseFlexibleColor('rgba(255, 128, 0, 0.5)')?.alpha, 0.5)
-  assert.equal(parseFlexibleColor('rgb(255 0 128 / 40%)')?.alpha, 0.4)
+  assert.equal(parseFlexibleColor('hsl(120 60% 50% / 0.5)')?.alpha, 0.5)
   assert.equal(parseFlexibleColor('transparent')?.isTransparent, true)
   assert.equal(parseFlexibleColor('#fff; background:url(x)'), null)
+  const gradPaint = 'linear-gradient(180deg, #E1E4EA 0%, #E9EBF0 48%, #F0F1F5 100%)'
+  assert.equal(normalizePaintOrAuto(gradPaint), gradPaint)
+  assert.equal(normalizePaintOrAuto('url(javascript:alert(1))'), 'auto')
+  const multiShadow = 'inset 0 1px 0 rgba(255,255,255,0.88), inset 0 -1px 0 rgba(0,0,0,0.06), 0 1px 2px rgba(15,23,42,0.08)'
+  assert.equal(sanitizeCssShadowString(multiShadow), multiShadow)
+  assert.equal(sanitizeCssShadowString('0 2px 4px url(javascript:x)'), null)
 
-  // 4) 递归忽略 _* 注释键 + 8 大隐形门控自动激活 + 透明色智能拆分
+  // 3) 递归忽略 _* 注释键 + 12 大智能门控自动激活（含多层阴影、listRow、badges、variants、layout、motion、customCss）
   const aiEdited = structuredClone(aiDoc)
   aiEdited._note = '顶层自定义注释'
   aiEdited.params._paramComment = '参数内注释'
-  aiEdited.params.bgColor = '#1c181699' // ~60% alpha → 自动拆 bgOpacity=60 并触发透底门控 1
+  aiEdited.params.bgColor = '#1c181699'
   delete aiEdited.params.bgOpacity
   aiEdited.params.textPrimary = 'rgba(245, 240, 232, 0.92)'
   aiEdited.v3.buttons.radius = 18
-  aiEdited.v3.buttons.kinds.primary.rest.shadow = { x: 0, y: 2, blur: 14, spread: 0, color: '#000000', opacity: 32 } // 门控 2
+  aiEdited.v3.buttons.kinds.primary.rest.bg = 'linear-gradient(180deg, #5FD278 0%, #37A851 100%)'
+  aiEdited.v3.buttons.kinds.primary.rest.shadow = multiShadow // 门控 9
   aiEdited.v3.buttons.kinds.primary.rest.textShadow = 'none'
   aiEdited.v3.buttons.kinds.verb.hover.bg = 'rgba(214, 180, 124, 0.22)'
-  aiEdited.v3.typography.textShadow.heading.blur = 9 // 门控 3（自动 custom + headingSync=false）
+  aiEdited.v3.typography.textShadow.heading.blur = 9 // 门控 3
   aiEdited.v3.elevation.cardShadowLayers = [
     { enabled: true, x: 0, y: 8, blur: 20, spread: 0, color: '#000000', opacity: 45, inset: false },
   ] // 门控 4
@@ -1671,47 +1654,119 @@ test('Item #195：单文件 AI 语义 JSON、宽容颜色解析、8 大隐形门
     { color: '#171412', alpha: 95, pos: 100 },
   ] // 门控 5
   aiEdited.v3.zones.settings.color = '#201c19' // 门控 6
-  aiEdited.v3.textures[0].kind = 'paper' // 门控 7（自动给 intensity=18）
+  aiEdited.v3.textures[0].kind = 'paper' // 门控 7
   aiEdited.v3.customCss.css = 'html[data-theme="custom"] { --accent: #d6b47c; }' // 门控 8
+  aiEdited.v3.listRow.bg = gradPaint // 门控 10（自动升 concave）
+  aiEdited.v3.listRow.shadow = multiShadow
+  aiEdited.v3.listRow.accentBar.color = '#5B9DF9' // 门控 10（自动升 solid）
+  aiEdited.v3.badges.default.bg = gradPaint
+  aiEdited.v3.badges.default.shadow = multiShadow
+  aiEdited.v3.layout.expandedWidth = 999 // 应安全 clamp 到 720
+  aiEdited.v3.layout.listRowGap = 8
+  aiEdited.v3.layout.gridColumns = 6
+  aiEdited.v3.motion.durationScale = 1.2
+  aiEdited.v3.controls.segTrack = gradPaint
+  aiEdited.v3.controls.segTrackShadow = multiShadow
   aiEdited.v3.controls.select.bg = 'rgba(40, 34, 30, 0.9)'
   aiEdited.v3.controls.select.menuRadius = 16
   aiEdited.v3.controls.checkboxAccent = '#d6b47c'
   aiEdited.v3.elevation.shellBorderStyle = 'dashed'
+  aiEdited.variants = {
+    light: { tone: 'light', params: { bgColor: '#F5F6F9' }, v3: { tone: 'light', listRow: { surfaceMode: 'concave' } } },
+    dark: { tone: 'dark', params: { bgColor: '#25272C' }, v3: { tone: 'dark', listRow: { surfaceMode: 'convex' } } },
+  } // 门控 12（自动升 variantMode=auto）
 
   const parsed = parseImportedThemeDocument(JSON.stringify(aiEdited))
   assert.equal(parsed.vars.bgColor, '#1c1816')
   assert.equal(parsed.vars.bgOpacity, 60)
   assert.equal(parsed.vars.textPrimary, 'rgba(245, 240, 232, 0.920)')
-  assert.equal(parsed.v3.glass.allowSeeThrough, true, '门控 1：bgOpacity<96 自动开启透底')
-  assert.ok(parsed.v3.glass.opacityFloor <= 60, '门控 1：opacityFloor 下调至 <=60')
-  assert.equal(parsed.v3.buttons.kinds.primary.rest.shadow.preset, 'custom', '门控 2：按钮阴影自动升 custom')
-  assert.equal(parsed.v3.typography.textShadow.preset, 'custom', '门控 3：文字阴影自动升 custom')
-  assert.equal(parsed.v3.typography.textShadow.headingSync, false, '门控 3：改 heading 自动解除 sync')
-  assert.equal(parsed.v3.elevation.cardShadowCustom, true, '门控 4：卡片多层阴影自动开启')
-  assert.equal(parsed.v3.globalGradient.enabled, true, '门控 5：全局渐变自动开启')
-  assert.equal(parsed.v3.zones.settings.source, 'solid', '门控 6：分区填色自动切 solid')
-  assert.equal(parsed.v3.textures[0].intensity, 18, '门控 7：非 none 纹理自动给可见度')
-  assert.equal(parsed.v3.customCss.enabled, true, '门控 8：customCss 非空自动开启')
+  assert.equal(parsed.v3.glass.allowSeeThrough, true)
+  assert.equal(parsed.v3.buttons.kinds.primary.rest.shadow.preset, 'custom')
+  assert.equal(parsed.v3.buttons.kinds.primary.rest.shadow.css, multiShadow)
+  assert.equal(parsed.v3.typography.textShadow.preset, 'custom')
+  assert.equal(parsed.v3.typography.textShadow.headingSync, false)
+  assert.equal(parsed.v3.elevation.cardShadowCustom, true)
+  assert.equal(parsed.v3.globalGradient.enabled, true)
+  assert.equal(parsed.v3.zones.settings.source, 'solid')
+  assert.equal(parsed.v3.textures[0].intensity, 18)
+  assert.equal(parsed.v3.customCss.enabled, true)
+  assert.equal(parsed.v3.listRow.surfaceMode, 'concave', '门控 10：listRow 填背景自动升 concave')
+  assert.equal(parsed.v3.listRow.accentBar.mode, 'solid', '门控 10：accentBar 填色自动升 solid')
+  assert.equal(parsed.v3.layout.expandedWidth, 720, 'layout.expandedWidth 必须安全 clamp 到 720')
+  assert.equal(parsed.v3.variantMode, 'auto', '门控 12：含 variants 自动升 auto')
+  assert.equal(hasThemeVariants(parsed.v3), true)
 
-  // 5) 验证 <style id="dhl-custom-theme-vars"> 注入位置与零内联压制 + 新视觉变量真实生效
+  // 验证 light/dark 双色解析
+  const effLight = resolveEffectiveThemeState(parsed.vars, parsed.v3, false)
+  const effDark = resolveEffectiveThemeState(parsed.vars, parsed.v3, true)
+  assert.equal(effLight.vars.bgColor.toUpperCase(), '#F5F6F9')
+  assert.equal(effDark.vars.bgColor.toUpperCase(), '#25272C')
+  assert.equal(effLight.v3.listRow.surfaceMode, 'concave')
+  assert.equal(effDark.v3.listRow.surfaceMode, 'convex')
+
+  // 4) 验证 <style id="dhl-custom-theme-vars"> 注入物理材质/排版变量与切回内置主题 0 残留
   const { doc, head, inlineProps, injectedProps, dataset } = createFakeDocument()
   const prevDoc = globalThis.document
   globalThis.document = doc
   dataset.theme = 'custom'
   try {
-    applyThemeCustomVars(parsed.vars, parsed.v3)
-    assert.equal(inlineProps.size, 0, '变量必须通过 <style> 注入而非 root.style 内联压制')
+    applyThemeCustomVars(parsed.vars, { ...parsed.v3, variantMode: 'light' })
+    assert.equal(inlineProps.size, 0)
     const varsIdx = head.children.findIndex((c) => c.id === CUSTOM_THEME_VARS_STYLE_ID)
     const userIdx = head.children.findIndex((c) => c.id === CUSTOM_CSS_STYLE_ID)
-    assert.ok(varsIdx >= 0 && userIdx > varsIdx, '#dhl-custom-theme-vars 必须严格位于 #dhl-custom-user-css 之前')
-    assert.equal(injectedProps.get('--btn-radius'), '18px', '按钮圆角 18px 不得被强钳回 8px')
-    assert.equal(injectedProps.get('--btn-primary-rest-tsh'), 'none')
-    assert.equal(injectedProps.get('--btn-verb-hover-bg'), 'rgba(214, 180, 124, 0.220)')
-    assert.equal(injectedProps.get('--select-bg'), 'rgba(40, 34, 30, 0.900)')
-    assert.equal(injectedProps.get('--select-menu-radius'), '16px')
-    assert.equal(injectedProps.get('--checkbox-accent'), '#d6b47c')
-    assert.equal(injectedProps.get('--shell-bs'), 'dashed')
+    assert.ok(varsIdx >= 0 && userIdx > varsIdx)
+    assert.equal(injectedProps.get('--btn-radius'), '18px')
+    assert.equal(injectedProps.get('--btn-primary-rest-bg'), 'linear-gradient(180deg, #5FD278 0%, #37A851 100%)')
+    assert.equal(injectedProps.get('--btn-primary-rest-sh'), multiShadow)
+    assert.equal(injectedProps.get('--seg-track'), gradPaint)
+    assert.equal(injectedProps.get('--seg-track-shadow'), multiShadow)
+    assert.equal(injectedProps.get('--row-bg'), gradPaint)
+    assert.equal(injectedProps.get('--layout-row-gap'), '8px')
+    assert.equal(injectedProps.get('--layout-grid-cols'), '6')
+    assert.equal(dataset.dhlRowSurface, 'concave')
+    assert.equal(dataset.badgesV2, '1')
+    assert.equal(dataset.layoutCustom, '1')
+    applyThemeCustomVars(parsed.vars, { ...parsed.v3, variantMode: 'dark' })
+    assert.equal(dataset.dhlRowSurface, 'convex')
+
+    // 切回内置主题 0 残留
+    for (const builtin of ['dark', 'lumina']) {
+      dataset.theme = builtin
+      applyThemeCustomVars(parsed.vars, parsed.v3)
+      assert.equal(dataset.dhlRowSurface, undefined)
+      assert.equal(dataset.badgesV2, undefined)
+      assert.equal(dataset.layoutCustom, undefined)
+      assert.equal(injectedProps.size, 0)
+    }
   } finally {
     globalThis.document = prevDoc
   }
+
+  // 5) 3 套内置「精工凹槽」预设与落盘 JSON 完整性校验
+  assert.equal(BUILTIN_THEME_PRESETS.length, 3)
+  assert.equal(deleteThemeCustomPreset(BUILTIN_THEME_PRESETS[0].id).presets.length, 3, '内置预设不可被删除')
+  const presetFiles = [
+    'D:/DesktopHub-Data/theme-presets/tactile-groove-porcelain-light.json',
+    'D:/DesktopHub-Data/theme-presets/tactile-groove-obsidian-dark.json',
+    'D:/DesktopHub-Data/theme-presets/tactile-groove-dual-day-night.json',
+  ]
+  for (const file of presetFiles) {
+    assert.equal(fs.existsSync(file), true, `缺少示范 JSON 文件：${file}`)
+    const reParsed = parseImportedThemeDocument(fs.readFileSync(file, 'utf8'))
+    assert.equal(reParsed.v3.listRow.surfaceMode, 'concave')
+    assert.ok(reParsed.v3.listRow.shadow.includes('inset'))
+  }
+  const dualParsed = parseImportedThemeDocument(fs.readFileSync(presetFiles[2], 'utf8'))
+  assert.equal(dualParsed.v3.variantMode, 'auto')
+  assert.equal(hasThemeVariants(dualParsed.v3), true)
+
+  // 6) Bug 1-4 与贴顶刘海/复合搜索框/Alt+Tab 护盾静态防回归
+  const read = (rel) => fs.readFileSync(path.join(root, rel), 'utf8')
+  assert.ok(CUSTOM_CSS_SAFEGUARD_CSS.includes('.island.shape-notch'))
+  assert.ok(CUSTOM_CSS_SAFEGUARD_CSS.includes('[data-dhl-part="input"]'))
+  assert.ok(CUSTOM_CSS_SAFEGUARD_CSS.includes('.alttab-cf-card'))
+  assert.ok(read('src-tauri/src/windows.rs').includes('disable_transparent_window_dwm_frame(&window);'))
+  assert.ok(read('src/features/island/styles/island-base.css').includes('border: 0 !important; outline: none !important;'))
+  assert.ok(read('src/features/island/motion/motion.css').includes('stroke-linecap: butt'))
+  assert.ok(read('src/styles/theme-custom.css').includes('[data-topbar-surface=\'1\']'))
 })

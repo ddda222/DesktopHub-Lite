@@ -277,17 +277,17 @@ input.dhl-bare-input:focus-visible {
   box-shadow: none !important;
 }
 
-.lg-glass-input :is(input, textarea, select),
-.lg-glass-input :is(input, textarea, select):focus,
-.lg-glass-input :is(input, textarea, select):focus-visible,
-.lg-glass-trough :is(input, textarea, select),
-.lg-glass-trough :is(input, textarea, select):focus,
-.lg-glass-trough :is(input, textarea, select):focus-visible,
+:is(.lg-glass-input, .lg-glass-trough, .clip-popup-search, .ql-sheet-search-box, [data-dhl-part='input']) :is(input, textarea, select),
+:is(.lg-glass-input, .lg-glass-trough, .clip-popup-search, .ql-sheet-search-box, [data-dhl-part='input']) :is(input, textarea, select):hover,
+:is(.lg-glass-input, .lg-glass-trough, .clip-popup-search, .ql-sheet-search-box, [data-dhl-part='input']) :is(input, textarea, select):focus,
+:is(.lg-glass-input, .lg-glass-trough, .clip-popup-search, .ql-sheet-search-box, [data-dhl-part='input']) :is(input, textarea, select):focus-visible,
 .lg-glass-chip :is(input, textarea, select):focus-visible {
   border: 0 !important;
   outline: none !important;
   box-shadow: none !important;
   background: transparent !important;
+  background-image: none !important;
+  border-radius: 0 !important;
 }
 
 ::selection {

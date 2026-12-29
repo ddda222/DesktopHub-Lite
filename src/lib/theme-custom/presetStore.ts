@@ -15,10 +15,12 @@ import {
   DEFAULT_THEME_CUSTOM_V3,
   collectReferencedAssetIds,
   createDefaultThemeCustomV3,
+  hasThemeVariants,
   normalizeThemeCustomV3,
   type ThemeCustomV3,
 } from '@/lib/themeCustomV3'
 import { applyThemeCustomVars } from './applyVars'
+import { BUILTIN_THEME_PRESETS, isBuiltinThemePresetId } from './builtinPresets'
 import { initElementPicker } from './elementPicker'
 import { parseImportedThemeDocument } from './importExport'
 import { DEFAULT_THEME_CUSTOM_VARS } from './presetsData'
@@ -326,19 +328,24 @@ function removePresetBgImage(presetId: string): void {
   }
 }
 
-/** 读取本地保存的「自定义」主题预设库（自动按独立 key 或去重资产缓存拼装背景图）。 */
+/** 读取本地保存的「自定义」主题预设库（内置 3 套精选示范预设置顶不可误删，用户预设保留原顺序）。 */
 export function loadThemeCustomPresets(): ThemeCustomPresetStore {
-  if (typeof window === 'undefined') return { activePresetId: null, presets: [] }
+  const builtins: ThemeCustomPreset[] = BUILTIN_THEME_PRESETS.map((p) => ({
+    ...p,
+    vars: { ...p.vars },
+    v3: normalizeThemeCustomV3(p.v3),
+  }))
+  if (typeof window === 'undefined') return { activePresetId: null, presets: builtins }
   try {
     const raw = window.localStorage.getItem(THEME_CUSTOM_PRESETS_STORAGE_KEY)
-    if (!raw) return { activePresetId: null, presets: [] }
+    if (!raw) return { activePresetId: null, presets: builtins }
     const parsed = JSON.parse(raw) as Partial<ThemeCustomPresetStore>
     const rawList = Array.isArray(parsed?.presets) ? parsed.presets : []
-    const presets: ThemeCustomPreset[] = []
+    const userPresets: ThemeCustomPreset[] = []
     for (const entry of rawList) {
       if (!entry || typeof entry !== 'object') continue
       const id = typeof entry.id === 'string' && entry.id.trim() ? entry.id.trim() : ''
-      if (!id) continue
+      if (!id || isBuiltinThemePresetId(id)) continue
       const name = sanitizePresetName(typeof entry.name === 'string' ? entry.name : '未命名预设', '未命名预设')
       const normalized = normalizeThemeCustomVars(entry.vars)
       const v3 = entry.v3 ? normalizeThemeCustomV3(entry.v3) : createDefaultThemeCustomV3()
@@ -346,7 +353,7 @@ export function loadThemeCustomPresets(): ThemeCustomPresetStore {
       const bgImageDataUrl = normalized.bgImageDataUrl || cachedAsset?.dataUrl || readPresetBgImage(id)
       const source: ThemeCustomPresetSource =
         entry.source === 'imported' || entry.source === 'migrated' ? entry.source : 'saved'
-      presets.push({
+      userPresets.push({
         id,
         name,
         vars: { ...normalized, enabled: true, bgImageDataUrl },
@@ -355,33 +362,36 @@ export function loadThemeCustomPresets(): ThemeCustomPresetStore {
         source,
       })
     }
+    const presets = [...userPresets, ...builtins]
     const activePresetId =
       typeof parsed?.activePresetId === 'string' && presets.some((p) => p.id === parsed.activePresetId)
         ? parsed.activePresetId
         : null
     return { activePresetId, presets }
   } catch {
-    return { activePresetId: null, presets: [] }
+    return { activePresetId: null, presets: builtins }
   }
 }
 
-/** 持久化「自定义」主题预设库（若已通过 assetId 去重入库，不再往 localStorage 重复塞大图）。 */
+/** 持久化「自定义」主题预设库（仅持久化用户预设，避免内置示范重复占用 localStorage）。 */
 export function saveThemeCustomPresets(store: ThemeCustomPresetStore): { store: ThemeCustomPresetStore; storageWarning?: string } {
   let storageWarning: string | undefined
   if (typeof window !== 'undefined') {
     try {
-      const lightPresets: ThemeCustomPreset[] = store.presets.map((preset) => {
-        const hasAssetId = Boolean(preset.v3?.backdropAssetId)
-        if (!hasAssetId && preset.vars.bgImageDataUrl) {
-          writePresetBgImage(preset.id, preset.vars.bgImageDataUrl)
-        } else if (hasAssetId) {
-          removePresetBgImage(preset.id)
-        }
-        return {
-          ...preset,
-          vars: { ...preset.vars, bgImageDataUrl: '' },
-        }
-      })
+      const lightPresets: ThemeCustomPreset[] = store.presets
+        .filter((preset) => preset.source !== 'builtin' && !isBuiltinThemePresetId(preset.id))
+        .map((preset) => {
+          const hasAssetId = Boolean(preset.v3?.backdropAssetId)
+          if (!hasAssetId && preset.vars.bgImageDataUrl) {
+            writePresetBgImage(preset.id, preset.vars.bgImageDataUrl)
+          } else if (hasAssetId) {
+            removePresetBgImage(preset.id)
+          }
+          return {
+            ...preset,
+            vars: { ...preset.vars, bgImageDataUrl: '' },
+          }
+        })
       window.localStorage.setItem(
         THEME_CUSTOM_PRESETS_STORAGE_KEY,
         JSON.stringify({
@@ -588,9 +598,10 @@ export function selectThemeCustomPreset(
   return { preset: found, store: nextStore, vars: res.vars, v3: res.v3 }
 }
 
-/** 删除指定预设并清理对应旧版背景图 key（删除当前激活预设时仅取消选中，保留当前渲染参数）。 */
+/** 删除指定预设并清理对应旧版背景图 key（内置示范预设不可删除）。 */
 export function deleteThemeCustomPreset(presetId: string): ThemeCustomPresetStore {
   const current = loadThemeCustomPresets()
+  if (isBuiltinThemePresetId(presetId)) return current
   const nextPresets = current.presets.filter((p) => p.id !== presetId)
   removePresetBgImage(presetId)
   const nextStore: ThemeCustomPresetStore = {
@@ -616,7 +627,7 @@ export function migrateLegacyCustomThemeIfNeeded(
     const legacyVars = loadThemeCustomVars()
     if (!legacyVars.enabled) return { migrated: false, shouldSwitchToCustom: false }
     const currentPresets = loadThemeCustomPresets()
-    if (currentPresets.presets.length === 0) {
+    if (currentPresets.presets.filter((p) => p.source !== 'builtin' && !isBuiltinThemePresetId(p.id)).length === 0) {
       const preset: ThemeCustomPreset = {
         id: createPresetId(),
         name: '我的自定义',
@@ -733,6 +744,24 @@ export function initThemeCustomVarsSync(): void {
     THEME_CUSTOM_VARS_EVENT,
     applyIncomingThemeSyncPayload
   ).catch(() => {})
+
+  // 跟随系统浅/深偏好热切双色变体主题（零轮询事件驱动）
+  if (typeof window.matchMedia === 'function') {
+    const mq = window.matchMedia('(prefers-color-scheme: dark)')
+    const onSchemeChange = () => {
+      if (document.documentElement.dataset.theme !== 'custom') return
+      const curVars = loadThemeCustomVars()
+      const curV3 = loadThemeCustomV3()
+      if (curV3.variantMode === 'auto' && hasThemeVariants(curV3)) {
+        applyThemeCustomVars({ ...curVars, enabled: true }, curV3)
+      }
+    }
+    if (typeof mq.addEventListener === 'function') {
+      mq.addEventListener('change', onSchemeChange)
+    } else if (typeof mq.addListener === 'function') {
+      mq.addListener(onSchemeChange)
+    }
+  }
 
   initElementPicker()
 }

@@ -1014,6 +1014,7 @@ pub fn install_bar_frame_guard(app: &AppHandle) {
     if !unsafe { SetWindowSubclass(HWND(native.0), Some(frame_proc), 1, 0) }.as_bool() {
         crate::log_warn!("未能安装灵动岛无边框消息处理");
     }
+    disable_transparent_window_dwm_frame(&window);
     enforce_bar_frameless(app);
 }
 
@@ -1138,6 +1139,7 @@ pub fn enforce_bar_frameless(app: &AppHandle) {
         SWP_FRAMECHANGED, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER,
     };
     let Some(window) = app.get_webview_window(BAR) else { return; };
+    disable_transparent_window_dwm_frame(&window);
     let Ok(native) = window.hwnd() else { return; };
     let hwnd = HWND(native.0);
     unsafe {
@@ -1451,6 +1453,8 @@ pub fn ensure_pop(app: &AppHandle) -> Result<WebviewWindow, String> {
         .map_err(|error| format!("创建弹层窗口失败：{error}"))?;
     apply_low_memory_target(&window);
     let _ = window.set_background_color(Some(tauri::window::Color(0, 0, 0, 0)));
+    #[cfg(windows)]
+    disable_transparent_window_dwm_frame(&window);
     if let Err(error) = crate::capture_privacy::sync_new_window(app, &window) {
         let _ = window.hide();
         let _ = window.destroy();

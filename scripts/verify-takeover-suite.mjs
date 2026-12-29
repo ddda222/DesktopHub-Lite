@@ -53,11 +53,10 @@ test('1. 两大副窗路由、权限、错误边界与预热建窗契约齐全',
   assert.ok(!/is_recyclable_secondary_window[\s\S]{0,120}(?:CLIPBOARD_POPUP|ALT_TAB_SWITCHER)/.test(winRs))
 })
 
-test('2. 全 4 套主题与自定义主题 v3 windows 分区覆盖两大新副窗', () => {
+test('2. 全 3 套主题与自定义主题 v3 windows 分区覆盖两大新副窗', () => {
   for (const rel of [
     'src/styles/base.css',
     'src/styles/lumina-theme.css',
-    'src/styles/acrylic-theme.css',
     'src/styles/theme-custom.css'
   ]) {
     const css = read(rel)
@@ -98,13 +97,15 @@ test('3. 新副窗代码零违规样式、零死色、零重依赖与零假按�
   assert.ok(read('src/features/switcher/AltTabSwitcherWindow.tsx').includes('OverlayScrollbarRail'))
 })
 
-test('4. 阶段二默认全关零驻留与 IPC 事件契约完整', () => {
+test('4. 默认全接管且 default 为 3D 封面流与 IPC 事件契约完整', () => {
   const cfgRs = read('src-tauri/src/takeover/config.rs')
   assert.ok(cfgRs.includes('pub struct TakeoverConfig'))
   assert.ok(cfgRs.includes('impl Default for TakeoverConfig'))
   assert.ok(cfgRs.includes('ALT_TAB_STYLE_SPOTLIGHT'))
   assert.ok(cfgRs.includes('ALT_TAB_STYLE_COVERFLOW'))
   assert.ok(cfgRs.includes('pub alt_tab_style: String'))
+  assert.ok(cfgRs.includes('notifications_exclusive: true'))
+  assert.ok(cfgRs.includes('notifications_exclusive: false'))
   const clipRs = read('src-tauri/src/takeover/clipboard_popup.rs')
   assert.ok(clipRs.includes('OURS_EXTRA_INFO'))
   assert.ok(clipRs.includes('compute_clipboard_popup_position'))
@@ -157,7 +158,7 @@ test('5. 双副窗透明根样式、防闪黑守卫与剪贴板拖动/图片预�
   assert.ok(clipPopover.includes('previewImage(detailClip.id)'))
 })
 
-test('6. Alt+Tab 方案 A/B 双样式设置开关、实时广播与零常驻搜索框守卫', () => {
+test('6. Alt+Tab 方案 A/B 双样式设置开关、实时广播、无搜索框与同心圆角守卫', () => {
   const modRs = read('src-tauri/src/takeover/mod.rs')
   assert.ok(
     /broadcast_takeover_state[\s\S]{0,240}ALT_TAB_SWITCHER/.test(modRs),
@@ -179,9 +180,10 @@ test('6. Alt+Tab 方案 A/B 双样式设置开关、实时广播与零常驻搜�
   assert.ok(swTsx.includes('alttab-spotlight-shell'))
   assert.ok(swTsx.includes('alttab-cf-stage'))
   assert.ok(swTsx.includes('已最小化 ·'))
-  assert.ok(swTsx.includes('const [searchOpen, setSearchOpen] = useState(false)'))
-  assert.ok(swTsx.includes('searchOpen ? ('))
+  assert.ok(!swTsx.includes('alttab-ghost-search'), 'Alt+Tab 切换器不得再渲染顶部搜索框')
+  assert.ok(!swTsx.includes('alttab-search-trigger'), 'Alt+Tab 切换器不得再渲染筛选触发钮')
   assert.ok(!swCss.includes('filter: blur'), 'alt-tab-switcher.css 禁止使用 filter: blur 影响帧率')
-  assert.ok(swCss.includes('perspective: 1150px'))
+  assert.ok(swCss.includes('perspective: 1250px'))
   assert.ok(swCss.includes('alttab-cf-meta'))
+  assert.ok(read('src-tauri/src/takeover/switcher.rs').includes('(1040.0, 500.0, 1)'))
 })

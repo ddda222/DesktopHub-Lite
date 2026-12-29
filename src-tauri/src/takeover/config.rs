@@ -1,6 +1,7 @@
 //! 系统接管（Takeover）配置模型与状态快照。
 //!
-//! 所有开关默认全部为 `false`，确保在用户主动点击开启前绝不更改任何 Windows 行为。
+//! 全新配置与缺失字段默认全部接管并使用 3D 封面流切换器样式；
+//! 老配置中显式关闭的分项开关仍完整保留，点击「一键还原 Windows」可即时全关。
 
 use serde::{Deserialize, Serialize};
 
@@ -9,21 +10,21 @@ pub const TAKEOVER_CONFIG_FILE: &str = "takeover.json";
 /// 持久性 OS 设置修改前的原始备份文件名。
 pub const TAKEOVER_BACKUP_FILE: &str = "takeover-os-backup.json";
 
-/// Alt+Tab 窗口切换器样式：方案 A 无框镜面景深（默认）。
+/// Alt+Tab 窗口切换器样式：方案 A 无框镜面景深。
 pub const ALT_TAB_STYLE_SPOTLIGHT: &str = "spotlight";
-/// Alt+Tab 窗口切换器样式：方案 B 居中 3D 封面流。
+/// Alt+Tab 窗口切换器样式：方案 B 居中 3D 封面流（默认）。
 pub const ALT_TAB_STYLE_COVERFLOW: &str = "coverflow";
 
 /// 默认 Alt+Tab 切换器样式。
 pub fn default_alt_tab_style() -> String {
-    ALT_TAB_STYLE_SPOTLIGHT.to_string()
+    ALT_TAB_STYLE_COVERFLOW.to_string()
 }
 
-/// 归一化 Alt+Tab 切换器样式值，非法或空值一律安全回退 `"spotlight"`。
+/// 归一化 Alt+Tab 切换器样式值，非法或空值一律安全回退 `"coverflow"`。
 pub fn normalize_alt_tab_style(raw: &str) -> String {
     match raw.trim() {
-        ALT_TAB_STYLE_COVERFLOW => ALT_TAB_STYLE_COVERFLOW.to_string(),
-        _ => ALT_TAB_STYLE_SPOTLIGHT.to_string(),
+        ALT_TAB_STYLE_SPOTLIGHT => ALT_TAB_STYLE_SPOTLIGHT.to_string(),
+        _ => ALT_TAB_STYLE_COVERFLOW.to_string(),
     }
 }
 
@@ -49,11 +50,11 @@ pub struct TakeoverConfig {
 impl Default for TakeoverConfig {
     fn default() -> Self {
         Self {
-            notifications_exclusive: false,
-            win_v_clipboard: false,
-            island_hotkeys: false,
-            volume_keys: false,
-            alt_tab_switcher: false,
+            notifications_exclusive: true,
+            win_v_clipboard: true,
+            island_hotkeys: true,
+            volume_keys: true,
+            alt_tab_switcher: true,
             alt_tab_style: default_alt_tab_style(),
         }
     }
@@ -66,9 +67,9 @@ impl TakeoverConfig {
         self
     }
 
-    /// 一键全开 5 项（默认 `"spotlight"` 样式）。
+    /// 一键全开 5 项（默认 `"coverflow"` 样式）。
     pub fn all_on() -> Self {
-        Self::all_on_with_style(ALT_TAB_STYLE_SPOTLIGHT)
+        Self::all_on_with_style(ALT_TAB_STYLE_COVERFLOW)
     }
 
     /// 一键全开 5 项并保留指定的 Alt+Tab 样式。
@@ -83,16 +84,20 @@ impl TakeoverConfig {
         }
     }
 
-    /// 一键全关 5 项（默认 `"spotlight"` 样式）。
+    /// 一键全关 5 项（默认 `"coverflow"` 样式）。
     pub fn all_off() -> Self {
-        Self::all_off_with_style(ALT_TAB_STYLE_SPOTLIGHT)
+        Self::all_off_with_style(ALT_TAB_STYLE_COVERFLOW)
     }
 
-    /// 一键全关 5 项并保留指定的 Alt+Tab 样式。
+    /// 一键全关 5 项并保留指定的 Alt+Tab 样式（显式置 false，禁止复用 Default）。
     pub fn all_off_with_style(style: &str) -> Self {
         Self {
+            notifications_exclusive: false,
+            win_v_clipboard: false,
+            island_hotkeys: false,
+            volume_keys: false,
+            alt_tab_switcher: false,
             alt_tab_style: normalize_alt_tab_style(style),
-            ..Self::default()
         }
     }
 
@@ -162,33 +167,39 @@ mod tests {
     #[test]
     fn alt_tab_style_defaults_and_normalizes_legacy_configs() {
         let def = TakeoverConfig::default();
-        assert_eq!(def.alt_tab_style, ALT_TAB_STYLE_SPOTLIGHT);
-        assert!(!def.any_enabled());
+        assert_eq!(def.alt_tab_style, ALT_TAB_STYLE_COVERFLOW);
+        assert!(def.all_enabled());
 
-        // 旧配置缺少 altTabStyle 字段时自动回退 spotlight
+        let off = TakeoverConfig::all_off();
+        assert!(!off.any_enabled());
+        assert_eq!(off.alt_tab_style, ALT_TAB_STYLE_COVERFLOW);
+
+        // 老配置缺少 altTabStyle 时自动回退 coverflow，同时保留用户显式关闭的分项开关
         let legacy: TakeoverConfig = serde_json::from_str(
             r#"{"notificationsExclusive":true,"winVClipboard":false,"islandHotkeys":false,"volumeKeys":false,"altTabSwitcher":true}"#,
         )
         .expect("旧版 takeover.json 应兼容反序列化");
-        assert_eq!(legacy.alt_tab_style, ALT_TAB_STYLE_SPOTLIGHT);
+        assert_eq!(legacy.alt_tab_style, ALT_TAB_STYLE_COVERFLOW);
         assert!(legacy.notifications_exclusive && legacy.alt_tab_switcher);
+        assert!(!legacy.win_v_clipboard && !legacy.island_hotkeys && !legacy.volume_keys);
 
-        // 合法 coverflow 值原样保留
-        let cf: TakeoverConfig =
-            serde_json::from_str(r#"{"altTabStyle":"coverflow","altTabSwitcher":true}"#)
-                .expect("coverflow 配置应可反序列化");
-        assert_eq!(cf.normalized().alt_tab_style, ALT_TAB_STYLE_COVERFLOW);
+        // 合法 spotlight 值原样保留
+        let sp: TakeoverConfig =
+            serde_json::from_str(r#"{"altTabStyle":"spotlight","altTabSwitcher":true}"#)
+                .expect("spotlight 配置应可反序列化");
+        assert!(sp.win_v_clipboard);
+        assert_eq!(sp.normalized().alt_tab_style, ALT_TAB_STYLE_SPOTLIGHT);
 
-        // 非法或空白值统一归一化为 spotlight
-        assert_eq!(normalize_alt_tab_style(""), ALT_TAB_STYLE_SPOTLIGHT);
-        assert_eq!(normalize_alt_tab_style("unknown"), ALT_TAB_STYLE_SPOTLIGHT);
+        // 非法或空白值统一归一化为 coverflow
+        assert_eq!(normalize_alt_tab_style(""), ALT_TAB_STYLE_COVERFLOW);
+        assert_eq!(normalize_alt_tab_style("unknown"), ALT_TAB_STYLE_COVERFLOW);
         assert_eq!(
-            TakeoverConfig::all_on_with_style("coverflow").alt_tab_style,
-            ALT_TAB_STYLE_COVERFLOW
+            TakeoverConfig::all_on_with_style("spotlight").alt_tab_style,
+            ALT_TAB_STYLE_SPOTLIGHT
         );
         assert_eq!(
             TakeoverConfig::all_off_with_style("invalid").alt_tab_style,
-            ALT_TAB_STYLE_SPOTLIGHT
+            ALT_TAB_STYLE_COVERFLOW
         );
     }
 }

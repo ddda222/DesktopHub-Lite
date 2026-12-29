@@ -15,8 +15,7 @@
 :root:is([data-theme='dark'], [data-theme='custom']) .settings-ui .win > .liquid-surface,
 :root:is([data-theme='dark'], [data-theme='custom']) .clip-popup-root > .liquid-surface[data-surface-variant='shell'],
 :root:is([data-theme='dark'], [data-theme='custom']) .alttab-switcher-root > .liquid-surface[data-surface-variant='shell'],
-:root:is([data-theme='dark'], [data-theme='custom']) .alttab-switcher-root .alttab-cf-meta,
-:root:is([data-theme='dark'], [data-theme='custom']) .alttab-switcher-root .alttab-ghost-search {
+:root:is([data-theme='dark'], [data-theme='custom']) .alttab-switcher-root .alttab-cf-meta {
   border-color: var(--island-rim);
   box-shadow: var(--glass-outer-shadow);
 }

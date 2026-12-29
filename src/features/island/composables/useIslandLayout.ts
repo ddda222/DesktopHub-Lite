@@ -14,6 +14,7 @@ import type { IslandNavLayout } from '@/lib/islandNavLayouts'
 import { MOTION_TIMINGS, normalizeMotionMode, type MotionMode } from '@/lib/motions'
 import { getMotionPreset, INSTANT_TRANSITION } from '@/lib/motionPresets'
 import { applyThemeMotionPreset, readActiveThemeMotionOverride } from '@/lib/themeMotion'
+import type { ThemeLayoutV3 } from '@/lib/themeCustomV3'
 import { useShallow } from 'zustand/react/shallow'
 import { useHubStore } from '@/store'
 import { ceilEvenPx, computeTopShellWidth, roundEvenPx } from '../capsuleVisibility'
@@ -174,6 +175,8 @@ export interface UseIslandLayoutOptions {
   isContextMenuOpen?: boolean
   isAppContextMenuOpen?: boolean
   getDodgeStageMinWidth: () => number
+  /** 自定义主题排版几何参数（仅在 custom 主题下传入，其余内置主题传 null 零侵入）。 */
+  customLayout?: ThemeLayoutV3 | null
 }
 
 export function useIslandLayout(options: UseIslandLayoutOptions) {
@@ -291,6 +294,16 @@ export function useIslandLayout(options: UseIslandLayoutOptions) {
   const tileTapPose = options.motionReduced ? undefined : motionPreset.tileTap
 
   const scale = appearance.scale / 100
+  const cl = ui.theme === 'custom' ? options.customLayout ?? null : null
+  const clampNum = (val: number, min: number, max: number) => Math.max(min, Math.min(max, val))
+  const collapsedHeightBase =
+    cl && typeof cl.collapsedHeight === 'number'
+      ? clampNum(cl.collapsedHeight, 28, 48)
+      : compactHeights[variant]
+  const collapsedWidthScaleFactor =
+    cl && typeof cl.collapsedWidthScale === 'number'
+      ? clampNum(cl.collapsedWidthScale, 80, 125) / 100
+      : 1
 
   // 静态模块锁宽配置：只读取用户启用开关，绝不依赖实时遥测数值、域名或提醒显隐，确保全状态 0px 横向抖动
   const capsuleLockConfig = useMemo<CapsuleLockConfig>(
@@ -321,14 +334,21 @@ export function useIslandLayout(options: UseIslandLayoutOptions) {
   )
 
   const collapsedLockedWidth = useMemo(
-    () => capsuleLockedWidth(variant, scale, 0, options.availableWidth, capsuleLockConfig),
-    [variant, scale, options.availableWidth, capsuleLockConfig]
+    () =>
+      roundEvenPx(
+        capsuleLockedWidth(variant, scale, 0, options.availableWidth, capsuleLockConfig) *
+          collapsedWidthScaleFactor
+      ),
+    [variant, scale, options.availableWidth, capsuleLockConfig, collapsedWidthScaleFactor]
   )
 
-  const expandedWidth = useMemo(
-    () => capsuleExpandedWidth(scale, options.availableWidth, collapsedLockedWidth),
-    [options.availableWidth, scale, collapsedLockedWidth]
-  )
+  const expandedWidth = useMemo(() => {
+    const baseExpanded = capsuleExpandedWidth(scale, options.availableWidth, collapsedLockedWidth)
+    if (cl && typeof cl.expandedWidth === 'number') {
+      return Math.min(options.availableWidth, roundEvenPx(clampNum(cl.expandedWidth, 340, 720)))
+    }
+    return baseExpanded
+  }, [options.availableWidth, scale, collapsedLockedWidth, cl])
 
   const tuckedWidth = useMemo(() => {
     const base = tuckedBaseWidths[variant]
@@ -414,7 +434,13 @@ export function useIslandLayout(options: UseIslandLayoutOptions) {
     const quickCardFloor = options.orcaQuickCardOpen ? Math.round(358 * scale) : 0
     const menuFloor = Math.max(quickCardFloor, ctxMenuFloor)
 
-    return capsuleLockedWidth(variant, scale, menuFloor, options.availableWidth, capsuleLockConfig)
+    return Math.min(
+      options.availableWidth,
+      roundEvenPx(
+        capsuleLockedWidth(variant, scale, menuFloor, options.availableWidth, capsuleLockConfig) *
+          collapsedWidthScaleFactor
+      )
+    )
   }, [
     expandedWidth,
     options.expanded,
@@ -425,12 +451,21 @@ export function useIslandLayout(options: UseIslandLayoutOptions) {
     scale,
     variant,
     options.availableWidth,
-    capsuleLockConfig
+    capsuleLockConfig,
+    collapsedWidthScaleFactor
   ])
+
+  const customExpandedHeight =
+    cl && typeof cl.expandedMaxHeight === 'number'
+      ? Math.round(clampNum(cl.expandedMaxHeight, 260, 680))
+      : null
 
   const maxExpandedHeight = Math.max(
     220,
-    Math.min(MAX_EXPANDED_PANEL_HEIGHT, window.screen.availHeight - 60)
+    Math.min(
+      customExpandedHeight ?? MAX_EXPANDED_PANEL_HEIGHT,
+      window.screen.availHeight - 60
+    )
   )
 
   const useUniformExpandedFrame =
@@ -453,13 +488,14 @@ export function useIslandLayout(options: UseIslandLayoutOptions) {
 
   const rawExpandedHeight = useMemo(() => {
     if (useUniformExpandedFrame) {
-      return UNIFORM_EXPANDED_HEIGHT
+      return customExpandedHeight ?? UNIFORM_EXPANDED_HEIGHT
     }
     const bodyHeight = Math.max(options.contentHeight, appContextMenuMinBodyHeight)
     const headerHeight = options.blockingApproval ? 0 : options.chromeHeight
     return 48 + headerHeight + bodyHeight
   }, [
     useUniformExpandedFrame,
+    customExpandedHeight,
     options.contentHeight,
     appContextMenuMinBodyHeight,
     options.blockingApproval,
@@ -477,7 +513,7 @@ export function useIslandLayout(options: UseIslandLayoutOptions) {
     if (options.tucked) return lineHeights[variant] * scale
     const orcaQuickExtra = options.orcaQuickCardOpen ? 150 : 0
     const baseCompactH = Math.max(
-      compactHeights[variant] * scale,
+      collapsedHeightBase * scale,
       collapsedContextMenuMinHeight
     )
     return baseCompactH + orcaQuickExtra + packStripHeightBudget
@@ -489,6 +525,7 @@ export function useIslandLayout(options: UseIslandLayoutOptions) {
     maxExpandedHeight,
     variant,
     scale,
+    collapsedHeightBase,
     collapsedContextMenuMinHeight,
     packStripHeightBudget
   ])
@@ -632,8 +669,8 @@ export function useIslandLayout(options: UseIslandLayoutOptions) {
       '--content-width': `${roundEvenPx(expandedWidth - 24)}px`,
       '--expanded-body-height': `${Math.max(200, Math.min(rawExpandedHeight, maxExpandedHeight) - 48)}px`,
       '--capsule-scale': `${scale}`,
-      '--capsule-height': `${compactHeights[variant] * scale}px`,
-      '--capsule-logical-height': `${compactHeights[variant]}px`,
+      '--capsule-height': `${collapsedHeightBase * scale}px`,
+      '--capsule-logical-height': `${collapsedHeightBase}px`,
       '--ear-left': `${topEarMetrics.earLeft}px`,
       '--ear-right': `${topEarMetrics.earRight}px`,
       '--lumina-sheet-radius': `${isNotch ? Math.max(6, Math.round(topEarMetrics.bottomCorner - 8)) : Math.max(6, Math.round(cornerRadius - 8))}px`,
@@ -651,6 +688,7 @@ export function useIslandLayout(options: UseIslandLayoutOptions) {
     rawExpandedHeight,
     maxExpandedHeight,
     scale,
+    collapsedHeightBase,
     variant,
     isNotch,
     cornerRadius,

@@ -142,7 +142,6 @@ test('2. clampNum 字重归一化零 NaN 守卫', async () => {
 
 test('3. 同心圆角、防拍扁胶囊、4 副窗 v3 覆盖与旧污染清理守卫', () => {
   const customCss = read('src/styles/theme-custom.css')
-  const acrylicCss = read('src/styles/acrylic-theme.css')
 
   assert.equal(
     customCss.includes('button.lg-glass-chip:not(.lg-glass-selected):not([data-theme-reset-safe'),
@@ -166,8 +165,7 @@ test('3. 同心圆角、防拍扁胶囊、4 副窗 v3 覆盖与旧污染清理�
     assert.ok(customCss.includes(winSel), `theme-custom.css 缺少副窗覆盖：${winSel}`)
   }
 
-  assert.equal(acrylicCss.includes("[data-theme-custom='1']"), false, 'acrylic-theme.css 不得残留旧版 data-theme-custom 覆写')
-  assert.equal(/data-theme-custom[\s\S]*\.island-ctx-menu/.test(acrylicCss), false, 'acrylic-theme.css 不得残留旧版自定义右键菜单覆写')
+  assert.equal(fs.existsSync(path.join(root, 'src/styles/acrylic-theme.css')), false, '冷灰亚克力样式表应已彻底删除')
 })
 
 test('4. 4 副窗与设置窗硬红线守卫', () => {

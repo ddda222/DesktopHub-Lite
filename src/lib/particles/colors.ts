@@ -158,28 +158,17 @@ function relativeLuminance(rgb: [number, number, number]): number {
   return (0.2126 * rgb[0] + 0.7152 * rgb[1] + 0.0722 * rgb[2]) / 255
 }
 
-/** 读取纳米战甲汇聚动画调色盘（跟随 dark / acrylic 与自定义壳体主色，杜绝科技蓝）。 */
-export function readNanoCoalescePalette(theme?: string): NanoCoalescePalette {
-  const isAcrylic = theme === 'acrylic'
-  const base: NanoCoalescePalette = isAcrylic
-    ? {
-        shellFill: '#222832',
-        plateFill: '#303742',
-        plateBevel: '#eef0f4',
-        primary: '#e5e8ee',
-        secondary: '#a3aab6',
-        core: '#ffffff',
-        contrastRim: '#181d25',
-      }
-    : {
-        shellFill: '#19191d',
-        plateFill: '#27272f',
-        plateBevel: '#e6e7ec',
-        primary: '#dfe2e8',
-        secondary: '#9ea3b0',
-        core: '#fffdf7',
-        contrastRim: '#16161b',
-      }
+/** 读取纳米战甲汇聚动画调色盘（跟随极简石墨与自定义壳体主色，杜绝科技蓝）。 */
+export function readNanoCoalescePalette(_theme?: string): NanoCoalescePalette {
+  const base: NanoCoalescePalette = {
+    shellFill: '#19191d',
+    plateFill: '#27272f',
+    plateBevel: '#e6e7ec',
+    primary: '#dfe2e8',
+    secondary: '#9ea3b0',
+    core: '#fffdf7',
+    contrastRim: '#16161b',
+  }
 
   try {
     const raw = localStorage.getItem(THEME_CUSTOM_VARS_STORAGE_KEY)

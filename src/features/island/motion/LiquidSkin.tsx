@@ -1,4 +1,4 @@
-import { forwardRef, useEffect, useId, useImperativeHandle, useMemo, useRef, useState } from 'react'
+import { forwardRef, useEffect, useId, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { buildNotchPath, resolveAutoEarTension, type NotchAnchor } from '../notchPath'
 import './motion.css'
 
@@ -233,6 +233,20 @@ export const LiquidSkin = forwardRef<LiquidSkinHandle, LiquidSkinProps>(function
       facePath
     }
   }, [drawnSize.width, drawnSize.height, shape, moving, earTension, isNotchContour, anchor, radius])
+
+  // 同步 clipPath 与稳态 SVG 路径，消除动静切换瞬间 1px 接缝
+  useLayoutEffect(() => {
+    if (!contours.isNotch) return
+    if (backdropRef.current) {
+      backdropRef.current.style.clipPath = contours.fillPath ? `path("${contours.fillPath}")` : ''
+    }
+    if (!moving && svgRef.current && drawnSize.width > 0 && drawnSize.height > 0) {
+      svgRef.current.setAttribute('viewBox', `0 0 ${drawnSize.width} ${drawnSize.height}`)
+      fillPathRef.current?.setAttribute('d', contours.fillPath)
+      sheenPathRef.current?.setAttribute('d', contours.fillPath)
+      strokePathRef.current?.setAttribute('d', contours.strokePath)
+    }
+  }, [contours.isNotch, contours.fillPath, contours.strokePath, moving, drawnSize.width, drawnSize.height])
 
   const classNames = [
     'liquid-skin pointer-events-none absolute inset-0 z-0 h-full w-full overflow-hidden',

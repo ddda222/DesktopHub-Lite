@@ -5,7 +5,7 @@
 .liquid-skin .skin-top-sheen { stroke: none; pointer-events: none; opacity: 0; transition: opacity 180ms ease; }
 :root[data-theme='dark'] .island.expanded .liquid-skin .skin-top-sheen { opacity: 1; }
 :root[data-theme-custom='1'] .liquid-skin .skin-top-sheen { opacity: 0; display: none; }
-.liquid-skin .skin-stroke { fill: none; stroke: var(--island-rim, rgba(255, 255, 255, 0.11)); stroke-width: 1px; stroke-linejoin: round; stroke-linecap: round; transition: opacity 180ms ease; }
+.liquid-skin .skin-stroke { fill: none; stroke: var(--island-rim, rgba(255, 255, 255, 0.11)); stroke-width: 1px; stroke-linejoin: round; stroke-linecap: butt; transition: opacity 180ms ease; }
 
 /* 极简石墨纯色主题：克制清晰的 1px 哑光银灰描边，避免透明窗轮廓发虚 */
 :root[data-theme='dark'] .liquid-skin .skin-stroke {

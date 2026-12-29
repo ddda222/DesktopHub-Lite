@@ -22,18 +22,18 @@ import { useHubStore } from '@/store'
 type TakeoverToggleKey = Exclude<keyof TakeoverConfig, 'altTabStyle'>
 
 const EMPTY_CONFIG: TakeoverConfig = {
-  notificationsExclusive: false,
-  winVClipboard: false,
-  islandHotkeys: false,
-  volumeKeys: false,
-  altTabSwitcher: false,
-  altTabStyle: 'spotlight'
+  notificationsExclusive: true,
+  winVClipboard: true,
+  islandHotkeys: true,
+  volumeKeys: true,
+  altTabSwitcher: true,
+  altTabStyle: 'coverflow'
 }
 
 const DEFAULT_STATE: TakeoverState = {
   config: EMPTY_CONFIG,
-  anyEnabled: false,
-  allEnabled: false,
+  anyEnabled: true,
+  allEnabled: true,
   hookActive: false,
   guardRunning: false,
   notificationsSuppressed: false,
@@ -52,8 +52,8 @@ const TAKEOVER_ITEMS: ReadonlyArray<{
 ]
 
 const ALT_TAB_STYLE_OPTIONS: SegmentedOption<AltTabStyle>[] = [
-  { value: 'spotlight', label: '无框镜面景深' },
-  { value: 'coverflow', label: '居中 3D 封面流' }
+  { value: 'coverflow', label: '居中 3D 封面流' },
+  { value: 'spotlight', label: '无框镜面景深' }
 ]
 
 export function SystemTakeoverPanel() {
@@ -241,7 +241,7 @@ export function SystemTakeoverPanel() {
                   </span>
                   <SegmentedControl
                     options={ALT_TAB_STYLE_OPTIONS}
-                    value={state.config.altTabStyle === 'coverflow' ? 'coverflow' : 'spotlight'}
+                    value={state.config.altTabStyle === 'spotlight' ? 'spotlight' : 'coverflow'}
                     onChange={handleAltTabStyleChange}
                     name="takeover-alt-tab-style"
                     label="窗口切换器样式"
