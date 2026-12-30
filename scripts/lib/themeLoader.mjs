@@ -1,14 +1,15 @@
 /**
  * 只读自定义主题预设加载器（scripts/lib/themeLoader.mjs）。
  *
- * 严格只读读取 D:/DesktopHub-Data/theme-presets/ 下的 JSON 预设文件（绝不写入或修改！），
+ * 只读读取仓库内 scripts/fixtures/theme-presets/ 下的 JSON 预设样例（不依赖真实用户数据目录），
  * 复用与 src/lib/theme-custom/importExport.ts 等价的剥离 `_` 说明键与智能门控激活逻辑，
  * 生成可直接写入 localStorage 的 `{ vars, v3 }` 载荷供无头浏览器真实渲染校验。
  */
 import fs from 'node:fs'
 import path from 'node:path'
+import { fileURLToPath } from 'node:url'
 
-const PRESET_DIR = 'D:/DesktopHub-Data/theme-presets'
+const PRESET_DIR = fileURLToPath(new URL('../fixtures/theme-presets/', import.meta.url))
 
 export const REPRESENTATIVE_CUSTOM_PRESETS = [
   { id: 'porcelain-light', label: '精工凹槽·浅瓷白', file: 'tactile-groove-porcelain-light.json' },

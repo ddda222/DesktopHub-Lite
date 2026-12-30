@@ -1,6 +1,6 @@
 # DesktopHub Lite
 
-基于 Vue 3 + TypeScript + Tauri（Rust）构建的 Windows 轻量级桌面灵动岛效率工具，自原 DesktopHub 仓库的 `next/` 目录独立拆分而来，保留完整开发历史。
+基于 React 19 + TypeScript + Tailwind CSS + Tauri 2（Rust）构建的 Windows 轻量级桌面灵动岛效率工具，自原 DesktopHub 仓库的 `next/` 目录独立拆分而来，保留完整开发历史。
 
 ## 目录与构建说明
 

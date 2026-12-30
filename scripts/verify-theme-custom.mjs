@@ -1764,9 +1764,9 @@ test('Item #196：全放开物理光影材质 + 排版布局 + 日夜双色 vari
   assert.equal(BUILTIN_THEME_PRESETS.length, 3)
   assert.equal(deleteThemeCustomPreset(BUILTIN_THEME_PRESETS[0].id).presets.length, 3, '内置预设不可被删除')
   const presetFiles = [
-    'D:/DesktopHub-Data/theme-presets/tactile-groove-porcelain-light.json',
-    'D:/DesktopHub-Data/theme-presets/tactile-groove-obsidian-dark.json',
-    'D:/DesktopHub-Data/theme-presets/tactile-groove-dual-day-night.json',
+    path.join(root, 'scripts/fixtures/theme-presets/tactile-groove-porcelain-light.json'),
+    path.join(root, 'scripts/fixtures/theme-presets/tactile-groove-obsidian-dark.json'),
+    path.join(root, 'scripts/fixtures/theme-presets/tactile-groove-dual-day-night.json'),
   ]
   for (const file of presetFiles) {
     assert.equal(fs.existsSync(file), true, `缺少示范 JSON 文件：${file}`)
@@ -1914,9 +1914,9 @@ test('Item #198：收起态均匀分布 + 移除 4 项灵动岛宽高参数 + �
 
   // 3 份示范 JSON 必须同步移除 4 项宽高字段并带新字段
   const presetFiles = [
-    'D:/DesktopHub-Data/theme-presets/tactile-groove-porcelain-light.json',
-    'D:/DesktopHub-Data/theme-presets/tactile-groove-obsidian-dark.json',
-    'D:/DesktopHub-Data/theme-presets/tactile-groove-dual-day-night.json',
+    path.join(root, 'scripts/fixtures/theme-presets/tactile-groove-porcelain-light.json'),
+    path.join(root, 'scripts/fixtures/theme-presets/tactile-groove-obsidian-dark.json'),
+    path.join(root, 'scripts/fixtures/theme-presets/tactile-groove-dual-day-night.json'),
   ]
   for (const file of presetFiles) {
     const raw = fs.readFileSync(file, 'utf8')

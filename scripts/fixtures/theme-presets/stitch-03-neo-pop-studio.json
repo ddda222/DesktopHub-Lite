@@ -1,0 +1,1374 @@
+{
+ "_aiGuide": {
+  "purpose": "DesktopHub-Lite 无死角单文件语义化主题模板（不含图片 base64，导入即对全软件 10 类窗口秒切换生效）。",
+  "strictRules": [
+   "已全面放开外观、物理光影材质（多段渐变 / 多层 inset+外接触影 / 凹槽与凸起列表行 / 微拟物徽章）、排版尺寸间距网格（v3.layout）、动效曲线（v3.motion）、单文件日夜双色配对（variants.light/dark）及同文件 customCss。",
+   "保留合法 JSON 结构，可保留或删去以 _ 开头的中文说明键（导入器自动忽略）。",
+   "避坑保护：贴顶刘海 .island.shape-notch 外层矩形禁止画 border/outline/box-shadow；复合搜索框内层 <input> 必须保持透明无框；.dhl-page-toolbar 不建议套外框以免与搜索框双框重叠；透明副窗（clipboard-popup / alt-tab-switcher）不要给 html/body/#app 涂实底。",
+   "灵动岛尺寸管控：灵动岛收起态与展开态的整体宽高由软件「显示缩放」统一管控，不在 v3.layout 参数内暴露，也不要在 customCss 中强改 .island / [data-dhl-part=\"island-shell\"] 的整体宽高，以免破坏显示缩放与窗口几何。",
+   "安全红线：禁止隐藏 [data-theme-reset-safe=\"1\"] / [data-dhl-safe-guard=\"true\"] 紧急恢复控件，禁止引入 url(javascript:...) 或远程 @import。"
+  ],
+  "colorFormats": "所有颜色/背景字段均支持 #RGB/#RGBA/#RRGGBB/#RRGGBBAA/rgb()/rgba()/hsl()/hsla()/transparent/color-mix()/linear-gradient()/radial-gradient()/conic-gradient()（部分槽位支持 auto）。",
+  "autoActivateHint": "只需直接填写具体数值、渐变、多层 box-shadow 字符串、listRow、badges、layout、variants 或 customCss，导入器 12 大智能门控会自动激活对应开关，绝不静默丢弃。",
+  "examples": {
+   "multiLayerInsetButton": "inset 0 1px 0 rgba(255,255,255,0.42), inset 0 -1px 0 rgba(0,0,0,0.16), 0 2px 6px rgba(55,168,81,0.34)",
+   "concaveListRow": "{ \"surfaceMode\": \"concave\", \"bg\": \"linear-gradient(180deg, #E1E4EA 0%, #F0F1F5 100%)\", \"shadow\": \"inset 0 1.5px 3px rgba(15,23,42,0.11), 0 1px 0 rgba(255,255,255,0.92)\", \"accentBar\": { \"mode\": \"semantic\", \"width\": 3, \"radius\": 99 } }",
+   "dualVariants": "{ \"variantMode\": \"auto\", \"variants\": { \"light\": { \"tone\": \"light\", \"params\": { \"bgColor\": \"#F5F6F9\" } }, \"dark\": { \"tone\": \"dark\", \"params\": { \"bgColor\": \"#25272C\" } } } }",
+   "layoutDensity": "{ \"collapsedAlign\": \"space-evenly\", \"collapsedGap\": 8, \"collapsedPaddingX\": 14, \"listRowGap\": 8, \"listRowPaddingX\": 12, \"gridColumns\": 6 }"
+  },
+  "outputFormat": "请直接返回完整合法的 JSON 对象（可用 ```json 代码块包裹），不要省略未改动字段。"
+ },
+ "_docs": {
+  "params": {
+   "enabled": "启用自定义外观",
+   "bgColor": "壳体主背景色",
+   "bgOpacity": "壳体不透明度[10-100%]",
+   "blur": "背景模糊度[0-32px]",
+   "saturate": "背景饱和度[100-220%]",
+   "pageBgColor": "页面基础底色",
+   "cardColor": "卡片层底色",
+   "cardOpacity": "卡片层不透明度[0-100%]",
+   "wellColor": "内凹槽底色",
+   "wellOpacity": "内凹槽不透明度[0-100%]",
+   "chipColor": "芯片与次级按钮底色",
+   "chipOpacity": "芯片不透明度[0-100%]",
+   "hoverColor": "悬停态底色",
+   "hoverOpacity": "悬停态不透明度[0-100%]",
+   "selectedColor": "选中态底色",
+   "selectedOpacity": "选中态不透明度[0-100%]",
+   "popBgColor": "弹层菜单底色",
+   "popBgOpacity": "弹层菜单不透明度[30-100%]",
+   "borderColor": "边框与描边基础色",
+   "borderOpacity": "外壳描边强度[0-60%]",
+   "lineOpacity": "主分割线强度[0-50%]",
+   "lineStrongOpacity": "强描边强度[0-80%]",
+   "highlightColor": "顶部内高光颜色",
+   "highlightOpacity": "顶部内高光强度[0-50%]",
+   "shadowStrength": "外投影强度[0-100%]",
+   "textPrimary": "主文字色",
+   "textSecondary": "次级文字色",
+   "textTertiary": "弱提示文字色",
+   "accentColor": "主强调色",
+   "successColor": "成功与直连色",
+   "warningColor": "警示与等待色",
+   "dangerColor": "危险与报错色",
+   "volumeFillColor": "音量条填充色",
+   "radiusPop": "展开面板外框圆角[8-28px]",
+   "radiusBar": "收起胶囊圆角[6-24px]",
+   "radiusCard": "卡片圆角[4-20px]",
+   "radiusTile": "磁贴与列表项圆角[2-16px]",
+   "radiusChip": "芯片与控件圆角[2-16px]",
+   "capsuleTrackColor": "胶囊轨道底色",
+   "capsuleTrackOpacity": "胶囊轨道不透明度[4-60%]",
+   "capsuleChipColor": "胶囊微芯片底色",
+   "capsuleChipOpacity": "胶囊微芯片不透明度[0-60%]",
+   "capsuleDividerColor": "胶囊分隔线颜色",
+   "capsuleDividerOpacity": "胶囊分隔线不透明度[4-60%]",
+   "capsuleGripColor": "底缘拉条颜色",
+   "capsuleGripOpacity": "底缘拉条不透明度[5-70%]",
+   "capsuleSheenColor": "扫光微辉颜色",
+   "capsuleSheenOpacity": "扫光微辉不透明度[0-60%]",
+   "capsuleDropColor": "投放舱底色",
+   "capsuleDropOpacity": "投放舱底色不透明度[0-50%]",
+   "capsuleDropBorderColor": "投放舱边框色",
+   "capsuleDropBorderOpacity": "投放舱边框不透明度[5-80%]",
+   "durFastMs": "快速过渡时长[40-300ms]",
+   "durMs": "常规过渡时长[80-450ms]",
+   "segDurMs": "分段滑块时长[80-450ms]",
+   "panelEnterDurMs": "面板入场时长[60-360ms]",
+   "btnPressScale": "按钮按压缩放[90-100%]",
+   "bgMode": "背景模式[solid|gradient|image]",
+   "gradientStart": "渐变起始色",
+   "gradientUseMid": "启用渐变中间色",
+   "gradientMid": "渐变中间色",
+   "gradientEnd": "渐变结束色",
+   "gradientAngle": "渐变角度[0-360°]",
+   "gradientOpacity": "渐变不透明度[10-100%]",
+   "bgImageDataUrl": "背景图占位（无base64，留空串）",
+   "bgImageFit": "背景图填充方式[cover|contain]",
+   "bgImageOpacity": "背景图不透明度[10-100%]",
+   "bgImageDim": "背景图暗化遮罩[0-85%]",
+   "bgImageBlur": "背景图独立模糊[0-24px]"
+  },
+  "v3": {
+   "baseTemplate": "底模板[graphite]（兼容读取历史acrylic）",
+   "tone": "主明暗基调[dark|light]",
+   "variantMode": "单文件日夜模式[single|light|dark|auto]；含variants时自动升为auto",
+   "variants": "单文件双色配对{light?:{tone,params,v3,customCss},dark?:{tone,params,v3,customCss}}",
+   "backdropAssetId": "全局壁纸ID（留空）",
+   "globalGradient": "高级渐变{enabled,type(linear/radial/conic/mesh),angle,cx,cy,shape,stops,meshPoints,flow,flowSeconds,flowZones,dither}；改stops自动开启",
+   "globalImage": "全局背景图{fit,posX,posY,scale,tintColor,tintOpacity}",
+   "textures": "质感叠层(2层){kind(none/grain/paper/brushed/wood/stone),intensity,scale,angle,blend,tint,zones}；非none自动给强度",
+   "zones.<collapsed|expanded|settings|popover|windows>": "5分区背景{source(inherit/solid/gradient/image),color,opacity,gradient,fit,posX,posY,scale,imageOpacity,dim,imageBlur,tintColor,tintOpacity}；填值自动切source",
+   "buttons.borderWidth/radius": "按钮描边(0-2px)与圆角(0-999px，999胶囊，默认不钳8px)",
+   "buttons.activeBg/activeFg/activeBorder/activeShadow": "按钮激活态背景(支持渐变)/字色/边框色/多层阴影",
+   "buttons.specularColor/holdFillColor/holdFillFg": "镜面微光色、长按蓄力填充底色/字色",
+   "buttons.kinds.<primary|secondary|ghost|danger|verb|icon>.<rest|hover|active|disabled>": "6类×4态按钮：{bg(纯色或渐变),bgOpacity,fg,border,borderOpacity,shadow(单层对象/多层数组/CSS多层阴影串),textShadow}",
+   "typography": "字体(fontSans/fontMono/fontWeightBase/Strong/letterSpacing/fontScale 90-115%)、标题/页签/徽章/输入字色与textShadow",
+   "elevation": "外壳/卡片描边与线型、多层阴影数组(*ShadowLayers)与CSS直写多层阴影(*ShadowCss: shell/collapsed/card/cardHover/pop/well)、内发光与内衬片",
+   "radius": "lockConcentric默认false；13项独立圆角(shell/bar/card/tile/button/input/select/menu/chip/badge/checkbox/segmented/scrollbar)",
+   "borders": "6类独立边框(shell/card/input/select/menu/segmented)：{color,width,style}",
+   "surfaces": "灵动岛顶栏/顶栏槽位渐变与阴影/卡片与凹槽渐变/设置侧栏与顶栏/4副窗独立底色",
+   "listRow": "列表行物理材质{surfaceMode(flat/concave/convex),bg/hoverBg/activeBg(支持渐变),border/hoverBorder/activeBorder,borderWidth,radius,shadow/hoverShadow/activeShadow,accentBar{mode(off/solid/active/semantic),width,heightPct,radius,insetX,color,activeColor}}",
+   "badges": "微拟物小胶囊/徽章/圆钮{default/active/success/warning/danger/neutral{bg,fg,border,shadow,textShadow},roundBtn{bg,hoverBg,activeBg,fg,border,shadow,hoverShadow,activeShadow,size},radius,borderWidth,paddingX,paddingY,fontSize,fontWeight}",
+   "layout": "全放开排版尺寸(支持auto；灵动岛收起/展开整体宽高由软件「显示缩放」统一管控，不在主题参数内设置)：收起态内部排版(collapsedAlign: auto/space-evenly/space-between/center、collapsedGap 4-24px、collapsedPaddingX 8-24px)、顶栏(height/padding/iconSize/gap/align/slotRadius)、副窗(settingsSidebarWidth/alttabCardWidth/alttabColumns等)、间距密度(panel/section/card/listRow)、网格(gridColumns/gridMinItemWidth/gridGap)、控件尺寸(btn/input/select/seg)、字阶(title/subtitle/body/meta/mono/lineHeight)",
+   "motion": "动效手感{durationScale,easeInteractive,easeSpring,pressScale,staggerMs}（仅动画transform/opacity）",
+   "glass": "allowSeeThrough/opacityFloor(10-100%，bgOpacity<96自动解锁)/innerBlur",
+   "controls": "开关/滑块/分段器(含segTrack/segThumb渐变与segTrackShadow/segThumbShadow)/输入框(含inputFocusBg/inputShadow/inputFocusShadow)/占位符/光标/复选框/滚动条/焦点环/选区/select下拉25项",
+   "semantic/icons/charts": "4语义微色、图标色与线宽与9分类强调色、图表色板",
+   "effects.edgeLight": "边缘流光(默认关闭，trigger默认hover)",
+   "customCss": "可选终极补充CSS{enabled,css,snippets}；填非空css且未显式enabled:false自动开启"
+  }
+ },
+ "schemaVersion": 3,
+ "app": "DesktopHub-Lite",
+ "exportedAt": "2026-12-29T23:28:00+08:00",
+ "baseTemplate": "graphite",
+ "tone": "light",
+ "presetName": "新波普工作室 · 硬边便当 (Neo-Pop Studio)",
+ "params": {
+  "enabled": true,
+  "bgColor": "#fbf9f2",
+  "bgOpacity": 100,
+  "blur": 0,
+  "saturate": 100,
+  "pageBgColor": "#f5f2e8",
+  "cardColor": "#ffffff",
+  "cardOpacity": 100,
+  "wellColor": "#ffffff",
+  "wellOpacity": 100,
+  "chipColor": "#ffffff",
+  "chipOpacity": 100,
+  "hoverColor": "#eefbf3",
+  "hoverOpacity": 100,
+  "selectedColor": "#fff6d6",
+  "selectedOpacity": 100,
+  "popBgColor": "#ffffff",
+  "popBgOpacity": 100,
+  "borderColor": "#151517",
+  "borderOpacity": 60,
+  "lineOpacity": 50,
+  "lineStrongOpacity": 80,
+  "highlightColor": "#ffffff",
+  "highlightOpacity": 0,
+  "shadowStrength": 45,
+  "textPrimary": "#141416",
+  "textSecondary": "#46464f",
+  "textTertiary": "#72727c",
+  "accentColor": "#2b55e8",
+  "successColor": "#63ce9d",
+  "warningColor": "#f4ca4c",
+  "dangerColor": "#ec9247",
+  "volumeFillColor": "#2b55e8",
+  "radiusPop": 16,
+  "radiusBar": 14,
+  "radiusCard": 10,
+  "radiusTile": 10,
+  "radiusChip": 8,
+  "capsuleTrackColor": "#151517",
+  "capsuleTrackOpacity": 8,
+  "capsuleChipColor": "#ffffff",
+  "capsuleChipOpacity": 100,
+  "capsuleDividerColor": "#151517",
+  "capsuleDividerOpacity": 24,
+  "capsuleGripColor": "#151517",
+  "capsuleGripOpacity": 45,
+  "capsuleSheenColor": "#ffffff",
+  "capsuleSheenOpacity": 0,
+  "capsuleDropColor": "#f4ca4c",
+  "capsuleDropOpacity": 24,
+  "capsuleDropBorderColor": "#151517",
+  "capsuleDropBorderOpacity": 80,
+  "durFastMs": 110,
+  "durMs": 180,
+  "segDurMs": 240,
+  "panelEnterDurMs": 140,
+  "btnPressScale": 97,
+  "bgMode": "solid",
+  "gradientStart": "#fbf9f2",
+  "gradientUseMid": false,
+  "gradientMid": "#fbf9f2",
+  "gradientEnd": "#fbf9f2",
+  "gradientAngle": 180,
+  "gradientOpacity": 100,
+  "bgImageDataUrl": "",
+  "bgImageFit": "cover",
+  "bgImageOpacity": 85,
+  "bgImageDim": 35,
+  "bgImageBlur": 0
+ },
+ "v3": {
+  "baseTemplate": "graphite",
+  "tone": "light",
+  "variantMode": "single",
+  "backdropAssetId": "",
+  "globalGradient": {
+   "enabled": false,
+   "type": "linear",
+   "angle": 180,
+   "cx": 50,
+   "cy": 0,
+   "shape": "ellipse",
+   "stops": [
+    {
+     "color": "#fbf9f2",
+     "alpha": 100,
+     "pos": 0
+    },
+    {
+     "color": "#fbf9f2",
+     "alpha": 100,
+     "pos": 100
+    }
+   ],
+   "meshPoints": [
+    {
+     "color": "#2b2624",
+     "alpha": 92,
+     "x": 18,
+     "y": 16,
+     "r": 68
+    },
+    {
+     "color": "#242228",
+     "alpha": 90,
+     "x": 82,
+     "y": 22,
+     "r": 68
+    },
+    {
+     "color": "#1b1a1f",
+     "alpha": 94,
+     "x": 28,
+     "y": 86,
+     "r": 68
+    }
+   ],
+   "flow": "off",
+   "flowSeconds": 18,
+   "flowZones": [
+    "expanded"
+   ],
+   "dither": true
+  },
+  "globalImage": {
+   "fit": "cover",
+   "posX": 50,
+   "posY": 50,
+   "scale": 100,
+   "tintColor": "auto",
+   "tintOpacity": 0
+  },
+  "textures": [
+   {
+    "kind": "none",
+    "assetId": "",
+    "seed": 1024,
+    "intensity": 0,
+    "scale": 100,
+    "angle": 0,
+    "blend": "soft-light",
+    "tint": "auto",
+    "zones": [
+     "collapsed",
+     "expanded"
+    ]
+   },
+   {
+    "kind": "none",
+    "assetId": "",
+    "seed": 4096,
+    "intensity": 0,
+    "scale": 100,
+    "angle": 0,
+    "blend": "soft-light",
+    "tint": "auto",
+    "zones": [
+     "collapsed",
+     "expanded"
+    ]
+   }
+  ],
+  "zones": {
+   "collapsed": {
+    "source": "inherit",
+    "color": "auto",
+    "opacity": "auto",
+    "gradient": {
+     "enabled": false,
+     "type": "linear",
+     "angle": 145,
+     "cx": 50,
+     "cy": 0,
+     "shape": "ellipse",
+     "stops": [
+      {
+       "color": "#232329",
+       "alpha": 96,
+       "pos": 0
+      },
+      {
+       "color": "#19191d",
+       "alpha": 96,
+       "pos": 50
+      },
+      {
+       "color": "#111115",
+       "alpha": 96,
+       "pos": 100
+      }
+     ],
+     "meshPoints": [
+      {
+       "color": "#2b2624",
+       "alpha": 92,
+       "x": 18,
+       "y": 16,
+       "r": 68
+      },
+      {
+       "color": "#242228",
+       "alpha": 90,
+       "x": 82,
+       "y": 22,
+       "r": 68
+      },
+      {
+       "color": "#1b1a1f",
+       "alpha": 94,
+       "x": 28,
+       "y": 86,
+       "r": 68
+      }
+     ],
+     "flow": "off",
+     "flowSeconds": 18,
+     "flowZones": [
+      "expanded"
+     ],
+     "dither": true
+    },
+    "assetId": "",
+    "fit": "cover",
+    "posX": 50,
+    "posY": 50,
+    "scale": 100,
+    "imageOpacity": "auto",
+    "dim": "auto",
+    "imageBlur": "auto",
+    "tintColor": "auto",
+    "tintOpacity": 0
+   },
+   "expanded": {
+    "source": "inherit",
+    "color": "auto",
+    "opacity": "auto",
+    "gradient": {
+     "enabled": false,
+     "type": "linear",
+     "angle": 145,
+     "cx": 50,
+     "cy": 0,
+     "shape": "ellipse",
+     "stops": [
+      {
+       "color": "#232329",
+       "alpha": 96,
+       "pos": 0
+      },
+      {
+       "color": "#19191d",
+       "alpha": 96,
+       "pos": 50
+      },
+      {
+       "color": "#111115",
+       "alpha": 96,
+       "pos": 100
+      }
+     ],
+     "meshPoints": [
+      {
+       "color": "#2b2624",
+       "alpha": 92,
+       "x": 18,
+       "y": 16,
+       "r": 68
+      },
+      {
+       "color": "#242228",
+       "alpha": 90,
+       "x": 82,
+       "y": 22,
+       "r": 68
+      },
+      {
+       "color": "#1b1a1f",
+       "alpha": 94,
+       "x": 28,
+       "y": 86,
+       "r": 68
+      }
+     ],
+     "flow": "off",
+     "flowSeconds": 18,
+     "flowZones": [
+      "expanded"
+     ],
+     "dither": true
+    },
+    "assetId": "",
+    "fit": "cover",
+    "posX": 50,
+    "posY": 50,
+    "scale": 100,
+    "imageOpacity": "auto",
+    "dim": "auto",
+    "imageBlur": "auto",
+    "tintColor": "auto",
+    "tintOpacity": 0
+   },
+   "settings": {
+    "source": "inherit",
+    "color": "auto",
+    "opacity": "auto",
+    "gradient": {
+     "enabled": false,
+     "type": "linear",
+     "angle": 145,
+     "cx": 50,
+     "cy": 0,
+     "shape": "ellipse",
+     "stops": [
+      {
+       "color": "#232329",
+       "alpha": 96,
+       "pos": 0
+      },
+      {
+       "color": "#19191d",
+       "alpha": 96,
+       "pos": 50
+      },
+      {
+       "color": "#111115",
+       "alpha": 96,
+       "pos": 100
+      }
+     ],
+     "meshPoints": [
+      {
+       "color": "#2b2624",
+       "alpha": 92,
+       "x": 18,
+       "y": 16,
+       "r": 68
+      },
+      {
+       "color": "#242228",
+       "alpha": 90,
+       "x": 82,
+       "y": 22,
+       "r": 68
+      },
+      {
+       "color": "#1b1a1f",
+       "alpha": 94,
+       "x": 28,
+       "y": 86,
+       "r": 68
+      }
+     ],
+     "flow": "off",
+     "flowSeconds": 18,
+     "flowZones": [
+      "expanded"
+     ],
+     "dither": true
+    },
+    "assetId": "",
+    "fit": "cover",
+    "posX": 50,
+    "posY": 50,
+    "scale": 100,
+    "imageOpacity": "auto",
+    "dim": "auto",
+    "imageBlur": "auto",
+    "tintColor": "auto",
+    "tintOpacity": 0
+   },
+   "popover": {
+    "source": "inherit",
+    "color": "auto",
+    "opacity": "auto",
+    "gradient": {
+     "enabled": false,
+     "type": "linear",
+     "angle": 145,
+     "cx": 50,
+     "cy": 0,
+     "shape": "ellipse",
+     "stops": [
+      {
+       "color": "#232329",
+       "alpha": 96,
+       "pos": 0
+      },
+      {
+       "color": "#19191d",
+       "alpha": 96,
+       "pos": 50
+      },
+      {
+       "color": "#111115",
+       "alpha": 96,
+       "pos": 100
+      }
+     ],
+     "meshPoints": [
+      {
+       "color": "#2b2624",
+       "alpha": 92,
+       "x": 18,
+       "y": 16,
+       "r": 68
+      },
+      {
+       "color": "#242228",
+       "alpha": 90,
+       "x": 82,
+       "y": 22,
+       "r": 68
+      },
+      {
+       "color": "#1b1a1f",
+       "alpha": 94,
+       "x": 28,
+       "y": 86,
+       "r": 68
+      }
+     ],
+     "flow": "off",
+     "flowSeconds": 18,
+     "flowZones": [
+      "expanded"
+     ],
+     "dither": true
+    },
+    "assetId": "",
+    "fit": "cover",
+    "posX": 50,
+    "posY": 50,
+    "scale": 100,
+    "imageOpacity": "auto",
+    "dim": "auto",
+    "imageBlur": "auto",
+    "tintColor": "auto",
+    "tintOpacity": 0
+   },
+   "windows": {
+    "source": "inherit",
+    "color": "auto",
+    "opacity": "auto",
+    "gradient": {
+     "enabled": false,
+     "type": "linear",
+     "angle": 145,
+     "cx": 50,
+     "cy": 0,
+     "shape": "ellipse",
+     "stops": [
+      {
+       "color": "#232329",
+       "alpha": 96,
+       "pos": 0
+      },
+      {
+       "color": "#19191d",
+       "alpha": 96,
+       "pos": 50
+      },
+      {
+       "color": "#111115",
+       "alpha": 96,
+       "pos": 100
+      }
+     ],
+     "meshPoints": [
+      {
+       "color": "#2b2624",
+       "alpha": 92,
+       "x": 18,
+       "y": 16,
+       "r": 68
+      },
+      {
+       "color": "#242228",
+       "alpha": 90,
+       "x": 82,
+       "y": 22,
+       "r": 68
+      },
+      {
+       "color": "#1b1a1f",
+       "alpha": 94,
+       "x": 28,
+       "y": 86,
+       "r": 68
+      }
+     ],
+     "flow": "off",
+     "flowSeconds": 18,
+     "flowZones": [
+      "expanded"
+     ],
+     "dither": true
+    },
+    "assetId": "",
+    "fit": "cover",
+    "posX": 50,
+    "posY": 50,
+    "scale": 100,
+    "imageOpacity": "auto",
+    "dim": "auto",
+    "imageBlur": "auto",
+    "tintColor": "auto",
+    "tintOpacity": 0
+   }
+  },
+  "buttons": {
+   "borderWidth": 2,
+   "radius": 8,
+   "activeBg": "#2b55e8",
+   "activeFg": "#ffffff",
+   "activeBorder": "#151517",
+   "activeShadow": "2px 2px 0 #151517",
+   "specularColor": "auto",
+   "holdFillColor": "auto",
+   "holdFillFg": "auto",
+   "kinds": {
+    "primary": {
+     "rest": {
+      "bg": "#151517",
+      "fg": "#ffffff",
+      "border": "#151517",
+      "borderOpacity": 100,
+      "shadow": {
+       "preset": "custom",
+       "x": 0,
+       "y": 2,
+       "blur": 6,
+       "spread": 0,
+       "color": "#000000",
+       "opacity": 24,
+       "inset": false,
+       "css": "2px 2px 0 #151517"
+      },
+      "textShadow": "none"
+     },
+     "hover": {
+      "bg": "#2b55e8",
+      "fg": "#ffffff",
+      "border": "#151517",
+      "borderOpacity": 100,
+      "shadow": {
+       "preset": "custom",
+       "x": 0,
+       "y": 2,
+       "blur": 8,
+       "spread": 0,
+       "color": "#000000",
+       "opacity": 28,
+       "inset": false,
+       "css": "2px 2px 0 #151517"
+      },
+      "textShadow": "none"
+     },
+     "active": {
+      "bg": "#1f44c7",
+      "fg": "#ffffff",
+      "border": "#151517",
+      "borderOpacity": 100,
+      "shadow": {
+       "preset": "custom",
+       "x": 0,
+       "y": 1,
+       "blur": 2,
+       "spread": 0,
+       "color": "#000000",
+       "opacity": 24,
+       "inset": true,
+       "css": "0 0 0 #151517"
+      },
+      "textShadow": "none"
+     },
+     "disabled": {
+      "bg": "auto",
+      "fg": "auto",
+      "border": "auto",
+      "shadow": "auto",
+      "textShadow": "auto"
+     }
+    },
+    "secondary": {
+     "rest": {
+      "bg": "#ffffff",
+      "fg": "#151517",
+      "border": "#151517",
+      "borderOpacity": 100,
+      "shadow": {
+       "preset": "custom",
+       "x": 0,
+       "y": 2,
+       "blur": 6,
+       "spread": 0,
+       "color": "#000000",
+       "opacity": 24,
+       "inset": false,
+       "css": "2px 2px 0 #151517"
+      },
+      "textShadow": "none"
+     },
+     "hover": {
+      "bg": "#fff6d6",
+      "fg": "#151517",
+      "border": "#151517",
+      "borderOpacity": 100,
+      "shadow": {
+       "preset": "custom",
+       "x": 0,
+       "y": 2,
+       "blur": 8,
+       "spread": 0,
+       "color": "#000000",
+       "opacity": 28,
+       "inset": false,
+       "css": "2px 2px 0 #151517"
+      },
+      "textShadow": "none"
+     },
+     "active": {
+      "bg": "#f4ca4c",
+      "fg": "#151517",
+      "border": "#151517",
+      "borderOpacity": 100,
+      "shadow": {
+       "preset": "custom",
+       "x": 0,
+       "y": 1,
+       "blur": 2,
+       "spread": 0,
+       "color": "#000000",
+       "opacity": 24,
+       "inset": true,
+       "css": "0 0 0 #151517"
+      },
+      "textShadow": "none"
+     },
+     "disabled": {
+      "bg": "auto",
+      "fg": "auto",
+      "border": "auto",
+      "shadow": "auto",
+      "textShadow": "auto"
+     }
+    },
+    "ghost": {
+     "rest": {
+      "bg": "auto",
+      "fg": "auto",
+      "border": "auto",
+      "shadow": "auto",
+      "textShadow": "auto"
+     },
+     "hover": {
+      "bg": "auto",
+      "fg": "auto",
+      "border": "auto",
+      "shadow": "auto",
+      "textShadow": "auto"
+     },
+     "active": {
+      "bg": "auto",
+      "fg": "auto",
+      "border": "auto",
+      "shadow": "auto",
+      "textShadow": "auto"
+     },
+     "disabled": {
+      "bg": "auto",
+      "fg": "auto",
+      "border": "auto",
+      "shadow": "auto",
+      "textShadow": "auto"
+     }
+    },
+    "danger": {
+     "rest": {
+      "bg": "auto",
+      "fg": "auto",
+      "border": "auto",
+      "shadow": "auto",
+      "textShadow": "auto"
+     },
+     "hover": {
+      "bg": "auto",
+      "fg": "auto",
+      "border": "auto",
+      "shadow": "auto",
+      "textShadow": "auto"
+     },
+     "active": {
+      "bg": "auto",
+      "fg": "auto",
+      "border": "auto",
+      "shadow": "auto",
+      "textShadow": "auto"
+     },
+     "disabled": {
+      "bg": "auto",
+      "fg": "auto",
+      "border": "auto",
+      "shadow": "auto",
+      "textShadow": "auto"
+     }
+    },
+    "verb": {
+     "rest": {
+      "bg": "auto",
+      "fg": "auto",
+      "border": "auto",
+      "shadow": "auto",
+      "textShadow": "auto"
+     },
+     "hover": {
+      "bg": "auto",
+      "fg": "auto",
+      "border": "auto",
+      "shadow": "auto",
+      "textShadow": "auto"
+     },
+     "active": {
+      "bg": "auto",
+      "fg": "auto",
+      "border": "auto",
+      "shadow": "auto",
+      "textShadow": "auto"
+     },
+     "disabled": {
+      "bg": "auto",
+      "fg": "auto",
+      "border": "auto",
+      "shadow": "auto",
+      "textShadow": "auto"
+     }
+    },
+    "icon": {
+     "rest": {
+      "bg": "auto",
+      "fg": "auto",
+      "border": "auto",
+      "shadow": "auto",
+      "textShadow": "auto"
+     },
+     "hover": {
+      "bg": "auto",
+      "fg": "auto",
+      "border": "auto",
+      "shadow": "auto",
+      "textShadow": "auto"
+     },
+     "active": {
+      "bg": "auto",
+      "fg": "auto",
+      "border": "auto",
+      "shadow": "auto",
+      "textShadow": "auto"
+     },
+     "disabled": {
+      "bg": "auto",
+      "fg": "auto",
+      "border": "auto",
+      "shadow": "auto",
+      "textShadow": "auto"
+     }
+    }
+   }
+  },
+  "typography": {
+   "fontSans": "system",
+   "fontSansCustom": "",
+   "fontMono": "cascadia",
+   "fontWeightBase": 400,
+   "fontWeightStrong": 700,
+   "letterSpacing": 0,
+   "fontScale": 100,
+   "numericTabular": true,
+   "textOnAccent": "#ffffff",
+   "textLink": "auto",
+   "headingColor": "#141416",
+   "tabColor": "#46464f",
+   "tabHoverColor": "#141416",
+   "tabActiveColor": "#141416",
+   "tabIndicatorColor": "#151517",
+   "tabIndicatorHeight": "auto",
+   "badgeBg": "#f4ca4c",
+   "badgeColor": "#141416",
+   "inputTextColor": "#141416",
+   "textShadow": {
+    "preset": "none",
+    "body": {
+     "x": 0,
+     "y": 1,
+     "blur": 2,
+     "color": "#000000",
+     "opacity": 55
+    },
+    "headingSync": false,
+    "heading": {
+     "x": 0,
+     "y": 1,
+     "blur": 4,
+     "color": "#000000",
+     "opacity": 65
+    },
+    "metricSync": true,
+    "metric": {
+     "x": 0,
+     "y": 1,
+     "blur": 3,
+     "color": "#000000",
+     "opacity": 55
+    }
+   }
+  },
+  "elevation": {
+   "shellBorderWidth": 2,
+   "shellBorderStyle": "solid",
+   "cardBorderWidth": 1.5,
+   "cardBorderStyle": "solid",
+   "shellShadowCustom": false,
+   "shellShadowLayers": [
+    {
+     "enabled": true,
+     "x": 0,
+     "y": 20,
+     "blur": 48,
+     "spread": 0,
+     "color": "#000000",
+     "opacity": 54,
+     "inset": false
+    },
+    {
+     "enabled": true,
+     "x": 0,
+     "y": 6,
+     "blur": 16,
+     "spread": 0,
+     "color": "#000000",
+     "opacity": 34,
+     "inset": false
+    }
+   ],
+   "cardShadowCustom": false,
+   "cardShadowLayers": [
+    {
+     "enabled": true,
+     "x": 0,
+     "y": 1,
+     "blur": 0,
+     "spread": 0,
+     "color": "#ffffff",
+     "opacity": 6,
+     "inset": true
+    }
+   ],
+   "popShadowCustom": false,
+   "popShadowLayers": [
+    {
+     "enabled": true,
+     "x": 0,
+     "y": 16,
+     "blur": 38,
+     "spread": 0,
+     "color": "#000000",
+     "opacity": 56,
+     "inset": false
+    }
+   ],
+   "shellShadowCss": "4px 4px 0 #151517",
+   "collapsedShadowCss": "3px 3px 0 #151517",
+   "cardShadowCss": "2.5px 2.5px 0 #151517",
+   "cardHoverShadowCss": "3px 3px 0 #151517",
+   "popShadowCss": "3px 3px 0 #151517",
+   "wellShadowCss": "2px 2px 0 #151517",
+   "tileShadowStrength": "auto",
+   "innerGlowColor": "auto",
+   "innerGlowSize": 0,
+   "innerGlowOpacity": 0,
+   "topSheenOpacity": "auto",
+   "sheetInset": 0,
+   "sheetColor": "auto",
+   "sheetOpacity": 0
+  },
+  "radius": {
+   "lockConcentric": false,
+   "shell": 16,
+   "bar": 14,
+   "card": 10,
+   "tile": 10,
+   "button": 8,
+   "input": 8,
+   "select": 8,
+   "menu": 10,
+   "chip": 6,
+   "badge": 4,
+   "checkbox": "auto",
+   "segmented": 8,
+   "scrollbar": "auto"
+  },
+  "borders": {
+   "shell": {
+    "color": "#151517",
+    "width": 2,
+    "style": "solid"
+   },
+   "card": {
+    "color": "#151517",
+    "width": 1.5,
+    "style": "solid"
+   },
+   "input": {
+    "color": "#151517",
+    "width": 1.5,
+    "style": "solid"
+   },
+   "select": {
+    "color": "#151517",
+    "width": 1.5,
+    "style": "solid"
+   },
+   "menu": {
+    "color": "#151517",
+    "width": 2,
+    "style": "solid"
+   },
+   "segmented": {
+    "color": "#151517",
+    "width": 1.5,
+    "style": "solid"
+   }
+  },
+  "surfaces": {
+   "islandTopbarBg": "auto",
+   "islandTopbarBorder": "#151517",
+   "settingsSidebarBg": "#f5f2e8",
+   "settingsHeaderBg": "#fbf9f2",
+   "settingsHeaderBorder": "#151517",
+   "clipboardPopupBg": "auto",
+   "altTabBg": "auto",
+   "stickyBg": "auto",
+   "previewBg": "auto",
+   "cardBg": "#ffffff",
+   "cardHoverBg": "#eefbf3",
+   "wellBg": "#ffffff",
+   "topbarSlotBg": "#ffffff",
+   "topbarSlotHoverBg": "#fff6d6",
+   "topbarSlotActiveBg": "#2b55e8",
+   "topbarSlotShadow": "2px 2px 0 #151517",
+   "topbarSlotActiveShadow": "2px 2px 0 #151517"
+  },
+  "listRow": {
+   "surfaceMode": "convex",
+   "bg": "#ffffff",
+   "hoverBg": "#eefbf3",
+   "activeBg": "#eff5ff",
+   "border": "#151517",
+   "hoverBorder": "#151517",
+   "activeBorder": "#151517",
+   "borderWidth": 1.5,
+   "radius": 10,
+   "shadow": "2.5px 2.5px 0 #151517",
+   "hoverShadow": "3px 3px 0 #151517",
+   "activeShadow": "2.5px 2.5px 0 #2b55e8",
+   "accentBar": {
+    "mode": "off",
+    "width": 0,
+    "heightPct": 60,
+    "radius": 0,
+    "insetX": 0,
+    "color": "#151517",
+    "activeColor": "#2b55e8"
+   }
+  },
+  "badges": {
+   "default": {
+    "bg": "#f6f1ff",
+    "fg": "#151517",
+    "border": "#151517",
+    "shadow": "1.5px 1.5px 0 #151517",
+    "textShadow": "none"
+   },
+   "active": {
+    "bg": "#2b55e8",
+    "fg": "#ffffff",
+    "border": "#151517",
+    "shadow": "1.5px 1.5px 0 #151517",
+    "textShadow": "none"
+   },
+   "success": {
+    "bg": "#63ce9d",
+    "fg": "#151517",
+    "border": "#151517",
+    "shadow": "1.5px 1.5px 0 #151517",
+    "textShadow": "none"
+   },
+   "warning": {
+    "bg": "#f4ca4c",
+    "fg": "#151517",
+    "border": "#151517",
+    "shadow": "1.5px 1.5px 0 #151517",
+    "textShadow": "none"
+   },
+   "danger": {
+    "bg": "#ec974c",
+    "fg": "#151517",
+    "border": "#151517",
+    "shadow": "1.5px 1.5px 0 #151517",
+    "textShadow": "none"
+   },
+   "neutral": {
+    "bg": "#ffffff",
+    "fg": "#151517",
+    "border": "#151517",
+    "shadow": "1.5px 1.5px 0 #151517",
+    "textShadow": "none"
+   },
+   "roundBtn": {
+    "bg": "#ffffff",
+    "hoverBg": "#f4ca4c",
+    "activeBg": "#ec974c",
+    "fg": "#151517",
+    "border": "#151517",
+    "shadow": "2px 2px 0 #151517",
+    "hoverShadow": "2px 2px 0 #151517",
+    "activeShadow": "0 0 0 #151517",
+    "size": "auto"
+   },
+   "radius": 4,
+   "borderWidth": 1.5,
+   "paddingX": 6,
+   "paddingY": 2,
+   "fontSize": 10,
+   "fontWeight": 700
+  },
+  "layout": {
+   "collapsedAlign": "auto",
+   "collapsedGap": "auto",
+   "collapsedPaddingX": "auto",
+   "topbarHeight": 40,
+   "topbarPaddingX": "auto",
+   "topbarPaddingY": 5,
+   "topbarIconSize": "auto",
+   "topbarGap": 5,
+   "topbarAlign": "auto",
+   "topbarSlotRadius": 8,
+   "settingsSidebarWidth": "auto",
+   "settingsContentMaxWidth": "auto",
+   "clipboardPopupPadding": "auto",
+   "clipboardPopupRadius": "auto",
+   "alttabCardWidth": "auto",
+   "alttabCardHeight": "auto",
+   "alttabColumns": "auto",
+   "alttabGap": "auto",
+   "stickyPadding": "auto",
+   "pinPadding": "auto",
+   "panelPaddingX": 16,
+   "panelPaddingY": "auto",
+   "sectionGap": "auto",
+   "headingGap": "auto",
+   "cardPaddingX": "auto",
+   "cardPaddingY": "auto",
+   "cardGap": "auto",
+   "listRowGap": 9,
+   "listRowPaddingX": 12,
+   "listRowPaddingY": 8,
+   "listRowMinHeight": "auto",
+   "listRowColumnGap": "auto",
+   "gridColumns": "auto",
+   "gridMinItemWidth": "auto",
+   "gridGap": "auto",
+   "btnHeightSm": "auto",
+   "btnHeightMd": "auto",
+   "btnHeightLg": "auto",
+   "btnPaddingXSm": "auto",
+   "btnPaddingXMd": "auto",
+   "btnPaddingXLg": "auto",
+   "btnIconSize": "auto",
+   "btnIconGap": "auto",
+   "inputHeight": "auto",
+   "inputPaddingX": "auto",
+   "selectHeight": "auto",
+   "selectMenuPadding": "auto",
+   "selectOptionHeight": "auto",
+   "segHeight": "auto",
+   "segPadding": "auto",
+   "segThumbRadius": "auto",
+   "segThumbPaddingX": "auto",
+   "fontSizeTitle": "auto",
+   "fontSizeSubtitle": "auto",
+   "fontSizeBody": "auto",
+   "fontSizeMeta": "auto",
+   "fontSizeMono": "auto",
+   "lineHeightBase": "auto"
+  },
+  "motion": {
+   "durationScale": 1,
+   "easeInteractive": "auto",
+   "easeSpring": "auto",
+   "pressScale": "auto",
+   "staggerMs": "auto"
+  },
+  "glass": {
+   "allowSeeThrough": false,
+   "opacityFloor": 96,
+   "innerBlur": "auto"
+  },
+  "controls": {
+   "switchTrackOff": "#eae6da",
+   "switchTrackOffOpacity": "auto",
+   "switchTrackOn": "#63ce9d",
+   "switchKnobOff": "#151517",
+   "switchKnobOn": "#151517",
+   "switchGlow": 0,
+   "sliderTrack": "#e6e3d8",
+   "sliderFill": "#2b55e8",
+   "sliderThumbBg": "#2b55e8",
+   "sliderThumbBorder": "#151517",
+   "sliderGlow": 0,
+   "segTrack": "#ffffff",
+   "segThumb": "#f4ca4c",
+   "segThumbText": "#141416",
+   "segTrackShadow": "2px 2px 0 #151517",
+   "segThumbShadow": "inset 0 0 0 1.5px #151517",
+   "inputBg": "#ffffff",
+   "inputFocusBg": "#fffdf5",
+   "inputShadow": "2px 2px 0 #151517",
+   "inputFocusShadow": "3px 3px 0 #2b55e8",
+   "inputBorder": "#151517",
+   "inputBorderFocus": "#151517",
+   "placeholderColor": "#6e6e78",
+   "caretColor": "auto",
+   "checkboxAccent": "auto",
+   "scrollbarThumb": "auto",
+   "scrollbarThumbOpacity": "auto",
+   "scrollbarThumbHover": "auto",
+   "scrollbarThumbHoverOpacity": "auto",
+   "scrollbarWidth": 5,
+   "focusRingColor": "auto",
+   "focusRingWidth": 1.5,
+   "focusRingOffset": 1,
+   "selectionBg": "auto",
+   "selectionBgOpacity": "auto",
+   "selectionFg": "auto",
+   "select": {
+    "bg": "#ec974c",
+    "hoverBg": "#f4ca4c",
+    "openBg": "auto",
+    "fg": "#141416",
+    "textShadow": "auto",
+    "border": "#151517",
+    "openBorder": "auto",
+    "borderWidth": 1.5,
+    "borderStyle": "auto",
+    "radius": "auto",
+    "shadow": "2px 2px 0 #151517",
+    "chevronColor": "auto",
+    "menuBg": "#ffffff",
+    "menuBorder": "#151517",
+    "menuBorderWidth": 2,
+    "menuBorderStyle": "auto",
+    "menuRadius": "auto",
+    "menuShadow": "4px 4px 0 #151517",
+    "optionHoverBg": "#fff6d6",
+    "optionHoverBorder": "auto",
+    "optionHoverRadius": "auto",
+    "optionSelectedBg": "#63ce9d",
+    "optionSelectedFg": "#141416",
+    "optionSelectedRing": "auto",
+    "optionCheckColor": "auto"
+   }
+  },
+  "semantic": {
+   "tintSky": "#2b55e8",
+   "tintTeal": "#63ce9d",
+   "tintViolet": "#b99cf6",
+   "tintCyan": "#ec974c"
+  },
+  "icons": {
+   "color": "#151517",
+   "activeColor": "#141416",
+   "strokeScale": 115,
+   "categoryAccentScope": "off",
+   "categoryAccents": {
+    "apps": "auto",
+    "notifications": "auto",
+    "clipboard": "auto",
+    "translation": "auto",
+    "audio": "auto",
+    "console": "auto",
+    "routing": "auto",
+    "sticky": "auto",
+    "expenses": "auto"
+   }
+  },
+  "charts": {
+   "mode": "custom",
+   "colors": [
+    "#63ce9d",
+    "#ec974c",
+    "#2b55e8",
+    "#99c2f8",
+    "#f4ca4c",
+    "#151517",
+    "#c9b3ff",
+    "#ff8e72",
+    "#4fd1a5",
+    "#5d84f2"
+   ],
+   "ramp": [
+    "#151517",
+    "#2b55e8",
+    "#ec974c",
+    "#63ce9d",
+    "#f4ca4c"
+   ],
+   "track": "#eeeae0",
+   "grid": "rgba(21, 21, 23, 0.24)",
+   "bar": "#2b55e8",
+   "barDim": "#63ce9d"
+  },
+  "effects": {
+   "edgeLight": {
+    "enabled": false,
+    "stain": "#47160a",
+    "hueA": "#ff963c",
+    "hueB": "#ff4f8f",
+    "bright": "#ffe178",
+    "intensity": 75,
+    "reach": 150,
+    "flow": 100,
+    "guard": 55,
+    "hueW": 60,
+    "dotType": "Rings",
+    "trigger": "hover",
+    "settingsWindow": false
+   }
+  },
+  "customCss": {
+   "css": "/* 03 · 新波普工作室 1:1 精修（严守不碰 .island.shape-notch 外层矩形） */\n\n/* 1. 灵动岛顶栏图标完整 4 边黑框 + 硬阴影，防顶部被裁切 */\n.island.expanded [data-dhl-part=\"island-topbar\"].topbar {\n  height: 42px !important;\n  padding-top: 5px !important;\n  padding-bottom: 5px !important;\n  overflow: visible !important;\n}\n.island.expanded [data-dhl-part=\"island-topbar\"] .drow {\n  gap: 5px !important;\n  padding-top: 2px !important;\n  padding-bottom: 3px !important;\n  overflow: visible !important;\n}\n.island.expanded [data-dhl-part=\"island-topbar\"] .glass-lens-host {\n  display: none !important;\n}\n.island.expanded button[data-dhl-part=\"island-topbar-item\"],\n.island.expanded button#island-more-trigger.d-item {\n  height: 26px !important;\n  border-radius: 8px !important;\n  border: 1.5px solid #151517 !important;\n  background: #ffffff !important;\n  box-shadow: 2px 2px 0 #151517 !important;\n  color: #151517 !important;\n}\n.island.expanded button[data-dhl-part=\"island-topbar-item\"]:hover,\n.island.expanded button#island-more-trigger.d-item:hover {\n  background: #fff6d6 !important;\n}\n.island.expanded button[data-dhl-part=\"island-topbar-item\"][data-active=\"true\"],\n.island.expanded button[data-dhl-part=\"island-topbar-item\"].selected {\n  background: #2b55e8 !important;\n  color: #ffffff !important;\n  box-shadow: 2px 2px 0 #151517 !important;\n}\n.island.expanded button[data-dhl-part=\"island-topbar-item\"][data-active=\"true\"] svg,\n.island.expanded button[data-dhl-part=\"island-topbar-item\"].selected svg {\n  color: #ffffff !important;\n}\n\n/* 2. 设置窗左侧栏激活项：芥末黄实底 + 清晰纯黑文字图标 + 实体黑框 */\n.settings-ui .nav-item.is-active {\n  background: #f4ca4c !important;\n  color: #141416 !important;\n  border: 1.5px solid #151517 !important;\n  box-shadow: 2px 2px 0 #151517 !important;\n}\n.settings-ui .nav-item.is-active svg,\n.settings-ui .nav-item.is-active .nav-label {\n  color: #141416 !important;\n}\n\n/* 3. 设置窗去除外层分组卡 + 内层设置行双层黑框套娃，留出呼吸感 */\n.settings-ui .list-box.lg-glass-card {\n  background: transparent !important;\n  border: none !important;\n  box-shadow: none !important;\n  padding: 2px 4px 6px 0 !important;\n  gap: 8px !important;\n  overflow: visible !important;\n}\n.settings-ui .list-box > .set-row,\n.settings-ui .list-box > .row-block > .set-row {\n  background: #ffffff !important;\n  border: 1.5px solid #151517 !important;\n  border-radius: 10px !important;\n  box-shadow: 2.5px 2.5px 0 #151517 !important;\n}\n\n/* 4. 开关轨道（开/关双态）全加 1.5px 实体黑边与硬偏移阴影，彻底消灭关态白底隐身 */\n[data-dhl-part=\"switch\"].switch,\n.switch.motion-switch.rb-squish-switch {\n  border: 1.5px solid #151517 !important;\n  box-shadow: 1.5px 1.5px 0 #151517 !important;\n}\n[data-dhl-part=\"switch\"].switch:not(.is-on),\n.switch.motion-switch.rb-squish-switch:not(.is-on) {\n  background: #eae6da !important;\n}\n[data-dhl-part=\"switch\"].switch.is-on,\n.switch.motion-switch.rb-squish-switch.is-on {\n  background: #63ce9d !important;\n}\n\n/* 5. 分段控件完整四边黑框 + 芥末黄滑块 */\n:is(.seg, .dhl-seg) {\n  border: 1.5px solid #151517 !important;\n  border-radius: 8px !important;\n  box-shadow: 2px 2px 0 #151517 !important;\n  background: #ffffff !important;\n  padding: 2px !important;\n}\n:is(.seg, .dhl-seg) > .rb-rubber-segment__thumb,\n:is(.seg, .dhl-seg) > .glass-lens-host,\n:is(.seg, .dhl-seg) .seg-thumb {\n  background: #f4ca4c !important;\n  border: 1.5px solid #151517 !important;\n  border-radius: 6px !important;\n  box-shadow: none !important;\n}\n:is(.seg, .dhl-seg) .seg-item.is-on,\n:is(.seg, .dhl-seg) .rb-rubber-segment__copy {\n  color: #141416 !important;\n  font-weight: 700 !important;\n}\n\n/* 6. 消费页「本月每日」柱状图：波普跳色 + 实体黑描边 */\ndiv[data-dhl-part=\"expenses-bars\"] .expenses-trend-bar.rb-dbr__bar {\n  border: 1.5px solid #151517 !important;\n  border-radius: 3px 3px 0 0 !important;\n}\ndiv[data-dhl-part=\"expenses-bars\"] button[data-chart-bar=\"true\"]:nth-child(5n+1) .rb-dbr__bar { background: #63ce9d !important; }\ndiv[data-dhl-part=\"expenses-bars\"] button[data-chart-bar=\"true\"]:nth-child(5n+2) .rb-dbr__bar { background: #99c2f8 !important; }\ndiv[data-dhl-part=\"expenses-bars\"] button[data-chart-bar=\"true\"]:nth-child(5n+3) .rb-dbr__bar { background: #ec974c !important; }\ndiv[data-dhl-part=\"expenses-bars\"] button[data-chart-bar=\"true\"]:nth-child(5n+4) .rb-dbr__bar { background: #2b55e8 !important; }\ndiv[data-dhl-part=\"expenses-bars\"] button[data-chart-bar=\"true\"]:nth-child(5n+5) .rb-dbr__bar { background: #f4ca4c !important; }\n\n/* 7. 按钮按压实体下沉感 */\nbutton:active:not(:disabled):not([data-dhl-part=\"switch\"]) {\n  transform: translate(1px, 1px);\n}",
+   "snippets": [],
+   "enabled": true
+  }
+ }
+}
