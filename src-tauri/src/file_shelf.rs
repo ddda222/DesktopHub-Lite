@@ -94,8 +94,11 @@ fn build_shelf_entry(raw: &str) -> Result<ShelfEntry, String> {
     Ok(ShelfEntry { id, path: normalized })
 }
 
-#[tauri::command]
-pub fn add_shelf_files(app: AppHandle, paths: Vec<String>) -> Result<AddResult, String> {
+/// 在后台线程执行（`async`）：逐个探测路径存在性并落盘索引，避免网络盘/慢盘阻塞主线程。
+#[tauri::command(async)]
+pub fn add_shelf_files(app: AppHandle, window: tauri::WebviewWindow, paths: Vec<String>) -> Result<AddResult, String> {
+    // 中转站登记的路径随后可被 Quick Look 写回，登记入口同样只对灵动岛主窗开放。
+    crate::window_guard::ensure_window(&window, crate::window_guard::BAR, "向文件中转站添加文件")?;
     let mut incoming = Vec::new();
     for value in paths {
         incoming.push(build_shelf_entry(&value)?);

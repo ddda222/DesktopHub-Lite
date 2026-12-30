@@ -290,7 +290,12 @@ pub fn pack_settings(app: AppHandle) -> PackConfig {
 }
 
 #[tauri::command]
-pub fn save_pack_settings(app: AppHandle, settings: PackConfig) -> Result<PackConfig, String> {
+pub fn save_pack_settings(
+    app: AppHandle,
+    window: tauri::WebviewWindow,
+    settings: PackConfig,
+) -> Result<PackConfig, String> {
+    crate::window_guard::ensure_window(&window, crate::window_guard::BAR_SETTINGS, "保存打包工具路径")?;
     let mut next = settings;
     next.project = next.project.trim().to_string();
     next.packagename = next.packagename.trim().to_string();
@@ -1403,9 +1408,11 @@ pub async fn run_pipeline(
 #[tauri::command]
 pub async fn install_pack_apk(
     app: AppHandle,
+    window: tauri::WebviewWindow,
     apk_path: String,
     env: Option<String>,
 ) -> Result<InstallApkResult, String> {
+    crate::window_guard::ensure_window(&window, crate::window_guard::BAR, "安装 APK 到手机")?;
     let trimmed = apk_path.trim().to_string();
     if trimmed.is_empty() {
         return Err("APK 文件路径不能为空".into());

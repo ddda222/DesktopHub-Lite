@@ -876,7 +876,7 @@ name = "desktophub-lite"
 version = "0.1.4"
 dependencies = [
  "arboard",
- "base64 0.21.7",
+ "base64 0.22.1",
  "calamine",
  "dom_query 0.28.0",
  "image",

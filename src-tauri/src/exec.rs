@@ -19,6 +19,13 @@ use std::{
 /// 抓取输出时保留的上限，只用于把失败原因交给界面。
 pub const OUTPUT_LIMIT: usize = 256 * 1024;
 
+/// 单行输出的字节上限：超过部分丢弃（仍读完到换行），防止不换行的输出无限占用内存。
+pub const LINE_LIMIT: usize = 1024 * 1024;
+
+/// 主进程退出后继续排空管道的最长时间：孙进程（例如 adb 拉起的常驻 server）可能继承管道句柄
+/// 让管道永不断开，此时不再等到总超时，排空窗口结束即收尾。
+const EXIT_DRAIN_WINDOW: Duration = Duration::from_secs(2);
+
 pub struct Output {
     pub code: i32,
     pub text: String,
@@ -82,17 +89,60 @@ impl<'a> Options<'a> {
     }
 }
 
+/// 读取一行（含换行符），最多保留 `limit` 字节，超出部分读掉丢弃。
+/// 返回 `(本行实际从流中消耗的字节数, 是否发生截断)`；消耗 0 字节表示 EOF。
+fn read_line_capped<R: BufRead>(reader: &mut R, buffer: &mut Vec<u8>, limit: usize) -> std::io::Result<(usize, bool)> {
+    let mut consumed = 0usize;
+    let mut truncated = false;
+    loop {
+        let available = match reader.fill_buf() {
+            Ok(bytes) => bytes,
+            Err(error) if error.kind() == std::io::ErrorKind::Interrupted => continue,
+            Err(error) => return Err(error),
+        };
+        if available.is_empty() {
+            return Ok((consumed, truncated));
+        }
+        let (chunk_len, found_newline) = match available.iter().position(|&byte| byte == b'\n') {
+            Some(position) => (position + 1, true),
+            None => (available.len(), false),
+        };
+        let room = limit.saturating_sub(buffer.len());
+        let keep = chunk_len.min(room);
+        buffer.extend_from_slice(&available[..keep]);
+        if keep < chunk_len {
+            truncated = true;
+        }
+        reader.consume(chunk_len);
+        consumed += chunk_len;
+        if found_newline {
+            return Ok((consumed, truncated));
+        }
+    }
+}
+
 fn pump<R: Read>(pipe: R, sender: mpsc::Sender<String>) {
     let mut reader = BufReader::new(pipe);
     let mut buffer = Vec::new();
     loop {
         buffer.clear();
-        match reader.read_until(b'\n', &mut buffer) {
-            Ok(0) | Err(_) => break,
-            Ok(_) => {
+        match read_line_capped(&mut reader, &mut buffer, LINE_LIMIT) {
+            Ok((0, _)) | Err(_) => break,
+            Ok((_, truncated)) => {
+                if truncated {
+                    // 截断点可能落在多字节 UTF-8 字符中间，回退到最后一个完整字符，避免整行被误判为 ANSI 代码页。
+                    if let Err(error) = std::str::from_utf8(&buffer) {
+                        if error.error_len().is_none() {
+                            buffer.truncate(error.valid_up_to());
+                        }
+                    }
+                }
                 // CLI 即使写管道也会带 ANSI 颜色码，先剥掉再交给上层匹配。
                 let text = strip_ansi(&decode(&buffer));
-                let line = text.trim_end_matches(|c| c == '\r' || c == '\n').to_string();
+                let mut line = text.trim_end_matches(|c| c == '\r' || c == '\n').to_string();
+                if truncated {
+                    line.push_str(" …（单行输出过长，已截断）");
+                }
                 if !line.trim().is_empty() && sender.send(line).is_err() {
                     break;
                 }
@@ -162,6 +212,9 @@ pub fn capture(
     let mut lines: VecDeque<String> = VecDeque::new();
     let mut total_bytes: usize = 0;
     let mut result = Ok(());
+    // 主进程已退出的时刻；之后最多再排空 EXIT_DRAIN_WINDOW 就收尾。
+    let mut exited_at: Option<Instant> = None;
+    let mut pipes_closed = false;
     loop {
         match receiver.recv_timeout(Duration::from_millis(200)) {
             Ok(line) => {
@@ -177,12 +230,21 @@ pub fn capture(
                 }
             }
             Err(mpsc::RecvTimeoutError::Timeout) => {}
-            Err(mpsc::RecvTimeoutError::Disconnected) => break,
+            Err(mpsc::RecvTimeoutError::Disconnected) => {
+                pipes_closed = true;
+                break;
+            }
         }
         if options.cancel.is_some_and(|flag| flag.load(Ordering::SeqCst)) {
             result = Err(CaptureError::Cancelled);
             kill_tree(child.id());
             let _ = child.kill();
+            break;
+        }
+        if exited_at.is_none() && matches!(child.try_wait(), Ok(Some(_))) {
+            exited_at = Some(Instant::now());
+        }
+        if exited_at.is_some_and(|at| at.elapsed() >= EXIT_DRAIN_WINDOW) {
             break;
         }
         if start.elapsed() > options.limit {
@@ -193,9 +255,13 @@ pub fn capture(
         }
     }
     let status = child.wait().map_err(|error| CaptureError::Failed(format!("等待进程结束失败：{error}")))?;
-    for reader in readers {
-        let _ = reader.join();
+    if pipes_closed {
+        for reader in readers {
+            let _ = reader.join();
+        }
     }
+    // 管道仍被继承句柄的后代进程占用时不 join：读取线程会在管道关闭或下一行发送失败（接收端已释放）时自行退出。
+    drop(receiver);
     if let Some(slot) = options.pid {
         slot.store(0, Ordering::SeqCst);
     }
@@ -261,4 +327,62 @@ fn decode_ansi(bytes: &[u8]) -> Option<String> {
 #[cfg(not(windows))]
 fn decode_ansi(_bytes: &[u8]) -> Option<String> {
     None
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::io::Cursor;
+
+    #[test]
+    fn read_line_capped_splits_lines_and_truncates_overlong_ones() {
+        let mut reader = BufReader::with_capacity(4, Cursor::new(b"short\nabcdefghij\nlast".to_vec()));
+        let mut buffer = Vec::new();
+        assert_eq!(read_line_capped(&mut reader, &mut buffer, 8).unwrap(), (6, false));
+        assert_eq!(buffer, b"short\n");
+        buffer.clear();
+        // 超长行只保留前 8 字节，但会读完到换行，下一行不受影响
+        assert_eq!(read_line_capped(&mut reader, &mut buffer, 8).unwrap(), (11, true));
+        assert_eq!(buffer, b"abcdefgh");
+        buffer.clear();
+        assert_eq!(read_line_capped(&mut reader, &mut buffer, 8).unwrap(), (4, false));
+        assert_eq!(buffer, b"last");
+        buffer.clear();
+        assert_eq!(read_line_capped(&mut reader, &mut buffer, 8).unwrap(), (0, false));
+    }
+
+    #[test]
+    fn pump_marks_truncated_lines_and_keeps_utf8_boundary() {
+        let mut long = "中".repeat(LINE_LIMIT / 3 + 10).into_bytes();
+        long.extend_from_slice(b"\nok\n");
+        let (sender, receiver) = mpsc::channel();
+        pump(Cursor::new(long), sender);
+        let lines: Vec<String> = receiver.into_iter().collect();
+        assert_eq!(lines.len(), 2);
+        assert!(lines[0].ends_with("（单行输出过长，已截断）"));
+        assert!(lines[0].len() <= LINE_LIMIT + 64);
+        assert!(!lines[0].contains('\u{fffd}'));
+        assert_eq!(lines[1], "ok");
+    }
+
+    /// 主进程秒退、但后台孙进程继承了 stdout 管道：应在排空窗口后收尾，而不是等到总超时。
+    #[cfg(windows)]
+    #[test]
+    fn capture_returns_soon_after_main_process_exits_even_if_pipe_is_inherited() {
+        let windir = std::env::var("SystemRoot").unwrap_or_else(|_| "C:\\Windows".into());
+        let cmd = Path::new(&windir).join("System32").join("cmd.exe");
+        let args: Vec<String> = ["/C", "echo", "started", "&", "start", "/B", "ping", "-n", "9", "127.0.0.1"]
+            .iter()
+            .map(|s| s.to_string())
+            .collect();
+        let begin = Instant::now();
+        let output = match capture(&cmd, &args, None, Options::quiet(Duration::from_secs(60))) {
+            Ok(output) => output,
+            Err(error) => panic!("capture 失败：{}", error.text()),
+        };
+        let elapsed = begin.elapsed();
+        assert!(output.text.contains("started"));
+        // ping -n 9 约 8 秒；修复前要等孙进程释放管道，修复后约 2 秒排空窗口即返回
+        assert!(elapsed < Duration::from_secs(6), "等待过久：{elapsed:?}");
+    }
 }

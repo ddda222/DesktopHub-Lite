@@ -981,9 +981,11 @@ pub async fn list_listening_ports() -> Result<Vec<ListeningPortEntry>, String> {
 /// 安全结束指定监听端口对应的进程（内置系统核心进程、自身进程强保护与进程名防 PID 复用二次核验）。
 #[tauri::command]
 pub async fn kill_port_process(
+    window: tauri::WebviewWindow,
     pid: u32,
     expected_process_name: Option<String>,
 ) -> Result<String, String> {
+    crate::window_guard::ensure_window(&window, crate::window_guard::BAR, "结束端口占用进程")?;
     tauri::async_runtime::spawn_blocking(move || {
         kill_port_process_sync(pid, expected_process_name.as_deref())
     })

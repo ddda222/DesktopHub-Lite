@@ -223,6 +223,16 @@ fn is_path_within_desktop(candidate: &Path, desktop_dir: &Path) -> bool {
     }
 }
 
+/// 对 `canonicalize` 之后的真实路径复核一次是否仍位于（同样已规范化的）桌面目录内，
+/// 挡住桌面内符号链接 / 目录联接指向桌面外的逃逸。
+fn ensure_canonical_within_desktop(canonical: &Path, canonical_desktop: &Path) -> Result<(), String> {
+    if is_path_within_desktop(canonical, canonical_desktop) {
+        Ok(())
+    } else {
+        Err("目标通过链接指向桌面目录以外的位置，已拒绝访问".into())
+    }
+}
+
 /// 校验并规范化桌面内目标路径（拒绝空路径、越界路径与失效路径），返回 `(规范路径, 展示路径)`。
 pub(crate) fn validate_desktop_target(raw_path: &str, require_file: bool) -> Result<(PathBuf, String), String> {
     let trimmed = raw_path.trim();
@@ -240,6 +250,9 @@ pub(crate) fn validate_desktop_target(raw_path: &str, require_file: bool) -> Res
     let normalized = lexical_normalize(path).ok_or_else(|| "文件路径无效".to_string())?;
     let display_path = strip_verbatim_prefix(&normalized);
     let canonical = fs::canonicalize(path).map_err(|_| "文件不存在或已被移动".to_string())?;
+    let canonical_desktop =
+        fs::canonicalize(&desktop_dir).map_err(|_| "无法定位当前用户桌面目录".to_string())?;
+    ensure_canonical_within_desktop(&canonical, &canonical_desktop)?;
     let meta = fs::metadata(&canonical).map_err(|_| "无法读取文件信息".to_string())?;
     if require_file {
         if meta.is_dir() {
@@ -331,7 +344,8 @@ pub(crate) fn list_desktop_as_shelf_items() -> Vec<crate::file_shelf::ShelfItem>
 }
 
 /// 列出当前用户桌面目录的真实文件与文件夹（按修改时间倒序，最多 200 条）。
-#[tauri::command]
+/// 以 `async` 方式运行在后台线程，目录遍历与逐项 metadata 不再阻塞主线程。
+#[tauri::command(async)]
 pub fn list_desktop_files() -> Result<Vec<DesktopFileItem>, String> {
     let desktop_dir = resolve_desktop_dir().ok_or_else(|| "无法定位当前用户桌面目录".to_string())?;
     read_desktop_dir_items(&desktop_dir)
@@ -361,11 +375,13 @@ pub async fn read_desktop_file_edit_snapshot(
 #[tauri::command]
 pub async fn save_desktop_file_text(
     app: AppHandle,
+    window: tauri::WebviewWindow,
     path: String,
     content: String,
     expected_modified_ms: Option<u64>,
     force: Option<bool>,
 ) -> Result<crate::file_preview::SaveShelfTextResult, String> {
+    crate::window_guard::ensure_window(&window, crate::window_guard::QUICK_LOOK, "写回桌面文件")?;
     let (canonical, clean_path) = validate_desktop_target(&path, true)?;
     let force_write = force.unwrap_or(false);
     let saved = tauri::async_runtime::spawn_blocking(move || {
@@ -395,7 +411,12 @@ pub async fn save_desktop_file_text(
 
 /// 使用 Windows 系统默认程序打开桌面文件或文件夹。
 #[tauri::command]
-pub fn open_desktop_file(path: String) -> Result<(), String> {
+pub fn open_desktop_file(window: tauri::WebviewWindow, path: String) -> Result<(), String> {
+    crate::window_guard::ensure_window(&window, crate::window_guard::BAR_QUICK_LOOK, "用系统程序打开桌面文件")?;
+    open_desktop_file_inner(path)
+}
+
+fn open_desktop_file_inner(path: String) -> Result<(), String> {
     let (_canonical, clean_path) = validate_desktop_target(&path, false)?;
 
     #[cfg(windows)]
@@ -432,7 +453,8 @@ pub fn open_desktop_file(path: String) -> Result<(), String> {
 
 /// 使用 Windows 系统默认浏览器直接打开桌面 `.html` / `.htm` 文件（即使 `.html` 默认关联到编辑器也优先调起默认浏览器）。
 #[tauri::command]
-pub fn open_desktop_html_in_browser(path: String) -> Result<(), String> {
+pub fn open_desktop_html_in_browser(window: tauri::WebviewWindow, path: String) -> Result<(), String> {
+    crate::window_guard::ensure_window(&window, crate::window_guard::BAR, "用浏览器打开桌面网页文件")?;
     let (canonical, clean_path) = validate_desktop_target(&path, true)?;
     let ext = canonical
         .extension()
@@ -455,7 +477,7 @@ pub fn open_desktop_html_in_browser(path: String) -> Result<(), String> {
             }
         }
         // 回退至系统 Shell 默认打开
-        open_desktop_file(clean_path)
+        open_desktop_file_inner(clean_path)
     }
 
     #[cfg(not(windows))]
@@ -667,5 +689,47 @@ mod tests {
             Path::new(r"C:\Windows\System32\cmd.exe"),
             desktop
         ));
+    }
+
+    #[test]
+    fn canonical_recheck_accepts_verbatim_paths_inside_and_rejects_escapes() {
+        let desktop = Path::new(r"\\?\C:\Users\Tester\Desktop");
+        assert!(ensure_canonical_within_desktop(Path::new(r"\\?\C:\Users\Tester\Desktop\a.txt"), desktop).is_ok());
+        assert!(ensure_canonical_within_desktop(Path::new(r"\\?\C:\Users\Tester\Desktop\子目录\b.md"), desktop).is_ok());
+        // 链接解析后落到桌面外 / 网络共享 / 桌面目录本身都必须拒绝
+        assert!(ensure_canonical_within_desktop(Path::new(r"\\?\D:\Secrets\a.txt"), desktop).is_err());
+        assert!(ensure_canonical_within_desktop(Path::new(r"\\?\UNC\server\share\a.txt"), desktop).is_err());
+        assert!(ensure_canonical_within_desktop(Path::new(r"\\?\C:\Users\Tester\DesktopEvil\a.txt"), desktop).is_err());
+        assert!(ensure_canonical_within_desktop(desktop, desktop).is_err());
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn junction_inside_desktop_pointing_outside_is_rejected_after_canonicalize() {
+        let desktop = temp_dir("junction-desktop");
+        let outside = temp_dir("junction-outside");
+        fs::write(outside.join("secret.txt"), b"secret").unwrap();
+        fs::write(desktop.join("ok.txt"), b"ok").unwrap();
+        let link = desktop.join("escape");
+        let created = std::process::Command::new("cmd")
+            .args(["/C", "mklink", "/J"])
+            .arg(&link)
+            .arg(&outside)
+            .output()
+            .map(|out| out.status.success())
+            .unwrap_or(false);
+        if created {
+            let lexical = link.join("secret.txt");
+            // 字面判断会被联接骗过，canonical 复核必须拦下
+            assert!(is_path_within_desktop(&lexical, &desktop));
+            let canonical_desktop = fs::canonicalize(&desktop).unwrap();
+            let canonical = fs::canonicalize(&lexical).unwrap();
+            assert!(ensure_canonical_within_desktop(&canonical, &canonical_desktop).is_err());
+            let inside = fs::canonicalize(desktop.join("ok.txt")).unwrap();
+            assert!(ensure_canonical_within_desktop(&inside, &canonical_desktop).is_ok());
+            let _ = fs::remove_dir(&link);
+        }
+        let _ = fs::remove_dir_all(&desktop);
+        let _ = fs::remove_dir_all(&outside);
     }
 }

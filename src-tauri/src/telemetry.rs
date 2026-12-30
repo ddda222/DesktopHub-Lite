@@ -538,7 +538,7 @@ mod platform {
             user_time: *mut FileTime,
         ) -> i32;
         fn GlobalMemoryStatusEx(buffer: *mut MemoryStatusEx) -> i32;
-        fn LoadLibraryW(file_name: *const u16) -> *mut c_void;
+        fn LoadLibraryExW(file_name: *const u16, file: *mut c_void, flags: u32) -> *mut c_void;
         fn GetProcAddress(module: *mut c_void, proc_name: *const u8) -> *mut c_void;
         fn FreeLibrary(module: *mut c_void) -> i32;
     }
@@ -619,15 +619,22 @@ mod platform {
                 return false;
             }
             self.reset();
-            let candidates = [
-                r"C:\Windows\System32\nvml.dll",
-                r"C:\Program Files\NVIDIA Corporation\NVSMI\nvml.dll",
-                "nvml.dll",
+            // 现代 NVIDIA 驱动把 nvml.dll 装在 System32：只在系统目录里按名查找，杜绝程序目录 /
+            // 当前目录 / PATH 下的同名 DLL 劫持；旧驱动的 NVSMI 绝对路径作为回退，依赖项只从
+            // 该 DLL 所在目录与 System32 解析。
+            const LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR: u32 = 0x0000_0100;
+            const LOAD_LIBRARY_SEARCH_SYSTEM32: u32 = 0x0000_0800;
+            let candidates: [(&str, u32); 2] = [
+                ("nvml.dll", LOAD_LIBRARY_SEARCH_SYSTEM32),
+                (
+                    r"C:\Program Files\NVIDIA Corporation\NVSMI\nvml.dll",
+                    LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR | LOAD_LIBRARY_SEARCH_SYSTEM32,
+                ),
             ];
             let mut module: *mut c_void = core::ptr::null_mut();
-            for path in candidates {
+            for (path, flags) in candidates {
                 let wide: Vec<u16> = path.encode_utf16().chain(std::iter::once(0)).collect();
-                let h = unsafe { LoadLibraryW(wide.as_ptr()) };
+                let h = unsafe { LoadLibraryExW(wide.as_ptr(), core::ptr::null_mut(), flags) };
                 if !h.is_null() {
                     module = h;
                     break;
@@ -1257,6 +1264,7 @@ pub fn start(app: tauri::AppHandle) {
         .ok();
 }
 
+// === TESTS ===
 #[cfg(test)]
 mod tests {
     use super::*;

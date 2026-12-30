@@ -752,7 +752,7 @@ pub fn prune_orphan_assets_in_dir(
 }
 
 /// 保存主题图片资产到本地数据目录并返回去重后的元数据。
-#[tauri::command]
+#[tauri::command(async)]
 pub fn theme_asset_save(
     app: AppHandle,
     data_base64: String,
@@ -766,7 +766,7 @@ pub fn theme_asset_save(
 }
 
 /// 按资产 ID 读取本地主题图片资产。
-#[tauri::command]
+#[tauri::command(async)]
 pub fn theme_asset_load(
     app: AppHandle,
     asset_id: String,
@@ -786,14 +786,14 @@ pub fn theme_asset_delete(app: AppHandle, asset_id: String) -> Result<bool, Stri
 }
 
 /// 列出本地已保存的全部主题图片资产元数据。
-#[tauri::command]
+#[tauri::command(async)]
 pub fn theme_asset_list(app: AppHandle) -> Result<Vec<ThemeAssetMeta>, String> {
     let state = app.state::<AppState>();
     list_theme_assets_in_dir(state.store.root())
 }
 
 /// 清理未被当前或预设引用的孤儿主题图片资产。
-#[tauri::command]
+#[tauri::command(async)]
 pub fn theme_asset_prune(app: AppHandle, referenced_ids: Vec<String>) -> Result<usize, String> {
     let state = app.state::<AppState>();
     if state.store.is_frozen() {
@@ -1091,8 +1091,10 @@ pub async fn theme_pack_export(
 #[tauri::command]
 pub async fn theme_pack_import(
     app: AppHandle,
+    window: tauri::WebviewWindow,
     pack_path: Option<String>,
 ) -> Result<ThemePackImportResult, String> {
+    crate::window_guard::ensure_window(&window, crate::window_guard::SETTINGS, "导入主题包")?;
     let dialog = pack_path
         .as_deref()
         .map(str::trim)

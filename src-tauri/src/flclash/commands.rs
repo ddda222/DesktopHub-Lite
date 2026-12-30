@@ -868,8 +868,10 @@ pub fn flclash_get_universal_script(fc: State<'_, FlClashState>) -> Result<Strin
 #[tauri::command]
 pub async fn flclash_install_universal_script(
     app: AppHandle,
+    window: tauri::WebviewWindow,
     fc: State<'_, FlClashState>,
 ) -> Result<ScriptApplyResult, String> {
+    crate::window_guard::ensure_window(&window, crate::window_guard::BAR, "安装 FlClash 通用脚本")?;
     let cfg = fc.config_snapshot();
     let discovery =
         discover_flclash_in_dir(&resolve_flclash_data_dir(cfg.flclash_data_dir.as_deref()));
@@ -928,7 +930,8 @@ pub async fn flclash_reload_all_providers(
     Ok(format!("已热重载 {ok_count}/{} 个规则集", mounted.len()))
 }
 
-#[tauri::command]
+/// 以 `async` 方式在后台线程执行：FlClash 配置目录发现与脚本读取不阻塞主线程。
+#[tauri::command(async)]
 pub fn flclash_preview_script_import(
     fc: State<'_, FlClashState>,
 ) -> Result<ScriptImportPreview, String> {
@@ -955,9 +958,11 @@ pub fn flclash_preview_script_import(
 
 #[tauri::command]
 pub async fn flclash_apply_script_hook(
+    window: tauri::WebviewWindow,
     app_state: State<'_, AppState>,
     fc: State<'_, FlClashState>,
 ) -> Result<ScriptApplyResult, String> {
+    crate::window_guard::ensure_window(&window, crate::window_guard::BAR, "改写 FlClash 激活脚本")?;
     let mut next = fc.config_snapshot();
     let discovery =
         discover_flclash_in_dir(&resolve_flclash_data_dir(next.flclash_data_dir.as_deref()));
@@ -1029,8 +1034,13 @@ pub async fn flclash_apply_script_hook(
     })
 }
 
-#[tauri::command]
-pub fn flclash_restore_script_backup(fc: State<'_, FlClashState>) -> Result<String, String> {
+/// 以 `async` 方式在后台线程执行：目录发现与脚本回写不阻塞主线程。
+#[tauri::command(async)]
+pub fn flclash_restore_script_backup(
+    window: tauri::WebviewWindow,
+    fc: State<'_, FlClashState>,
+) -> Result<String, String> {
+    crate::window_guard::ensure_window(&window, crate::window_guard::BAR, "还原 FlClash 脚本备份")?;
     let cfg = fc.config_snapshot();
     let discovery =
         discover_flclash_in_dir(&resolve_flclash_data_dir(cfg.flclash_data_dir.as_deref()));

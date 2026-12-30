@@ -216,7 +216,12 @@ pub async fn adb_status(app: AppHandle) -> Result<AdbStatus, String> {
 }
 
 #[tauri::command]
-pub async fn adb_set_device(app: AppHandle, serial: String) -> Result<AdbStatus, String> {
+pub async fn adb_set_device(
+    app: AppHandle,
+    window: tauri::WebviewWindow,
+    serial: String,
+) -> Result<AdbStatus, String> {
+    crate::window_guard::ensure_window(&window, crate::window_guard::BAR, "切换 ADB 设备")?;
     let mut config = app_pack::load_config(&app);
     config.device = serial.trim().to_string();
     app_pack::save_config(&app, &config)?;
@@ -229,7 +234,12 @@ pub async fn adb_set_device(app: AppHandle, serial: String) -> Result<AdbStatus,
 }
 
 #[tauri::command]
-pub async fn adb_reverse(app: AppHandle, port: Option<u16>) -> Result<AdbStatus, String> {
+pub async fn adb_reverse(
+    app: AppHandle,
+    window: tauri::WebviewWindow,
+    port: Option<u16>,
+) -> Result<AdbStatus, String> {
+    crate::window_guard::ensure_window(&window, crate::window_guard::BAR, "建立 ADB 端口转发")?;
     if matches!(port, Some(0)) {
         return Err("端口需在 1～65535 之间".into());
     }

@@ -8,8 +8,9 @@ $source = '#![allow(dead_code)]' + "`n" + '#[macro_export] macro_rules! log_warn
 if (Test-Path (Join-Path $project 'src-tauri\src\config_format.rs')) {
     function Section([string]$Text, [string]$Start, [string]$End) {
         $from = $Text.IndexOf($Start, [StringComparison]::Ordinal)
+        if ($from -lt 0) { throw "源码起始标记不存在：$Start" }
         $to = if ($End) { $Text.IndexOf($End, $from, [StringComparison]::Ordinal) } else { $Text.Length }
-        if ($from -lt 0 -or $to -lt $from) { throw '源码边界不存在' }
+        if ($to -lt $from) { throw "源码结束标记不存在：$End" }
         $Text.Substring($from, $to - $from)
     }
     $apps = Get-Content (Join-Path $project 'src-tauri\src\applications.rs') -Raw
@@ -19,7 +20,8 @@ if (Test-Path (Join-Path $project 'src-tauri\src\config_format.rs')) {
     Copy-Item (Join-Path $project 'src-tauri\src\state.rs') (Join-Path $target 'src\state.rs')
     Copy-Item (Join-Path $project 'src-tauri\src\config_format.rs') (Join-Path $target 'src\config_format.rs')
     $telemetry = Get-Content (Join-Path $project 'src-tauri\src\telemetry.rs') -Raw
-    $telemetryCheck = (Section $telemetry 'use serde' '/// 启动后台每秒按需遥测线程') + "`n" + (Section $telemetry '#[cfg(test)]' '')
+    # 核心段里夹着一个 #[tauri::command] 读快照命令；核验工程不依赖 tauri，去掉属性后按普通函数编译。
+    $telemetryCheck = ((Section $telemetry 'use serde' '/// 启动后台每秒按需遥测线程') -replace '(?m)^#\[tauri::command\]\r?\n', '') + "`n" + (Section $telemetry '// === TESTS ===' '')
     $telemetryCheck | Set-Content (Join-Path $target 'src\telemetry.rs') -Encoding utf8
     $dataLoc = Get-Content (Join-Path $project 'src-tauri\src\data_location.rs') -Raw
     $dataLocCore = (Section $dataLoc '//! 数据目录定位' '// === TAURI_COMMANDS ===') + "`n" + (Section $dataLoc '// === TESTS ===' '')

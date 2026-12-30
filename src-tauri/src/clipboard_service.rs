@@ -13,7 +13,7 @@ use std::{
     collections::HashSet,
     fs,
     io::Cursor,
-    sync::atomic::{AtomicIsize, AtomicU32, Ordering},
+    sync::atomic::{AtomicIsize, AtomicU32, AtomicU64, Ordering},
     time::{Duration, SystemTime, UNIX_EPOCH},
 };
 use tauri::{AppHandle, Emitter, Manager, State};
@@ -188,20 +188,88 @@ fn image_path(entry: &ClipboardEntry, state: &AppState) -> Result<std::path::Pat
 
 // 保留当前索引及刚轮换出来的备份所引用的图片；更早的孤立图片
 // 在下一次成功写入后回收。失败时不删除任何现存引用。
-fn commit_index(
+pub(crate) fn commit_index(
     state: &AppState,
     index: &mut ClipboardIndex,
     next: ClipboardIndex,
 ) -> Result<(), String> {
-    state.store.write(INDEX_FILE, &next)?;
+    let bytes = serialize_index(&next)?;
+    commit_index_bytes(state, index, next, &bytes)
+}
+
+/// 剪贴板索引修订号：所有持锁改写索引的路径（均经 `commit_index_bytes`）都会递增，
+/// 供复制捕获线程在锁外完成记录合并与序列化后，回锁时乐观校验快照是否仍是最新。
+static INDEX_REVISION: AtomicU64 = AtomicU64::new(0);
+
+/// 索引条目可达数千条，统一用紧凑 JSON 落盘，减少每次复制的序列化与写盘量。
+fn serialize_index(index: &ClipboardIndex) -> Result<Vec<u8>, String> {
+    serde_json::to_vec(index).map_err(|e| e.to_string())
+}
+
+fn commit_index_bytes(
+    state: &AppState,
+    index: &mut ClipboardIndex,
+    next: ClipboardIndex,
+    bytes: &[u8],
+) -> Result<(), String> {
+    state.store.write_bytes(INDEX_FILE, bytes)?;
     if let Ok(dir) = image_directory(state) {
         cleanup_unreferenced_images(&dir, index, &next);
     }
     *index = next;
+    INDEX_REVISION.fetch_add(1, Ordering::SeqCst);
     Ok(())
 }
 
-fn save_image(state: &AppState, entry: &ClipboardEntry, bytes: Vec<u8>) -> Result<(), String> {
+/// 把一条新捕获的记录写入索引。
+///
+/// 锁内只取快照（克隆当前索引）与最终的原子落盘/替换；记录合并、历史裁剪、图片写盘与
+/// JSON 序列化都在锁外完成。回锁时若修订号已变（期间有删除、改分组、暂停等提交），
+/// 丢弃本次结果按最新索引重做；连续冲突时退回全程持锁的旧流程，保证不丢记录。
+/// 每次成功提交都已同步落盘，不引入延迟写。
+fn record_captured_entry(
+    state: &AppState,
+    entry: ClipboardEntry,
+    image: Option<Vec<u8>>,
+) -> Result<bool, String> {
+    const OPTIMISTIC_ATTEMPTS: usize = 3;
+    for _ in 0..OPTIMISTIC_ATTEMPTS {
+        let (snapshot, revision) = {
+            let index = state.clipboard.lock().unwrap_or_else(|e| e.into_inner());
+            if index.paused || (image.is_some() && !index.capture_images) {
+                return Ok(false);
+            }
+            (index.clone(), INDEX_REVISION.load(Ordering::SeqCst))
+        };
+        // 图片按内容摘要命名且已存在即跳过，重试时重复调用是幂等的；若期间被并发提交的
+        // 孤图回收删掉，修订号必然已变，下一轮会重新写入。
+        if let Some(bytes) = image.as_deref() {
+            save_image(state, &entry, bytes)?;
+        }
+        let mut next = snapshot;
+        next.record(entry.clone());
+        let bytes = serialize_index(&next)?;
+        let mut index = state.clipboard.lock().unwrap_or_else(|e| e.into_inner());
+        if INDEX_REVISION.load(Ordering::SeqCst) != revision {
+            continue;
+        }
+        commit_index_bytes(state, &mut index, next, &bytes)?;
+        return Ok(true);
+    }
+    let mut index = state.clipboard.lock().unwrap_or_else(|e| e.into_inner());
+    if index.paused || (image.is_some() && !index.capture_images) {
+        return Ok(false);
+    }
+    if let Some(bytes) = image.as_deref() {
+        save_image(state, &entry, bytes)?;
+    }
+    let mut next = index.clone();
+    next.record(entry);
+    commit_index(state, &mut index, next)?;
+    Ok(true)
+}
+
+fn save_image(state: &AppState, entry: &ClipboardEntry, bytes: &[u8]) -> Result<(), String> {
     let path = image_path(entry, state)?;
     if path.exists() {
         return Ok(());
@@ -223,7 +291,7 @@ fn save_image(state: &AppState, entry: &ClipboardEntry, bytes: Vec<u8>) -> Resul
         .open(&temporary)
         .map_err(|_| "无法暂存图片")?;
     if file
-        .write_all(&bytes)
+        .write_all(bytes)
         .and_then(|_| file.sync_all())
         .is_err()
     {
@@ -374,19 +442,7 @@ fn process_clipboard_change(app: &AppHandle, sequence: &mut u32, failures: &mut 
             } else {
                 None
             };
-            let result = (|| -> Result<bool, String> {
-                let mut index = state.clipboard.lock().unwrap_or_else(|e| e.into_inner());
-                if index.paused || (image.is_some() && !index.capture_images) {
-                    return Ok(false);
-                }
-                if let Some(bytes) = image {
-                    save_image(&state, &entry, bytes)?;
-                }
-                let mut next = index.clone();
-                next.record(entry);
-                commit_index(&state, &mut index, next)?;
-                Ok(true)
-            })();
+            let result = record_captured_entry(&state, entry, image);
             match result {
                 Ok(recorded) => {
                     *sequence = current;

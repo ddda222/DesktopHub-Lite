@@ -348,7 +348,12 @@ mod sqlite_ffi {
     use std::sync::OnceLock;
 
     use windows::core::{s, w};
-    use windows::Win32::System::LibraryLoader::{GetProcAddress, LoadLibraryW};
+    use windows::Win32::System::LibraryLoader::{GetProcAddress, LoadLibraryExW, LOAD_LIBRARY_SEARCH_SYSTEM32};
+
+    /// 只在 System32 中按名加载系统自带的 winsqlite3.dll，杜绝程序目录 / 当前目录 / PATH 下的同名 DLL 劫持。
+    unsafe fn load_winsqlite() -> windows::core::Result<windows::Win32::Foundation::HMODULE> {
+        LoadLibraryExW(w!("winsqlite3.dll"), None, LOAD_LIBRARY_SEARCH_SYSTEM32)
+    }
 
     use super::*;
 
@@ -396,7 +401,7 @@ mod sqlite_ffi {
     fn api() -> Result<&'static WinSqliteApi, String> {
         static API: OnceLock<Result<WinSqliteApi, String>> = OnceLock::new();
         match API.get_or_init(|| unsafe {
-            let module = LoadLibraryW(w!("winsqlite3.dll"))
+            let module = load_winsqlite()
                 .map_err(|e| format!("无法加载系统 winsqlite3.dll：{e}"))?;
             Ok(WinSqliteApi {
                 open_v2: load_symbol(module, s!("sqlite3_open_v2"))?,
@@ -593,7 +598,7 @@ mod sqlite_ffi {
         ) -> c_int;
 
         let api = api()?;
-        let module = unsafe { LoadLibraryW(w!("winsqlite3.dll")) }.map_err(|e| e.to_string())?;
+        let module = unsafe { load_winsqlite() }.map_err(|e| e.to_string())?;
         let exec: ExecFn = unsafe { load_symbol(module, s!("sqlite3_exec"))? };
         let path_c = CString::new(db_path.to_string_lossy().as_bytes()).unwrap();
         let mut db: *mut c_void = std::ptr::null_mut();

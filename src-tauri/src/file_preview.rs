@@ -771,7 +771,12 @@ pub async fn preview_shelf_file(app: AppHandle, id: String) -> Result<FilePrevie
 
 /// 用系统默认程序打开中转站中的指定文件（仅操作已登记的中转条目）。
 #[tauri::command]
-pub fn open_shelf_file(state: State<'_, crate::AppState>, id: String) -> Result<(), String> {
+pub fn open_shelf_file(
+    window: tauri::WebviewWindow,
+    state: State<'_, crate::AppState>,
+    id: String,
+) -> Result<(), String> {
+    crate::window_guard::ensure_window(&window, crate::window_guard::QUICK_LOOK, "用系统程序打开中转站文件")?;
     let paths = crate::file_shelf::selected_paths(&state, &[id])?;
     crate::launcher::launch(&paths[0])
 }
@@ -803,11 +808,13 @@ pub async fn read_shelf_file_edit_snapshot(
 #[tauri::command]
 pub async fn save_shelf_file_text(
     app: AppHandle,
+    window: tauri::WebviewWindow,
     id: String,
     content: String,
     expected_modified_ms: Option<u64>,
     force: Option<bool>,
 ) -> Result<SaveShelfTextResult, String> {
+    crate::window_guard::ensure_window(&window, crate::window_guard::QUICK_LOOK, "写回中转站文件")?;
     let paths = crate::file_shelf::selected_paths(&app.state::<crate::AppState>(), &[id.clone()])?;
     let target_path = paths[0].clone();
     let path_for_write = target_path.clone();

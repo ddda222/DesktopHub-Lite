@@ -264,7 +264,27 @@ pub fn read_image_dimensions(mime: &str, bytes: &[u8]) -> (u32, u32) {
     }
 }
 
+/// 是否为 UNC 网络路径或设备命名空间路径（`\\server\share`、`//server/share`、`\\?\UNC\…`、`\\.\…`）。
+/// 本地盘符路径与 `\\?\C:\…` 扩展长度本地路径不在此列。
+fn is_unc_or_device_path(raw: &str) -> bool {
+    let normalized = raw.trim().replace('/', "\\");
+    if !normalized.starts_with(r"\\") {
+        return false;
+    }
+    let Some(rest) = normalized.strip_prefix(r"\\?\") else {
+        // `\\server\share` 与 `\\.\` 设备路径
+        return true;
+    };
+    let bytes = rest.as_bytes();
+    let is_local_drive = bytes.len() >= 2 && bytes[0].is_ascii_alphabetic() && bytes[1] == b':';
+    !is_local_drive
+}
+
 fn load_pin_from_file(path_str: &str) -> Result<StoredPinImage, String> {
+    // 访问 UNC 路径会让系统自动向远端发起 SMB 认证并泄露 NTLM 凭据哈希，贴图只接受本地文件。
+    if is_unc_or_device_path(path_str) {
+        return Err("出于安全考虑，贴图浮窗不支持网络共享（UNC）路径，请先复制到本地".into());
+    }
     let path = Path::new(path_str.trim());
     if !path.is_file() {
         return Err("图片文件不存在或无法读取".into());
@@ -669,5 +689,25 @@ mod tests {
         let data_uri = format!("data:image/png;base64,{}", STANDARD.encode(fake_png));
         assert_eq!(decode_uploaded_png_base64(&data_uri).unwrap(), fake_png);
         assert!(decode_uploaded_png_base64("data:image/png;base64,bm90LXBuZw==").is_err());
+    }
+
+    #[test]
+    fn unc_and_device_paths_are_rejected_but_local_paths_are_not() {
+        for unc in [
+            r"\\server\share\a.png",
+            "//server/share/a.png",
+            r"  \\192.168.1.2\pub\a.png",
+            r"\\?\UNC\server\share\a.png",
+            r"\\?\unc\server\share\a.png",
+            r"\\.\pipe\x",
+            r"\\?\Volume{00000000-0000-0000-0000-000000000000}\a.png",
+        ] {
+            assert!(is_unc_or_device_path(unc), "{unc} 应被拒绝");
+        }
+        for local in [r"C:\Users\Tester\Pictures\a.png", "D:/图片/截图 1.png", r"\\?\C:\very\long\a.png", "relative.png"] {
+            assert!(!is_unc_or_device_path(local), "{local} 不应被拒绝");
+        }
+        let error = load_pin_from_file(r"\\server\share\a.png").err().unwrap();
+        assert!(error.contains("UNC"));
     }
 }

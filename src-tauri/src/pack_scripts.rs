@@ -301,7 +301,12 @@ pub fn list_pack_scripts(app: AppHandle) -> Result<Vec<Script>, String> {
 }
 
 #[tauri::command]
-pub fn save_pack_script(app: AppHandle, mut script: Script) -> Result<Vec<Script>, String> {
+pub fn save_pack_script(
+    app: AppHandle,
+    window: tauri::WebviewWindow,
+    mut script: Script,
+) -> Result<Vec<Script>, String> {
+    crate::window_guard::ensure_window(&window, crate::window_guard::BAR, "保存打包/联调脚本")?;
     normalize_stored(&mut script)?;
     validate_paths(&script)?;
     let mut file = read_file(&app)?;
@@ -319,7 +324,8 @@ pub fn save_pack_script(app: AppHandle, mut script: Script) -> Result<Vec<Script
 }
 
 #[tauri::command]
-pub fn delete_pack_script(app: AppHandle, id: String) -> Result<Vec<Script>, String> {
+pub fn delete_pack_script(app: AppHandle, window: tauri::WebviewWindow, id: String) -> Result<Vec<Script>, String> {
+    crate::window_guard::ensure_window(&window, crate::window_guard::BAR, "删除打包/联调脚本")?;
     let mut file = read_file(&app)?;
     file.scripts.retain(|item| item.id != id);
     write_file(&app, &file)?;
@@ -328,7 +334,12 @@ pub fn delete_pack_script(app: AppHandle, id: String) -> Result<Vec<Script>, Str
 
 /// 清空指定脚本的历史耗时样本，用于剔除历史异常耗时造成的预估偏差。
 #[tauri::command]
-pub fn reset_pack_script_history(app: AppHandle, id: String) -> Result<Vec<Script>, String> {
+pub fn reset_pack_script_history(
+    app: AppHandle,
+    window: tauri::WebviewWindow,
+    id: String,
+) -> Result<Vec<Script>, String> {
+    crate::window_guard::ensure_window(&window, crate::window_guard::BAR, "重置脚本耗时记录")?;
     let mut file = read_file(&app)?;
     if let Some(item) = file.scripts.iter_mut().find(|item| item.id == id) {
         item.history.clear();

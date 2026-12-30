@@ -171,17 +171,21 @@ impl Store {
     }
 
     pub fn write<T: Serialize>(&self, name: &str, value: &T) -> Result<(), String> {
+        let bytes = serde_json::to_vec_pretty(value).map_err(|e| e.to_string())?;
+        self.write_bytes(name, &bytes)
+    }
+
+    /// 写入调用方已序列化好的 JSON 字节（供大索引在锁外序列化、紧凑格式落盘）。
+    /// 与 `write_file_atomic` 同一流程：唯一临时文件 + `sync_all` + 改名替换，掉电不留半截文件。
+    pub fn write_bytes(&self, name: &str, bytes: &[u8]) -> Result<(), String> {
         let _guard = self.gate.lock().unwrap_or_else(|e| e.into_inner());
         if self.is_frozen() {
             return Err("已完成数据迁移或切换，请重启程序后再保存修改".into());
         }
         if self.blocked.lock().unwrap_or_else(|e| e.into_inner()).contains(name) { return Err(format!("{name} 无法读取，已保留原文件并禁止覆盖")); }
-        let text = serde_json::to_string_pretty(value).map_err(|e| e.to_string())?;
-        let tmp = self.path(&format!("{name}.tmp"));
-        std::fs::write(&tmp, text).map_err(|e| format!("写入 {name}.tmp 失败: {e}"))?;
         let target = self.path(name);
         if target.exists() { std::fs::copy(&target, self.path(&format!("{name}.bak"))).map_err(|_| format!("无法备份 {name}"))?; }
-        std::fs::rename(&tmp, target).map_err(|e| format!("替换 {name} 失败: {e}"))
+        write_file_atomic(&target, bytes).map_err(|e| format!("写入 {name} 失败: {e}"))
     }
 }
 
@@ -270,5 +274,16 @@ mod tests {
         assert!(store.write("applications.json", &vec![1]).is_err());
         assert!(store.write_configuration(&vec![3], &vec![4], &vec![1, 2]).is_err());
         assert_eq!(std::fs::read(store.path("applications.json")).unwrap(), b"[99]");
+    }
+    #[test]
+    fn write_replaces_atomically_keeps_backup_and_leaves_no_temporary_files() {
+        let store = Store::new(root()).unwrap();
+        store.write("test.json", &vec![1]).unwrap();
+        store.write_bytes("test.json", b"[1,2]").unwrap();
+        assert_eq!(std::fs::read(store.path("test.json")).unwrap(), b"[1,2]");
+        assert_eq!(store.read::<Vec<u32>>("test.json.bak").unwrap(), vec![1]);
+        let leftovers: Vec<_> = std::fs::read_dir(&store.root).unwrap().flatten()
+            .filter(|entry| entry.file_name().to_string_lossy().ends_with(".tmp")).collect();
+        assert!(leftovers.is_empty(), "原子写入后不应残留临时文件");
     }
 }

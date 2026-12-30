@@ -455,7 +455,8 @@ pub fn task_log(runner: State<'_, TaskRunner>) -> Vec<String> {
 }
 
 #[tauri::command]
-pub fn start_pack_task(app: AppHandle, id: String) -> Result<(), String> {
+pub fn start_pack_task(app: AppHandle, window: tauri::WebviewWindow, id: String) -> Result<(), String> {
+    crate::window_guard::ensure_window(&window, crate::window_guard::BAR, "执行打包/联调脚本")?;
     let runner = app.state::<TaskRunner>();
     if runner.running.swap(true, Ordering::SeqCst) {
         return Err("已有任务在运行，请先等它结束或点取消".into());
@@ -528,7 +529,8 @@ fn try_mark_cancelling(runner: &TaskRunner) -> bool {
 }
 
 #[tauri::command]
-pub fn cancel_pack_task(app: AppHandle) -> Result<(), String> {
+pub fn cancel_pack_task(app: AppHandle, window: tauri::WebviewWindow) -> Result<(), String> {
+    crate::window_guard::ensure_window(&window, crate::window_guard::BAR, "取消打包/联调任务")?;
     let runner = app.state::<TaskRunner>();
     if !runner.running.load(Ordering::SeqCst) {
         return Err("当前没有正在运行的任务".into());

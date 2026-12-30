@@ -55,6 +55,7 @@ mod file_preview;
 mod pin_image;
 mod quick_look;
 mod windows;
+mod window_guard;
 mod wechat;
 mod notifications;
 mod notifications_wpn;
@@ -1105,13 +1106,24 @@ fn list_applications(state: State<'_, AppState>) -> AppConfig {
 ///
 /// 返回 `launched=true` 只表示「系统接受了启动请求」，不代表目标窗口已经出现；
 /// 目标不存在、系统拒绝时返回 `launched=false` 并把原因原样交给界面。
+/// 目标探测与 `ShellExecuteW` 放到阻塞线程池执行，并在该线程上按 STA 初始化 COM（Shell 扩展需要）。
 #[tauri::command]
-fn open_application(app: AppHandle, id: String) -> Result<OpenResult, String> {
+async fn open_application(app: AppHandle, window: WebviewWindow, id: String) -> Result<OpenResult, String> {
+    window_guard::ensure_window(&window, window_guard::BAR_POP, "启动应用")?;
+    tauri::async_runtime::spawn_blocking(move || {
+        let _com = icons::ComGuard::new();
+        open_application_blocking(&app, &id)
+    })
+    .await
+    .map_err(|_| "启动应用任务中断".to_string())?
+}
+
+fn open_application_blocking(app: &AppHandle, id: &str) -> Result<OpenResult, String> {
     let state = app.state::<AppState>();
     let found = {
         let _gate = state.configuration_gate.lock().map_err(|_| "配置暂时不可用")?;
         let config = state.apps.lock().unwrap_or_else(|e| e.into_inner());
-        config.find(&id).cloned()
+        config.find(id).cloned()
     };
 
     let Some(item) = found else {
@@ -1210,7 +1222,9 @@ fn open_application(app: AppHandle, id: String) -> Result<OpenResult, String> {
 }
 
 #[tauri::command]
-fn save_application(app: AppHandle, application: HubApp) -> Result<AppConfig, String> {
+fn save_application(app: AppHandle, window: WebviewWindow, application: HubApp) -> Result<AppConfig, String> {
+    // 应用目标随后会被 open_application 交给 ShellExecuteW 执行，写入入口同样限制在主界面窗口。
+    window_guard::ensure_window(&window, window_guard::BAR_POP_SETTINGS, "保存应用启动目标")?;
     let state = app.state::<AppState>();
     let snapshot = {
         let _gate = state.configuration_gate.lock().map_err(|_| "配置暂时不可用")?;
@@ -1569,8 +1583,7 @@ fn set_clipboard_paused(app: AppHandle, paused: bool) -> Result<UiState, String>
         let mut index = state.clipboard.lock().unwrap_or_else(|e| e.into_inner());
         let mut next = index.clone();
         next.paused = paused;
-        state.store.write(clipboard::INDEX_FILE, &next)?;
-        *index = next;
+        clipboard_service::commit_index(&state, &mut index, next)?;
     }
     let next = state.ui.update(|ui| ui.paused = paused);
     broadcast_ui(&app);
