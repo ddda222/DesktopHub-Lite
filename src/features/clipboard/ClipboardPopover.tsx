@@ -21,7 +21,12 @@ import GsapPresence from '@/components/GsapPresence'
 import Icon from '@/components/Icon'
 import { OverflowTooltip } from '@/components/OverflowTooltip'
 import OverflowChipBar from '@/components/OverflowChipBar'
-import { PagedStrip, useContainerPageSize, usePagedItems } from '@/components/PagedStrip'
+import {
+  PagedStrip,
+  useContainerPageSize,
+  usePagedItems,
+  useVariableHeightPagedItems
+} from '@/components/PagedStrip'
 import { formatScrollDateGroup, ScrollGroupBubble } from '@/components/ScrollGroupBubble'
 import { isFilePathLike, smartTruncatePath } from '@/lib/smartTruncate'
 import { useElasticDelete } from '@/lib/useElasticDelete'
@@ -281,21 +286,11 @@ export function ClipboardPopover({ embedded = false, onReadingExplanation }: Cli
     `${isHistoryView ? (filteredClips.length > 0 ? '1' : '0') : 'off'}:${islandScale}`,
     true
   )
-  const allVisibleCredSnippet = useMemo(
-    () => filteredSnippets.length > 0 && filteredSnippets.every((s) => s.kind === 'credential'),
-    [filteredSnippets]
+  const estimateSnippetRowHeight = useCallback(
+    (snippet: SnippetItem) => (snippet.kind === 'credential' ? 62 : 42),
+    []
   )
-  const snippetItemHeight = allVisibleCredSnippet ? 66 : 42
-  const snippetPageSize = useContainerPageSize(
-    snippetListRef,
-    snippetItemHeight,
-    0,
-    allVisibleCredSnippet ? 4 : 6,
-    1,
-    10,
-    `${!isHistoryView ? (filteredSnippets.length > 0 ? '1' : '0') : 'off'}:${islandScale}`,
-    true
-  )
+  const getSnippetKey = useCallback((snippet: SnippetItem) => snippet.id, [])
   const clipPager = usePagedItems(
     filteredClips,
     clipPageSize,
@@ -315,11 +310,16 @@ export function ClipboardPopover({ embedded = false, onReadingExplanation }: Cli
   const clipScrollProgress =
     clipPager.totalPages > 1 ? clipPager.page / (clipPager.totalPages - 1) : 0
 
-  const snippetPager = usePagedItems(
-    filteredSnippets,
-    snippetPageSize,
-    `${snippetQuery}::${snippetGroup}::${snippetPinnedOnly}`
-  )
+  const snippetPager = useVariableHeightPagedItems({
+    items: filteredSnippets,
+    containerRef: snippetListRef,
+    estimateHeight: estimateSnippetRowHeight,
+    getKey: getSnippetKey,
+    gapPx: 0,
+    pagerReservePx: 24,
+    fallbackHeightPx: Math.round(280 * islandScale),
+    resetKey: `${snippetQuery}::${snippetGroup}::${snippetPinnedOnly}::${islandScale}`
+  })
 
   const clipStageRef = useRef<HTMLDivElement | null>(null)
   const snippetStageRef = useRef<HTMLDivElement | null>(null)
@@ -3010,7 +3010,7 @@ export function ClipboardPopover({ embedded = false, onReadingExplanation }: Cli
                           <UiButton
                             variant="secondary"
                             size="sm"
-                            className={passwordCopied ? '!border-success/35 !bg-success-weak !text-success' : ''}
+                            className={`!h-[22px] !min-h-[22px]${passwordCopied ? ' !border-success/35 !bg-success-weak !text-success' : ''}`}
                             title="复制密码（不记入剪贴板历史）"
                             aria-label={passwordCopied ? `已复制密码：${snippet.title}` : `复制密码：${snippet.title}`}
                             onClick={() => void onCopySnippet(snippet, false, 'password')}

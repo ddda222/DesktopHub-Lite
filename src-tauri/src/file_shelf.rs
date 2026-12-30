@@ -57,15 +57,48 @@ fn items(index: &ShelfIndex) -> Vec<ShelfItem> {
 pub fn list_shelf_files(state: State<'_, AppState>, history: State<'_, ShelfHistory>) -> ShelfSnapshot {
     current_snapshot(&state, &history)
 }
+/// 规范化加入文件中转站的路径：去除首尾空白与空字符，剥离 Windows `\\?\` 逐字盘符前缀并还原 UNC。
+pub(crate) fn normalize_shelf_input_path(raw: &str) -> Option<String> {
+    let trimmed = raw.trim().trim_matches('\0').trim();
+    if trimmed.is_empty() {
+        return None;
+    }
+    let cleaned = if let Some(unc) = trimmed.strip_prefix(r"\\?\UNC\") {
+        format!(r"\\{unc}")
+    } else if let Some(rest) = trimmed.strip_prefix(r"\\?\") {
+        let bytes = rest.as_bytes();
+        if bytes.len() >= 3 && bytes[0].is_ascii_alphabetic() && bytes[1] == b':' && bytes[2] == b'\\' {
+            rest.to_string()
+        } else {
+            trimmed.to_string()
+        }
+    } else {
+        trimmed.to_string()
+    };
+    let normalized = cleaned.replace('/', "\\");
+    if normalized.is_empty() {
+        None
+    } else {
+        Some(normalized)
+    }
+}
+
+fn build_shelf_entry(raw: &str) -> Result<ShelfEntry, String> {
+    let normalized = normalize_shelf_input_path(raw)
+        .ok_or_else(|| "文件不存在或无法访问，请重新拖入".to_string())?;
+    let path = Path::new(&normalized);
+    if !path.is_absolute() || !path.exists() {
+        return Err("文件不存在或无法访问，请重新拖入".into());
+    }
+    let id = format!("{:x}", Sha256::digest(normalized.to_lowercase().as_bytes()));
+    Ok(ShelfEntry { id, path: normalized })
+}
+
 #[tauri::command]
 pub fn add_shelf_files(app: AppHandle, paths: Vec<String>) -> Result<AddResult, String> {
     let mut incoming = Vec::new();
     for value in paths {
-        let path = Path::new(&value);
-        if !path.is_absolute() || !path.exists() { return Err("文件不存在或无法访问，请重新拖入".into()); }
-        let normalized = value.replace('/', "\\");
-        let id = format!("{:x}", Sha256::digest(normalized.to_lowercase().as_bytes()));
-        incoming.push(ShelfEntry { id, path: normalized });
+        incoming.push(build_shelf_entry(&value)?);
     }
     let state = app.state::<AppState>();
     let mut current = state.file_shelf.lock().unwrap_or_else(|e| e.into_inner());
@@ -146,6 +179,64 @@ mod tests {
         restore_entries(&mut index, &[(0, entry("b"))]);
         restore_entries(&mut index, &[(0, entry("a")), (2, entry("c"))]);
         assert_eq!(ids(&index), vec!["a", "b", "c"]);
+    }
+
+    #[test]
+    fn normalize_shelf_input_path_handles_verbatim_unc_and_blank() {
+        assert_eq!(
+            normalize_shelf_input_path(r"  \\?\D:\qqDownload\导入模板.xlsx  ").as_deref(),
+            Some(r"D:\qqDownload\导入模板.xlsx")
+        );
+        assert_eq!(
+            normalize_shelf_input_path(r"\\?\UNC\server\share\预算.XLSX").as_deref(),
+            Some(r"\\server\share\预算.XLSX")
+        );
+        assert_eq!(
+            normalize_shelf_input_path("D:/work/report.xlsx\0").as_deref(),
+            Some(r"D:\work\report.xlsx")
+        );
+        assert_eq!(normalize_shelf_input_path("   \0 "), None);
+    }
+
+    #[test]
+    fn shelf_accepts_xlsx_chinese_uppercase_verbatim_and_shared_open_file() {
+        use std::io::Write;
+        let base_root = std::env::var_os("HUB_LITE_TEST_ROOT")
+            .map(PathBuf::from)
+            .unwrap_or_else(std::env::temp_dir);
+        let dir = base_root.join(format!("shelf-xlsx-test-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).expect("应能创建临时测试目录");
+
+        let zh_xlsx = dir.join("导入模板.xlsx");
+        let upper_xlsx = dir.join("REPORT.XLSX");
+        {
+            let mut f1 = std::fs::File::create(&zh_xlsx).expect("应能创建中文 xlsx");
+            f1.write_all(b"PK\x03\x04mock-xlsx").expect("写入失败");
+            let mut f2 = std::fs::File::create(&upper_xlsx).expect("应能创建大写 XLSX");
+            f2.write_all(b"PK\x03\x04mock-upper-xlsx").expect("写入失败");
+        }
+        // 模拟 Excel 仅以共享读方式打开文件期间仍能入库读取元数据
+        let _reader_hold = std::fs::OpenOptions::new()
+            .read(true)
+            .open(&zh_xlsx)
+            .expect("应能以只读句柄打开 xlsx");
+
+        let verbatim = format!(r"\\?\{}", zh_xlsx.to_string_lossy());
+        let e1 = build_shelf_entry(&verbatim).expect("逐字前缀中文 xlsx 应成功入库");
+        let e2 = build_shelf_entry(&upper_xlsx.to_string_lossy()).expect("大写 XLSX 应成功入库");
+        let index = ShelfIndex { entries: vec![e1.clone(), e2.clone()] };
+        let rendered = items(&index);
+        assert_eq!(rendered.len(), 2);
+        assert_eq!(rendered[0].name, "导入模板.xlsx");
+        assert!(rendered[0].available);
+        assert!(!rendered[0].is_dir);
+        assert_eq!(rendered[1].name, "REPORT.XLSX");
+        assert!(rendered[1].available);
+        assert!(!e1.path.starts_with(r"\\?\"));
+
+        drop(_reader_hold);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }
 

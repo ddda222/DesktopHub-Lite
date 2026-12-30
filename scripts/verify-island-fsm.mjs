@@ -445,10 +445,10 @@ test('躲避态防失焦/点击误弹回契约：收起态不派发/不响应失
 
   const libSrc = fs.readFileSync(path.join(root, 'src-tauri/src/lib.rs'), 'utf8')
   assert.ok(
-    /if is_expanded && !in_selftest && !state\.windows\.bar_recently_expanded\(\)\s*\{\s*let _ = app\.emit_to\(windows::BAR, ISLAND_WINDOW_BLUR_EVENT, \(\)\);/s.test(
+    /if is_expanded\s+&& !in_selftest\s+&& !state\.windows\.bar_recently_expanded\(\)(?:\s+&& !state\.windows\.is_bar_file_drag_active\(\))?\s*\{\s*let _ = app\.emit_to\(windows::BAR, ISLAND_WINDOW_BLUR_EVENT, \(\)\);/s.test(
       libSrc
     ),
-    '后端 ISLAND_WINDOW_BLUR_EVENT 仅允许在展开态派发'
+    '后端 ISLAND_WINDOW_BLUR_EVENT 仅允许在展开态（且非刚展开、非文件拖放期间）派发'
   )
 
   const rustDodgeSrc = fs.readFileSync(path.join(root, 'src-tauri/src/cursor_dodge.rs'), 'utf8')

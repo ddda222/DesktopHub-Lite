@@ -110,9 +110,17 @@ function formatItemTimestamp(item: StickyNoteItem): string {
 }
 
 function autoSizeTextarea(el: HTMLTextAreaElement): void {
+  if (el.closest('.island-hit-area.moving, .island.is-collapsing')) return
+  const currentHeight = el.offsetHeight
+  const border = currentHeight - el.clientHeight
+  const prevInline = el.style.height
   el.style.height = 'auto'
-  const border = el.offsetHeight - el.clientHeight
-  el.style.height = `${Math.max(22, el.scrollHeight + border)}px`
+  const nextHeight = Math.max(22, el.scrollHeight + border)
+  if (Math.abs(nextHeight - currentHeight) < 1 && prevInline) {
+    el.style.height = prevInline
+    return
+  }
+  el.style.height = `${nextHeight}px`
 }
 
 const StickyNotesView = forwardRef<StickyNotesViewHandle, StickyNotesViewProps>(
@@ -150,7 +158,12 @@ const StickyNotesView = forwardRef<StickyNotesViewHandle, StickyNotesViewProps>(
       [persistNow, hasDirty]
     )
 
-    const [selectedCategoryId, setSelectedCategoryId] = useState<string>(initialCategoryId || '')
+    const [selectedCategoryId, setSelectedCategoryId] = useState<string>(() => {
+      if (initialCategoryId && store.categories.some((c) => c.id === initialCategoryId)) {
+        return initialCategoryId
+      }
+      return store.activeCategoryId || store.categories[0]?.id || initialCategoryId || ''
+    })
     const [lockedArchiveId, setLockedArchiveId] = useState<string | null>(initialArchiveId || null)
     const [viewTab, setViewTab] = useState<'current' | 'history'>('current')
     const [categoryTurn, setCategoryTurn] = useState<{ seq: number; dir: DirectionalNavDir }>({
@@ -378,11 +391,17 @@ const StickyNotesView = forwardRef<StickyNotesViewHandle, StickyNotesViewProps>(
       scheduleAutoSizeAll()
     }, [activeCategory?.id, viewTab, scheduleAutoSizeAll])
 
+    const lastWorkspaceWidthRef = useRef<number>(-1)
+
     useEffect(() => {
       scheduleAutoSizeAll()
       let observer: ResizeObserver | null = null
       if (typeof ResizeObserver !== 'undefined' && workspaceRef.current) {
+        lastWorkspaceWidthRef.current = Math.round(workspaceRef.current.clientWidth)
         observer = new ResizeObserver(() => {
+          const w = Math.round(workspaceRef.current?.clientWidth ?? 0)
+          if (w <= 0 || w === lastWorkspaceWidthRef.current) return
+          lastWorkspaceWidthRef.current = w
           scheduleAutoSizeAll()
         })
         observer.observe(workspaceRef.current)
@@ -392,22 +411,43 @@ const StickyNotesView = forwardRef<StickyNotesViewHandle, StickyNotesViewProps>(
       }
     }, [scheduleAutoSizeAll])
 
-    const bindItemRef = useCallback((id: string, el: HTMLTextAreaElement | null): void => {
-      if (el) {
-        itemInputRefs.current.set(id, el)
-        autoSizeTextarea(el)
-      } else {
-        itemInputRefs.current.delete(id)
+    const itemRefCallbacksRef = useRef(new Map<string, (el: HTMLTextAreaElement | null) => void>())
+    const remarkRefCallbacksRef = useRef(new Map<string, (el: HTMLTextAreaElement | null) => void>())
+
+    const getItemRefCallback = useCallback((id: string) => {
+      let cb = itemRefCallbacksRef.current.get(id)
+      if (!cb) {
+        cb = (el: HTMLTextAreaElement | null) => {
+          if (el) {
+            if (itemInputRefs.current.get(id) === el) return
+            itemInputRefs.current.set(id, el)
+            autoSizeTextarea(el)
+          } else {
+            itemInputRefs.current.delete(id)
+            itemRefCallbacksRef.current.delete(id)
+          }
+        }
+        itemRefCallbacksRef.current.set(id, cb)
       }
+      return cb
     }, [])
 
-    const bindRemarkRef = useCallback((id: string, el: HTMLTextAreaElement | null): void => {
-      if (el) {
-        remarkInputRefs.current.set(id, el)
-        autoSizeTextarea(el)
-      } else {
-        remarkInputRefs.current.delete(id)
+    const getRemarkRefCallback = useCallback((id: string) => {
+      let cb = remarkRefCallbacksRef.current.get(id)
+      if (!cb) {
+        cb = (el: HTMLTextAreaElement | null) => {
+          if (el) {
+            if (remarkInputRefs.current.get(id) === el) return
+            remarkInputRefs.current.set(id, el)
+            autoSizeTextarea(el)
+          } else {
+            remarkInputRefs.current.delete(id)
+            remarkRefCallbacksRef.current.delete(id)
+          }
+        }
+        remarkRefCallbacksRef.current.set(id, cb)
       }
+      return cb
     }, [])
 
     const focusItem = useCallback((id: string): void => {
@@ -2164,7 +2204,7 @@ const StickyNotesView = forwardRef<StickyNotesViewHandle, StickyNotesViewProps>(
                                   onChange={() => toggleItemDone(item.id)}
                                 />
                                 <textarea
-                                  ref={(el) => bindItemRef(item.id, el)}
+                                  ref={getItemRefCallback(item.id)}
                                   data-dhl-part="textarea"
                                   value={item.text}
                                   rows={1}
@@ -2234,7 +2274,7 @@ const StickyNotesView = forwardRef<StickyNotesViewHandle, StickyNotesViewProps>(
                               {(openNoteItemIds.has(item.id) || Boolean(item.note)) && (
                                 <div className="note-remark-row pl-12 pr-6 pt-0.5">
                                   <textarea
-                                    ref={(el) => bindRemarkRef(item.id, el)}
+                                    ref={getRemarkRefCallback(item.id)}
                                     data-dhl-part="textarea"
                                     value={item.note}
                                     rows={1}

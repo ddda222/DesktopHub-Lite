@@ -187,22 +187,23 @@
 .settings-ui .motion-switch.switch {
   position: relative;
   flex: none;
+  box-sizing: border-box;
   width: 32px;
   height: 18px;
-  border: 0;
+  border: 1px solid var(--w-line-strong, var(--line-strong));
   border-radius: 999px;
   background: var(--capsule-track, var(--w-well));
   padding: 0;
   cursor: pointer;
-  transition: background var(--dur-fast) var(--ease);
+  transition: background var(--dur-fast) var(--ease), border-color var(--dur-fast) var(--ease);
 }
 .settings-ui .switch::after,
 .settings-ui .motion-switch.switch::after { content: ''; position: absolute; inset: -6px 0; }
 .settings-ui .switch .switch-knob,
 .settings-ui .motion-switch.switch .switch-knob {
   position: absolute;
-  top: 2px;
-  left: 2px;
+  top: 1px;
+  left: 1px;
   width: 14px;
   height: 14px;
   border-radius: 50%;
@@ -213,9 +214,9 @@
     background var(--dur-fast) var(--ease);
 }
 .settings-ui .switch.is-on,
-.settings-ui .motion-switch.switch.is-on { background: var(--w-accent); }
+.settings-ui .motion-switch.switch.is-on { background: var(--w-accent); border-color: transparent; }
 .settings-ui .switch.is-on .switch-knob,
-.settings-ui .motion-switch.switch.is-on .switch-knob { left: 16px; background: var(--w-accent-text); }
+.settings-ui .motion-switch.switch.is-on .switch-knob { left: 15px; background: var(--w-accent-text); }
 .settings-ui .switch-row { cursor: pointer; }
 .settings-ui .switch-row:has(input:focus-visible) .switch { outline: var(--focus-ring-w, 1.5px) solid var(--focus-ring, var(--accent-ring)); outline-offset: var(--focus-ring-offset, 1px); }
 .settings-ui .switch-row:has(input:disabled) .switch { opacity: 0.5; cursor: not-allowed; }

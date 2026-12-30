@@ -1326,3 +1326,140 @@ test('Ctrl+C 复制回执默认配置(livingMotion=false)必触发且 0px 锁宽
     '必须完整保留自定义主题 v3 的 IslandInnerLitLayer 与 edgeLight 接入契约'
   )
 })
+
+test('Item #202：fileDropState .xlsx 拖放双入口防多余切页与 75% 满载遥测全保留', async () => {
+  const ts = (await import('typescript')).default
+  const cache = new Map()
+  const resolveLocal = (fromFile, spec) => {
+    const base = spec.startsWith('@/')
+      ? path.join(root, 'src', spec.slice(2))
+      : spec.startsWith('.')
+        ? path.resolve(path.dirname(fromFile), spec)
+        : null
+    if (!base) return null
+    for (const cand of [base, `${base}.ts`, `${base}.tsx`, path.join(base, 'index.ts')]) {
+      if (fs.existsSync(cand) && fs.statSync(cand).isFile()) return cand
+    }
+    return null
+  }
+  const toDataUrl = (fullPath) => {
+    if (cache.has(fullPath)) return cache.get(fullPath)
+    const { outputText } = ts.transpileModule(fs.readFileSync(fullPath, 'utf8'), {
+      fileName: fullPath,
+      compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 }
+    })
+    const rewritten = outputText.replace(
+      /((?:import|export)\s+(?:[^'"]*?\s+from\s+)?['"])([^'"]+)(['"])/g,
+      (m, p, spec, s) => {
+        const target = resolveLocal(fullPath, spec)
+        return target ? `${p}${toDataUrl(target)}${s}` : m
+      }
+    )
+    const url = `data:text/javascript;base64,${Buffer.from(rewritten, 'utf8').toString('base64')}`
+    cache.set(fullPath, url)
+    return url
+  }
+  const dropMod = await import(toDataUrl(path.join(root, 'src', 'features', 'files', 'fileDropState.ts')))
+  const lockMod = await import(toDataUrl(path.join(root, 'src', 'features', 'island', 'capsuleLockMetrics.ts')))
+  const telMod = await import(toDataUrl(path.join(root, 'src', 'features', 'island', 'telemetryReadout.ts')))
+
+  // 入口 A：已展开在「应用 → 文件中转」页签时拖入 .xlsx 不触发多余切页展开
+  const enterAlreadyShelf = dropMod.reduceFileDropEvent(
+    {
+      receivingFiles: false,
+      expanded: true,
+      page: 'applications',
+      launcherTab: 'shelf',
+      hovering: true,
+      editing: false
+    },
+    { kind: 'enter', paths: ['\\\\?\\D:\\qqDownload\\导入模板.xlsx'] }
+  )
+  assert.equal(enterAlreadyShelf.nextReceivingFiles, true)
+  assert.equal(enterAlreadyShelf.shouldSwitchToFiles, false, '已在展开态文件中转时不应重复触发 select_island_page')
+
+  const dropAlreadyShelf = dropMod.reduceFileDropEvent(
+    {
+      receivingFiles: true,
+      expanded: true,
+      page: 'applications',
+      launcherTab: 'shelf',
+      hovering: true,
+      editing: false
+    },
+    { kind: 'drop', paths: ['\\\\?\\D:\\qqDownload\\导入模板.xlsx', 'D:/qqDownload/导入模板.xlsx'] }
+  )
+  assert.equal(dropAlreadyShelf.shouldSwitchToFiles, false)
+  assert.deepEqual(dropAlreadyShelf.pathsToAdd, ['D:\\qqDownload\\导入模板.xlsx'])
+
+  // 入口 B：收起态拖入 .xlsx 应触发切页展开并入库全格式路径
+  const enterCollapsed = dropMod.reduceFileDropEvent(
+    {
+      receivingFiles: false,
+      expanded: false,
+      page: 'applications',
+      launcherTab: 'apps',
+      hovering: false,
+      editing: false
+    },
+    { kind: 'enter', paths: ['D:\\qqDownload\\预算汇总.xlsx'] }
+  )
+  assert.equal(enterCollapsed.shouldSwitchToFiles, true)
+
+  // 75%–125% 满载常规配置（天气 + 时钟 + 4 遥测 + 2 外设 + 微信/邮件）永不丢任何遥测项
+  const readout = telMod.buildTelemetryReadout(
+    {
+      netState: 'ready',
+      downBps: 12.4 * 1024 * 1024,
+      upBps: 1.8 * 1024 * 1024,
+      cpuPercent: 42,
+      gpuPercent: 86,
+      gpuTempC: 72,
+      memoryPercent: 64
+    },
+    {
+      telemetryMode: 'always',
+      telemetryNet: true,
+      telemetryCpu: true,
+      telemetryGpu: true,
+      telemetryMemory: true
+    }
+  )
+  assert.equal(readout?.segments.length, 4)
+  for (const pct of [75, 85, 100, 110, 115, 120, 125]) {
+    const scale = pct / 100
+    const locked = lockMod.capsuleLockedWidth('standard', scale, 0, 1920, {
+      shape: 'notch',
+      hasWeather: true,
+      hasClock: true,
+      hasMeetingMode: false,
+      telemetryEnabled: true,
+      telemetryNet: true,
+      telemetryCpu: true,
+      telemetryGpu: true,
+      telemetryMemory: true,
+      telemetryStyle: 'gauge',
+      reserveSiteChip: false,
+      reserveOrcaBot: false,
+      reserveWechat: true,
+      reserveMail: true,
+      peripheralSlotCount: 2
+    })
+    const plan = telMod.planCollapsedCapsuleBudget({
+      capsuleWidth: (Math.round(locked / 2) * 2) / scale,
+      shape: 'notch',
+      variant: 'standard',
+      styleMode: 'gauge',
+      segments: readout.segments,
+      hasWeather: true,
+      weatherText: '18°',
+      hasClock: true,
+      hasWechat: true,
+      hasMail: true,
+      hasOrcaBot: false,
+      peripheralChargingFlags: [false, false]
+    })
+    assert.equal(plan.visibleTelemetryCount, 4, `${pct}% 满载应保留全部 4 项遥测`)
+    assert.equal(plan.visiblePeripheralCount, 2, `${pct}% 满载应保留全部 2 项外设电量`)
+  }
+})

@@ -559,14 +559,20 @@ export function useIslandLayout(options: UseIslandLayoutOptions) {
 
   const totalVisibleHeight = visibleHeight
 
+  const expandedEarMetrics = useMemo(() => {
+    if (isFloating) {
+      return { earLeft: 0, earRight: 0, earHeight: 0, bottomCorner: cornerRadius }
+    }
+    return computeNotchEarMetrics(300, variant, notchAnchor, 1, false)
+  }, [isFloating, cornerRadius, variant, notchAnchor])
+
   const expandedOuterWidth = useMemo(() => {
     if (isFloating) return expandedWidth
-    const maxEars = computeNotchEarMetrics(300, variant, notchAnchor, 1, false)
     return Math.min(
       options.availableWidth,
-      Math.ceil(expandedWidth + maxEars.earLeft + maxEars.earRight)
+      Math.ceil(expandedWidth + expandedEarMetrics.earLeft + expandedEarMetrics.earRight)
     )
-  }, [isFloating, expandedWidth, variant, notchAnchor, options.availableWidth])
+  }, [isFloating, expandedWidth, expandedEarMetrics, options.availableWidth])
 
   const bounds = useMemo(() => {
     if (isFloating) {
@@ -649,7 +655,19 @@ export function useIslandLayout(options: UseIslandLayoutOptions) {
       '--capsule-logical-height': `${collapsedHeightBase}px`,
       '--ear-left': `${topEarMetrics.earLeft}px`,
       '--ear-right': `${topEarMetrics.earRight}px`,
+      '--expanded-ear-left': `${expandedEarMetrics.earLeft}px`,
+      '--expanded-ear-right': `${expandedEarMetrics.earRight}px`,
+      '--expanded-sheet-width': `${Math.max(
+        140,
+        isFloating
+          ? ceilEvenPx(expandedWidth) - 16
+          : ceilEvenPx(expandedWidth - 24 + expandedEarMetrics.earLeft + expandedEarMetrics.earRight + 4) -
+              expandedEarMetrics.earLeft -
+              expandedEarMetrics.earRight -
+              16
+      )}px`,
       '--lumina-sheet-radius': `${isNotch ? Math.max(6, Math.round(topEarMetrics.bottomCorner - 8)) : Math.max(6, Math.round(cornerRadius - 8))}px`,
+      '--expanded-lumina-sheet-radius': `${isNotch ? Math.max(6, Math.round(expandedEarMetrics.bottomCorner - 8)) : Math.max(6, Math.round(cornerRadius - 8))}px`,
       '--wing-pad-left': `${wingCompensation.padLeftPx}px`,
       '--wing-pad-right': `${wingCompensation.padRightPx}px`,
       '--page-index': Math.max(
@@ -666,9 +684,11 @@ export function useIslandLayout(options: UseIslandLayoutOptions) {
     scale,
     collapsedHeightBase,
     variant,
+    isFloating,
     isNotch,
     cornerRadius,
     topEarMetrics,
+    expandedEarMetrics,
     wingCompensation,
     sections,
     options.page

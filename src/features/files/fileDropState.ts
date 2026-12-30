@@ -130,7 +130,7 @@ export function reduceFileDropEvent(
     // 仅在首次进入拖入态（或尚未展开/未停留在文件中转页签且为 enter 事件）时触发切页展开，
     // 避免高频 over 事件在 IPC 返回前重复排队 select_island_page。
     const needSwitch =
-      !current.receivingFiles || (event.kind === 'enter' && (!current.expanded || !alreadyOnShelf))
+      (!current.expanded || !alreadyOnShelf) && (!current.receivingFiles || event.kind === 'enter')
     return {
       nextReceivingFiles: true,
       shouldCancelCollapseAndOverlays: true,

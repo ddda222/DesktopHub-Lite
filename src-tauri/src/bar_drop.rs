@@ -72,18 +72,46 @@ pub fn should_emit_deferred_leave(leave_seq: u64, current_seq: u64, active: bool
     active && leave_seq == current_seq
 }
 
-/// 仅对归属当前进程的 HWND 注册/撤销 OLE 拖放目标，跳过 `msedgewebview2.exe` 等外部进程子窗口。
-pub fn should_attach_drop_target_for_pid(window_pid: u32, current_pid: u32) -> bool {
-    window_pid != 0 && window_pid == current_pid
+/// 判断目标窗口句柄是否应挂载 OLE `IDropTarget`：
+/// - 同进程窗口一律挂载；
+/// - 跨进程子窗口（WebView2 `msedgewebview2.exe`）仅放行处于启用态的宿主/渲染窗口类，
+///   严格跳过 `Intermediate D3D Window` 等禁用或无关外部子窗口，避免误挂或主线程阻塞。
+pub fn should_attach_drop_target(
+    window_pid: u32,
+    current_pid: u32,
+    class_name: &str,
+    enabled: bool,
+) -> bool {
+    if window_pid == 0 || current_pid == 0 {
+        return false;
+    }
+    if window_pid == current_pid {
+        return true;
+    }
+    enabled && is_webview_drop_class(class_name)
 }
 
-/// 若已成功绑定过拖放目标且距上次扫描不足冷却间隔，则跳过重复枚举。
+/// 判断类名是否属于 WebView2 可承接文件拖放的宿主/渲染窗口。
+pub fn is_webview_drop_class(class_name: &str) -> bool {
+    matches!(
+        class_name,
+        "Chrome_RenderWidgetHostHWND" | "Chrome_WidgetWin_1" | "Chrome_WidgetWin_0"
+    )
+}
+
+/// 判断类名是否属于 WebView2 真正承接鼠标事件的渲染子窗口（用于节流放行判断）。
+pub fn is_webview_render_child_class(class_name: &str) -> bool {
+    matches!(class_name, "Chrome_RenderWidgetHostHWND" | "Chrome_WidgetWin_1")
+}
+
+/// 若根窗口及至少一个 WebView2 渲染子窗口均已绑定存活且距上次扫描不足冷却间隔，则跳过重复枚举。
 pub fn should_skip_recent_drop_scan(
     elapsed_ms: u64,
     min_interval_ms: u64,
-    has_registered_targets: bool,
+    has_root_target: bool,
+    has_live_webview_child: bool,
 ) -> bool {
-    has_registered_targets && elapsed_ms < min_interval_ms
+    has_root_target && has_live_webview_child && elapsed_ms < min_interval_ms
 }
 
 // === CORE_END ===
@@ -111,26 +139,41 @@ mod imp {
         DROPEFFECT_COPY, DROPEFFECT_NONE, IDropTarget, IDropTarget_Vtbl,
     };
     use windows::Win32::System::SystemServices::MODIFIERKEYS_FLAGS;
+    use windows::Win32::UI::Input::KeyboardAndMouse::IsWindowEnabled;
     use windows::Win32::UI::Shell::{
         DragQueryFileW, IShellItemArray, SHCreateShellItemArrayFromDataObject, HDROP,
         SIGDN_FILESYSPATH,
     };
     use windows::Win32::UI::WindowsAndMessaging::{
-        EnumChildWindows, GetPropW, GetWindowThreadProcessId, IsWindow,
+        EnumChildWindows, GetClassNameW, GetPropW, GetWindowThreadProcessId, IsWindow,
     };
 
     use super::{
-        normalize_drop_paths, should_accept_external_drop, should_attach_drop_target_for_pid,
-        should_emit_deferred_leave, should_skip_recent_drop_scan, BarFileDropPayload,
-        ISLAND_FILE_DROP_EVENT,
+        is_webview_render_child_class, normalize_drop_paths, should_accept_external_drop,
+        should_attach_drop_target, should_emit_deferred_leave, should_skip_recent_drop_scan,
+        BarFileDropPayload, ISLAND_FILE_DROP_EVENT,
     };
 
+    #[link(name = "user32")]
+    unsafe extern "system" {
+        fn RegisterClipboardFormatW(lpsz_format: *const u16) -> u32;
+    }
+
+    #[link(name = "kernel32")]
+    unsafe extern "system" {
+        fn GlobalLock(hmem: *mut c_void) -> *mut c_void;
+        fn GlobalUnlock(hmem: *mut c_void) -> i32;
+        fn GlobalSize(hmem: *mut c_void) -> usize;
+    }
+
     const DROP_SCAN_MIN_INTERVAL_MS: u64 = 250;
+    const DRAGDROP_E_ALREADYREGISTERED_HR: HRESULT = HRESULT(0x8004_0101u32 as i32);
 
     struct RegisteredTarget {
         /// 持有 COM `IDropTarget` 所有权，确保窗口存活期间引用计数不归零。
         _target: IDropTarget,
         ole_prop: isize,
+        is_webview_child: bool,
     }
 
     #[derive(Default)]
@@ -213,6 +256,42 @@ mod imp {
                     if !text.is_empty() {
                         raw.push(text);
                     }
+                }
+            }
+        }
+
+        if raw.is_empty() {
+            let wide_name: Vec<u16> = "FileNameW".encode_utf16().chain(std::iter::once(0)).collect();
+            let cf_filename_w = RegisterClipboardFormatW(wide_name.as_ptr());
+            if cf_filename_w != 0 && cf_filename_w <= u16::MAX as u32 {
+                let fn_format = FORMATETC {
+                    cfFormat: cf_filename_w as u16,
+                    ptd: ptr::null_mut(),
+                    dwAspect: DVASPECT_CONTENT.0,
+                    lindex: -1,
+                    tymed: TYMED_HGLOBAL.0 as u32,
+                };
+                if let Ok(mut medium) = data.GetData(&fn_format) {
+                    let hmem = medium.u.hGlobal.0;
+                    if !hmem.is_null() {
+                        let byte_len = GlobalSize(hmem);
+                        let ptr_raw = GlobalLock(hmem) as *const u16;
+                        if !ptr_raw.is_null() && byte_len >= 2 {
+                            let max_units = byte_len / 2;
+                            let slice = std::slice::from_raw_parts(ptr_raw, max_units);
+                            let end = slice.iter().position(|&ch| ch == 0).unwrap_or(slice.len());
+                            if end > 0 {
+                                let text = OsString::from_wide(&slice[..end]).to_string_lossy().into_owned();
+                                if !text.is_empty() {
+                                    raw.push(text);
+                                }
+                            }
+                        }
+                        if !ptr_raw.is_null() {
+                            let _ = GlobalUnlock(hmem);
+                        }
+                    }
+                    ReleaseStgMedium(&mut medium);
                 }
             }
         }
@@ -467,13 +546,27 @@ mod imp {
         hwnds
     }
 
-    fn hwnd_belongs_to_current_process(hwnd: HWND) -> bool {
-        let mut pid: u32 = 0;
-        let _ = unsafe { GetWindowThreadProcessId(hwnd, Some(&mut pid)) };
-        should_attach_drop_target_for_pid(pid, std::process::id())
+    fn hwnd_class_name(hwnd: HWND) -> String {
+        let mut buf = [0u16; 128];
+        let len = unsafe { GetClassNameW(hwnd, &mut buf) };
+        if len <= 0 {
+            String::new()
+        } else {
+            OsString::from_wide(&buf[..len as usize]).to_string_lossy().into_owned()
+        }
     }
 
-    /// 在主线程对 `bar` 及其同进程子窗口幂等注入 `IDropTarget`；跳过外部进程 WebView2 HWND 并对短时重复调用节流。
+    fn inspect_drop_target_hwnd(hwnd: HWND) -> (bool, bool) {
+        let mut pid: u32 = 0;
+        let _ = unsafe { GetWindowThreadProcessId(hwnd, Some(&mut pid)) };
+        let class_name = hwnd_class_name(hwnd);
+        let enabled = unsafe { IsWindowEnabled(hwnd) }.as_bool();
+        let attach = should_attach_drop_target(pid, std::process::id(), &class_name, enabled);
+        let is_webview_child = is_webview_render_child_class(&class_name);
+        (attach, is_webview_child)
+    }
+
+    /// 在主线程对 `bar`、同进程子窗口及启用态 WebView2 渲染子窗口幂等注入 `IDropTarget`。
     pub fn ensure_on_main_thread(app: &AppHandle) {
         let Some(bar) = app.get_webview_window(crate::windows::BAR) else {
             return;
@@ -495,17 +588,24 @@ mod imp {
                 return false;
             };
             let elapsed_ms = last.elapsed().as_millis() as u64;
-            if !should_skip_recent_drop_scan(
+            let root_prop = unsafe { GetPropW(root, w!("OleDropTargetInterface")) }.0 as isize;
+            let has_root_target = matches!(
+                reg.targets.get(&root_key),
+                Some(existing) if existing.ole_prop != 0 && root_prop == existing.ole_prop
+            );
+            let has_live_webview_child = reg.targets.iter().any(|(&raw, existing)| {
+                if !existing.is_webview_child || existing.ole_prop == 0 {
+                    return false;
+                }
+                let child_prop =
+                    unsafe { GetPropW(HWND(raw as _), w!("OleDropTargetInterface")) }.0 as isize;
+                child_prop == existing.ole_prop
+            });
+            should_skip_recent_drop_scan(
                 elapsed_ms,
                 DROP_SCAN_MIN_INTERVAL_MS,
-                !reg.targets.is_empty(),
-            ) {
-                return false;
-            }
-            let current_prop = unsafe { GetPropW(root, w!("OleDropTargetInterface")) }.0 as isize;
-            matches!(
-                reg.targets.get(&root_key),
-                Some(existing) if existing.ole_prop != 0 && current_prop == existing.ole_prop
+                has_root_target,
+                has_live_webview_child,
             )
         });
         if should_skip {
@@ -523,8 +623,8 @@ mod imp {
             }
 
             for hwnd in hwnds {
-                // 跳过 msedgewebview2.exe 等外部进程子窗口，避免跨进程反复调用 RevokeDragDrop 阻塞主线程。
-                if !hwnd_belongs_to_current_process(hwnd) {
+                let (should_attach, is_webview_child) = inspect_drop_target_hwnd(hwnd);
+                if !should_attach {
                     continue;
                 }
                 let key = hwnd.0 as isize;
@@ -534,14 +634,31 @@ mod imp {
                         continue;
                     }
                 }
-                let revoke = unsafe { RevokeDragDrop(hwnd) };
-                if revoke == Err(DRAGDROP_E_INVALIDHWND.into()) {
-                    continue;
+                // 仅在窗口确已注册第三方拖放目标时才先撤销，避免对空槽反复调用跨进程 RevokeDragDrop。
+                if current_prop != 0 {
+                    let revoke = unsafe { RevokeDragDrop(hwnd) };
+                    if revoke == Err(DRAGDROP_E_INVALIDHWND.into()) {
+                        continue;
+                    }
                 }
                 let target: IDropTarget = BarDropTargetCom::create(app.clone());
-                if unsafe { RegisterDragDrop(hwnd, &target) }.is_ok() {
+                let mut reg_res = unsafe { RegisterDragDrop(hwnd, &target) };
+                if let Err(ref err) = reg_res {
+                    if err.code() == DRAGDROP_E_ALREADYREGISTERED_HR {
+                        let _ = unsafe { RevokeDragDrop(hwnd) };
+                        reg_res = unsafe { RegisterDragDrop(hwnd, &target) };
+                    }
+                }
+                if reg_res.is_ok() {
                     let ole_prop = unsafe { GetPropW(hwnd, w!("OleDropTargetInterface")) }.0 as isize;
-                    reg.targets.insert(key, RegisteredTarget { _target: target, ole_prop });
+                    reg.targets.insert(
+                        key,
+                        RegisteredTarget {
+                            _target: target,
+                            ole_prop,
+                            is_webview_child,
+                        },
+                    );
                 }
             }
             reg.last_scan_at = Some(Instant::now());
@@ -633,17 +750,26 @@ mod tests {
     }
 
     #[test]
-    fn drop_target_pid_filter_rejects_foreign_and_zero_pids() {
-        assert!(should_attach_drop_target_for_pid(4242, 4242));
-        assert!(!should_attach_drop_target_for_pid(9999, 4242));
-        assert!(!should_attach_drop_target_for_pid(0, 4242));
-        assert!(!should_attach_drop_target_for_pid(0, 0));
+    fn drop_target_policy_allows_same_pid_and_enabled_webview_classes_only() {
+        assert!(should_attach_drop_target(4242, 4242, "Tauri Window", false));
+        assert!(should_attach_drop_target(4242, 4242, "WRY_WEBVIEW", true));
+        assert!(should_attach_drop_target(9999, 4242, "Chrome_RenderWidgetHostHWND", true));
+        assert!(should_attach_drop_target(9999, 4242, "Chrome_WidgetWin_1", true));
+        assert!(should_attach_drop_target(9999, 4242, "Chrome_WidgetWin_0", true));
+        assert!(!should_attach_drop_target(9999, 4242, "Chrome_RenderWidgetHostHWND", false));
+        assert!(!should_attach_drop_target(9999, 4242, "Intermediate D3D Window", false));
+        assert!(!should_attach_drop_target(9999, 4242, "Intermediate D3D Window", true));
+        assert!(!should_attach_drop_target(9999, 4242, "ExplorerWindow", true));
+        assert!(!should_attach_drop_target(0, 4242, "Chrome_RenderWidgetHostHWND", true));
+        assert!(!should_attach_drop_target(0, 0, "Tauri Window", true));
     }
 
     #[test]
-    fn drop_scan_throttle_skips_only_when_registered_and_within_window() {
-        assert!(should_skip_recent_drop_scan(100, 250, true));
-        assert!(!should_skip_recent_drop_scan(250, 250, true));
-        assert!(!should_skip_recent_drop_scan(50, 250, false));
+    fn drop_scan_throttle_requires_root_and_live_webview_child() {
+        assert!(should_skip_recent_drop_scan(100, 250, true, true));
+        assert!(!should_skip_recent_drop_scan(100, 250, true, false));
+        assert!(!should_skip_recent_drop_scan(100, 250, false, true));
+        assert!(!should_skip_recent_drop_scan(250, 250, true, true));
+        assert!(!should_skip_recent_drop_scan(50, 250, false, false));
     }
 }

@@ -462,8 +462,12 @@ test('Tauri 窗口构建与事件回调严禁主线程同步建窗及后台持�
 
   const barDropRaw = stripRustLineComments(fs.readFileSync(path.join(rustSrcDir, 'bar_drop.rs'), 'utf8'))
   assert.ok(
-    barDropRaw.includes('should_attach_drop_target_for_pid') && barDropRaw.includes('GetWindowThreadProcessId'),
-    'bar_drop.rs 必须按当前进程 PID 过滤子窗口，跳过外部进程 WebView2 HWND'
+    barDropRaw.includes('should_attach_drop_target') &&
+      barDropRaw.includes('GetWindowThreadProcessId') &&
+      barDropRaw.includes('GetClassNameW') &&
+      barDropRaw.includes('Chrome_RenderWidgetHostHWND') &&
+      barDropRaw.includes('is_webview_drop_class'),
+    'bar_drop.rs 必须按进程与窗口类名白名单过滤子窗口（仅放行启用态 WebView2 渲染子窗口，屏蔽禁用/GPU/无关外部窗口）'
   )
 
   const barWinTsx = fs.readFileSync(path.join(srcDir, 'windows', 'BarWindow.tsx'), 'utf8')

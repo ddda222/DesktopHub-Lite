@@ -558,13 +558,21 @@
 }
 :root[data-theme='custom'][data-theme-custom='1'][data-sheet-active='1'] .island.is-collapsing > .island-body-shell.acrylic-sheet,
 :root[data-theme='custom'][data-theme-custom='1'][data-sheet-active='1'] .island.expanded > .island-body-shell.acrylic-sheet {
+  box-sizing: border-box;
   width: auto;
-  margin: 0 calc(var(--ear-right, 0px) + var(--sheet-inset, 0px)) var(--sheet-inset, 0px) calc(var(--ear-left, 0px) + var(--sheet-inset, 0px));
+  margin: 0 calc(var(--expanded-ear-right, var(--ear-right, 0px)) + var(--sheet-inset, 0px)) var(--sheet-inset, 0px) calc(var(--expanded-ear-left, var(--ear-left, 0px)) + var(--sheet-inset, 0px));
   border-radius: var(--r-sheet, var(--sheet-radius, 12px));
   background: var(--sheet-bg, transparent);
   border: var(--card-bw, 1px) var(--card-bs, solid) var(--line);
   box-shadow: var(--card-shadow);
   overflow: hidden;
+}
+:root[data-theme='custom'][data-theme-custom='1'][data-sheet-active='1'] .island-viewport:not(.anchor-left):not(.anchor-right) .island.is-collapsing > .island-body-shell.acrylic-sheet,
+:root[data-theme='custom'][data-theme-custom='1'][data-sheet-active='1'] .island-viewport:not(.anchor-left):not(.anchor-right) .island.expanded > .island-body-shell.acrylic-sheet {
+  position: relative;
+  left: calc(50% + (var(--expanded-ear-left, 0px) - var(--expanded-ear-right, 0px)) / 2);
+  width: calc(var(--expanded-sheet-width, calc(var(--content-width, 504px) - 12px)) + 16px - 2 * var(--sheet-inset, 0px));
+  margin: 0 0 var(--sheet-inset, 0px) calc((var(--expanded-sheet-width, calc(var(--content-width, 504px) - 12px)) + 16px - 2 * var(--sheet-inset, 0px)) / -2);
 }
 :root[data-theme='custom'][data-theme-custom='1'][data-sheet-active='1'] .island.is-collapsing > .island-body-shell.acrylic-sheet .island-content,
 :root[data-theme='custom'][data-theme-custom='1'][data-sheet-active='1'] .island.expanded > .island-body-shell.acrylic-sheet .island-content {
@@ -980,13 +988,17 @@
 
 /* ---------- 控件精细定制：开关、滑块、分段器 ---------- */
 :root[data-theme='custom'][data-theme-custom='1'] :is(.motion-switch, .settings-ui .switch):not(.is-on) {
+  box-sizing: border-box;
   background: var(--switch-track-off, var(--capsule-track)) !important;
+  border: 1px solid var(--switch-track-off-bd, var(--line-strong)) !important;
 }
 :root[data-theme='custom'][data-theme-custom='1'] :is(.motion-switch, .settings-ui .switch):not(.is-on) .switch-knob {
   background: var(--switch-knob-off, var(--text-2)) !important;
 }
 :root[data-theme='custom'][data-theme-custom='1'] :is(.motion-switch, .settings-ui .switch).is-on {
+  box-sizing: border-box;
   background: var(--switch-track-on, var(--accent)) !important;
+  border-color: transparent !important;
   box-shadow: var(--switch-glow, none) !important;
 }
 :root[data-theme='custom'][data-theme-custom='1'] :is(.motion-switch, .settings-ui .switch).is-on .switch-knob {

@@ -106,18 +106,18 @@ export function useDirectionalStagger(
   const prevKeyRef = useRef<string | number | null>(animateOnMount ? null : activeKey)
   const replayedKeyRef = useRef<string | number | null>(null)
   const readyObserverRef = useRef<MutationObserver | null>(null)
+  const pendingStaggerRef = useRef(false)
+  const lastElRef = useRef<HTMLElement | null>(null)
+  const pendingRafRef = useRef(0)
 
-  useLayoutEffect(() => {
+  const runOnElement = useRef<(el: HTMLElement, key: string | number) => void>(() => {})
+  runOnElement.current = (el: HTMLElement, key: string | number) => {
     readyObserverRef.current?.disconnect()
     readyObserverRef.current = null
-    const el = containerRef.current
-    if (!enabled) {
-      cancelDirectionalStagger(el)
-      prevKeyRef.current = activeKey
-      return
+    if (pendingRafRef.current) {
+      cancelAnimationFrame(pendingRafRef.current)
+      pendingRafRef.current = 0
     }
-    if (prevKeyRef.current === activeKey) return
-    prevKeyRef.current = activeKey
     const started = runDirectionalStagger(el, {
       dir,
       reducedMotion: effectiveReduced,
@@ -125,22 +125,20 @@ export function useDirectionalStagger(
     })
     if (
       replayWhenReady &&
-      el &&
       !effectiveReduced &&
       started < 2 &&
-      replayedKeyRef.current !== activeKey &&
+      replayedKeyRef.current !== key &&
       typeof MutationObserver !== 'undefined'
     ) {
-      let rafId = 0
       const observer = new MutationObserver(() => {
-        if (rafId || replayedKeyRef.current === activeKey) return
-        rafId = requestAnimationFrame(() => {
-          rafId = 0
+        if (pendingRafRef.current || replayedKeyRef.current === key) return
+        pendingRafRef.current = requestAnimationFrame(() => {
+          pendingRafRef.current = 0
           const currentEl = containerRef.current
-          if (!currentEl || replayedKeyRef.current === activeKey) return
+          if (!currentEl || replayedKeyRef.current === key) return
           const retryCount = currentEl.querySelectorAll('[data-fx-row]').length
           if (retryCount >= 2) {
-            replayedKeyRef.current = activeKey
+            replayedKeyRef.current = key
             observer.disconnect()
             if (readyObserverRef.current === observer) readyObserverRef.current = null
             runDirectionalStagger(currentEl, {
@@ -153,20 +151,64 @@ export function useDirectionalStagger(
       })
       observer.observe(el, { childList: true, subtree: true })
       readyObserverRef.current = observer
-      return () => {
-        if (rafId) cancelAnimationFrame(rafId)
-        observer.disconnect()
-        if (readyObserverRef.current === observer) readyObserverRef.current = null
+    }
+  }
+
+  useLayoutEffect(() => {
+    readyObserverRef.current?.disconnect()
+    readyObserverRef.current = null
+    if (pendingRafRef.current) {
+      cancelAnimationFrame(pendingRafRef.current)
+      pendingRafRef.current = 0
+    }
+    const el = containerRef.current
+    if (!enabled) {
+      pendingStaggerRef.current = false
+      lastElRef.current = el
+      cancelDirectionalStagger(el)
+      prevKeyRef.current = activeKey
+      return
+    }
+    if (prevKeyRef.current === activeKey && el === lastElRef.current) return
+    prevKeyRef.current = activeKey
+    // 若目标容器处于 loading 条件分支暂未挂载到 DOM，保留待播标记，待挂载提交后立即补播
+    if (!el) {
+      pendingStaggerRef.current = true
+      lastElRef.current = null
+      return
+    }
+    pendingStaggerRef.current = false
+    lastElRef.current = el
+    runOnElement.current(el, activeKey)
+    return () => {
+      if (pendingRafRef.current) {
+        cancelAnimationFrame(pendingRafRef.current)
+        pendingRafRef.current = 0
       }
+      readyObserverRef.current?.disconnect()
+      readyObserverRef.current = null
     }
   }, [containerRef, activeKey, dir, effectiveReduced, enabled, startWave, replayWhenReady])
 
-  useEffect(() => {
+  // 针对条件挂载容器（如 DesktopFilesTab）：ref 由 null 转为真实 DOM 节点时消费待播错峰动画
+  useLayoutEffect(() => {
+    if (!pendingStaggerRef.current || !enabled || effectiveReduced) return
     const el = containerRef.current
+    if (!el) return
+    pendingStaggerRef.current = false
+    lastElRef.current = el
+    runOnElement.current(el, activeKey)
+  })
+
+  useEffect(() => {
     return () => {
+      if (pendingRafRef.current) {
+        cancelAnimationFrame(pendingRafRef.current)
+        pendingRafRef.current = 0
+      }
       readyObserverRef.current?.disconnect()
       readyObserverRef.current = null
-      cancelDirectionalStagger(el)
+      cancelDirectionalStagger(containerRef.current ?? lastElRef.current)
     }
   }, [containerRef])
 }

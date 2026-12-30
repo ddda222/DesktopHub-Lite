@@ -88,6 +88,9 @@ export function useStickyNotes() {
   const mergeRemoteSnapshot = useCallback(
     (remote: StickyNotesStore): void => {
       if (!hasPendingDirty()) {
+        if (JSON.stringify(storeRef.current) === JSON.stringify(remote)) {
+          return
+        }
         const cloned = cloneStore(remote)
         setCachedStickyStore(cloned)
         storeRef.current = cloned

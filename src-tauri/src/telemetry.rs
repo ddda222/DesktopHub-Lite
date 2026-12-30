@@ -1105,11 +1105,47 @@ pub fn compute_telemetry_poll_interval_ms(active: bool, expanded: bool, tucked: 
     }
 }
 
+/// 全局最新有效遥测快照缓存与轻量唤醒信号，避免刚收起灵动岛时等待 1.8s 展开态轮询周期。
+static LATEST_SNAPSHOT: std::sync::Mutex<Option<TelemetrySnapshot>> = std::sync::Mutex::new(None);
+static TELEMETRY_WAKE: std::sync::OnceLock<(std::sync::Mutex<bool>, std::sync::Condvar)> =
+    std::sync::OnceLock::new();
+
+fn wake_pair() -> &'static (std::sync::Mutex<bool>, std::sync::Condvar) {
+    TELEMETRY_WAKE.get_or_init(|| (std::sync::Mutex::new(false), std::sync::Condvar::new()))
+}
+
+/// 唤醒后台遥测线程立即执行下一轮采样（展开/收起或遥测设置变更时调用）。
+pub fn notify_state_changed() {
+    let (lock, cvar) = wake_pair();
+    if let Ok(mut pending) = lock.lock() {
+        *pending = true;
+        cvar.notify_all();
+    }
+}
+
+/// 返回最近一次有效的遥测快照缓存，供前端冷启动或刚切回显示态时零等待回填。
+#[tauri::command]
+pub fn get_telemetry_snapshot() -> Option<TelemetrySnapshot> {
+    LATEST_SNAPSHOT.lock().unwrap_or_else(|e| e.into_inner()).clone()
+}
+
+fn wait_poll_interval(sleep_ms: u64) {
+    let (lock, cvar) = wake_pair();
+    let guard = lock.lock().unwrap_or_else(|e| e.into_inner());
+    let (mut pending, _) = cvar
+        .wait_timeout_while(
+            guard,
+            std::time::Duration::from_millis(sleep_ms),
+            |flag| !*flag,
+        )
+        .unwrap_or_else(|e| e.into_inner());
+    *pending = false;
+}
+
 /// 启动后台每秒按需遥测线程。关闭微读数、隐藏窗口或全屏收为细线时自动休眠。
 pub fn start(app: tauri::AppHandle) {
     use crate::{windows, AppState};
     use std::sync::atomic::Ordering;
-    use std::time::Duration;
     use tauri::{Emitter, Manager};
     std::thread::Builder::new()
         .name("island-telemetry".into())
@@ -1201,19 +1237,21 @@ pub fn start(app: tauri::AppHandle) {
                     } else {
                         overheat.reset();
                     }
+                    *LATEST_SNAPSHOT.lock().unwrap_or_else(|e| e.into_inner()) = Some(snapshot.clone());
                     let _ = app.emit_to(windows::BAR, TELEMETRY_EVENT, &snapshot);
                 } else if was_active {
                     // 停采进入禁用态时仅向主胶囊发一次空态快照，清空前端残留的旧温度与占用率缓存。
                     was_active = false;
                     sampler.reset();
                     overheat.reset();
+                    *LATEST_SNAPSHOT.lock().unwrap_or_else(|e| e.into_inner()) = None;
                     crate::flclash::notify_telemetry_idle(&app);
                     let disabled = TelemetrySnapshot::disabled();
                     let _ = app.emit_to(windows::BAR, TELEMETRY_EVENT, &disabled);
                 }
 
                 let sleep_ms = compute_telemetry_poll_interval_ms(active, expanded, tucked);
-                std::thread::sleep(Duration::from_millis(sleep_ms));
+                wait_poll_interval(sleep_ms);
             }
         })
         .ok();

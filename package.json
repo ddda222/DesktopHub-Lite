@@ -14,7 +14,8 @@
     "test:unit": "node scripts/verify-state.mjs && node --test scripts/verify-protocol.mjs && node --test scripts/verify-island-interactions.mjs && node --test scripts/verify-settings-workbench.mjs && node scripts/verify-build-artifacts.mjs && node --test scripts/verify-behavior.mjs && node --test scripts/verify-nano-particles.mjs && node --test scripts/verify-island-fsm.mjs && node --test scripts/verify-quicklook-sticky-connectivity.mjs && node --test scripts/verify-theme-custom.mjs && node --test scripts/verify-custom-css-studio.mjs && node --test scripts/verify-ui-pixel-spec.mjs && node --test scripts/verify-expenses.mjs && node --test scripts/verify-full-backup.mjs && node --test scripts/verify-mail-oauth.mjs && node --test scripts/verify-directional-motion.mjs && node --test scripts/verify-reactbits-primitives.mjs && node --test scripts/verify-vibedesign-polish.mjs && node --test scripts/verify-takeover-suite.mjs && node --test scripts/verify-webview-guards.mjs && node --test scripts/verify-cross-sub-speedtest.mjs && node --test scripts/verify-batch1-regressions.mjs && node --test scripts/verify-batch2-regressions.mjs",
     "qa:desktop": "pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/qa-desktop.ps1",
     "qa:desktop:fast": "pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/qa-desktop.ps1 -SkipBuild",
-    "qa:desktop:synthetic": "pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/qa-desktop.ps1 -SkipBuild -DataMode synthetic"
+    "qa:desktop:synthetic": "pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/qa-desktop.ps1 -SkipBuild -DataMode synthetic",
+    "test:ui": "node scripts/qa-browser-ui.mjs"
   },
   "dependencies": {
     "@tauri-apps/api": "^2.12.4",
@@ -31,6 +32,7 @@
     "@types/react-dom": "^19.0.4",
     "@vitejs/plugin-react": "^4.3.4",
     "autoprefixer": "^10.4.20",
+    "playwright-core": "^1.66.1",
     "postcss": "^8.4.49",
     "tailwindcss": "^3.4.17",
     "typescript": "^5.7.2",

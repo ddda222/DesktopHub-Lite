@@ -34,11 +34,11 @@ const LIGHT_ROW_SH =
   'inset 0 1.5px 3px rgba(15,23,42,0.11), inset 0 0 0 1px rgba(15,23,42,0.05), 0 1px 0 rgba(255,255,255,0.92)'
 const LIGHT_ROW_ACTIVE_SH =
   'inset 0 1px 2px rgba(46,139,87,0.14), inset 0 0 0 1px rgba(57,181,106,0.28), 0 1px 0 rgba(255,255,255,0.92)'
-const LIGHT_PRIMARY_BTN_BG = 'linear-gradient(180deg, #5FD278 0%, #44BC60 55%, #37A851 100%)'
-const LIGHT_PRIMARY_BTN_HOVER = 'linear-gradient(180deg, #6CE085 0%, #4EC86A 55%, #3FB45A 100%)'
-const LIGHT_PRIMARY_BTN_ACTIVE = 'linear-gradient(180deg, #37A851 0%, #2F9647 100%)'
+const LIGHT_PRIMARY_BTN_BG = 'linear-gradient(180deg, #28853E 0%, #217534 55%, #1C662C 100%)'
+const LIGHT_PRIMARY_BTN_HOVER = 'linear-gradient(180deg, #2B8A42 0%, #247C38 55%, #1E6D30 100%)'
+const LIGHT_PRIMARY_BTN_ACTIVE = 'linear-gradient(180deg, #1E6D30 0%, #195D27 100%)'
 const LIGHT_PRIMARY_BTN_SH =
-  'inset 0 1px 0 rgba(255,255,255,0.42), inset 0 -1px 0 rgba(0,0,0,0.16), 0 2px 6px rgba(55,168,81,0.34), 0 1px 1px rgba(15,23,42,0.08)'
+  'inset 0 1px 0 rgba(255,255,255,0.28), inset 0 -1px 0 rgba(0,0,0,0.20), 0 2px 6px rgba(33,117,52,0.34), 0 1px 1px rgba(15,23,42,0.08)'
 const LIGHT_SECONDARY_BTN_BG = 'linear-gradient(180deg, #FFFFFF 0%, #F1F2F6 100%)'
 const LIGHT_SECONDARY_BTN_HOVER = 'linear-gradient(180deg, #FFFFFF 0%, #F6F7FA 100%)'
 const LIGHT_SECONDARY_BTN_ACTIVE = 'linear-gradient(180deg, #E8EAF0 0%, #F1F2F6 100%)'
@@ -113,7 +113,7 @@ function buildPorcelainLightVars(): ThemeCustomVars {
     shadowStrength: 28,
     textPrimary: '#1C1E24',
     textSecondary: '#5E6472',
-    textTertiary: '#8B919F',
+    textTertiary: '#5C6474',
     accentColor: '#37A851',
     successColor: '#39B56A',
     warningColor: '#E89238',
@@ -224,8 +224,8 @@ function buildPorcelainLightV3(): ThemeCustomV3 {
     '0 0 0 2px rgba(55,168,81,0.22), inset 0 1px 0 rgba(255,255,255,0.95)'
   v3.controls.inputBorder = 'rgba(15,23,42,0.08)'
   v3.controls.inputBorderFocus = '#37A851'
-  v3.controls.placeholderColor = '#8B919F'
-  v3.controls.switchTrackOff = '#D8DCE3'
+  v3.controls.placeholderColor = '#5C6474'
+  v3.controls.switchTrackOff = '#B8BECB'
   v3.controls.switchTrackOn = '#44BC60'
   v3.controls.switchKnobOff = '#FFFFFF'
   v3.controls.switchKnobOn = '#FFFFFF'
@@ -245,15 +245,15 @@ function buildPorcelainLightV3(): ThemeCustomV3 {
   v3.buttons.radius = 11
   v3.buttons.activeBg = LIGHT_PRIMARY_BTN_BG
   v3.buttons.activeFg = '#FFFFFF'
-  v3.buttons.activeBorder = 'rgba(47,150,71,0.55)'
+  v3.buttons.activeBorder = 'rgba(26,102,46,0.55)'
   v3.buttons.activeShadow = LIGHT_PRIMARY_BTN_SH
   v3.buttons.kinds.primary.rest = {
     bg: LIGHT_PRIMARY_BTN_BG,
     bgOpacity: 'auto',
     fg: '#FFFFFF',
-    border: 'rgba(47,150,71,0.55)',
+    border: 'rgba(26,102,46,0.55)',
     borderOpacity: 'auto',
-    shadow: { preset: 'custom', x: 0, y: 2, blur: 6, spread: 0, color: '#37A851', opacity: 34, inset: false, css: LIGHT_PRIMARY_BTN_SH },
+    shadow: { preset: 'custom', x: 0, y: 2, blur: 6, spread: 0, color: '#217534', opacity: 34, inset: false, css: LIGHT_PRIMARY_BTN_SH },
     textShadow: '0 1px 0 rgba(0,0,0,0.18)',
   }
   v3.buttons.kinds.primary.hover = {
@@ -317,7 +317,7 @@ function buildPorcelainLightV3(): ThemeCustomV3 {
     active: {
       bg: LIGHT_PRIMARY_BTN_BG,
       fg: '#FFFFFF',
-      border: 'rgba(47,150,71,0.45)',
+      border: 'rgba(26,102,46,0.45)',
       shadow: LIGHT_PRIMARY_BTN_SH,
       textShadow: '0 1px 0 rgba(0,0,0,0.16)',
     },
@@ -411,7 +411,7 @@ function buildObsidianDarkVars(): ThemeCustomVars {
     shadowStrength: 58,
     textPrimary: '#F0F2F6',
     textSecondary: '#9DA3B0',
-    textTertiary: '#6F7584',
+    textTertiary: '#888F9E',
     accentColor: '#44BC60',
     successColor: '#44BC60',
     warningColor: '#E89B42',
@@ -522,8 +522,8 @@ function buildObsidianDarkV3(): ThemeCustomV3 {
     '0 0 0 2px rgba(68,188,96,0.28), inset 0 1px 0 rgba(255,255,255,0.08)'
   v3.controls.inputBorder = 'rgba(255,255,255,0.08)'
   v3.controls.inputBorderFocus = '#44BC60'
-  v3.controls.placeholderColor = '#6F7584'
-  v3.controls.switchTrackOff = '#15171B'
+  v3.controls.placeholderColor = '#888F9E'
+  v3.controls.switchTrackOff = '#3C424D'
   v3.controls.switchTrackOn = '#44BC60'
   v3.controls.switchKnobOff = '#8F96A4'
   v3.controls.switchKnobOn = '#FFFFFF'
@@ -543,15 +543,15 @@ function buildObsidianDarkV3(): ThemeCustomV3 {
   v3.buttons.radius = 11
   v3.buttons.activeBg = LIGHT_PRIMARY_BTN_BG
   v3.buttons.activeFg = '#FFFFFF'
-  v3.buttons.activeBorder = 'rgba(68,188,96,0.5)'
-  v3.buttons.activeShadow = DARK_SECONDARY_BTN_SH
+  v3.buttons.activeBorder = 'rgba(42,136,64,0.55)'
+  v3.buttons.activeShadow = LIGHT_PRIMARY_BTN_SH
   v3.buttons.kinds.primary.rest = {
     bg: LIGHT_PRIMARY_BTN_BG,
     bgOpacity: 'auto',
     fg: '#FFFFFF',
-    border: 'rgba(68,188,96,0.5)',
+    border: 'rgba(42,136,64,0.55)',
     borderOpacity: 'auto',
-    shadow: { preset: 'custom', x: 0, y: 2, blur: 8, spread: 0, color: '#37A851', opacity: 38, inset: false, css: LIGHT_PRIMARY_BTN_SH },
+    shadow: { preset: 'custom', x: 0, y: 2, blur: 8, spread: 0, color: '#217534', opacity: 38, inset: false, css: LIGHT_PRIMARY_BTN_SH },
     textShadow: '0 1px 0 rgba(0,0,0,0.28)',
   }
   v3.buttons.kinds.primary.hover = {
@@ -615,7 +615,7 @@ function buildObsidianDarkV3(): ThemeCustomV3 {
     active: {
       bg: LIGHT_PRIMARY_BTN_BG,
       fg: '#FFFFFF',
-      border: 'rgba(68,188,96,0.45)',
+      border: 'rgba(42,136,64,0.50)',
       shadow: LIGHT_PRIMARY_BTN_SH,
       textShadow: '0 1px 0 rgba(0,0,0,0.22)',
     },

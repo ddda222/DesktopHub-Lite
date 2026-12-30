@@ -396,7 +396,14 @@ export function useCapsuleTelemetry(options: UseCapsuleTelemetryOptions) {
     )
     telemetryHoldRef.current = next.nextHold
     setTelemetryActive(next.active)
-  }, [telemetryPrefs])
+    if (!telemetrySampleRef.current) {
+      void invokeHost<TelemetrySnapshot | null>('get_telemetry_snapshot')
+        .then((snap) => {
+          if (!disposedRef.current && snap) applyTelemetrySample(snap)
+        })
+        .catch(() => {})
+    }
+  }, [telemetryPrefs, applyTelemetrySample])
 
   useEffect(() => {
     if (options.tucked) {
@@ -869,6 +876,11 @@ export function useCapsuleTelemetry(options: UseCapsuleTelemetryOptions) {
     void invokeHost<OrcaStatusSnapshot>('orca_status')
       .then((snap) => {
         if (!disposedRef.current) setOrcaStatus(snap)
+      })
+      .catch(() => {})
+    void invokeHost<TelemetrySnapshot | null>('get_telemetry_snapshot')
+      .then((snap) => {
+        if (!disposedRef.current && snap) applyTelemetrySample(snap)
       })
       .catch(() => {})
 

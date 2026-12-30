@@ -402,6 +402,7 @@ pub fn save_island_appearance(
         crate::weather::notify_preferences_changed(&app);
     }
     notify_foreground_watch_prefs_changed();
+    crate::telemetry::notify_state_changed();
     crate::peripherals::notify_peripherals_watch(&app);
     crate::orca_accounts::notify_orca_accounts_watch(&app);
     Ok(())

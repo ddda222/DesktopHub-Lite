@@ -1337,6 +1337,8 @@ fn emit_drag_proximity(app: &AppHandle, active: bool, source: &'static str) {
             if let Some(bar) = handle.get_webview_window(crate::windows::BAR) {
                 let _ = bar.set_ignore_cursor_events(false);
             }
+            #[cfg(windows)]
+            crate::bar_drop::ensure_bar_drop_targets(&handle);
         }
         emit_drag_proximity_sync(&handle, active, source);
     });

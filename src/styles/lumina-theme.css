@@ -366,9 +366,10 @@
 /* 灵动岛展开态双层同心结构：内嵌烟熏玻璃片（零实时 backdrop-filter 回读，由单遍着色器直接柔化底层流光） */
 :root[data-theme='lumina'] .island.is-collapsing > .island-body-shell.acrylic-sheet,
 :root[data-theme='lumina'] .island.expanded > .island-body-shell.acrylic-sheet {
+  box-sizing: border-box;
   width: auto;
-  margin: 0 calc(var(--ear-right, 0px) + 8px) 8px calc(var(--ear-left, 0px) + 8px);
-  border-radius: var(--lumina-sheet-radius, var(--r-sheet));
+  margin: 0 calc(var(--expanded-ear-right, var(--ear-right, 0px)) + 8px) 8px calc(var(--expanded-ear-left, var(--ear-left, 0px)) + 8px);
+  border-radius: var(--expanded-lumina-sheet-radius, var(--lumina-sheet-radius, var(--r-sheet)));
   background: var(--lumina-acrylic-bg);
   border: 1px solid var(--lumina-acrylic-border);
   backdrop-filter: none;
@@ -377,6 +378,15 @@
   overflow: hidden;
   transition: background 450ms cubic-bezier(0.22, 1, 0.36, 1),
     border-color 450ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+/* 居中锚点展开/收起过渡期固定内衬片目标宽度并以壳体中线锚定，消除外框收缩引发的水平横跳 */
+:root[data-theme='lumina'] .island-viewport:not(.anchor-left):not(.anchor-right) .island.is-collapsing > .island-body-shell.acrylic-sheet,
+:root[data-theme='lumina'] .island-viewport:not(.anchor-left):not(.anchor-right) .island.expanded > .island-body-shell.acrylic-sheet {
+  position: relative;
+  left: calc(50% + (var(--expanded-ear-left, 0px) - var(--expanded-ear-right, 0px)) / 2);
+  width: var(--expanded-sheet-width, calc(var(--content-width, 504px) - 12px));
+  margin: 0 0 8px calc(var(--expanded-sheet-width, calc(var(--content-width, 504px) - 12px)) / -2);
 }
 
 :root[data-theme='lumina']:not([data-lumina-tone='light']) .island.is-collapsing > .island-body-shell.acrylic-sheet,

@@ -396,6 +396,215 @@ export function usePagedItems<T>(
   }
 }
 
+export interface VariableHeightPagedOptions<T> {
+  items: readonly T[]
+  containerRef: RefObject<HTMLElement | null>
+  /** 每条数据的初始预估行高（px），实测后自动按真实 DOM 高度校准 */
+  estimateHeight: (item: T) => number
+  getKey: (item: T) => string
+  gapPx?: number
+  /** 为底部 PagedStrip 预留的固定高度（px，默认 24：18px 条高 + 4px 间距 + 2px 余量） */
+  pagerReservePx?: number
+  fallbackHeightPx?: number
+  resetKey?: string | number | boolean
+}
+
+/**
+ * 混合行高自适应分页 Hook（适用于普通短语 + 账密短语混排等行高不等的列表）：
+ * - 按每条真实 DOM 高度（或首次预估高度）贪心切页，确保每页塞满可用空间、底部空洞小于单行高度；
+ * - 兼容滚轮翻页、键盘焦点跨页与翻页方向信号，返回契约与 `usePagedItems` 完全一致。
+ */
+export function useVariableHeightPagedItems<T>({
+  items,
+  containerRef,
+  estimateHeight,
+  getKey,
+  gapPx = 0,
+  pagerReservePx = 24,
+  fallbackHeightPx = 268,
+  resetKey
+}: VariableHeightPagedOptions<T>): UsePagedItemsResult<T> {
+  const [nav, setNav] = useState<PagedNavState>({ rawPage: 0, turnSeq: 0, turnDir: 1 })
+  const [containerHeight, setContainerHeight] = useState<number>(fallbackHeightPx)
+  const [heightTick, setHeightTick] = useState(0)
+  const measuredHeightsRef = useRef<Map<string, number>>(new Map())
+  const lastWheelAtRef = useRef(0)
+
+  const estimateRef = useRef(estimateHeight)
+  estimateRef.current = estimateHeight
+  const getKeyRef = useRef(getKey)
+  getKeyRef.current = getKey
+
+  // 监测列表容器真实可用高度，并在分页条由隐转显时保持稳定
+  useLayoutEffect(() => {
+    const el = containerRef.current
+    if (!el) return
+    const syncHeight = () => {
+      const h = el.clientHeight
+      if (h >= 60) {
+        setContainerHeight((prev) => (Math.abs(prev - h) > 1 ? h : prev))
+      }
+    }
+    syncHeight()
+    if (typeof ResizeObserver === 'undefined') return
+    const ro = new ResizeObserver(syncHeight)
+    ro.observe(el)
+    return () => ro.disconnect()
+  }, [containerRef, items.length, resetKey])
+
+  // 采样当前已渲染子行的真实高度（含边距），仅在高度变化 >= 1px 时触发一次重排
+  useLayoutEffect(() => {
+    const el = containerRef.current
+    if (!el) return
+    const children = Array.from(el.children).filter(
+      (c): c is HTMLElement => c instanceof HTMLElement && c.hasAttribute('data-index')
+    )
+    if (!children.length) return
+    let changed = false
+    for (const child of children) {
+      const idxAttr = child.getAttribute('data-index')
+      const idx = idxAttr !== null ? Number(idxAttr) : -1
+      const item = idx >= 0 && idx < items.length ? items[idx] : undefined
+      if (!item) continue
+      const key = getKeyRef.current(item)
+      const cs = window.getComputedStyle(child)
+      const outer = Math.ceil(
+        child.getBoundingClientRect().height +
+          (parseFloat(cs.marginTop) || 0) +
+          (parseFloat(cs.marginBottom) || 0)
+      )
+      if (outer < 12) continue
+      const prev = measuredHeightsRef.current.get(key)
+      if (prev === undefined || Math.abs(prev - outer) >= 1) {
+        measuredHeightsRef.current.set(key, outer)
+        changed = true
+      }
+    }
+    if (changed) {
+      setHeightTick((t) => t + 1)
+    }
+  })
+
+  // 计算每页起止范围；先假设单页放得下，若总高超出则扣除底部 PagedStrip 预留高度重新贪心切页
+  const pageRanges = useMemo(() => {
+    if (!items.length) return [{ start: 0, end: 0 }]
+    const pack = (budget: number): Array<{ start: number; end: number }> => {
+      const safeBudget = Math.max(40, budget)
+      const out: Array<{ start: number; end: number }> = []
+      let start = 0
+      while (start < items.length) {
+        let used = 0
+        let end = start
+        while (end < items.length) {
+          const item = items[end]
+          const h = measuredHeightsRef.current.get(getKeyRef.current(item)) ?? estimateRef.current(item)
+          const next = used + (end > start ? gapPx : 0) + h
+          if (end > start && next > safeBudget + 0.5) break
+          used = next
+          end += 1
+        }
+        out.push({ start, end })
+        start = end
+      }
+      return out
+    }
+    const singlePass = pack(containerHeight)
+    if (singlePass.length <= 1) return singlePass
+    const el = containerRef.current
+    const pagerVisible = Boolean(el?.parentElement?.querySelector('.paged-strip'))
+    return pack(pagerVisible ? containerHeight : Math.max(60, containerHeight - pagerReservePx))
+  }, [items, containerHeight, gapPx, pagerReservePx, heightTick, containerRef])
+
+  const totalPages = Math.max(1, pageRanges.length)
+
+  useEffect(() => {
+    setNav((prev) => (prev.rawPage === 0 ? prev : { ...prev, rawPage: 0 }))
+  }, [resetKey])
+
+  const page = Math.min(nav.rawPage, totalPages - 1)
+
+  useEffect(() => {
+    if (nav.rawPage !== page) {
+      setNav((prev) => (prev.rawPage === page ? prev : { ...prev, rawPage: page }))
+    }
+  }, [nav.rawPage, page])
+
+  const setPage = useCallback(
+    (next: number) => {
+      setNav((prev) => computePagedNavTransition(prev, next, totalPages))
+    },
+    [totalPages]
+  )
+
+  const prevPage = useCallback(() => {
+    setNav((prev) => {
+      const current = Math.max(0, Math.min(totalPages - 1, prev.rawPage))
+      return computePagedNavTransition(prev, current - 1, totalPages)
+    })
+  }, [totalPages])
+
+  const nextPage = useCallback(() => {
+    setNav((prev) => {
+      const current = Math.max(0, Math.min(totalPages - 1, prev.rawPage))
+      return computePagedNavTransition(prev, current + 1, totalPages)
+    })
+  }, [totalPages])
+
+  const ensureIndexVisible = useCallback(
+    (globalIndex: number) => {
+      if (globalIndex < 0 || !items.length) return
+      const targetPage = pageRanges.findIndex((r) => globalIndex >= r.start && globalIndex < r.end)
+      if (targetPage >= 0) {
+        setNav((prev) => computePagedNavTransition(prev, targetPage, totalPages))
+      }
+    },
+    [items.length, pageRanges, totalPages]
+  )
+
+  const onWheel = useCallback(
+    (e: WheelEvent<HTMLElement>) => {
+      if (totalPages <= 1) return
+      if (Math.abs(e.deltaX) > Math.abs(e.deltaY)) return
+      if (Math.abs(e.deltaY) < 4) return
+      const now = performance.now()
+      if (now - lastWheelAtRef.current < 180) return
+      lastWheelAtRef.current = now
+      if (e.deltaY > 0) {
+        setNav((prev) => {
+          const current = Math.max(0, Math.min(totalPages - 1, prev.rawPage))
+          return computePagedNavTransition(prev, current + 1, totalPages)
+        })
+      } else {
+        setNav((prev) => {
+          const current = Math.max(0, Math.min(totalPages - 1, prev.rawPage))
+          return computePagedNavTransition(prev, current - 1, totalPages)
+        })
+      }
+    },
+    [totalPages]
+  )
+
+  const activeRange = pageRanges[page] ?? { start: 0, end: 0 }
+  const pageItems = useMemo(
+    () => items.slice(activeRange.start, activeRange.end),
+    [items, activeRange.start, activeRange.end]
+  )
+
+  return {
+    page,
+    totalPages,
+    pageStartIndex: activeRange.start,
+    pageItems,
+    pageTurnSeq: nav.turnSeq,
+    pageTurnDir: nav.turnDir,
+    setPage,
+    prevPage,
+    nextPage,
+    ensureIndexVisible,
+    onWheel
+  }
+}
+
 export interface PagedStripProps {
   page: number
   totalPages: number

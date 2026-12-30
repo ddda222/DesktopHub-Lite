@@ -551,6 +551,7 @@ fn set_island_expanded(app: AppHandle, expanded: bool, focus: Option<bool>) -> U
         // show_window -> display_window 已会触发 ensure_bar_drop_targets，仅无聚焦展开时在此补调。
         bar_drop::ensure_bar_drop_targets(&app);
     }
+    telemetry::notify_state_changed();
     broadcast_ui(&app);
     let elapsed = started_at.elapsed();
     if elapsed >= std::time::Duration::from_millis(400) {
@@ -586,6 +587,8 @@ pub(crate) fn select_island_page_sync(app: &AppHandle, page: String, focus: Opti
     cursor_dodge::force_reset(app);
     state.windows.mark_bar_expanded();
     windows::raise_bar_topmost(app, "island-page");
+    #[cfg(windows)]
+    bar_drop::ensure_bar_drop_targets(app);
     if focus.unwrap_or(true) { show_window(app, windows::BAR); }
     close_pop_window(app, &state.windows);
     broadcast_ui(app);
@@ -2248,7 +2251,11 @@ pub fn run() {
                             let is_expanded = state.ui.snapshot().island_expanded;
                             let in_selftest = std::env::var("DESKTOPHUB_LITE_SELFTEST").is_ok()
                                 || std::env::var("DESKTOPHUB_LITE_QA").is_ok();
-                            if is_expanded && !in_selftest && !state.windows.bar_recently_expanded() {
+                            if is_expanded
+                                && !in_selftest
+                                && !state.windows.bar_recently_expanded()
+                                && !state.windows.is_bar_file_drag_active()
+                            {
                                 let _ = app.emit_to(windows::BAR, ISLAND_WINDOW_BLUR_EVENT, ());
                             }
                         }
@@ -2450,6 +2457,7 @@ pub fn run() {
             desktop_features::open_deskhub_release_page,
             peripherals::peripheral_batteries,
             peripherals::refresh_peripheral_batteries,
+            telemetry::get_telemetry_snapshot,
             toggle_panel,
             close_panel,
             open_settings,
