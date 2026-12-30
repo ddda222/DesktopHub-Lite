@@ -1,10 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import type { ButtonHTMLAttributes } from 'react'
 import Icon from '@/components/Icon'
 import { RbAgentGateAction } from '@/components/rb'
 import { copyIslandText, focusAgentWindow } from '@/lib/desktop/desktop'
-import { gsap, useGsapPress } from '@/lib/gsapMotion'
-import type { GsapPose } from '@/lib/motionPresets'
+import { gsap } from '@/lib/gsapMotion'
 import { useActiveMotionPreset, useReducedMotion } from '@/store'
 import {
   formatAnswersForClipboard,
@@ -32,15 +30,6 @@ export interface ApprovalPromptProps {
   onAnswer: (id: string, decision: ApprovalAnswer, meta?: ApprovalAnswerMeta) => void
   onClose?: () => void
   onFocusAgent?: (card: ApprovalCard) => void
-}
-
-interface PressButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
-  pressPose?: GsapPose
-}
-
-function PressButton({ pressPose, ...rest }: PressButtonProps) {
-  const ref = useGsapPress<HTMLButtonElement>(pressPose)
-  return <button ref={ref} {...rest} />
 }
 
 /**
@@ -94,11 +83,6 @@ export default function ApprovalPrompt({
   }, [activeCard])
 
   const showChannelBadge = activeCard.kind === 'questions' || Boolean(activeCard.replyMode)
-  const pressPose = useMemo(
-    () => (busy || !accepting || reducedMotion ? undefined : motionPreset.buttonTap),
-    [busy, accepting, reducedMotion, motionPreset.buttonTap]
-  )
-
   const details = useMemo(() => {
     try {
       const args = JSON.parse(activeCard.details)

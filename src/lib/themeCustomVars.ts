@@ -100,8 +100,6 @@ export {
   loadThemeCustomPresets,
   saveThemeCustomPresets,
   setActiveThemeCustomPresetId,
-  upsertImportedThemePreset,
-  upsertImportedThemePresetAsync,
   saveCurrentAsThemePreset,
   updateThemeCustomPreset,
   selectThemeCustomPreset,
@@ -111,6 +109,11 @@ export {
   applyIncomingThemeSyncPayload,
   initThemeCustomVarsSync,
 } from './theme-custom/presetStore'
+
+export {
+  upsertImportedThemePreset,
+  upsertImportedThemePresetAsync,
+} from './theme-custom/presetImport'
 
 export {
   countOverriddenZones,

@@ -33,7 +33,6 @@ import {
 } from './routingPanelTypes'
 import {
   formatDownloadSpeed,
-  formatTrafficBytes,
   type FlClashProfileCatalogItem,
   type FlClashSnapshot,
   type FlClashTrafficSnapshot,

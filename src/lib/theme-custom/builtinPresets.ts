@@ -15,7 +15,6 @@ import type { ThemeCustomPreset, ThemeCustomVars } from './types'
 
 const FIXED_BUILTIN_UPDATED_AT = 1798515000000
 
-const LIGHT_SHELL_GRAD = 'linear-gradient(180deg, #F5F6F9 0%, #ECEDF2 100%)'
 const LIGHT_SHELL_SHADOW =
   'inset 0 1px 0 rgba(255,255,255,0.94), 0 0 0 1px rgba(15,23,42,0.08), 0 18px 42px rgba(15,23,42,0.14), 0 4px 12px rgba(15,23,42,0.06)'
 const LIGHT_COLLAPSED_SHADOW =
@@ -51,7 +50,6 @@ const LIGHT_BADGE_SOFT_SH =
 const LIGHT_CARD_SH =
   'inset 0 1px 0 rgba(255,255,255,0.94), 0 1px 3px rgba(15,23,42,0.07), 0 0 0 1px rgba(15,23,42,0.05)'
 
-const DARK_SHELL_GRAD = 'linear-gradient(180deg, #25272C 0%, #1E2025 100%)'
 const DARK_SHELL_SHADOW =
   'inset 0 1px 0 rgba(255,255,255,0.09), 0 0 0 1px rgba(255,255,255,0.08), 0 22px 48px rgba(0,0,0,0.58), 0 6px 14px rgba(0,0,0,0.36)'
 const DARK_COLLAPSED_SHADOW =

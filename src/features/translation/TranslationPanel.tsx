@@ -33,7 +33,6 @@ import {
   RbSpecularButton,
   RbThoughtLine
 } from '@/components/rb'
-import { useGsapPulse, type GsapPulseConfig } from '@/lib/gsapMotion'
 import { INSTANT_TRANSITION } from '@/lib/motionPresets'
 import { invokeHost } from '@/lib/desktop/desktop'
 import type { TranslateDirection } from '@/lib/desktop/types'
@@ -134,12 +133,6 @@ const TARGET_OVERRIDES: ReadonlyArray<{ value: TranslateDirection; label: string
   { value: 'zh-en', label: '译英文', short: '译英' }
 ]
 
-function PulseDot({ config }: { config: GsapPulseConfig | null }) {
-  const ref = useRef<HTMLElement | null>(null)
-  useGsapPulse(ref, config)
-  return <i ref={ref} className="pulse-dot block w-[3px] h-[3px] bg-current rounded-full" />
-}
-
 function directionLabel(dir?: string | null): string {
   if (dir === 'en-zh') return '译中文'
   if (dir === 'zh-en') return '译英文'
@@ -222,7 +215,7 @@ export function TranslationPanel({ standalone = false }: TranslationPanelProps) 
   const [historyFilter, setHistoryFilter] = useState<'all' | 'translate' | 'ask'>('all')
   const [historyQuery, setHistoryQuery] = useState('')
   const [detailHistoryId, setDetailHistoryId] = useState<string | null>(null)
-  const [confirmClearHistory, setConfirmClearHistory] = useState(false)
+  const [, setConfirmClearHistory] = useState(false)
   const [sourceExpanded, setSourceExpanded] = useState(false)
   const [langMenuOpen, setLangMenuOpen] = useState(false)
 
@@ -426,22 +419,6 @@ export function TranslationPanel({ standalone = false }: TranslationPanelProps) 
     void loadTranslationHistory(true)
   }, [historyOpen, resetClearHistoryConfirm])
 
-  const onClearAllHistory = useCallback(async () => {
-    if (!historyItems.length) return
-    if (!confirmClearHistory) {
-      setConfirmClearHistory(true)
-      if (clearHistoryTimerRef.current) clearTimeout(clearHistoryTimerRef.current)
-      clearHistoryTimerRef.current = setTimeout(() => {
-        setConfirmClearHistory(false)
-        clearHistoryTimerRef.current = null
-      }, 3000)
-      return
-    }
-    resetClearHistoryConfirm()
-    setDetailHistoryId(null)
-    await clearTranslationHistory()
-  }, [historyItems.length, confirmClearHistory, resetClearHistoryConfirm])
-
   const onDeleteHistoryEntry = useCallback(
     async (id: string) => {
       if (detailHistoryId === id) setDetailHistoryId(null)
@@ -587,7 +564,7 @@ export function TranslationPanel({ standalone = false }: TranslationPanelProps) 
     void copyTranslationText(text, '回答已复制')
   }, [])
 
-  const useResultAsSource = useCallback(() => {
+  const applyResultAsSource = useCallback(() => {
     if (!resultText.trim()) return
     const curDir = useHubStore.getState().translation.direction
     if (curDir === 'zh-en' || curDir === 'en-zh') {
@@ -1171,7 +1148,7 @@ export function TranslationPanel({ standalone = false }: TranslationPanelProps) 
                               type="button"
                               className="dhl-btn-verb px-1.5"
                               onClick={() => {
-                                useResultAsSource()
+                                applyResultAsSource()
                                 setSourceExpanded(true)
                               }}
                             >

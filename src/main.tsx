@@ -17,7 +17,10 @@
 import type { ComponentType } from 'react'
 import { createRoot } from 'react-dom/client'
 import { readUiState, resolveWindowLabel, windowLabel } from '@/lib/desktop/desktop'
-import { initThemeCustomVarsSync, resolveDhlWindowId, syncThemeCustomVarsForTheme } from '@/lib/themeCustomVars'
+// 入口只直连启动时同步应用主题所需的子模块，不经 themeCustomVars 聚合入口，
+// 避免把 AI 模板套件、元素拾取、导入导出等仅设置窗口使用的模块打进每个窗口的入口包。
+import { initThemeCustomVarsSync, syncThemeCustomVarsForTheme } from '@/lib/theme-custom/presetStore'
+import { resolveDhlWindowId } from '@/lib/theme-custom/windowId'
 import { initInnerLitConfigSync } from '@/lib/innerLitConfig'
 import { normalizeThemeMode } from '@/lib/themes'
 import { installWebviewInputGuards } from '@/lib/webviewGuards'

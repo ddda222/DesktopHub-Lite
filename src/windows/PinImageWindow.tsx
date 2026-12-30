@@ -9,7 +9,7 @@ import Icon from '@/components/Icon'
 import { LiquidSurface } from '@/components/liquid-glass'
 import { invokeHost, onUiState, readUiState } from '@/lib/desktop/desktop'
 import { useWindowCapturePrivacy } from '@/lib/useWindowCapturePrivacy'
-import { initThemeCustomVarsSync, syncThemeCustomVarsForTheme } from '@/lib/themeCustomVars'
+import { initThemeCustomVarsSync, syncThemeCustomVarsForTheme } from '@/lib/theme-custom/presetStore'
 import { normalizeThemeMode } from '@/lib/themes'
 import { useHubStore } from '@/store'
 import {

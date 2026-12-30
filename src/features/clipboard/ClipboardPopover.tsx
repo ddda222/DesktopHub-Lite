@@ -41,7 +41,6 @@ import {
 } from '@/components/rb'
 import {
   captureFlipSnapshot,
-  Flip,
   gsap,
   playFlipSnapshot
 } from '@/lib/gsapMotion'
@@ -159,6 +158,28 @@ function normalizeSnippetText(text: string): string {
   return text.replace(/\s+/g, ' ').trim().toLowerCase()
 }
 
+/** 短语草稿的变量实时预览：自持 1 秒时钟，只刷新本节点，不再每秒重渲染整个弹窗。 */
+function SnippetDraftLivePreview({ content }: { content: string }) {
+  const [previewTick, setPreviewTick] = useState(() => Date.now())
+  useEffect(() => {
+    const timer = window.setInterval(() => {
+      setPreviewTick(Date.now())
+    }, 1000)
+    return () => window.clearInterval(timer)
+  }, [])
+  const previewText = useMemo(() => {
+    void previewTick
+    const rendered = renderSnippetPreview(content, '「当前剪贴板文本」')
+    const chars = [...rendered]
+    return chars.length > 180 ? `${chars.slice(0, 180).join('')}…` : rendered
+  }, [content, previewTick])
+  return (
+    <div className="text-xs leading-relaxed text-ink whitespace-pre-wrap break-words font-mono">
+      {previewText}
+    </div>
+  )
+}
+
 function isSnippetSummaryRedundant(title: string, content: string): boolean {
   const normTitle = stripTrailingEllipsis(normalizeSnippetText(title))
   const normContent = stripTrailingEllipsis(normalizeSnippetText(content))
@@ -227,7 +248,6 @@ export function ClipboardPopover({ embedded = false, onReadingExplanation }: Cli
   const [copiedClipId, setCopiedClipId] = useState<string | null>(null)
   const [ocrBusyClipId, setOcrBusyClipId] = useState<string | null>(null)
   const [kbdNavActive, setKbdNavActive] = useState(false)
-  const previewTickTimerRef = useRef<number | null>(null)
   const revealPasswordSeqRef = useRef(0)
 
   const groupFilters = useMemo(() => ['全部', ...groups], [groups])
@@ -765,7 +785,6 @@ export function ClipboardPopover({ embedded = false, onReadingExplanation }: Cli
   const [savingSnippet, setSavingSnippet] = useState(false)
   const [snippetDeletePrompt, setSnippetDeletePrompt] = useState<SnippetItem | null>(null)
   const [deletingSnippet, setDeletingSnippet] = useState(false)
-  const [previewTick, setPreviewTick] = useState(() => Date.now())
 
   const clearCredentialEditorSecrets = useCallback(() => {
     revealPasswordSeqRef.current += 1
@@ -794,24 +813,8 @@ export function ClipboardPopover({ embedded = false, onReadingExplanation }: Cli
     [clearCopiedBadgeTimer]
   )
 
-  const stopPreviewClock = useCallback(() => {
-    if (previewTickTimerRef.current !== null) {
-      window.clearInterval(previewTickTimerRef.current)
-      previewTickTimerRef.current = null
-    }
-  }, [])
-
-  const startPreviewClock = useCallback(() => {
-    stopPreviewClock()
-    setPreviewTick(Date.now())
-    previewTickTimerRef.current = window.setInterval(() => {
-      setPreviewTick(Date.now())
-    }, 1000)
-  }, [stopPreviewClock])
-
   useEffect(() => {
     return () => {
-      stopPreviewClock()
       clearCopiedBadgeTimer()
       if (copiedClipTimerRef.current !== null) {
         window.clearTimeout(copiedClipTimerRef.current)
@@ -819,7 +822,7 @@ export function ClipboardPopover({ embedded = false, onReadingExplanation }: Cli
       }
       revealPasswordSeqRef.current += 1
     }
-  }, [stopPreviewClock, clearCopiedBadgeTimer])
+  }, [clearCopiedBadgeTimer])
 
   const editingOriginal = useMemo(
     () =>
@@ -840,23 +843,6 @@ export function ClipboardPopover({ embedded = false, onReadingExplanation }: Cli
       editingSnippet && !isEditingCredential ? hasSnippetVariables(editingSnippet.content) : false,
     [editingSnippet, isEditingCredential]
   )
-
-  useEffect(() => {
-    if (editingSnippet && draftHasVariables) {
-      startPreviewClock()
-      return () => stopPreviewClock()
-    }
-    stopPreviewClock()
-    return undefined
-  }, [editingSnippet, draftHasVariables, startPreviewClock, stopPreviewClock])
-
-  const draftPreviewText = useMemo(() => {
-    void previewTick
-    if (!editingSnippet || !draftHasVariables) return ''
-    const rendered = renderSnippetPreview(editingSnippet.content, '「当前剪贴板文本」')
-    const chars = [...rendered]
-    return chars.length > 180 ? `${chars.slice(0, 180).join('')}…` : rendered
-  }, [editingSnippet, draftHasVariables, previewTick])
 
   const canSubmitSnippet = useMemo(() => {
     if (!editingSnippet || savingSnippet || !editingSnippet.title.trim()) return false
@@ -882,11 +868,10 @@ export function ClipboardPopover({ embedded = false, onReadingExplanation }: Cli
       setSnippetDeletePrompt(null)
       setEditingSnippet(null)
       clearCredentialEditorSecrets()
-      stopPreviewClock()
       setClipboardView(view)
       requestAnimationFrame(() => searchRef.current?.focus())
     },
-    [stopSelecting, clearCredentialEditorSecrets, stopPreviewClock]
+    [stopSelecting, clearCredentialEditorSecrets]
   )
 
   const switchDraftKind = useCallback((nextKind: SnippetKind) => {
@@ -1002,9 +987,8 @@ export function ClipboardPopover({ embedded = false, onReadingExplanation }: Cli
     setCustomGroupMode(false)
     setCustomGroupName('')
     clearCredentialEditorSecrets()
-    stopPreviewClock()
     requestAnimationFrame(() => searchRef.current?.focus())
-  }, [clearCredentialEditorSecrets, stopPreviewClock])
+  }, [clearCredentialEditorSecrets])
 
   const insertVariable = useCallback((token: string) => {
     const area = snippetBodyRef.current
@@ -2752,9 +2736,7 @@ export function ClipboardPopover({ embedded = false, onReadingExplanation }: Cli
                     role="status"
                   >
                     <div className="text-meta font-medium text-ink-3">动态拼装实时预览</div>
-                    <div className="text-xs leading-relaxed text-ink whitespace-pre-wrap break-words font-mono">
-                      {draftPreviewText}
-                    </div>
+                    <SnippetDraftLivePreview content={editingSnippet?.content ?? ''} />
                   </div>
                 )}
               </>

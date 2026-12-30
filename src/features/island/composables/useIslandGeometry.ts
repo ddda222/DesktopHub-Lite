@@ -4,7 +4,6 @@ import {
   useLayoutEffect,
   useMemo,
   useRef,
-  useState,
   type RefObject
 } from 'react'
 import type { MailNotice } from '@/features/mail/mail'
@@ -38,7 +37,6 @@ import {
 } from '../cursorDodge'
 import {
   advanceMotionEnvelope,
-  resolveThreeStageSpring,
   shouldBypassShellMotion,
   type MotionEnvelope
 } from '../motionEnvelope'
@@ -952,14 +950,6 @@ export function useIslandGeometry(options: UseIslandGeometryOptions) {
       })
     })
   }, [cancelPageMorph, measureContent, queueGeometry])
-
-  const pageMorphSpec = (fromHeight: number, toHeight: number): { duration: number; ease: string } => {
-    const delta = Math.abs(toHeight - fromHeight)
-    return {
-      duration: Math.max(0.18, Math.min(0.3, delta / 500)),
-      ease: 'cubic-bezier(0.23, 1, 0.32, 1)'
-    }
-  }
 
   const runShellResize = useCallback((): void => {
     const o = optRef.current

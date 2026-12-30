@@ -35,7 +35,6 @@ import type { IslandVariant } from '../motion/LiquidSkin'
 import type { formatQuestionCapsulePrompt, OrcaActivityRecord } from '../orcaActivity'
 import type {
   TelemetryPrefs,
-  TelemetryReadout,
   TelemetryStyle
 } from '../telemetryReadout'
 import type { CapsuleBadgeItem, CapsuleStatusView } from './useCapsuleTelemetry'
@@ -169,7 +168,6 @@ export interface UseIslandLayoutOptions {
   capsuleBadges: CapsuleBadgeItem[]
   feedbackText: string
   telemetryPrefs: TelemetryPrefs
-  telemetryReadout: TelemetryReadout | null
   telemetryStyle: TelemetryStyle
   isContextMenuOpen?: boolean
   isAppContextMenuOpen?: boolean

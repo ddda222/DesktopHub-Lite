@@ -270,22 +270,6 @@ const IslandToolbar = forwardRef<IslandToolbarHandle, IslandToolbarProps>(functi
     }
   }
 
-  function onModeNavKeydown(event: ReactKeyboardEvent<HTMLElement>): void {
-    const nav = event.currentTarget
-    const items = Array.from(nav.querySelectorAll<HTMLElement>('button:not([disabled])'))
-    const at = items.indexOf(document.activeElement as HTMLElement)
-    let next = -1
-    if (event.key === 'ArrowRight' || event.key === 'ArrowDown') next = at < 0 ? 0 : (at + 1) % items.length
-    else if (event.key === 'ArrowLeft' || event.key === 'ArrowUp') next = at < 0 ? 0 : (at - 1 + items.length) % items.length
-    else if (event.key === 'Home') next = 0
-    else if (event.key === 'End') next = items.length - 1
-    if (next >= 0) {
-      event.preventDefault()
-      items[next]?.focus({ preventScroll: true })
-      items[next]?.click()
-    }
-  }
-
   function onMenuKeydown(event: ReactKeyboardEvent<HTMLDivElement>): void {
     const menu = event.currentTarget
     const items = Array.from(menu.querySelectorAll<HTMLElement>('.more-item:not([disabled])'))

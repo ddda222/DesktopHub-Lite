@@ -298,9 +298,6 @@ export default function SettingsWindow({ standalone = false }: SettingsWindowPro
     }
   }, [activeSection, appsShortcutReady])
 
-  /* ---------- 应用与快捷键：隐藏应用单行摘要 ---------- */
-  const hiddenAppsCount = useMemo(() => apps.filter((app) => Boolean(app.hidden)).length, [apps])
-
   /* ---------- 剪贴板与短语 ---------- */
   const [historyLimitDraft, setHistoryLimitDraft] = useState<number | null>(null)
   const [historyLimitPrompt, setHistoryLimitPrompt] = useState<{

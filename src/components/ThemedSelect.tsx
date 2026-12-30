@@ -227,19 +227,6 @@ export function ThemedSelect({
     [value, onChange, close]
   )
 
-  const moveHighlight = useCallback(
-    (step: 1 | -1) => {
-      const enabled = enabledIndices()
-      if (!enabled.length) return
-      setHighlightedIndex((prev) => {
-        const curPos = enabled.indexOf(prev)
-        const nextPos = curPos < 0 ? 0 : (curPos + step + enabled.length) % enabled.length
-        return enabled[nextPos]!
-      })
-    },
-    [enabledIndices]
-  )
-
   const focusOption = useCallback((index: number) => {
     const el = menuRef.current?.querySelector<HTMLElement>(`[data-option-index="${index}"]`)
     el?.focus({ preventScroll: true })

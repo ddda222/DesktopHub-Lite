@@ -12,7 +12,6 @@ import {
   type ThemeAssetExportEntry,
 } from '@/lib/themeAssets'
 import {
-  DEFAULT_THEME_CUSTOM_V3,
   THEME_BUTTON_KINDS,
   THEME_BUTTON_STATES,
   THEME_ZONE_IDS,

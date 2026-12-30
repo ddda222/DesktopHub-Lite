@@ -36,7 +36,7 @@ import {
   type AltTabStyle,
   type SwitchWindowItem
 } from '@/lib/desktop/desktop'
-import { syncThemeCustomVarsForTheme } from '@/lib/themeCustomVars'
+import { syncThemeCustomVarsForTheme } from '@/lib/theme-custom/presetStore'
 import { normalizeThemeMode } from '@/lib/themes'
 import { useElasticDelete } from '@/lib/useElasticDelete'
 import { useHubStore } from '@/store'

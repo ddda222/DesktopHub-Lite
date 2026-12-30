@@ -122,33 +122,7 @@ export const DHL_WINDOW_CATALOG: readonly DhlWindowMeta[] = [
   },
 ] as const
 
-/** 将 `src/main.tsx` 中的内部 shell 路由名映射为对外稳定的 `data-dhl-window` 标识。 */
-export function resolveDhlWindowId(shell: string): DhlWindowId {
-  switch (shell) {
-    case 'settings':
-      return 'settings'
-    case 'clipboard-popup':
-      return 'clipboard-popup'
-    case 'alt-tab-switcher':
-      return 'alt-tab-switcher'
-    case 'sticky-note':
-      return 'sticky'
-    case 'quick-look':
-    case 'image-preview':
-      return 'preview'
-    case 'translation':
-      return 'translation'
-    case 'pop':
-      return 'pop'
-    case 'pin-image':
-      return 'pin-image'
-    case 'capture':
-      return 'capture'
-    case 'bar':
-    default:
-      return 'bar'
-  }
-}
+export { resolveDhlWindowId } from './windowId'
 
 export type DhlPartCategory = 'island' | 'primitive' | 'panel' | 'subwindow'
 

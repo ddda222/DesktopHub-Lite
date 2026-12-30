@@ -934,7 +934,6 @@ export function useIslandInteraction(options: UseIslandInteractionOptions) {
   )
 
   const openPackConsoleFromCapsule = useCallback(async (): Promise<void> => {
-    const o = optRef.current
     const rt = rtRef.current
     closeOcrPanel()
     await selectPage('pack')

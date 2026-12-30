@@ -426,13 +426,6 @@ export function onWindowBlur(handler: () => void): () => void {
   return () => unlisten?.()
 }
 
-/** 读取当前 Tauri 窗口的逻辑像素尺寸。 */
-export async function currentWindowSize(): Promise<{ width: number; height: number }> {
-  const size = await getCurrentWindow().innerSize()
-  const scale = await getCurrentWindow().scaleFactor()
-  return { width: size.width / scale, height: size.height / scale }
-}
-
 // ---------------------------------------------------------------- 应用
 
 export async function onApplicationsChanged(
@@ -475,10 +468,6 @@ export async function importDesktopShortcuts(
   return await invokeHost<ImportShortcutsResult>('import_desktop_shortcuts', {
     categoryId: categoryId ?? null
   })
-}
-
-export async function revealApplicationTarget(target: string): Promise<void> {
-  await invokeHost('reveal_application_target', { target })
 }
 
 export interface TargetDescription {
@@ -763,14 +752,6 @@ export async function onNotificationToast(
 export async function getWeatherSnapshot(): Promise<WeatherSnapshot> {
   try {
     return await invokeHost<WeatherSnapshot>('get_weather_snapshot')
-  } catch {
-    return { ...EMPTY_WEATHER }
-  }
-}
-
-export async function refreshWeather(): Promise<WeatherSnapshot> {
-  try {
-    return await invokeHost<WeatherSnapshot>('refresh_weather')
   } catch {
     return { ...EMPTY_WEATHER }
   }
@@ -1118,10 +1099,6 @@ export interface ClipboardPopupActionRequest {
 export interface ClipboardPopupOpenedPayload {
   prevHwnd: number
   pinned: boolean
-}
-
-export async function openClipboardPopup(): Promise<void> {
-  await invokeHost<void>('open_clipboard_popup')
 }
 
 export async function hideClipboardPopup(restoreFocus = true): Promise<void> {

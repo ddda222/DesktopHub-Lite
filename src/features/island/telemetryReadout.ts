@@ -479,8 +479,6 @@ export interface TelemetryFitInput {
   minVisible?: number
 }
 
-const WIDE_FONT_VARIANTS = new Set(['telemetry', 'mecha', 'pixel', 'blueprint', 'neon'])
-
 function estimateTextPx(text: string, charFactor: number, asciiPx: number, cjkPx: number): number {
   let w = 0
   for (const ch of text) {

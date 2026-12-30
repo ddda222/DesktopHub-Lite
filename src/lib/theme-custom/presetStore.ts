@@ -1,14 +1,13 @@
 /**
  * 自定义主题防抖落盘、预设库 CRUD、迁移与跨窗口实时同步。
  *
- * 依赖：./types、./presetsData、./registry、./runtimeState、./applyVars、./importExport。
+ * 依赖：./types、./presetsData、./registry、./runtimeState、./applyVars（导入入库见 ./presetImport）。
  */
 import { emitHost, listenHost } from '@/lib/desktop/desktop'
 import {
   getCachedThemeAssetSync,
   isValidThemeAssetId,
   putCachedThemeAssetSync,
-  saveThemeAssetFromExportEntry,
   type ThemeAssetRecord,
 } from '@/lib/themeAssets'
 import {
@@ -21,8 +20,6 @@ import {
 } from '@/lib/themeCustomV3'
 import { applyThemeCustomVars } from './applyVars'
 import { BUILTIN_THEME_PRESETS, isBuiltinThemePresetId } from './builtinPresets'
-import { initElementPicker } from './elementPicker'
-import { parseImportedThemeDocument } from './importExport'
 import { DEFAULT_THEME_CUSTOM_VARS } from './presetsData'
 import { normalizeImageDataUrl, normalizeThemeCustomVars } from './registry'
 import {
@@ -260,7 +257,7 @@ function sanitizePresetName(raw: string, fallback = '导入预设'): string {
   return chars.length > 24 ? chars.slice(0, 24).join('') : cleaned
 }
 
-function makeUniquePresetName(baseName: string, existing: readonly ThemeCustomPreset[]): string {
+export function makeUniquePresetName(baseName: string, existing: readonly ThemeCustomPreset[]): string {
   const taken = new Set(existing.map((p) => p.name))
   if (!taken.has(baseName)) return baseName
   for (let i = 2; i < 999; i++) {
@@ -417,88 +414,8 @@ export function setActiveThemeCustomPresetId(activePresetId: string | null): The
 }
 
 /** 生成不冲突的预设 ID。 */
-function createPresetId(): string {
+export function createPresetId(): string {
   return `preset-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`
-}
-
-/** 导入 JSON（兼容 v3/v2/v1）并同步写入内存资产缓存、保存为新预设、立刻激活并跨窗口同步。 */
-export function upsertImportedThemePreset(
-  rawText: string,
-  fileName?: string
-): {
-  preset: ThemeCustomPreset
-  store: ThemeCustomPresetStore
-  vars: ThemeCustomVars
-  v3: ThemeCustomV3
-  storageWarning?: string
-} {
-  const imported = parseImportedThemeDocument(rawText)
-  for (const [assetId, entry] of Object.entries(imported.assets)) {
-    putCachedThemeAssetSync({
-      id: assetId,
-      mime: entry.mime,
-      base64: entry.data,
-      dataUrl: `data:${entry.mime};base64,${entry.data}`,
-      sha256: entry.sha256,
-      bytes: entry.bytes,
-      width: entry.width,
-      height: entry.height,
-      createdAt: Date.now(),
-    })
-  }
-  const current = loadThemeCustomPresets()
-  const rawName = extractImportedPresetName(rawText, fileName)
-  const uniqueName = makeUniquePresetName(rawName, current.presets)
-  const preset: ThemeCustomPreset = {
-    id: createPresetId(),
-    name: uniqueName,
-    vars: { ...imported.vars, enabled: true },
-    v3: imported.v3,
-    updatedAt: Date.now(),
-    source: 'imported',
-  }
-  const nextStore: ThemeCustomPresetStore = {
-    activePresetId: preset.id,
-    presets: [preset, ...current.presets],
-  }
-  const savedPresets = saveThemeCustomPresets(nextStore)
-  const savedVars = saveThemeCustomVarsWithStatus(preset.vars, {
-    immediate: true,
-    forceInlineAssets: true,
-    v3: imported.v3,
-  })
-  return {
-    preset,
-    store: savedPresets.store,
-    vars: savedVars.vars,
-    v3: savedVars.v3,
-    storageWarning: savedVars.storageWarning ?? savedPresets.storageWarning,
-  }
-}
-
-/** 异步导入主题 JSON：在同步入库基础上等待 Rust 文件/IndexedDB 完整落盘并反馈任何配额/写入警告。 */
-export async function upsertImportedThemePresetAsync(
-  rawText: string,
-  fileName?: string
-): Promise<{
-  preset: ThemeCustomPreset
-  store: ThemeCustomPresetStore
-  vars: ThemeCustomVars
-  v3: ThemeCustomV3
-  storageWarning?: string
-}> {
-  const imported = parseImportedThemeDocument(rawText)
-  const warnings: string[] = []
-  for (const [assetId, entry] of Object.entries(imported.assets)) {
-    const res = await saveThemeAssetFromExportEntry(entry, assetId)
-    if (res.storageWarning) warnings.push(res.storageWarning)
-  }
-  const syncRes = upsertImportedThemePreset(rawText, fileName)
-  if (syncRes.storageWarning) warnings.push(syncRes.storageWarning)
-  return {
-    ...syncRes,
-    storageWarning: warnings.length > 0 ? warnings[0] : undefined,
-  }
 }
 
 /** 将当前参数另存为命名预设并设为激活。 */
@@ -763,5 +680,30 @@ export function initThemeCustomVarsSync(): void {
     }
   }
 
-  initElementPicker()
+  // 元素拾取吸管运行时（含 AI 模板套件与语义目录）只在拾取真正开启时才加载：
+  // 这里只挂一个轻量的跨窗口拾取态监听，避免每个窗口启动时解析该模块、与首屏入场动画争抢主线程。
+  // 事件名必须与 elementPicker.ts 的 DHL_CSS_PICKER_STATE_EVENT 保持一致。
+  let latestPickerActive = false
+  let pickerModule: typeof import('./elementPicker') | null = null
+  let pickerLoading = false
+  void listenHost<{ active?: boolean }>('dhl-css-picker-state', (payload) => {
+    latestPickerActive = Boolean(payload?.active)
+    if (pickerModule) {
+      pickerModule.setElementPickerActive(latestPickerActive, false)
+      return
+    }
+    if (!latestPickerActive || pickerLoading) return
+    pickerLoading = true
+    void import('./elementPicker')
+      .then((mod) => {
+        pickerModule = mod
+        mod.initElementPicker()
+        // 加载期间可能已收到退出事件：以最后一次收到的状态为准
+        mod.setElementPickerActive(latestPickerActive, false)
+      })
+      .catch(() => {})
+      .finally(() => {
+        pickerLoading = false
+      })
+  }).catch(() => {})
 }

@@ -38,9 +38,15 @@ import {
   normalizeTelemetryPrefs,
   normalizeTelemetryStyle,
   stepSmartTelemetry,
-  type TelemetryReadout,
   type TelemetrySnapshot
 } from '../telemetryReadout'
+import {
+  resetTelemetryLiveStore,
+  setTelemetryLiveActive,
+  setTelemetryLiveSample,
+  stabilizedTelemetryReadoutRef,
+  useTelemetryLiveStore
+} from '../telemetryLiveStore'
 
 export type HostFeedbackPayload =
   | string
@@ -153,15 +159,18 @@ export function useCapsuleTelemetry(options: UseCapsuleTelemetryOptions) {
   const [packHighlightTone, setPackHighlightTone] = useState<'success' | 'error' | null>(null)
   const packInfoTextRef = useRef<HTMLElement | null>(null)
 
-  const [telemetrySample, setTelemetrySample] = useState<TelemetrySnapshot | null>(null)
+  // 高频遥测样本与智能浮现状态放在独立轻量 Store（telemetryLiveStore），根组件只订阅低频布尔派生值，
+  // 每个样本只重渲染真正显示读数/波形的胶囊栏，而不是整个灵动岛。
+  const telemetryLiveHasSample = useTelemetryLiveStore((s) => s.active && s.sample !== null)
+  const telemetryHighSpeedDown = useTelemetryLiveStore(
+    (s) => (s.sample?.downBps ?? 0) >= HIGH_SPEED_DOWNLOAD_BPS
+  )
   const [weatherSnapshot, setWeatherSnapshot] = useState<WeatherSnapshot>(EMPTY_WEATHER)
   const [peripheralDevices, setPeripheralDevices] = useState<PeripheralBattery[]>([])
   const [orcaStatus, setOrcaStatus] = useState<OrcaStatusSnapshot>(EMPTY_ORCA_STATUS)
-  const [telemetryActive, setTelemetryActive] = useState(false)
 
   const telemetryHoldRef = useRef(0)
   const telemetrySampleRef = useRef<TelemetrySnapshot | null>(null)
-  const stabilizedReadoutRef = useRef<TelemetryReadout | null>(null)
   const disposedRef = useRef(false)
   const clockTimerRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
   const feedbackTimerRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
@@ -342,7 +351,7 @@ export function useCapsuleTelemetry(options: UseCapsuleTelemetryOptions) {
     const curOpts = optsRef.current
     const next = stepSmartTelemetry(sample, prefs, telemetryHoldRef.current)
     telemetryHoldRef.current = next.nextHold
-    setTelemetryActive(next.active)
+    setTelemetryLiveActive(next.active)
 
     const livingEnabled = curAppearance.livingMotion !== false
     const highDownChanged =
@@ -358,12 +367,12 @@ export function useCapsuleTelemetry(options: UseCapsuleTelemetryOptions) {
     const style = normalizeTelemetryStyle(curAppearance.telemetryStyle)
     if (style !== 'wave' && !highDownChanged) {
       const nextReadout = next.active ? buildTelemetryReadout(sample, prefs) : null
-      if (areTelemetryReadoutsVisuallyEqual(stabilizedReadoutRef.current, nextReadout)) {
+      if (areTelemetryReadoutsVisuallyEqual(stabilizedTelemetryReadoutRef.current, nextReadout)) {
         return
       }
-      stabilizedReadoutRef.current = nextReadout
+      stabilizedTelemetryReadoutRef.current = nextReadout
     }
-    setTelemetrySample(sample)
+    setTelemetryLiveSample(sample)
   }, [])
 
   useEffect(() => {
@@ -375,18 +384,18 @@ export function useCapsuleTelemetry(options: UseCapsuleTelemetryOptions) {
         telemetryHoldRef.current
       )
       telemetryHoldRef.current = next.nextHold
-      setTelemetryActive(next.active)
-      setTelemetrySample((prev) => (prev === latest ? prev : latest))
+      setTelemetryLiveActive(next.active)
+      setTelemetryLiveSample(latest)
     }
   }, [options.expanded, options.tucked])
 
   useEffect(() => {
     if (telemetryPrefs.telemetryMode === 'off' || countTelemetryMetrics(telemetryPrefs) === 0) {
       telemetrySampleRef.current = null
-      stabilizedReadoutRef.current = null
-      setTelemetrySample(null)
+      stabilizedTelemetryReadoutRef.current = null
+      setTelemetryLiveSample(null)
       telemetryHoldRef.current = 0
-      setTelemetryActive(false)
+      setTelemetryLiveActive(false)
       return
     }
     const next = stepSmartTelemetry(
@@ -395,7 +404,7 @@ export function useCapsuleTelemetry(options: UseCapsuleTelemetryOptions) {
       telemetryHoldRef.current
     )
     telemetryHoldRef.current = next.nextHold
-    setTelemetryActive(next.active)
+    setTelemetryLiveActive(next.active)
     if (!telemetrySampleRef.current) {
       void invokeHost<TelemetrySnapshot | null>('get_telemetry_snapshot')
         .then((snap) => {
@@ -408,7 +417,7 @@ export function useCapsuleTelemetry(options: UseCapsuleTelemetryOptions) {
   useEffect(() => {
     if (options.tucked) {
       telemetryHoldRef.current = 0
-      setTelemetryActive(false)
+      setTelemetryLiveActive(false)
     }
   }, [options.tucked])
 
@@ -470,17 +479,8 @@ export function useCapsuleTelemetry(options: UseCapsuleTelemetryOptions) {
     () => normalizeTelemetryStyle(appearance.telemetryStyle),
     [appearance.telemetryStyle]
   )
-  const telemetryReadout = useMemo(() => {
-    const computed = telemetryActive ? buildTelemetryReadout(telemetrySample, telemetryPrefs) : null
-    if (
-      telemetryStyle !== 'wave' &&
-      areTelemetryReadoutsVisuallyEqual(stabilizedReadoutRef.current, computed)
-    ) {
-      return stabilizedReadoutRef.current
-    }
-    stabilizedReadoutRef.current = computed
-    return computed
-  }, [telemetryActive, telemetrySample, telemetryPrefs, telemetryStyle])
+  // 与 buildTelemetryReadout 返回非空的条件一致；读数文本由胶囊栏订阅实时 Store 自行派生
+  const hasTelemetryReadout = telemetryLiveHasSample && countTelemetryMetrics(telemetryPrefs) > 0
 
   const translationBusy = Math.max(translationPending, translationStatus === 'loading' ? 1 : 0) > 0
   const hasWorkingTask =
@@ -601,11 +601,10 @@ export function useCapsuleTelemetry(options: UseCapsuleTelemetryOptions) {
         kind: 'quick-ocr'
       }
     }
-    if (telemetryReadout) {
+    if (hasTelemetryReadout) {
+      // 实时 text/ariaText/tooltip 由 IslandCapsuleBar 按 useTelemetryLiveReadout 覆盖填充
       return {
-        text: telemetryReadout.text,
-        ariaText: telemetryReadout.ariaText,
-        tooltip: telemetryReadout.tooltip,
+        text: '',
         icon: null,
         kind: 'telemetry'
       }
@@ -632,7 +631,7 @@ export function useCapsuleTelemetry(options: UseCapsuleTelemetryOptions) {
     showQuickCode,
     options.quickMailCode,
     showQuickOcr,
-    telemetryReadout,
+    hasTelemetryReadout,
     visibleClockText
   ])
 
@@ -886,6 +885,7 @@ export function useCapsuleTelemetry(options: UseCapsuleTelemetryOptions) {
 
     return () => {
       disposedRef.current = true
+      resetTelemetryLiveStore()
       clearTimeout(clockTimerRef.current)
       clearTimeout(feedbackTimerRef.current)
       clearTimeout(packHighlightTimerRef.current)
@@ -915,7 +915,7 @@ export function useCapsuleTelemetry(options: UseCapsuleTelemetryOptions) {
     runLatestLog,
     packLiveBadge,
     packLiveSummary,
-    telemetrySample,
+    telemetryHighSpeedDown,
     weatherSnapshot: visibleWeather,
     showWeather,
     peripheralDevices,
@@ -925,7 +925,6 @@ export function useCapsuleTelemetry(options: UseCapsuleTelemetryOptions) {
     showPeripherals,
     visiblePeripherals,
     telemetryPrefs,
-    telemetryReadout,
     telemetryStyle,
     showQuickOcr,
     showQuickCode,

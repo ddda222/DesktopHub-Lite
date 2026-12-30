@@ -101,14 +101,13 @@ import {
 } from './orcaActivity'
 import { createOwnedElementBinder } from './refOwnership'
 import { useApprovals } from './useApprovals'
+import type { ThemeEdgeLightV3, ThemeLayoutV3 } from '@/lib/themeCustomV3'
+import { resolveEffectiveThemeState } from '@/lib/theme-custom/applyVars'
 import {
   loadThemeCustomV3,
   loadThemeCustomVars,
-  resolveEffectiveThemeState,
   subscribeThemeCustomState,
-  type ThemeEdgeLightV3,
-  type ThemeLayoutV3,
-} from '@/lib/themeCustomVars'
+} from '@/lib/theme-custom/runtimeState'
 import { preloadExpenseSnapshot } from '@/features/expenses/expenseCache'
 import { preloadStickyNotes } from '@/features/sticky/stickyCache'
 
@@ -634,7 +633,6 @@ export default function IslandEntry() {
     [orcaActivities]
   )
   const sysNotifUnread = useNotificationsStore((s) => s.unread)
-  const sysNotifToastSeq = useNotificationsStore((s) => s.toastSeq)
   const agentFeedItems = useAgentFeedStore((s) => s.items)
   const unreadAgentFeedCount = useMemo(
     () => countUnreadAgentFeed(agentFeedItems),
@@ -911,8 +909,7 @@ export default function IslandEntry() {
   const hasQuestionPrompt = Boolean(questionCapsulePrompt)
   const hasActivePulseBanner = Boolean(pulse.activePulseBanner)
   const hasLegacyFeedback = Boolean(capsule.feedbackText)
-  const isHighSpeedDown =
-    livingMotionEnabled && (capsule.telemetrySample?.downBps ?? 0) >= HIGH_SPEED_DOWNLOAD_BPS
+  const isHighSpeedDown = livingMotionEnabled && capsule.telemetryHighSpeedDown
 
   const livingState = useMemo(
     () =>
@@ -991,7 +988,6 @@ export default function IslandEntry() {
     capsuleBadges: capsule.capsuleBadges,
     feedbackText: capsule.feedbackText,
     telemetryPrefs: capsule.telemetryPrefs,
-    telemetryReadout: capsule.telemetryReadout,
     telemetryStyle: capsule.telemetryStyle,
     isContextMenuOpen: contextMenuOpen,
     isAppContextMenuOpen: appContextMenuOpen,
@@ -1137,26 +1133,6 @@ export default function IslandEntry() {
     9,
     Math.min(14, Math.round(dropZoneOuterRadius - dropZoneInset))
   )
-  const dropZoneParticleRect = useMemo(() => {
-    if (!dropZoneMorphActive) return undefined
-    const left = (layout.isFloating ? 0 : topEarMetrics.earLeft) + dropZoneInset
-    const right = topShellWidth - (layout.isFloating ? 0 : topEarMetrics.earRight) - dropZoneInset
-    return {
-      left,
-      top: dropZoneInset,
-      width: Math.max(20, right - left),
-      height: Math.max(16, effectiveVisibleHeight - dropZoneInset * 2)
-    }
-  }, [
-    dropZoneMorphActive,
-    effectiveVisibleHeight,
-    layout.isFloating,
-    topEarMetrics.earLeft,
-    topEarMetrics.earRight,
-    topShellWidth,
-    dropZoneInset
-  ])
-
   const effectiveBounds = useMemo(() => {
     if (!dropZoneMorphActive) return layout.bounds
     const outerW = layout.isFloating ? effectiveVisibleWidth : topShellWidth
@@ -1543,7 +1519,8 @@ export default function IslandEntry() {
   const startNanoCoalesce = useCallback(
     (opts?: { revealOnReady?: boolean; manualClock?: boolean }) => {
       const revealOnReady = Boolean(opts?.revealOnReady)
-      const manualClock = Boolean(opts?.manualClock)
+      // 手动时钟只服务于开发期观测钩子 __dhCoalesceHandle；生产构建不挂钩子，回退为自动时钟避免卡在汇聚中途
+      const manualClock = import.meta.env.DEV && Boolean(opts?.manualClock)
 
       clearTimeout(coalesceStartTimerRef.current)
       coalesceStartTimerRef.current = undefined
@@ -1782,7 +1759,7 @@ export default function IslandEntry() {
             }
           },
           onComplete: (metrics?: NanoCoalescePerfMetrics) => {
-            if (metrics) {
+            if (metrics && import.meta.env.DEV) {
               ;(window as unknown as Record<string, unknown>).__dhLastCoalesceMetrics = metrics
             }
             if (!manualClock) {
@@ -1791,7 +1768,7 @@ export default function IslandEntry() {
           }
         })
 
-        if (manualClock && handle) {
+        if (import.meta.env.DEV && manualClock && handle) {
           ;(window as unknown as Record<string, unknown>).__dhCoalesceHandle = {
             renderAt: handle.renderAt,
             durationSec: handle.durationSec,
@@ -2379,7 +2356,7 @@ export default function IslandEntry() {
               blockingApprovalTitle={null}
               weather={capsule.weatherSnapshot}
               clockText={capsule.clockText}
-              telemetryReadout={capsule.telemetryReadout}
+              telemetryPrefs={capsule.telemetryPrefs}
               telemetryStyle={capsule.telemetryStyle}
               questionPromptCount={questionCapsulePrompt?.count ?? pendingPromptCount}
               activePulseBanner={pulse.activePulseBanner}

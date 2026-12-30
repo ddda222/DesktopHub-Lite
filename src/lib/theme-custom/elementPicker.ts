@@ -422,6 +422,8 @@ export function isElementPickerActive(): boolean {
 
 /** 开启或关闭全软件所有窗口的元素点选吸管态。 */
 export function setElementPickerActive(active: boolean, broadcast = true): void {
+  // 发起拾取的窗口（通常是设置窗）必须先挂上结果监听，才能收到其它窗口回传的拾取结果
+  if (!pickerInitialized) initElementPicker()
   applyLocalPickerState(active)
   if (broadcast && typeof window !== 'undefined') {
     const payload: ElementPickerStatePayload = {

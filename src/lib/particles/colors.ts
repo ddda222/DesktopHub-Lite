@@ -5,7 +5,7 @@
  * - 支持从复制文本提取 `#RGB` / `#RRGGBB` 色值；
  * - 支持独立 Splash 窗口无 store 启动时直接读取自定义主题配色。
  */
-import { THEME_CUSTOM_VARS_STORAGE_KEY, type ThemeCustomVars } from '@/lib/themeCustomVars'
+import { THEME_CUSTOM_VARS_STORAGE_KEY, type ThemeCustomVars } from '@/lib/theme-custom/types'
 import type { ParticleColorSlot } from './types'
 
 const BRAND_COLORS: Record<ParticleColorSlot, string> = {

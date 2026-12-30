@@ -3,7 +3,6 @@ import {
   useMemo,
   useRef,
   type ButtonHTMLAttributes,
-  type CSSProperties,
   type MouseEvent as ReactMouseEvent,
   type PointerEvent as ReactPointerEvent
 } from 'react'
@@ -26,9 +25,11 @@ import type { NotificationPulseItem } from '../notificationPulse'
 import {
   fitTelemetryReadout,
   planCollapsedCapsuleBudget,
+  type TelemetryPrefs,
   type TelemetryReadout,
   type TelemetryStyle
 } from '../telemetryReadout'
+import { useTelemetryLiveReadout } from '../telemetryLiveStore'
 import { formatTemperature } from '../weatherFormat'
 import {
   openRoutingTrafficPanel,
@@ -68,7 +69,8 @@ export interface IslandCapsuleBarProps {
   weather?: WeatherSnapshot | null
   /** 收起态常驻时钟文本（HH:mm），与天气、遥测及外设微电槽并排常驻，仅被瞬态高优回执临时替换 */
   clockText?: string
-  telemetryReadout: TelemetryReadout | null
+  /** 遥测偏好：胶囊栏据此从实时遥测 Store 派生微读数（高频样本不经过根组件）。 */
+  telemetryPrefs: TelemetryPrefs
   telemetryStyle: TelemetryStyle
   questionPromptCount: number
   activePulseBanner: NotificationPulseItem | null
@@ -159,11 +161,11 @@ export default function IslandCapsuleBar(props: IslandCapsuleBarProps) {
     capsuleReceipt,
     hideFromCapture = false,
     isNoticeStatus,
-    capsuleStatus,
+    capsuleStatus: baseCapsuleStatus,
     blockingApprovalTitle,
     weather,
     clockText,
-    telemetryReadout,
+    telemetryPrefs,
     telemetryStyle,
     questionPromptCount,
     activePulseBanner,
@@ -212,6 +214,21 @@ export default function IslandCapsuleBar(props: IslandCapsuleBarProps) {
     onOpenOrcaQuickCard,
     onOpenWechat
   } = props
+
+  // 高频遥测样本只在胶囊栏内订阅派生，根组件仅提供 kind='telemetry' 的低频状态
+  const telemetryReadout = useTelemetryLiveReadout(telemetryPrefs, telemetryStyle)
+  const capsuleStatus = useMemo<CapsuleStatusView>(
+    () =>
+      baseCapsuleStatus.kind === 'telemetry' && telemetryReadout
+        ? {
+            ...baseCapsuleStatus,
+            text: telemetryReadout.text,
+            ariaText: telemetryReadout.ariaText,
+            tooltip: telemetryReadout.tooltip
+          }
+        : baseCapsuleStatus,
+    [baseCapsuleStatus, telemetryReadout]
+  )
 
   const hasLivingReceipt = !expanded && Boolean(livingReceipt)
   // 收起态胶囊内容整体按 --capsule-scale 等比缩放：CSS 以逻辑宽（视觉宽 / scale）排版后再 transform 缩放，

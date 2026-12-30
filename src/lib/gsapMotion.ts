@@ -5,7 +5,6 @@ import { CustomWiggle } from 'gsap/CustomWiggle'
 import { DrawSVGPlugin } from 'gsap/DrawSVGPlugin'
 import { Flip } from 'gsap/Flip'
 import { MorphSVGPlugin } from 'gsap/MorphSVGPlugin'
-import { MotionPathPlugin } from 'gsap/MotionPathPlugin'
 import { ScrambleTextPlugin } from 'gsap/ScrambleTextPlugin'
 import type { GsapPose, GsapTransitionSpec } from './motionPresets'
 
@@ -20,7 +19,6 @@ export function ensureGsapRegistered(): typeof gsap {
       DrawSVGPlugin,
       Flip,
       MorphSVGPlugin,
-      MotionPathPlugin,
       ScrambleTextPlugin
     )
     CustomWiggle.create('hubWiggleReject', { wiggles: 6, type: 'anticipate' })
@@ -40,7 +38,6 @@ export {
   DrawSVGPlugin,
   Flip,
   MorphSVGPlugin,
-  MotionPathPlugin,
   ScrambleTextPlugin
 }
 

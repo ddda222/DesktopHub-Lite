@@ -629,15 +629,6 @@ export function PackConsole() {
     openSettings('pack')
   }, [])
 
-  const stageDotClass =
-    task.stage === 'done'
-      ? 'bg-success'
-      : task.stage === 'error'
-        ? 'bg-danger'
-        : task.stage === 'cancelled'
-          ? 'bg-ink-3'
-          : 'bg-accent'
-
   const stagePillClass =
     task.stage === 'done'
       ? 'bg-success-weak text-success'

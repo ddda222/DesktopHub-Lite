@@ -45,7 +45,7 @@ import {
 } from '@/lib/desktop/desktop'
 import type { ClipboardRecord, SnippetItem, SnippetPayload } from '@/lib/desktop/types'
 import { relativeTime } from '@/lib/format'
-import { syncThemeCustomVarsForTheme } from '@/lib/themeCustomVars'
+import { syncThemeCustomVarsForTheme } from '@/lib/theme-custom/presetStore'
 import { normalizeThemeMode } from '@/lib/themes'
 import { useElasticDelete } from '@/lib/useElasticDelete'
 import { useHubStore } from '@/store'
@@ -104,20 +104,25 @@ export function ClipboardPopupView() {
   const listRef = useRef<HTMLDivElement | null>(null)
   const loadingThumbsRef = useRef<Set<string>>(new Set())
   const rowRefs = useRef<Array<HTMLDivElement | null>>([])
+  const loadSeqRef = useRef(0)
 
   const loadData = useCallback(async () => {
+    // clipboard-changed 与打开事件可能并发触发读取；只采纳最后一次请求的结果，避免旧数据回写覆盖
+    const seq = ++loadSeqRef.current
     try {
       const [clipRows, snippetPayload] = await Promise.all([
         invokeHost<ClipboardRecord[]>('list_clipboard_entries'),
         invokeHost<SnippetPayload>('list_snippets')
       ])
+      if (seq !== loadSeqRef.current) return
       setClips(Array.isArray(clipRows) ? clipRows : [])
       setSnippets(Array.isArray(snippetPayload?.entries) ? snippetPayload.entries : [])
       setErrorMsg(null)
     } catch (err) {
+      if (seq !== loadSeqRef.current) return
       setErrorMsg(err instanceof Error ? err.message : '读取剪贴板失败')
     } finally {
-      setLoading(false)
+      if (seq === loadSeqRef.current) setLoading(false)
     }
   }, [])
 

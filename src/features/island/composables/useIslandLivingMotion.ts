@@ -128,6 +128,7 @@ export function useIslandLivingMotion(options: UseIslandLivingMotionOptions) {
   const receiptTimerRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
   const receiptSeqRef = useRef(0)
   const orcaStopwatchTimerRef = useRef<ReturnType<typeof setInterval> | undefined>(undefined)
+  const orcaStartedAtRef = useRef<number | null>(null)
   const hoverLeaveQuickCardTimerRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
   const physicsRafRef = useRef(0)
   const lastFrameTsRef = useRef(0)
@@ -708,13 +709,24 @@ export function useIslandLivingMotion(options: UseIslandLivingMotionOptions) {
   useEffect(() => {
     const summary = resolveOrcaActivitySummary(options.orcaStatus)
     if (summary.busy) {
-      if (!prevOrcaBusyRef.current) setOrcaElapsedSeconds(0)
+      if (!prevOrcaBusyRef.current || orcaStartedAtRef.current === null) {
+        orcaStartedAtRef.current = Date.now()
+        setOrcaElapsedSeconds(0)
+      }
       lastKnownOrcaCountRef.current = summary.count
-      if (options.orcaQuickCardOpen && options.barWindowVisible && !orcaStopwatchTimerRef.current) {
-        orcaStopwatchTimerRef.current = setInterval(() => {
-          if (!disposedRef.current) setOrcaElapsedSeconds((prev) => prev + 1)
-        }, 1000)
-      } else if ((!options.orcaQuickCardOpen || !options.barWindowVisible) && orcaStopwatchTimerRef.current) {
+      const cardVisible = options.orcaQuickCardOpen && options.barWindowVisible
+      if (cardVisible) {
+        // 计时以任务开始时间戳为准；卡片收起期间不刷新，重新可见时立即补齐真实耗时
+        const refreshElapsed = () => {
+          const startedAt = orcaStartedAtRef.current
+          if (disposedRef.current || startedAt === null) return
+          setOrcaElapsedSeconds(Math.max(0, Math.floor((Date.now() - startedAt) / 1000)))
+        }
+        refreshElapsed()
+        if (!orcaStopwatchTimerRef.current) {
+          orcaStopwatchTimerRef.current = setInterval(refreshElapsed, 1000)
+        }
+      } else if (orcaStopwatchTimerRef.current) {
         clearInterval(orcaStopwatchTimerRef.current)
         orcaStopwatchTimerRef.current = undefined
       }
@@ -723,6 +735,7 @@ export function useIslandLivingMotion(options: UseIslandLivingMotionOptions) {
         clearInterval(orcaStopwatchTimerRef.current)
         orcaStopwatchTimerRef.current = undefined
       }
+      orcaStartedAtRef.current = null
       if (
         prevOrcaBusyRef.current &&
         livingEnabledRef.current &&

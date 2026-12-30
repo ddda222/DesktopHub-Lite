@@ -35,7 +35,7 @@ import {
   type ShelfSnapshot,
 } from '@/features/files/shelf'
 import { invokeHost, listenHost, onUiState, readUiState } from '@/lib/desktop/desktop'
-import { initThemeCustomVarsSync, syncThemeCustomVarsForTheme } from '@/lib/themeCustomVars'
+import { initThemeCustomVarsSync, syncThemeCustomVarsForTheme } from '@/lib/theme-custom/presetStore'
 import { normalizeThemeMode } from '@/lib/themes'
 import { useWindowCapturePrivacy } from '@/lib/useWindowCapturePrivacy'
 import { useHubStore } from '@/store'
@@ -637,10 +637,17 @@ export function QuickLookWindow() {
       if (active) setIsMaximized(max)
     })
 
+    let maximizedRaf = 0
     addUnsub(
       win.onResized(() => {
-        void win.isMaximized().then((max) => {
-          if (active) setIsMaximized(max)
+        // 拖拽缩放时 onResized 高频触发：同一帧只发一次 isMaximized IPC
+        if (maximizedRaf) return
+        maximizedRaf = window.requestAnimationFrame(() => {
+          maximizedRaf = 0
+          if (!active) return
+          void win.isMaximized().then((max) => {
+            if (active) setIsMaximized(max)
+          })
         })
       }),
     )
@@ -675,6 +682,10 @@ export function QuickLookWindow() {
 
     return () => {
       active = false
+      if (maximizedRaf) {
+        window.cancelAnimationFrame(maximizedRaf)
+        maximizedRaf = 0
+      }
       window.removeEventListener('keydown', onKeyDown)
       for (const u of unsubs) u()
     }

@@ -12,10 +12,10 @@ import {
   initThemeCustomVarsSync,
   migrateLegacyCustomThemeIfNeeded,
   syncThemeCustomVarsForTheme
-} from '@/lib/themeCustomVars'
+} from '@/lib/theme-custom/presetStore'
 import { normalizeIslandShape, type IslandShape } from '@/lib/islandShapes'
 import { normalizeIslandNavLayout, type IslandNavLayout } from '@/lib/islandNavLayouts'
-import { isMotionMode, normalizeMotionMode, type MotionMode } from '@/lib/motions'
+import { isMotionMode, normalizeMotionMode } from '@/lib/motions'
 import { resolveActiveMotionPreset, type MotionPreset } from '@/lib/motionPresets'
 import { computeReorderedAppIds } from '@/features/island/contextMenuPosition'
 import { runClipThumbnailBatch } from '@/features/clipboard/thumbnailBatch'
@@ -35,15 +35,12 @@ import {
   readAppIcons,
   requestCategory,
   requestIslandShape,
-  requestIslandNavLayout,
   requestKeepCapsuleVisible,
-  requestMotion,
   requestOrcaTrackedAccounts,
   requestEnableSystemNotifications,
   defaultSoundPreferences,
   requestAgentNotifyPrefs,
   requestSetSoundPreferences,
-  requestPanel,
   requestSettings,
   requestTheme,
   type IslandAppearance,
@@ -425,10 +422,6 @@ export function selectCategoryName(s: HubState): string {
   return s.categories.find((c) => c.id === s.ui.activeCategoryId)?.name ?? '全部'
 }
 
-export function selectGroupFilters(s: HubState): string[] {
-  return ['全部', ...s.groups]
-}
-
 export function selectFilteredClips(s: HubState): ClipItem[] {
   const q = s.ui.query.trim().toLowerCase()
   const g = s.ui.group
@@ -443,11 +436,6 @@ export function selectFilteredClips(s: HubState): ClipItem[] {
       clip.group.toLowerCase().includes(q)
     )
   })
-}
-
-export function selectActiveClip(s: HubState): ClipItem | null {
-  if (!s.ui.detailId) return null
-  return s.clips.find((c) => c.id === s.ui.detailId) ?? null
 }
 
 export function selectSnippetGroupFilters(s: HubState): string[] {
@@ -876,13 +864,11 @@ let latestPageReq = 0
 let pendingThemeOps = 0
 let latestThemeReq = 0
 let pendingMotionOps = 0
-let latestMotionReq = 0
 let pendingKeepCapsuleOps = 0
 let latestKeepCapsuleReq = 0
 let pendingShapeOps = 0
 let latestShapeReq = 0
 let pendingNavLayoutOps = 0
-let latestNavLayoutReq = 0
 let pendingCategoryOps = 0
 let latestCategoryReq = 0
 let pendingAppearanceOps = 0
@@ -1151,20 +1137,6 @@ export function pushToast(text: string, kind: ToastKind = 'info'): void {
 
 /* ---------- 面板与窗口控制 ---------- */
 
-export function togglePanel(panel: Exclude<PanelName, null>): void {
-  const prev = getState().ui.panel
-  const next = prev === panel ? null : panel
-  updateUi({ panel: next })
-  void requestPanel(panel)
-    .then((snap) => {
-      if (snap) applyUiState(snap)
-    })
-    .catch((error) => {
-      updateUi({ panel: prev })
-      pushToast(String(error), 'error')
-    })
-}
-
 export function closePanel(): void {
   updateUi({ panel: null })
   void dismissPanel().catch((error) => pushToast(String(error), 'error'))
@@ -1277,15 +1249,6 @@ export async function launchApp(app: HubApp): Promise<boolean> {
 export function reorderApps(fromId: string, toId: string): void {
   const visibleIds = getState().apps.map((a) => a.id)
   void reorderVisibleApps(visibleIds, fromId, toId)
-}
-
-export function moveApp(index: number, delta: number): void {
-  const apps = getState().apps
-  const target = index + delta
-  if (index < 0 || target < 0 || index >= apps.length || target >= apps.length) return
-  const from = apps[index]
-  const to = apps[target]
-  if (from && to) reorderApps(from.id, to.id)
 }
 
 export async function toggleAppHidden(id: string): Promise<boolean> {
@@ -1907,26 +1870,6 @@ export function setTheme(theme: HubSettings['theme']): void {
     })
 }
 
-export function setMotion(motion: MotionMode): void {
-  const next = normalizeMotionMode(motion)
-  const prev = getState().ui.islandAppearance.motion
-  updateUi((u) => ({ islandAppearance: { ...u.islandAppearance, motion: next } }))
-  syncDomAttributes()
-  const reqId = ++latestMotionReq
-  pendingMotionOps++
-  void requestMotion(next)
-    .catch((error) => {
-      if (reqId === latestMotionReq) {
-        updateUi((u) => ({ islandAppearance: { ...u.islandAppearance, motion: prev } }))
-        syncDomAttributes()
-      }
-      pushToast(String(error), 'error')
-    })
-    .finally(() => {
-      pendingMotionOps--
-    })
-}
-
 export function setIslandShape(shape: IslandShape): void {
   const next = normalizeIslandShape(shape)
   const prev = getState().ui.islandShape
@@ -1940,22 +1883,6 @@ export function setIslandShape(shape: IslandShape): void {
     })
     .finally(() => {
       pendingShapeOps--
-    })
-}
-
-export function setIslandNavLayout(layout: IslandNavLayout): void {
-  const next = normalizeIslandNavLayout(layout)
-  const prev = getState().ui.islandNavLayout
-  updateUi({ islandNavLayout: next })
-  const reqId = ++latestNavLayoutReq
-  pendingNavLayoutOps++
-  void requestIslandNavLayout(next)
-    .catch((error) => {
-      if (reqId === latestNavLayoutReq) updateUi({ islandNavLayout: prev })
-      pushToast(String(error), 'error')
-    })
-    .finally(() => {
-      pendingNavLayoutOps--
     })
 }
 
