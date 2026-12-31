@@ -789,7 +789,7 @@ export default function SettingsWindow({ standalone = false }: SettingsWindowPro
                 {group.items.map((item) => (
                   <button
                     key={item.id}
-                    className={`nav-item relative border-0 h-7 px-2.5 rounded-control flex items-center gap-2 cursor-pointer text-left text-sm transition-[background-color,color] duration-[var(--dur-fast)] ease-[var(--ease)] ${activeSection === item.id ? 'is-active bg-accent-weak text-ink font-semibold' : 'bg-transparent text-ink-2 font-medium hover:bg-[var(--hover)] hover:text-ink'}`}
+                    className={`nav-item relative border-0 h-8 px-2.5 rounded-control flex items-center gap-2 cursor-pointer text-left text-sm ${activeSection === item.id ? 'is-active text-ink font-semibold' : 'bg-transparent text-ink-2 font-medium hover:text-ink'}`}
                     type="button"
                     aria-current={activeSection === item.id ? 'page' : undefined}
                     onClick={() => pickSection(item.id)}
