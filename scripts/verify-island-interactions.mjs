@@ -164,7 +164,26 @@ test('IslandToolbar.tsx 与 IslandNavRail.tsx 保持 dock/dual/rail 三导航形
   )
   const budget = readIsland('modeNavBudget.ts')
   assert.ok(/NAV_SECTION_COUNT\s*=\s*9/.test(budget), 'modeNavBudget.ts 中 NAV_SECTION_COUNT 应为 9')
-  assert.ok(toolbar.includes('w-[40px]'), '9+1 顶栏 more-slot 必须为 40px 以确保 100% 缩放每格精确 46.0px 整数宽')
+  assert.ok(
+    toolbar.includes('d-item more-slot ml-auto') && !toolbar.includes('w-[40px]') && !toolbar.includes('GlassLens'),
+    '9+1 顶栏为纯图标导航：more-slot 以 ml-auto 靠右、不再按 40px 等宽切格、不挂滑动胶囊'
+  )
+  const navCss = readIsland('styles/island-controls.css')
+  assert.match(
+    navCss,
+    /\.island \.drow \.d-item \{[^}]*flex:\s*0 1 auto;[^}]*width:\s*34px;[^}]*min-width:\s*24px;[^}]*height:\s*32px;/s,
+    '顶栏导航按钮基准 34px x 32px（原型 A），必须可收缩且下限 24px：75% 缩放极简胶囊 chrome 仅 344px < 10×34+9×2+2=360px'
+  )
+  assert.ok(
+    fs.existsSync(path.join(root, 'scripts', 'lib', 'uiProbeNavFit.mjs')),
+    '必须保留 navfit 真浏览器探针（75%–125% × notch/floating × 满载/极简 顶栏零溢出）'
+  )
+  assert.match(
+    navCss,
+    /\.island \.drow \.d-dot \{[^}]*width:\s*4px;[^}]*height:\s*4px;/s,
+    '当前分类必须以 4px 圆点（真实元素 .d-dot）标记'
+  )
+  assert.ok(toolbar.includes('className="d-dot"'), '当前分类圆点必须是真实 span，而非伪元素')
   assert.ok(!toolbar.includes('PressButton') && !toolbar.includes('useGsapPress'), '顶栏导航按钮禁止挂载 PressButton/useGsapPress 防止 14px SVG 切页抖动')
   assert.ok(!toolbar.includes('useIslandPageStatusStore'), 'IslandToolbar 禁止订阅未使用的 useIslandPageStatusStore')
   assert.ok(!toolbar.includes('::after'), '导航按钮不应定义 ::after Tooltip 气泡')

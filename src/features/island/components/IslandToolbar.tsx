@@ -11,7 +11,6 @@ import {
 import type { KeyboardEvent as ReactKeyboardEvent } from 'react'
 import GsapPresence from '@/components/GsapPresence'
 import Icon from '@/components/Icon'
-import { GlassLens } from '@/components/liquid-glass'
 import type { IconName } from '@/components/icon-data'
 import { INSTANT_TRANSITION } from '@/lib/motionPresets'
 import type { TaskState } from '@/features/pack/useTaskRunner'
@@ -187,17 +186,12 @@ const IslandToolbar = forwardRef<IslandToolbarHandle, IslandToolbarProps>(functi
   void onTabHoverEnter
   void onTabHoverCancel
 
-  const dockNavElRef = useRef<HTMLElement | null>(null)
-
   const setChromeRef = useCallback(
     (el: HTMLDivElement | null) => bindChromeEl(el),
     [bindChromeEl]
   )
   const setDockModeNavRef = useCallback(
-    (el: HTMLElement | null) => {
-      dockNavElRef.current = el
-      bindModeNavEl(el, 'dock')
-    },
+    (el: HTMLElement | null) => bindModeNavEl(el, 'dock'),
     [bindModeNavEl]
   )
 
@@ -391,33 +385,20 @@ const IslandToolbar = forwardRef<IslandToolbarHandle, IslandToolbarProps>(functi
       >
         <div
           data-dhl-part="island-topbar"
-          className={`topbar relative flex h-[34px] w-full items-center border-b border-line${moreMenuOpen || moreMenuRendered ? ' is-more-open z-[30]' : ''}`}
+          className={`topbar relative -top-0.5 flex h-[34px] w-full items-center${moreMenuOpen || moreMenuRendered ? ' is-more-open z-[30]' : ''}`}
         >
           <nav
             ref={setDockModeNavRef}
             data-keep=""
-            className="drow relative flex h-full w-full items-center gap-0.5 py-[3px]"
+            className="drow relative flex h-full w-full items-center gap-0.5 px-px"
             aria-label="灵动岛功能"
             onKeyDown={onDockKeydown}
             onMouseLeave={() => {
               onNavHoverChange?.(null)
             }}
           >
-            <GlassLens
-              containerRef={dockNavElRef}
-              activeKey={expanded && !auxiliaryActive ? page : null}
-              activeSelector=".d-item.selected"
-              radius="999px"
-              disabled={motionReduced}
-            />
             {sections.map((section, index) => {
               const selected = !auxiliaryActive && page === section.value
-              // 减少动画禁用透镜时回退显示静态选中底色，正常动效态交由唯一 GlassLens 承担避免双高亮连片
-              const selectedClass = selected
-                ? motionReduced
-                  ? 'selected lg-glass-selected font-semibold text-ink'
-                  : 'selected font-semibold text-ink'
-                : 'text-ink-2 hover:bg-[var(--glass-hover-bg)]'
               return (
                 <button
                   key={section.value}
@@ -425,7 +406,7 @@ const IslandToolbar = forwardRef<IslandToolbarHandle, IslandToolbarProps>(functi
                   data-dhl-part="island-topbar-item"
                   data-active={selected ? 'true' : 'false'}
                   type="button"
-                  className={`d-item relative z-[1] inline-flex h-[26px] min-w-0 flex-1 items-center justify-center gap-1 rounded-full px-1 text-xs font-medium transition-colors hover:text-ink ${selectedClass}`}
+                  className={`d-item${selected ? ' selected' : ''}`}
                   tabIndex={index === dockTabStopIndex ? 0 : -1}
                   aria-label={section.label}
                   aria-pressed={selected}
@@ -437,8 +418,8 @@ const IslandToolbar = forwardRef<IslandToolbarHandle, IslandToolbarProps>(functi
                   }}
                   onClick={() => onDockTabClick(section.value)}
                 >
-                  <span className="relative inline-flex items-center justify-center">
-                    <Icon name={section.icon} size={14} stroke={1.75} />
+                  <span className="d-glyph">
+                    <Icon name={section.icon} size={17} stroke={1.75} />
                     {section.value === 'notifications' && notificationsHasDot && (
                       <span
                         className="absolute -right-1 -top-0.5 h-1.5 w-1.5 rounded-full bg-danger"
@@ -452,6 +433,7 @@ const IslandToolbar = forwardRef<IslandToolbarHandle, IslandToolbarProps>(functi
                       />
                     )}
                   </span>
+                  <span className="d-dot" aria-hidden="true" />
                 </button>
               )
             })}
@@ -459,7 +441,7 @@ const IslandToolbar = forwardRef<IslandToolbarHandle, IslandToolbarProps>(functi
               id="island-more-trigger"
               ref={moreBtnRef}
               type="button"
-              className={`d-item more-slot relative z-[1] inline-flex h-[26px] w-[40px] flex-none items-center justify-center rounded-full transition-colors ${moreMenuOpen ? 'is-open lg-glass-selected text-ink' : 'text-ink-2 hover:bg-[var(--glass-hover-bg)] hover:text-ink'}`}
+              className={`d-item more-slot ml-auto${moreMenuOpen ? ' is-open' : ''}`}
               aria-label={hideFromCapture ? '更多操作（会议隐身已开启）' : '更多操作'}
               title={hideFromCapture ? '会议/录屏隐身中（共享屏幕不可见）' : undefined}
               aria-haspopup="menu"
@@ -470,8 +452,8 @@ const IslandToolbar = forwardRef<IslandToolbarHandle, IslandToolbarProps>(functi
                 toggleMoreMenu()
               }}
             >
-              <span className="relative inline-flex items-center justify-center">
-                <Icon name="more" size={14} stroke={1.75} />
+              <span className="d-glyph">
+                <Icon name="more" size={17} stroke={1.75} />
                 {hideFromCapture && (
                   <span
                     className="meeting-mode-dot absolute -right-1.5 -top-0.5 h-1.5 w-1.5 rounded-full bg-success"

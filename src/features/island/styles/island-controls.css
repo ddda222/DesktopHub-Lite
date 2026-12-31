@@ -155,15 +155,61 @@
 .island .more-item:active:not(:disabled) { background: var(--active); transform: scale(0.97); }
 
 /* 单排 Dock 导航态与滑块指示器（取消 dual / segment / rail 布局） */
+/* 纯图标导航：无胶囊无框，当前项以前景色 + 底部 4px 圆点标记；悬停为同形淡底（::before），名称预览沿用 onNavHoverChange。
+   基准 34px 定宽，可用宽度不足（75% 缩放窄态 chrome 344px < 10×34+9×2+2=360px）时等比收缩，下限 24px 热区 */
 .island .d-item::after { display: none; }
-.island .d-item.more-slot::before {
-  content: ''; position: absolute; left: 0; top: 8px; bottom: 8px; width: 1px; background: var(--line);
-}
-.island .drow:has(> .glass-lens-host) .d-item.selected {
+.island .drow .d-item {
+  position: relative;
+  flex: 0 1 auto;
+  display: grid;
+  place-items: center;
+  width: 34px;
+  min-width: 24px;
+  height: 32px;
+  padding: 0;
+  border: 0;
+  border-radius: calc(var(--r-control) + 2px);
   background: transparent;
-  border-color: transparent;
-  box-shadow: none;
+  color: var(--text-3);
+  transition: color 160ms var(--ease-out), transform 160ms var(--ease-out);
 }
+.island .drow .d-item::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background: var(--quiet-hover, var(--hover));
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 160ms var(--ease-out);
+}
+.island .drow .d-item:hover::before,
+.island .drow .d-item.is-open::before { opacity: 1; }
+.island .drow .d-item:hover { color: var(--text-2); }
+.island .drow .d-item:is(.selected, .is-open) { color: var(--text); }
+.island .drow .d-item:active { transform: scale(0.95); }
+.island .drow .d-item:focus { outline: none; }
+.island .drow .d-item:focus-visible { box-shadow: 0 0 0 2px var(--quiet-ring, var(--focus-ring)); }
+.island .drow .d-glyph {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+.island .drow .d-glyph > svg { width: 17px; height: 17px; }
+.island .drow .d-dot {
+  position: absolute;
+  left: 50%;
+  bottom: 0;
+  width: 4px;
+  height: 4px;
+  margin-left: -2px;
+  border-radius: var(--r-pill);
+  background: currentColor;
+  opacity: 0;
+  pointer-events: none;
+}
+.island .drow .d-item.selected .d-dot { opacity: 1; }
 
 /* 工具栏紧凑信号与窗口控制钮 */
 .island .round-action {

@@ -13,6 +13,7 @@
 import { buildTauriMockInitScript } from './tauriMockBridge.mjs'
 import { loadAllRepresentativeThemes } from './themeLoader.mjs'
 import { runProbeClipboard } from './uiProbeClipboard.mjs'
+import { runProbeNavFit } from './uiProbeNavFit.mjs'
 
 export const WINDOW_VIEWPORTS = {
   bar: { width: 1920, height: 900 },
@@ -2220,5 +2221,6 @@ export const ALL_PROBES = [
   { key: 'layout', run: runProbeLayout },
   { key: 'theme', run: runProbeTheme },
   { key: 'guard', run: runProbeGuard },
-  { key: 'clipboard', run: runProbeClipboard }
+  { key: 'clipboard', run: runProbeClipboard },
+  { key: 'navfit', title: '顶栏导航全缩放零溢出', run: runProbeNavFit }
 ]
