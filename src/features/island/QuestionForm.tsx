@@ -192,9 +192,9 @@ export default function QuestionForm({
           <div className="step-pills flex flex-wrap items-center gap-1">
             {questions.map((q, idx) => {
               const done = isDraftDone(drafts[idx])
-              const classes = ['step-pill inline-flex items-center gap-1 rounded-chip lg-glass-chip px-2 py-0.5 text-ctrl font-medium text-ink-2 hover:text-ink']
-              if (activeIndex === idx) classes.push('is-active lg-glass-selected text-ink font-medium')
-              if (done) classes.push('is-done text-success')
+              const classes = ['step-pill inline-flex items-center gap-1']
+              if (activeIndex === idx) classes.push('is-active')
+              if (done) classes.push('is-done')
               return (
                 <button
                   key={q.id}
@@ -216,12 +216,12 @@ export default function QuestionForm({
       )}
 
       {activeQuestion && activeDraft && (
-        <div className="question-stage scroll-y flex max-h-[260px] flex-col gap-2 overflow-y-auto pr-0.5">
+        <div className="question-stage scroll-y flex max-h-[220px] flex-col gap-2 overflow-y-auto pr-0.5">
           <div className="question-head flex items-center justify-between gap-2">
             <div className="question-tags flex flex-wrap items-center gap-1">
-              {activeQuestion.header && <span className="q-tag rounded-chip lg-glass-chip px-1.5 py-[1px] text-meta font-medium text-ink-2">{activeQuestion.header}</span>}
+              {activeQuestion.header && <span className="q-tag">{activeQuestion.header}</span>}
               {activeQuestion.options.length > 0 && (
-                <span className="q-tag rounded-chip lg-glass-chip px-1.5 py-[1px] text-meta font-medium text-ink-2">
+                <span className="q-tag">
                   {activeQuestion.multiSelect
                     ? '多选'
                     : questions.length === 1
@@ -233,7 +233,7 @@ export default function QuestionForm({
             {questions.length > 1 && !activeQuestion.fixed && (
               <button
                 type="button"
-                className={`skip-inline-btn rounded-chip lg-glass-chip px-2 py-0.5 text-ctrl font-medium ${activeDraft.skipped ? 'is-active text-warning' : 'text-ink-2'}`}
+                className={`skip-inline-btn dhl-btn dhl-btn-ghost dhl-btn-sm${activeDraft.skipped ? ' is-active text-warning' : ''}`}
                 disabled={disabled}
                 onClick={() => toggleSkip(activeIndex)}
               >
@@ -247,14 +247,14 @@ export default function QuestionForm({
 
           {activeQuestion.options.length > 0 && (
             <div
-              className="options-list flex flex-col gap-1.5"
+              className="options-list flex flex-col gap-0.5"
               role={activeQuestion.multiSelect ? 'group' : 'radiogroup'}
             >
               {activeQuestion.options.map((option) => {
                 const selected = activeDraft.selected.includes(option.label)
                 const recommended = isRecommendedOption(option)
-                const classes = ['option-btn flex w-full items-start gap-2 rounded-tile lg-glass-card px-2.5 py-2 text-left text-ink disabled:opacity-50']
-                if (selected) classes.push('is-selected lg-glass-selected')
+                const classes = ['option-btn']
+                if (selected) classes.push('is-selected')
                 if (recommended) classes.push('is-recommended')
                 return (
                   <PressButton
@@ -267,18 +267,18 @@ export default function QuestionForm({
                     onClick={() => chooseOption(activeIndex, option.label)}
                   >
                     <span
-                      className={`option-indicator mt-0.5 inline-flex h-4 w-4 flex-none items-center justify-center border border-line-strong bg-[var(--glass-chip-bg)] text-ink ${activeQuestion.multiSelect ? 'is-multi rounded-[4px]' : 'rounded-full'}`}
+                      className={`option-indicator${activeQuestion.multiSelect ? ' is-multi' : ''}`}
                       aria-hidden="true"
                     >
                       {selected && <Icon name="check" size={11} />}
                     </span>
                     <span className="option-content flex min-w-0 flex-1 flex-col gap-0.5">
                       <span className="option-title-row flex items-center gap-1.5">
-                        <strong className="option-label text-body font-medium text-ink">{option.label}</strong>
-                        {recommended && <span className="rec-badge rounded-chip lg-glass-chip px-1.5 py-[1px] text-meta font-medium text-ink-2">推荐</span>}
+                        <strong className="option-label">{option.label}</strong>
+                        {recommended && <span className="rec-badge">推荐</span>}
                       </span>
                       {option.description && (
-                        <small className="option-desc text-ctrl leading-snug text-ink-2">{option.description}</small>
+                        <small className="option-desc">{option.description}</small>
                       )}
                     </span>
                   </PressButton>
@@ -291,7 +291,7 @@ export default function QuestionForm({
             <div className="custom-reply-row flex items-center gap-1.5 pt-0.5">
               <input
                 type="text"
-                className="custom-input lg-glass-input h-8 min-w-0 flex-1 rounded-tile px-2.5 text-xs text-ink placeholder:text-ink-3"
+                className="custom-input lg-glass-input h-7 min-w-0 flex-1 rounded-control px-2.5 text-xs text-ink placeholder:text-ink-3"
                 value={activeDraft.text}
                 disabled={disabled}
                 aria-label={`${activeQuestion.question}，自定义回答`}
@@ -310,7 +310,7 @@ export default function QuestionForm({
                 <PressButton
                   pressPose={pressPose}
                   type="button"
-                  className="inline-send-btn inline-flex h-8 flex-none items-center gap-1 rounded-tile bg-accent px-2.5 text-xs font-medium text-accent-text transition-colors hover:bg-accent-hover disabled:opacity-45"
+                  className="inline-send-btn dhl-btn dhl-btn-primary dhl-btn-md flex-none"
                   disabled={disabled || (!activeDraft.text.trim() && !activeDraft.selected.length)}
                   onClick={() => submitDrafts(drafts)}
                 >
@@ -322,11 +322,11 @@ export default function QuestionForm({
         </div>
       )}
 
-      <footer className="form-footer flex items-center justify-between gap-2 border-t border-line pt-2">
+      <footer className="form-footer flex items-center justify-between gap-2 pt-2">
         <PressButton
           pressPose={pressPose}
           type="button"
-          className="delegate-btn inline-flex h-8 items-center gap-1 rounded-tile lg-glass-chip px-2.5 text-xs font-medium text-ink-2 hover:text-ink disabled:opacity-45"
+          className="delegate-btn dhl-btn dhl-btn-ghost dhl-btn-md"
           disabled={disabled}
           onClick={onDelegate}
         >
@@ -341,7 +341,7 @@ export default function QuestionForm({
           <PressButton
             pressPose={pressPose}
             type="submit"
-            className="submit-btn inline-flex h-8 items-center gap-1.5 rounded-tile bg-accent px-3.5 text-xs font-semibold text-accent-text transition-colors hover:bg-accent-hover disabled:opacity-45"
+            className="submit-btn dhl-btn dhl-btn-primary dhl-btn-md"
             disabled={disabled || !ready}
           >
             {primarySubmitText}

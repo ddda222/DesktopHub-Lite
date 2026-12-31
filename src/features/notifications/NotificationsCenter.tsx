@@ -1,25 +1,38 @@
 /**
- * 灵动岛「通知」中心主面板（固定 356px 内容高，零高度跳变）：
+ * 灵动岛「通知」中心主面板（固定 356px 内容高，零高度跳变），三段都按安静列表（src/components/quiet）呈现：
  * - 分段 1「系统通知」：Windows 11 双通道系统通知（WinRT 主通道 / wpndatabase.db 只读兜底）、勿扰设置直达、单条/全部清除与原应用唤起；
- * - 分段 2「智能体」：顶部可折叠 Orca 双账号看板（仅响应手动点击切号）+ 中部置顶待答提问/审批直答 + 统一任务完成动态列表与窗口唤出；
- * - 分段 3「微信与邮件」：微信消息待关注提醒卡片（打开微信/清除/开启监听）+ 邮件与验证码提醒列表（一键复制验证码/移除/清空）。
+ *   有验证码语境的通知行尾主动作改为「↵ 复制」；分栏预览侧板展示全文、验证码与来源字段。
+ * - 分段 2「智能体」：状态行 + Orca 双账号安静行（仅响应手动点击切号）+ 置顶待答提问/审批块 + 任务完成动态行与窗口唤出；预览用覆盖式侧板。
+ * - 分段 3「微信与邮件」：微信提醒行（打开微信/清除）+ 邮件与验证码行（↵ 打开浏览器 / ↵ 复制验证码 / 移除 / 清空）。
+ * 键盘：↑↓ 选中、Enter 主动作、空格开合预览、Esc 先收预览再交还灵动岛。
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useDirectionalStagger, useDirectionalTabDir } from '@/components/DirectionalPane'
 import Icon from '@/components/Icon'
+import type { IconName } from '@/components/icon-data'
 import { OverlayScrollbarRail } from '@/components/OverlayScrollbar'
 import { formatScrollDateGroup, ScrollGroupBubble } from '@/components/ScrollGroupBubble'
 import SlidingTabs from '@/components/SlidingTabs'
-import UiButton from '@/components/UiButton'
+import { QuietCardStackArt, QuietEmptyState } from '@/components/quiet/QuietEmptyState'
+import { QuietPreviewLayout } from '@/components/quiet/QuietPreviewLayout'
+import {
+  QuietRow,
+  QuietRowButton,
+  QuietRowGlyph,
+  QuietRowMono,
+  QuietRowSub,
+  QuietRowSubEm,
+  QuietRowTitle
+} from '@/components/quiet/QuietRow'
+import { useQuietListNav } from '@/components/quiet/useQuietListNav'
 import {
   RbAgentCurveLoader,
   RbBellToggle,
-  RbCodeSlots,
   RbGradualBlur,
   RbHoldButton,
-  RbSpecularButton,
   type AgentLoaderState
 } from '@/components/rb'
+import { useEscapeLayer } from '@/lib/escapeLayers'
 import { useElasticDelete } from '@/lib/useElasticDelete'
 import ApprovalPrompt, { type ApprovalAnswerMeta } from '@/features/island/ApprovalPrompt'
 import OrcaAccountCard from '@/features/island/components/OrcaAccountCard'
@@ -36,6 +49,7 @@ import {
   refreshOrcaAccounts,
   selectOrcaAccount,
   type AgentFeedItem,
+  type NotificationItem,
   type OrcaAccountItem,
   type OrcaAccountsSnapshot,
   type OrcaStatusSnapshot
@@ -65,6 +79,7 @@ import {
   resolveInitialNotificationsTab,
   resolveNoticeView,
   shouldShowAuthBanner,
+  type NoticeView,
   type NotificationsTab
 } from './notificationFormat'
 import {
@@ -78,6 +93,7 @@ import {
   refreshNotificationList,
   useNotificationsStore
 } from './notificationsStore'
+import { NotificationPreview, type NotificationPreviewSubject } from './NotificationPreview'
 import './notifications.css'
 
 export interface NotificationsCenterProps {
@@ -112,7 +128,63 @@ function extractSystemNoticeCode(title: string, body: string): string | null {
   return match ? match[1]! : null
 }
 
+/** 验证码按原型 .otp 分两段显示（6 位 → 3 + 3）；不足 6 位整段显示。 */
+function splitCode(code: string): string[] {
+  const clean = code.trim()
+  if (clean.length < 6) return [clean]
+  const half = Math.ceil(clean.length / 2)
+  return [clean.slice(0, half), clean.slice(half)]
+}
+
+function OtpDigits({ code }: { code: string }) {
+  return (
+    <div className="notif-otp" aria-label={code}>
+      {splitCode(code).map((part, i) => (
+        <span key={i}>{part}</span>
+      ))}
+    </div>
+  )
+}
+
+/** 应用首字母徽标底色：在主题分类微色里按名称稳定挑一个。 */
+const MONO_TINTS = ['teal', 'amber', 'violet', 'sky', 'coral', 'emerald', 'cyan'] as const
+
+function monoHue(name: string): string {
+  let h = 0
+  for (const ch of name) h = (h * 31 + (ch.codePointAt(0) ?? 0)) >>> 0
+  return `var(--tint-${MONO_TINTS[h % MONO_TINTS.length]})`
+}
+
+const SOURCE_HUE: Record<string, string> = {
+  Orca: 'var(--tint-violet)',
+  DSH: 'var(--tint-teal)',
+  Codex: 'var(--tint-sky)'
+}
+
+function firstLetter(text: string): string {
+  const ch = Array.from(text.trim())[0] ?? '?'
+  return ch.toUpperCase()
+}
+
 const NOTIF_TAB_ORDER: readonly NotificationsTab[] = ['system', 'agent', 'messages']
+
+type SysRow =
+  | { kind: 'auth' }
+  | { kind: 'sys'; item: NotificationItem; view: NoticeView; code: string | null; key: string }
+type AgentRow = { kind: 'orca'; acc: OrcaAccountItem } | { kind: 'feed'; item: AgentFeedItem }
+type MsgRow = { kind: 'wechat' } | { kind: 'mail'; item: MailNotice }
+
+function iconStack(center: IconName, left: IconName, right: IconName) {
+  return (
+    <QuietCardStackArt
+      cards={[
+        <Icon key="l" name={left} size={22} />,
+        <Icon key="c" name={center} size={22} />,
+        <Icon key="r" name={right} size={22} />
+      ]}
+    />
+  )
+}
 
 export default function NotificationsCenter({
   active,
@@ -141,19 +213,24 @@ export default function NotificationsCenter({
   const [tab, setTab] = useState<NotificationsTab>(() =>
     resolveInitialNotificationsTab(pendingPrompts.length, requestedTab)
   )
-  const [boardCollapsed, setBoardCollapsed] = useState(false)
+  // 待答块很容易占满首屏：有待答时 Orca 看板默认折叠
+  const [boardCollapsed, setBoardCollapsed] = useState(() => pendingPrompts.length > 0)
   const [orcaSnapshot, setOrcaSnapshot] = useState<OrcaAccountsSnapshot | null>(null)
   const [orcaRefreshing, setOrcaRefreshing] = useState(false)
   const [switchingAccountId, setSwitchingAccountId] = useState<string | null>(null)
   const [orcaError, setOrcaError] = useState('')
+  const [orcaNotice, setOrcaNotice] = useState<string | null>(null)
   const [tickNow, setTickNow] = useState(() => Date.now())
   const [mailBusy, setMailBusy] = useState(false)
   const [copiedMailId, setCopiedMailId] = useState<string | null>(null)
   const [copiedSysId, setCopiedSysId] = useState<number | null>(null)
   const [sysRailDragging, setSysRailDragging] = useState(false)
   const [agentRailDragging, setAgentRailDragging] = useState(false)
+  const [selection, setSelection] = useState<Record<NotificationsTab, number>>({ system: 0, agent: 0, messages: 0 })
+  const [previewOpen, setPreviewOpen] = useState(false)
   const copiedMailTimerRef = useRef<number | null>(null)
   const copiedSysTimerRef = useRef<number | null>(null)
+  const orcaNoticeTimerRef = useRef<number | null>(null)
   const bodyRef = useRef<HTMLDivElement | null>(null)
   const sysScrollRef = useRef<HTMLDivElement | null>(null)
   const agentScrollRef = useRef<HTMLDivElement | null>(null)
@@ -172,13 +249,11 @@ export default function NotificationsCenter({
 
   useEffect(() => {
     return () => {
-      if (copiedMailTimerRef.current !== null) {
-        window.clearTimeout(copiedMailTimerRef.current)
-        copiedMailTimerRef.current = null
-      }
-      if (copiedSysTimerRef.current !== null) {
-        window.clearTimeout(copiedSysTimerRef.current)
-        copiedSysTimerRef.current = null
+      for (const ref of [copiedMailTimerRef, copiedSysTimerRef, orcaNoticeTimerRef]) {
+        if (ref.current !== null) {
+          window.clearTimeout(ref.current)
+          ref.current = null
+        }
       }
     }
   }, [])
@@ -220,6 +295,14 @@ export default function NotificationsCenter({
     return () => window.clearInterval(timer)
   }, [active])
 
+  // 切页签或收起灵动岛时收起预览：渲染期同步复位，避免新页签首帧以旧的 open 态挂载侧板
+  const previewScope = `${tab}:${active ? 1 : 0}`
+  const [previewScopeSeen, setPreviewScopeSeen] = useState(previewScope)
+  if (previewScopeSeen !== previewScope) {
+    setPreviewScopeSeen(previewScope)
+    setPreviewOpen(false)
+  }
+
   // 仅当通知面板处于激活且在智能体子页签、且设置允许双账号看板时才拉取/订阅 Orca 账号。
   useEffect(() => {
     if (!active || tab !== 'agent' || !showOrcaAccounts) return
@@ -256,6 +339,15 @@ export default function NotificationsCenter({
     [orcaSnapshot, trackedAccountIds]
   )
 
+  const showOrcaNotice = useCallback((message: string) => {
+    setOrcaNotice(message)
+    if (orcaNoticeTimerRef.current !== null) window.clearTimeout(orcaNoticeTimerRef.current)
+    orcaNoticeTimerRef.current = window.setTimeout(() => {
+      setOrcaNotice(null)
+      orcaNoticeTimerRef.current = null
+    }, 2200)
+  }, [])
+
   const handleRefreshOrca = useCallback(async () => {
     if (orcaRefreshing || switchingAccountId) return
     setOrcaRefreshing(true)
@@ -273,7 +365,7 @@ export default function NotificationsCenter({
     }
   }, [orcaRefreshing, switchingAccountId])
 
-  // 严格仅在用户主动点击账号卡片时触发手动切号。
+  // 严格仅在用户主动点击账号行时触发手动切号；结果就近显示在「Orca 账号」分组标题右侧。
   const handleManualSwitchAccount = useCallback(
     async (acc: OrcaAccountItem) => {
       if (acc.active || switchingAccountId) return
@@ -282,16 +374,14 @@ export default function NotificationsCenter({
       try {
         const snap = await selectOrcaAccount(acc.id)
         if (snap) setOrcaSnapshot(snap)
-        pushToast(`已切换至 ${acc.shortLabel}`, 'success')
+        showOrcaNotice(`已切换至 ${acc.shortLabel}`)
       } catch (err) {
-        const msg = String(err)
-        setOrcaError(msg)
-        pushToast(msg, 'error')
+        setOrcaError(String(err))
       } finally {
         setSwitchingAccountId(null)
       }
     },
-    [switchingAccountId]
+    [switchingAccountId, showOrcaNotice]
   )
 
   const handleFocusFeed = useCallback(async (item: AgentFeedItem) => {
@@ -433,11 +523,706 @@ export default function NotificationsCenter({
   const messagesBadgeCount = (wechatAttention ? 1 : 0) + mailNotices.length
   const showAuthBar = enableSystemNotifications && shouldShowAuthBanner(notifications)
 
+  /* ---------------- 各段可导航行（键盘 ↑↓ / Enter / 空格的索引来源） ---------------- */
+
+  const sysRows = useMemo<SysRow[]>(() => {
+    if (!enableSystemNotifications) return []
+    const rows: SysRow[] = showAuthBar ? [{ kind: 'auth' }] : []
+    for (const item of notifications.items) {
+      const view = resolveNoticeView(item)
+      rows.push({
+        kind: 'sys',
+        item,
+        view,
+        code: extractSystemNoticeCode(view.title, view.body),
+        key: `sys-${item.id}-${item.createdAt}`
+      })
+    }
+    return rows
+  }, [enableSystemNotifications, showAuthBar, notifications.items])
+
+  const orcaRowsVisible = showOrcaAccounts && !boardCollapsed && displayedAccounts.length > 0
+  const agentRows = useMemo<AgentRow[]>(() => {
+    const rows: AgentRow[] = orcaRowsVisible ? displayedAccounts.map((acc) => ({ kind: 'orca' as const, acc })) : []
+    for (const item of feedItems) rows.push({ kind: 'feed', item })
+    return rows
+  }, [orcaRowsVisible, displayedAccounts, feedItems])
+  const feedIndexBase = orcaRowsVisible ? displayedAccounts.length : 0
+
+  const msgRows = useMemo<MsgRow[]>(() => {
+    const rows: MsgRow[] = wechatAttention ? [{ kind: 'wechat' }] : []
+    for (const item of mailNotices) rows.push({ kind: 'mail', item })
+    return rows
+  }, [wechatAttention, mailNotices])
+
+  const rowCount = tab === 'system' ? sysRows.length : tab === 'agent' ? agentRows.length : msgRows.length
+  const currentIndex = rowCount > 0 ? Math.min(Math.max(0, selection[tab]), rowCount - 1) : -1
+  const setCurrentIndex = useCallback(
+    (next: number) => setSelection((prev) => (prev[tab] === next ? prev : { ...prev, [tab]: next })),
+    [tab]
+  )
+
+  const previewSubject = useMemo<NotificationPreviewSubject | null>(() => {
+    if (currentIndex < 0) return null
+    if (tab === 'system') {
+      const row = sysRows[currentIndex]
+      return row?.kind === 'sys' ? { type: 'system', id: row.key, item: row.item, code: row.code } : null
+    }
+    if (tab === 'agent') {
+      const row = agentRows[currentIndex]
+      return row?.kind === 'feed' ? { type: 'feed', id: `feed-${row.item.id}`, item: row.item } : null
+    }
+    const row = msgRows[currentIndex]
+    return row?.kind === 'mail' ? { type: 'mail', id: `mail-${row.item.id}`, item: row.item } : null
+  }, [tab, currentIndex, sysRows, agentRows, msgRows])
+  // 选中项变成不可预览的行（Orca 账号 / 微信提醒 / 授权行）或列表清空：预览请求一并复位，不会稍后自己再弹出
+  if (previewOpen && previewSubject === null) setPreviewOpen(false)
+  const previewShown = previewOpen && previewSubject !== null
+  const previewMode = tab === 'agent' ? 'overlay' : 'split'
+  const compactRows = previewShown && previewMode === 'split'
+
+  const currentScrollRef = tab === 'system' ? sysScrollRef : tab === 'agent' ? agentScrollRef : msgScrollRef
+  const currentScrollRefRef = useRef(currentScrollRef)
+  currentScrollRefRef.current = currentScrollRef
+  const sectionRef = useRef<HTMLElement | null>(null)
+
+  /** 焦点交还给当前段的列表容器（预览关闭后侧板 inert + 卸载，焦点否则会掉到 body，键盘导航与 Esc 失灵） */
+  const focusActiveList = useCallback(() => {
+    const restore = () => {
+      const list = currentScrollRefRef.current.current
+      if (!list) return
+      const activeEl = document.activeElement
+      const lost = !activeEl || activeEl === document.body || !activeEl.isConnected
+      const inside = Boolean(activeEl && sectionRef.current?.contains(activeEl))
+      if (lost || inside) list.focus({ preventScroll: true })
+    }
+    restore()
+    requestAnimationFrame(restore)
+  }, [])
+
+  const closePreview = useCallback(() => {
+    setPreviewOpen(false)
+    focusActiveList()
+  }, [focusActiveList])
+  useEscapeLayer(previewShown, closePreview)
+
+  const togglePreviewAt = useCallback(
+    (index: number) => {
+      if (index === currentIndex && previewShown) {
+        setPreviewOpen(false)
+        return
+      }
+      setCurrentIndex(index)
+      setPreviewOpen(true)
+    },
+    [currentIndex, previewShown, setCurrentIndex]
+  )
+
+  /* ---------------- 主动作（单击行 / ↵ / Enter / 侧板底栏共用） ---------------- */
+
+  const activateSysRow = useCallback(
+    (row: SysRow | undefined) => {
+      if (!row) return
+      if (row.kind === 'auth') {
+        openNotifySettings()
+        return
+      }
+      if (row.code) void handleCopySysCode(row.item.id, row.code)
+      else void openNotifyItem(row.item.id)
+    },
+    [handleCopySysCode]
+  )
+
+  const activateAgentRow = useCallback(
+    (row: AgentRow | undefined) => {
+      if (!row) return
+      if (row.kind === 'orca') void handleManualSwitchAccount(row.acc)
+      else void handleFocusFeed(row.item)
+    },
+    [handleManualSwitchAccount, handleFocusFeed]
+  )
+
+  const activateMsgRow = useCallback(
+    (row: MsgRow | undefined) => {
+      if (!row) return
+      if (row.kind === 'wechat') {
+        void onOpenWechat?.()
+        return
+      }
+      if (row.item.code) void handleMailAction(row.item.id, 'copy-code')
+      else void handleOpenMailInBrowser(row.item)
+    },
+    [onOpenWechat, handleMailAction, handleOpenMailInBrowser]
+  )
+
+  const activateIndex = useCallback(
+    (index: number) => {
+      if (tab === 'system') activateSysRow(sysRows[index])
+      else if (tab === 'agent') activateAgentRow(agentRows[index])
+      else activateMsgRow(msgRows[index])
+    },
+    [tab, sysRows, agentRows, msgRows, activateSysRow, activateAgentRow, activateMsgRow]
+  )
+
+  const canActivateIndex = useCallback(
+    (index: number) => {
+      if (tab === 'agent') {
+        const row = agentRows[index]
+        if (row?.kind === 'orca') return !row.acc.active && !switchingAccountId
+      }
+      if (tab === 'messages') {
+        const row = msgRows[index]
+        if (row?.kind === 'mail' && row.item.code) return !mailBusy
+      }
+      return true
+    },
+    [tab, agentRows, msgRows, switchingAccountId, mailBusy]
+  )
+
+  const listNav = useQuietListNav({
+    count: rowCount,
+    index: Math.max(0, currentIndex),
+    setIndex: setCurrentIndex,
+    onActivate: (index) => activateIndex(index),
+    previewOpen: previewShown,
+    setPreviewOpen: (open) => {
+      if (open && !previewSubject) return
+      if (open) setPreviewOpen(true)
+      else closePreview()
+    },
+    listRef: currentScrollRef,
+    onIndexChangeByKey: (next) => {
+      requestAnimationFrame(() => {
+        currentScrollRef.current
+          ?.querySelector<HTMLElement>(`[data-quiet-row][data-index="${next}"]`)
+          ?.scrollIntoView({ block: 'nearest' })
+      })
+    },
+    canActivate: canActivateIndex
+  })
+
+  const previewNode = previewShown && previewSubject ? (
+    <NotificationPreview
+      subject={previewSubject}
+      mode={previewMode}
+      now={tickNow}
+      copied={
+        previewSubject.type === 'system'
+          ? copiedSysId === previewSubject.item.id
+          : previewSubject.type === 'mail'
+            ? copiedMailId === previewSubject.item.id
+            : false
+      }
+      copyBusy={mailBusy}
+      onClose={closePreview}
+      onPrimary={() => {
+        if (previewSubject.type === 'system') void openNotifyItem(previewSubject.item.id)
+        else if (previewSubject.type === 'feed') void handleFocusFeed(previewSubject.item)
+        else void handleOpenMailInBrowser(previewSubject.item)
+      }}
+      onCopyCode={() => {
+        if (previewSubject.type === 'system' && previewSubject.code) {
+          void handleCopySysCode(previewSubject.item.id, previewSubject.code)
+        } else if (previewSubject.type === 'mail') {
+          void handleMailAction(previewSubject.item.id, 'copy-code')
+        }
+      }}
+    />
+  ) : null
+
+  /* ---------------- 三段列表 ---------------- */
+
+  const renderSystemList = () => (
+    <div className="relative flex min-h-0 flex-1 flex-col overflow-hidden">
+      <div
+        ref={sysScrollRef}
+        className="scroll-y dhl-overlay-scroll-hide flex min-h-0 flex-1 flex-col gap-0 overflow-x-hidden overflow-y-auto [scrollbar-gutter:stable] pr-3.5"
+        tabIndex={0}
+        data-quiet-focus-root=""
+        aria-label="Windows 系统通知"
+      >
+        <div className="notif-list" role="listbox" aria-label="Windows 系统通知列表">
+          {sysRows.map((row, index) => {
+            const selected = index === currentIndex
+            if (row.kind === 'auth') {
+              const label = notifications.source === 'wpndb' ? '系统通知同步未授权（只读）' : '系统通知同步未授权'
+              return (
+                <QuietRow
+                  key="auth"
+                  index={index}
+                  selected={selected}
+                  compact={compactRows}
+                  lead={<QuietRowGlyph icon="lock" />}
+                  main={<QuietRowTitle>{label}</QuietRowTitle>}
+                  meta="去开启"
+                  primaryLabel="去开启"
+                  onActivate={() => {
+                    setCurrentIndex(index)
+                    openNotifySettings()
+                  }}
+                  ariaLabel={`${label}，去开启`}
+                  className="notif-auth-row"
+                  dataAttrs={{ 'data-fx-row': 'item', 'data-notif-kind': 'auth' }}
+                />
+              )
+            }
+            const { item, view, code, key } = row
+            const timeLabel = formatRelativeTime(item.createdAt, tickNow)
+            const title = formatNotificationTitle(view.title)
+            const copied = copiedSysId === item.id
+            return (
+              <QuietRow
+                key={key}
+                index={index}
+                selected={selected}
+                compact={compactRows}
+                size={code ? 'tall' : 'regular'}
+                lead={code ? <QuietRowGlyph icon="shield" /> : <QuietRowMono letter={firstLetter(view.appName)} hue={monoHue(view.appName)} />}
+                main={
+                  code ? (
+                    <>
+                      <OtpDigits code={code} />
+                      <QuietRowSub>{`${view.appName} · ${title}`}</QuietRowSub>
+                    </>
+                  ) : (
+                    <>
+                      <QuietRowTitle>{title}</QuietRowTitle>
+                      <QuietRowSub>
+                        <QuietRowSubEm>{view.appName}</QuietRowSubEm>
+                        {view.body ? ` · ${view.body}` : ''}
+                      </QuietRowSub>
+                    </>
+                  )
+                }
+                meta={timeLabel || undefined}
+                primaryLabel={code ? '复制' : '打开'}
+                justDone={copied}
+                doneLabel="已复制"
+                onActivate={() => {
+                  // 鼠标直点未选中行：先选中，行尾「已复制」等回执才看得见
+                  setCurrentIndex(index)
+                  activateSysRow(row)
+                }}
+                onTogglePreview={() => togglePreviewAt(index)}
+                previewOpen={previewShown && selected}
+                actions={
+                  <>
+                    {code ? (
+                      <QuietRowButton
+                        icon="external"
+                        iconOnly
+                        aria-label={`打开原应用：${title}`}
+                        title="打开原应用"
+                        onClick={(e) => {
+                          e.stopPropagation()
+                          void openNotifyItem(item.id)
+                        }}
+                      />
+                    ) : null}
+                    <QuietRowButton
+                      icon="close"
+                      iconOnly
+                      aria-label={`清除通知：${view.title}`}
+                      title="清除"
+                      onPointerDown={(e) => e.stopPropagation()}
+                      onClick={(e) => {
+                        e.stopPropagation()
+                        void sysElasticDelete.runElasticDelete(key, () => dismissNotifyItem(item.id))
+                      }}
+                    />
+                  </>
+                }
+                ariaLabel={`${view.appName}：${title}${code ? `，验证码 ${code}` : ''}`}
+                className={sysElasticDelete.isDeleting(key) ? 'notif-row dhl-row-deleting' : 'notif-row'}
+                dataAttrs={{
+                  'data-dhl-part': 'notification-card',
+                  'data-delete-id': key,
+                  'data-scroll-group': formatScrollDateGroup(item.createdAt, tickNow),
+                  'data-fx-row': 'item',
+                  'data-notif-kind': code ? 'code' : 'system'
+                }}
+              />
+            )
+          })}
+        </div>
+        {notifications.items.length === 0 ? (
+          <div data-fx-row="item" className="flex min-h-0 flex-1 flex-col">
+            <QuietEmptyState compact art={null} title="没有新通知" dataAttrs={{ 'data-notif-empty': 'system' }} />
+          </div>
+        ) : null}
+      </div>
+      <OverlayScrollbarRail scrollRef={sysScrollRef} onDragStateChange={setSysRailDragging} />
+      {notifications.items.length > 3 && (
+        <ScrollGroupBubble
+          scrollRef={sysScrollRef}
+          dragging={sysRailDragging}
+          hideDelayMs={550}
+          reducedMotion={reducedMotion}
+        />
+      )}
+    </div>
+  )
+
+  const renderAgentList = () => (
+    <div className="relative flex min-h-0 flex-1 flex-col overflow-hidden">
+      <div
+        ref={agentScrollRef}
+        className="scroll-y dhl-overlay-scroll-hide flex min-h-0 flex-1 flex-col gap-1 overflow-x-hidden overflow-y-auto [scrollbar-gutter:stable] pr-3.5"
+        tabIndex={0}
+        data-quiet-focus-root=""
+        aria-label="智能体"
+      >
+        {/* Orca 智能体单色数学曲线实时状态行（空闲/完成后零 rAF） */}
+        <div data-fx-row="item" className="notif-agent-status" role="status" aria-live="polite">
+          <div className="notif-agent-status-main">
+            <RbAgentCurveLoader
+              state={agentCurveState}
+              size={18}
+              tone={agentCurveState === 'working' ? 'accent' : 'ink'}
+              label={agentCurveLabel}
+            />
+            <span className="notif-agent-status-text">{agentCurveLabel}</span>
+          </div>
+          {orcaStatus?.enabled && orcaStatus.running && orcaStatus.workingCount > 0 ? (
+            <span className="notif-agent-status-meta">{orcaStatus.workingCount} 项并行</span>
+          ) : null}
+        </div>
+
+        {showOrcaAccounts && (
+          <div data-fx-row="item" className="flex-none">
+            <OrcaAccountCard
+              open
+              embedded
+              collapsed={boardCollapsed}
+              motionReduced={reducedMotion}
+              pillTransition={pillTransition}
+              actionTapPose={actionTapPose}
+              accounts={displayedAccounts}
+              refreshing={orcaRefreshing}
+              switchingAccountId={switchingAccountId}
+              error={orcaError}
+              formatQuotaLine={formatOrcaCompactLine}
+              rowIndexBase={0}
+              selectedIndex={currentIndex}
+              notice={orcaNotice}
+              onToggleCollapse={() => setBoardCollapsed((prev) => !prev)}
+              onRefresh={() => void handleRefreshOrca()}
+              onSwitchAccount={(acc) => void handleManualSwitchAccount(acc)}
+            />
+          </div>
+        )}
+
+        {pendingPrompts.length > 0 && (
+          <div data-fx-row="item" data-dhl-part="notification-card" data-quiet-interactive="" className="flex-none">
+            <ApprovalPrompt
+              embedded
+              items={pendingPrompts}
+              card={pendingPrompts[0]}
+              count={pendingPrompts.length}
+              busy={busyAnswering}
+              onAnswer={onAnswerApproval}
+              onFocusAgent={handleFocusPromptCard}
+            />
+          </div>
+        )}
+
+        {feedItems.length > 0 ? (
+          <div className="notif-list" role="listbox" aria-label="智能体任务完成与提醒列表">
+            {feedItems.map((item, i) => {
+              const index = feedIndexBase + i
+              const selected = index === currentIndex
+              const badge = formatAgentSourceBadge(item.source)
+              const timeLabel = formatRelativeTime(item.timestampMs, tickNow)
+              const name = item.projectName || item.workspaceName || badge
+              return (
+                <QuietRow
+                  key={item.id}
+                  index={index}
+                  selected={selected}
+                  lead={<QuietRowMono letter={badge.slice(0, 1)} hue={SOURCE_HUE[badge]} />}
+                  main={
+                    <>
+                      <QuietRowTitle
+                        trailing={item.unread ? <span className="notif-dot" role="img" aria-label="未读" /> : undefined}
+                      >
+                        {name}
+                      </QuietRowTitle>
+                      <QuietRowSub>
+                        <QuietRowSubEm>{badge}</QuietRowSubEm>
+                        {` · ${item.summary || item.title}`}
+                      </QuietRowSub>
+                    </>
+                  }
+                  meta={timeLabel || undefined}
+                  primaryLabel="唤出"
+                  onActivate={() => {
+                    setCurrentIndex(index)
+                    void handleFocusFeed(item)
+                  }}
+                  onTogglePreview={() => togglePreviewAt(index)}
+                  previewOpen={previewShown && selected}
+                  actions={
+                    <QuietRowButton
+                      icon="close"
+                      iconOnly
+                      aria-label={`移除记录：${item.projectName}`}
+                      title="移除"
+                      onClick={(e) => {
+                        e.stopPropagation()
+                        void agentElasticDelete.runElasticDelete(item.id, () => dismissFeedItem(item.id))
+                      }}
+                    />
+                  }
+                  ariaLabel={`${badge} ${name}：${item.summary || item.title}${item.unread ? '（未读）' : ''}`}
+                  className={[
+                    'notif-row',
+                    item.unread ? 'is-unread' : '',
+                    agentElasticDelete.isDeleting(item.id) ? 'dhl-row-deleting' : ''
+                  ]
+                    .filter(Boolean)
+                    .join(' ')}
+                  dataAttrs={{
+                    'data-dhl-part': 'notification-card',
+                    'data-delete-id': item.id,
+                    'data-scroll-group': formatScrollDateGroup(item.timestampMs, tickNow),
+                    'data-fx-row': 'item',
+                    'data-notif-kind': 'feed',
+                    'data-unread': item.unread ? 'true' : undefined
+                  }}
+                />
+              )
+            })}
+          </div>
+        ) : pendingPrompts.length === 0 ? (
+          <div data-fx-row="item" className="flex min-h-0 flex-1 flex-col">
+            <QuietEmptyState
+              compact={showOrcaAccounts}
+              art={showOrcaAccounts ? null : iconStack('bot', 'sparkles', 'terminal')}
+              title="暂无智能体通知"
+              dataAttrs={{ 'data-notif-empty': 'agent' }}
+            />
+          </div>
+        ) : null}
+      </div>
+      <OverlayScrollbarRail scrollRef={agentScrollRef} onDragStateChange={setAgentRailDragging} />
+      {feedItems.length > 3 && (
+        <ScrollGroupBubble
+          scrollRef={agentScrollRef}
+          dragging={agentRailDragging}
+          hideDelayMs={550}
+          reducedMotion={reducedMotion}
+        />
+      )}
+    </div>
+  )
+
+  const renderMessagesList = () => (
+    <div className="relative flex min-h-0 flex-1 flex-col overflow-hidden">
+      <div
+        ref={msgScrollRef}
+        className="scroll-y dhl-overlay-scroll-hide flex min-h-0 flex-1 flex-col gap-0 overflow-x-hidden overflow-y-auto [scrollbar-gutter:stable] pr-3.5"
+        tabIndex={0}
+        data-quiet-focus-root=""
+        aria-label="微信与邮件"
+      >
+        {msgRows.length > 0 ? (
+          <div className="notif-list" role="listbox" aria-label="微信提醒与邮件验证码列表">
+            {msgRows.map((row, index) => {
+              const selected = index === currentIndex
+              if (row.kind === 'wechat') {
+                return (
+                  <QuietRow
+                    key="wechat"
+                    index={index}
+                    selected={selected}
+                    compact={compactRows}
+                    lead={<QuietRowGlyph icon="wechat" />}
+                    main={
+                      <QuietRowTitle trailing={<span className="notif-dot" data-tone="warning" aria-hidden="true" />}>
+                        微信有新提醒
+                      </QuietRowTitle>
+                    }
+                    onActivate={() => {
+                      setCurrentIndex(index)
+                      void onOpenWechat?.()
+                    }}
+                    fixedTrail={
+                      // 常驻行尾（改版前为常显按钮）：键盘 Tab 可达，分栏预览打开后收成图标仍在
+                      <>
+                        <QuietRowButton
+                          icon={compactRows ? 'external' : undefined}
+                          iconOnly={compactRows}
+                          aria-label="打开微信"
+                          title={compactRows ? '打开微信' : undefined}
+                          onClick={(e) => {
+                            e.stopPropagation()
+                            setCurrentIndex(index)
+                            void onOpenWechat?.()
+                          }}
+                        >
+                          打开微信
+                        </QuietRowButton>
+                        <QuietRowButton
+                          icon={compactRows ? 'close' : undefined}
+                          iconOnly={compactRows}
+                          aria-label="清除微信提醒"
+                          title={compactRows ? '清除' : undefined}
+                          onClick={(e) => {
+                            e.stopPropagation()
+                            void invokeHost('clear_wechat_attention')
+                            focusActiveList()
+                          }}
+                        >
+                          清除
+                        </QuietRowButton>
+                      </>
+                    }
+                    ariaLabel="微信有新提醒"
+                    className="notif-row is-unread"
+                    dataAttrs={{
+                      'data-dhl-part': 'notification-card',
+                      'data-fx-row': 'item',
+                      'data-notif-kind': 'wechat'
+                    }}
+                  />
+                )
+              }
+              const { item } = row
+              const badge = formatMailAccountBadge(item)
+              const subject = item.subject || '无主题邮件'
+              const hasCode = Boolean(item.code)
+              const codeCopied = copiedMailId === item.id
+              return (
+                <QuietRow
+                  key={item.id}
+                  index={index}
+                  selected={selected}
+                  compact={compactRows}
+                  size={hasCode ? 'tall' : 'regular'}
+                  lead={<QuietRowGlyph icon={hasCode ? 'shield' : 'mail'} />}
+                  main={
+                    <>
+                      {hasCode ? <OtpDigits code={item.code!} /> : <QuietRowTitle>{subject}</QuietRowTitle>}
+                      <QuietRowSub>
+                        <span className={`mail-account-badge ${badge.isGmail ? 'is-gmail' : 'is-qq'}`}>
+                          <span className="mail-account-badge-dot" aria-hidden="true" />
+                          <span>{badge.accountLabel}</span>
+                        </span>
+                        {hasCode ? subject : item.sender || '未知发件人'}
+                      </QuietRowSub>
+                    </>
+                  }
+                  primaryLabel={hasCode ? '复制' : '打开'}
+                  primaryDisabled={hasCode && mailBusy}
+                  justDone={codeCopied}
+                  doneLabel="已复制"
+                  onActivate={() => {
+                    setCurrentIndex(index)
+                    activateMsgRow(row)
+                  }}
+                  onTogglePreview={() => togglePreviewAt(index)}
+                  previewOpen={previewShown && selected}
+                  actions={
+                    <>
+                      {hasCode ? (
+                        <QuietRowButton
+                          icon="external"
+                          iconOnly
+                          aria-label={`在浏览器打开：${subject}`}
+                          title="在浏览器打开"
+                          onClick={(e) => {
+                            e.stopPropagation()
+                            void handleOpenMailInBrowser(item)
+                          }}
+                        />
+                      ) : null}
+                      <QuietRowButton
+                        icon="close"
+                        iconOnly
+                        disabled={mailBusy}
+                        aria-label={`移除提醒：${subject}`}
+                        title="移除"
+                        onClick={(e) => {
+                          e.stopPropagation()
+                          void mailElasticDelete.runElasticDelete(item.id, () => handleMailAction(item.id, 'dismiss'))
+                        }}
+                      />
+                    </>
+                  }
+                  ariaLabel={`${subject}，来源 ${badge.accountLabel}${hasCode ? '，回车复制验证码' : '，回车用默认浏览器查看'}`}
+                  className={mailElasticDelete.isDeleting(item.id) ? 'notif-row dhl-row-deleting' : 'notif-row'}
+                  dataAttrs={{
+                    'data-dhl-part': 'notification-card',
+                    'data-delete-id': item.id,
+                    'data-fx-row': 'item',
+                    'data-notif-kind': hasCode ? 'mail-code' : 'mail'
+                  }}
+                />
+              )
+            })}
+          </div>
+        ) : null}
+        {mailNotices.length === 0 ? (
+          <div data-fx-row="item" className="flex min-h-0 flex-1 flex-col">
+            <QuietEmptyState
+              compact={wechatAttention}
+              art={wechatAttention ? null : iconStack('mail', 'wechat', 'shield')}
+              title="暂无邮件提醒"
+              dataAttrs={{ 'data-notif-empty': 'mail' }}
+            />
+          </div>
+        ) : null}
+      </div>
+      <OverlayScrollbarRail scrollRef={msgScrollRef} />
+    </div>
+  )
+
+  const renderSystemBody = () => {
+    if (!enableSystemNotifications) {
+      return (
+        <div data-fx-row="item" className="flex min-h-0 flex-1 flex-col">
+          <QuietEmptyState
+            art={iconStack('bell', 'bell-dnd', 'info')}
+            title="系统通知已关闭"
+            action={{ label: '开启', onClick: () => void setEnableSystemNotifications(true) }}
+            dataAttrs={{ 'data-notif-empty': 'system-off' }}
+          />
+        </div>
+      )
+    }
+    // 未授权且暂无通知：授权行 + 紧凑空状态同屏（renderSystemList 内处理）
+    if (notifications.items.length === 0 && !showAuthBar) {
+      return (
+        <div data-fx-row="item" className="flex min-h-0 flex-1 flex-col">
+          <QuietEmptyState
+            art={iconStack('bell', 'message', 'check')}
+            title="没有新通知"
+            dataAttrs={{ 'data-notif-empty': 'system' }}
+          />
+        </div>
+      )
+    }
+    return renderSystemList()
+  }
+
+  const listNode =
+    tab === 'system' ? renderSystemBody() : tab === 'agent' ? renderAgentList() : renderMessagesList()
+
   return (
     <section
       data-dhl-part="notifications-panel"
       className="notifications-center flex flex-1 h-full min-h-0 flex-col gap-2 overflow-hidden text-ink"
+      ref={sectionRef}
       aria-label="通知中心"
+      onKeyDown={(event) => {
+        const target = event.target instanceof Element ? event.target : null
+        // 待答审批 / 提问块与预览侧板内的控件自己消费按键（选项、翻页、正文滚动），列表导航只接 Esc
+        if (event.key !== 'Escape' && target?.closest('[data-quiet-interactive], .quiet-pv-pane')) return
+        const list = currentScrollRef.current
+        // 统一 Q5 原则：焦点在列表外的页签与顶栏按钮上时，方向键 / Enter / Space 交还给按钮自身，不拦截也不强移焦点进列表
+        if (event.key !== 'Escape' && target && (!list || !list.contains(target))) return
+        listNav.handleKeyDown(event)
+      }}
     >
       {/* 顶部栏：左侧无框纯字页签 + 右侧静默动词动作（统一 28px 高） */}
       <header data-fx-fixed="true" className="dhl-page-toolbar flex-none justify-between gap-2 min-w-0">
@@ -583,438 +1368,19 @@ export default function NotificationsCenter({
         </div>
       </header>
 
-      {/* 主体内容区（翻页视角逐行 85ms 错峰滑入） */}
+      {/* 主体内容区（翻页视角逐行 85ms 错峰滑入）；分栏 / 覆盖预览由 QuietPreviewLayout 承接 */}
       <div ref={bodyRef} className="flex min-h-0 flex-1 flex-col overflow-hidden">
-      {tab === 'system' ? (
-        <div className="flex min-h-0 flex-1 flex-col gap-1.5 overflow-hidden">
-          {!enableSystemNotifications ? (
-            <div data-fx-row="item" className="flex flex-1 flex-col items-center justify-center gap-2 text-ink-3" role="status">
-              <span className="text-body font-medium text-ink-2">系统通知已关闭</span>
-              <RbSpecularButton
-                variant="primary"
-                size="md"
-                onClick={() => void setEnableSystemNotifications(true)}
-              >
-                开启
-              </RbSpecularButton>
-            </div>
-          ) : (
-            <>
-              {showAuthBar && (
-                <button
-                  type="button"
-                  data-fx-row="item"
-                  className="dhl-live-strip w-full cursor-pointer border-x-0 border-t-0 bg-transparent px-1 text-left text-ctrl text-ink-2 transition-colors hover:text-ink"
-                  onClick={() => openNotifySettings()}
-                >
-                  <span className="truncate">
-                    {notifications.source === 'wpndb'
-                      ? '系统通知同步未授权（只读）'
-                      : '系统通知同步未授权'}
-                  </span>
-                  <span className="flex-none font-medium text-ink">去开启</span>
-                </button>
-              )}
-
-              {notifications.items.length === 0 ? (
-                <div data-fx-row="item" className="flex flex-1 items-center justify-center" role="status">
-                  <span className="text-body font-medium text-ink-2">没有新通知</span>
-                </div>
-              ) : (
-                <div className="relative flex min-h-0 flex-1 flex-col overflow-hidden">
-                <div
-                  ref={sysScrollRef}
-                  className="scroll-y dhl-overlay-scroll-hide flex min-h-0 flex-1 flex-col gap-0 overflow-x-hidden overflow-y-auto [scrollbar-gutter:stable] pr-3.5"
-                  role="list"
-                  aria-label="Windows 系统通知列表"
-                >
-                  {notifications.items.map((item) => {
-                    const view = resolveNoticeView(item)
-                    const timeLabel = formatRelativeTime(item.createdAt, tickNow)
-                    const sysCode = extractSystemNoticeCode(view.title, view.body)
-                    const sysKey = `sys-${item.id}-${item.createdAt}`
-                    return (
-                      <div
-                        key={`${item.id}-${item.createdAt}`}
-                        data-fx-row="item"
-                        data-delete-id={sysKey}
-                        data-scroll-group={formatScrollDateGroup(item.createdAt, tickNow)}
-                        data-dhl-part="notification-card"
-                        role="listitem"
-                        className={`notif-row dhl-row-flat group relative flex cursor-pointer flex-col gap-0.5 px-2 py-2 pr-8${
-                          sysElasticDelete.isDeleting(sysKey) ? ' dhl-row-deleting' : ''
-                        }`}
-                        onClick={() => void openNotifyItem(item.id)}
-                      >
-                        <div className="flex min-w-0 items-center justify-between gap-2">
-                          <span className="truncate text-meta font-medium text-ink-2">
-                            {view.appName}
-                          </span>
-                          {timeLabel && (
-                            <span className="flex-none font-mono text-meta text-ink-3 tabular-nums">
-                              {timeLabel}
-                            </span>
-                          )}
-                        </div>
-                        <div className="truncate text-body font-medium text-ink">
-                          {formatNotificationTitle(view.title)}
-                        </div>
-                        {view.body && (
-                          <div className="notif-line-clamp-2 text-ctrl leading-snug text-ink-2">
-                            {view.body}
-                          </div>
-                        )}
-                        {sysCode && (
-                          <div className="mt-1">
-                            <RbCodeSlots
-                              code={sysCode}
-                              copied={copiedSysId === item.id}
-                              onCopy={() => void handleCopySysCode(item.id, sysCode)}
-                            />
-                          </div>
-                        )}
-                        <div className="dhl-row-hover-actions absolute right-1 top-1.5 z-10">
-                          <UiButton
-                            variant="ghost"
-                            size="sm"
-                            iconOnly
-                            aria-label={`清除通知：${view.title}`}
-                            onPointerDown={(e) => e.stopPropagation()}
-                            onClick={(e) => {
-                              e.stopPropagation()
-                              const sysKey = `sys-${item.id}-${item.createdAt}`
-                              void sysElasticDelete.runElasticDelete(sysKey, () => dismissNotifyItem(item.id))
-                            }}
-                          >
-                            <Icon name="close" size={12} />
-                          </UiButton>
-                        </div>
-                      </div>
-                    )
-                  })}
-                </div>
-                <OverlayScrollbarRail
-                  scrollRef={sysScrollRef}
-                  onDragStateChange={setSysRailDragging}
-                />
-                {notifications.items.length > 3 && (
-                  <ScrollGroupBubble
-                    scrollRef={sysScrollRef}
-                    dragging={sysRailDragging}
-                    hideDelayMs={550}
-                    reducedMotion={reducedMotion}
-                  />
-                )}
-                </div>
-              )}
-            </>
-          )}
-        </div>
-      ) : tab === 'agent' ? (
-        <div className="relative flex min-h-0 flex-1 flex-col overflow-hidden">
-        <div ref={agentScrollRef} className="scroll-y dhl-overlay-scroll-hide flex min-h-0 flex-1 flex-col gap-2 overflow-x-hidden overflow-y-auto [scrollbar-gutter:stable] pr-3.5">
-          {/* Orca 智能体单色数学曲线实时状态行（空闲/完成后零 rAF） */}
-          <div
-            data-fx-row="item"
-            className="flex flex-none items-center justify-between gap-2 rounded-control border border-line bg-[var(--well-bg)] px-2.5 py-1.5"
-            role="status"
-            aria-live="polite"
-          >
-            <div className="flex min-w-0 items-center gap-2">
-              <RbAgentCurveLoader
-                state={agentCurveState}
-                size={18}
-                tone={agentCurveState === 'working' ? 'accent' : 'ink'}
-                label={agentCurveLabel}
-              />
-              <span className="truncate text-ctrl font-medium text-ink">
-                {agentCurveLabel}
-              </span>
-            </div>
-            {orcaStatus?.enabled && orcaStatus.running && orcaStatus.workingCount > 0 ? (
-              <span className="flex-none font-mono text-meta text-ink-3 tabular-nums">
-                {orcaStatus.workingCount} 项并行
-              </span>
-            ) : null}
-          </div>
-
-          {showOrcaAccounts && (
-            <div data-fx-row="item" className="flex-none">
-            <OrcaAccountCard
-              open
-              embedded
-              collapsed={boardCollapsed}
-              motionReduced={reducedMotion}
-              pillTransition={pillTransition}
-              actionTapPose={actionTapPose}
-              accounts={displayedAccounts}
-              refreshing={orcaRefreshing}
-              switchingAccountId={switchingAccountId}
-              error={orcaError}
-              formatQuotaLine={formatOrcaCompactLine}
-              onToggleCollapse={() => setBoardCollapsed((prev) => !prev)}
-              onRefresh={() => void handleRefreshOrca()}
-              onSwitchAccount={(acc) => void handleManualSwitchAccount(acc)}
-            />
-            </div>
-          )}
-
-          {pendingPrompts.length > 0 && (
-            <div data-fx-row="item" className="flex-none">
-            <ApprovalPrompt
-              embedded
-              items={pendingPrompts}
-              card={pendingPrompts[0]}
-              count={pendingPrompts.length}
-              busy={busyAnswering}
-              onAnswer={onAnswerApproval}
-              onFocusAgent={handleFocusPromptCard}
-            />
-            </div>
-          )}
-
-          {feedItems.length > 0 ? (
-            <div className="flex flex-col gap-0" role="list" aria-label="智能体任务完成与提醒列表">
-              {feedItems.map((item) => {
-                const badge = formatAgentSourceBadge(item.source)
-                const timeLabel = formatRelativeTime(item.timestampMs, tickNow)
-                return (
-                  <div
-                    key={item.id}
-                    data-fx-row="item"
-                    data-delete-id={item.id}
-                    data-scroll-group={formatScrollDateGroup(item.timestampMs, tickNow)}
-                    role="listitem"
-                    className={`notif-row dhl-row-flat dhl-row-swap-on-hover group relative flex cursor-pointer flex-col gap-1 px-2 py-2${item.unread ? ' is-unread' : ''}${agentElasticDelete.isDeleting(item.id) ? ' dhl-row-deleting' : ''}`}
-                    data-dhl-part="notification-card"
-                    onClick={() => void handleFocusFeed(item)}
-                  >
-                    <div className="flex min-w-0 items-center justify-between gap-2">
-                      <div className="flex min-w-0 items-center gap-1.5">
-                        <span className="flex-none rounded-badge border border-line bg-surface-3 px-1.5 py-[1px] text-meta font-medium text-ink-2">
-                          {badge}
-                        </span>
-                        <span className="truncate text-body font-medium text-ink">
-                          {item.projectName || item.workspaceName || badge}
-                        </span>
-                        {item.unread && (
-                          <span className="h-1.5 w-1.5 flex-none rounded-full bg-danger" aria-hidden="true" />
-                        )}
-                      </div>
-                      <div className="relative flex flex-none items-center justify-end gap-1 min-w-[68px]">
-                        {timeLabel && (
-                          <span className="dhl-row-rest-meta font-mono text-meta text-ink-3 tabular-nums transition-opacity duration-[var(--dur-fast)]">
-                            {timeLabel}
-                          </span>
-                        )}
-                        <div className="dhl-row-hover-actions absolute right-0 top-1/2 -translate-y-1/2 flex items-center gap-0.5">
-                          <button
-                            type="button"
-                            className="dhl-btn-verb px-1.5"
-                            aria-label={`唤出 ${badge}`}
-                            onClick={(e) => {
-                              e.stopPropagation()
-                              void handleFocusFeed(item)
-                            }}
-                          >
-                            唤出
-                          </button>
-                          <UiButton
-                            variant="ghost"
-                            size="sm"
-                            iconOnly
-                            aria-label={`移除记录：${item.projectName}`}
-                            onClick={(e) => {
-                              e.stopPropagation()
-                              void agentElasticDelete.runElasticDelete(item.id, () => dismissFeedItem(item.id))
-                            }}
-                          >
-                            <Icon name="close" size={12} />
-                          </UiButton>
-                        </div>
-                      </div>
-                    </div>
-                    <div className="notif-line-clamp-2 text-ctrl leading-snug text-ink-2">
-                      {item.summary || item.title}
-                    </div>
-                  </div>
-                )
-              })}
-            </div>
-          ) : pendingPrompts.length === 0 ? (
-            <div data-fx-row="item" className="flex min-h-[120px] flex-1 items-center justify-center" role="status">
-              <span className="text-sm font-medium text-ink-2">暂无智能体通知</span>
-            </div>
-          ) : null}
-        </div>
-        <OverlayScrollbarRail
-          scrollRef={agentScrollRef}
-          onDragStateChange={setAgentRailDragging}
+        <QuietPreviewLayout
+          key={tab}
+          mode={previewMode}
+          open={previewShown}
+          reducedMotion={reducedMotion}
+          list={listNode}
+          preview={previewNode}
+          className="notif-pv-layout"
+          dataAttrs={{ 'data-notif-tab': tab }}
         />
-        {feedItems.length > 3 && (
-          <ScrollGroupBubble
-            scrollRef={agentScrollRef}
-            dragging={agentRailDragging}
-            hideDelayMs={550}
-            reducedMotion={reducedMotion}
-          />
-        )}
-        </div>
-      ) : (
-        <div className="relative flex min-h-0 flex-1 flex-col overflow-hidden">
-        <div ref={msgScrollRef} className="scroll-y dhl-overlay-scroll-hide flex min-h-0 flex-1 flex-col gap-1.5 overflow-x-hidden overflow-y-auto [scrollbar-gutter:stable] pr-3.5">
-          {/* 仅在微信有新提醒时展示极简来信卡片；平时开关状态由顶栏亮标 icon 表达 */}
-          {wechatAttention ? (
-            <div
-              data-fx-row="item"
-              data-dhl-part="notification-card"
-              className="notif-card is-unread flex flex-none items-center justify-between gap-2 rounded-card px-3 py-2"
-              role="status"
-            >
-              <div className="flex min-w-0 items-center gap-2">
-                <span
-                  className="inline-flex h-6 w-6 flex-none items-center justify-center rounded-inner border border-success/35 bg-success-weak text-success"
-                  aria-hidden="true"
-                >
-                  <Icon name="wechat" size={14} stroke={1.75} />
-                </span>
-                <span className="truncate text-body font-medium text-ink">
-                  微信有新提醒
-                </span>
-                <span className="h-1.5 w-1.5 flex-none rounded-full bg-warning" aria-hidden="true" />
-              </div>
-              <div className="flex flex-none items-center gap-1">
-                <UiButton
-                  variant="secondary"
-                  size="sm"
-                  onClick={() => void onOpenWechat?.()}
-                >
-                  打开微信
-                </UiButton>
-                <UiButton
-                  variant="ghost"
-                  size="sm"
-                  onClick={() => {
-                    void invokeHost('clear_wechat_attention')
-                  }}
-                >
-                  清除
-                </UiButton>
-              </div>
-            </div>
-          ) : null}
-
-          {/* 邮件与验证码提醒列表：点击卡片在默认浏览器直达对应账号邮箱 */}
-          {mailNotices.length === 0 ? (
-            <div data-fx-row="item" className="flex min-h-[140px] flex-1 flex-col items-center justify-center gap-1.5 text-ink-3" role="status">
-              <Icon name="mail" size={18} className="opacity-65" />
-              <span className="text-body font-medium text-ink-2">暂无邮件提醒</span>
-            </div>
-          ) : (
-            <div className="flex flex-col gap-1" role="list" aria-label="邮件与验证码提醒列表">
-              {mailNotices.map((item) => {
-                const codeCopied = copiedMailId === item.id
-                const badge = formatMailAccountBadge(item)
-                const hasCode = Boolean(item.code)
-                return (
-                  <article
-                    key={item.id}
-                    data-fx-row="item"
-                    data-delete-id={item.id}
-                    role="listitem"
-                    tabIndex={0}
-                    aria-label={`${item.subject || '无主题邮件'}，来源 ${badge.accountLabel}，点击用默认浏览器查看`}
-                    className={[
-                      hasCode
-                        ? 'notif-card group relative flex min-w-0 cursor-pointer flex-col gap-1 rounded-card px-3 py-2 pr-8 [overflow-wrap:anywhere]'
-                        : 'notif-row dhl-row-flat group relative flex min-w-0 cursor-pointer flex-col gap-1 px-2 py-2 pr-8 [overflow-wrap:anywhere]',
-                      mailElasticDelete.isDeleting(item.id) ? 'dhl-row-deleting' : ''
-                    ].filter(Boolean).join(' ')}
-                    onClick={() => void handleOpenMailInBrowser(item)}
-                    onKeyDown={(e) => {
-                      if (e.key === 'Enter' || e.key === ' ') {
-                        e.preventDefault()
-                        void handleOpenMailInBrowser(item)
-                      }
-                    }}
-                  >
-                    <div className="flex min-w-0 items-center justify-between gap-1.5">
-                      <div className="flex min-w-0 flex-1 items-center gap-1.5">
-                        <Icon name="mail" size={13} className="flex-none text-ink-2" />
-                        <span className="truncate text-body font-medium text-ink">
-                          {item.subject || '无主题邮件'}
-                        </span>
-                        <Icon
-                          name="external"
-                          size={10}
-                          className="flex-none text-ink-3 opacity-60 transition-opacity group-hover:opacity-100"
-                        />
-                      </div>
-                    </div>
-                    <div className="flex min-w-0 flex-wrap items-center gap-1.5 text-meta leading-snug text-ink-2">
-                      <span
-                        className={`mail-account-badge inline-flex max-w-full items-center gap-1 rounded-pill border px-1.5 py-[1px] font-mono text-meta font-medium ${
-                          badge.isGmail ? 'is-gmail' : 'is-qq'
-                        }`}
-                      >
-                        <span
-                          className={`h-1.5 w-1.5 flex-none rounded-full ${
-                            badge.isGmail ? 'bg-accent' : 'bg-ink-3'
-                          }`}
-                          aria-hidden="true"
-                        />
-                        <span className="truncate">{badge.accountLabel}</span>
-                      </span>
-                      <span className="min-w-0 truncate text-ink-2">
-                        {item.sender || '未知发件人'}
-                      </span>
-                    </div>
-                    {item.code && (
-                      <div className="mt-0.5 self-start">
-                        <RbCodeSlots
-                          code={item.code}
-                          copied={codeCopied}
-                          disabled={mailBusy}
-                          onCopy={() => void handleMailAction(item.id, 'copy-code')}
-                        />
-                      </div>
-                    )}
-                    <div className={hasCode ? 'absolute right-1.5 top-1.5 z-10' : 'dhl-row-hover-actions absolute right-1 top-1.5 z-10'}>
-                      <UiButton
-                        variant="ghost"
-                        size="sm"
-                        iconOnly
-                        disabled={mailBusy}
-                        className={hasCode ? 'notif-card-close' : undefined}
-                        aria-label={`移除提醒：${item.subject || '无主题邮件'}`}
-                        onClick={(e) => {
-                          e.stopPropagation()
-                          void mailElasticDelete.runElasticDelete(item.id, () =>
-                            handleMailAction(item.id, 'dismiss')
-                          )
-                        }}
-                      >
-                        <Icon name="close" size={12} />
-                      </UiButton>
-                    </div>
-                  </article>
-                )
-              })}
-            </div>
-          )}
-        </div>
-        <OverlayScrollbarRail scrollRef={msgScrollRef} />
-        </div>
-      )}
-      <RbGradualBlur
-        scrollRef={
-          tab === 'system'
-            ? sysScrollRef
-            : tab === 'agent'
-              ? agentScrollRef
-              : msgScrollRef
-        }
-      />
+        <RbGradualBlur scrollRef={currentScrollRef} />
       </div>
     </section>
   )

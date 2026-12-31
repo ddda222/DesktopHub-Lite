@@ -6,6 +6,16 @@ import { useGsapPress } from '@/lib/gsapMotion'
 import type { GsapPose, GsapTransitionSpec } from '@/lib/motionPresets'
 import { useDelayedLoading } from '@/lib/useDelayedLoading'
 import OrcaAccountRing from '../OrcaAccountRing'
+import {
+  QuietRow,
+  QuietRowButton,
+  QuietRowDangerPrefix,
+  QuietRowGlyph,
+  QuietRowMono,
+  QuietRowTitle,
+  QuietSectionLabel
+} from '@/components/quiet/QuietRow'
+import { QuietIconButton } from '@/components/quiet/QuietPreviewSheet'
 
 export interface OrcaAccountCardProps {
   open: boolean
@@ -28,6 +38,12 @@ export interface OrcaAccountCardProps {
   onRefresh?: () => void
   onClose?: () => void
   onSwitchAccount?: (acc: OrcaAccountItem) => void
+  /** embedded：账号行在宿主键盘导航里的起始下标（data-index） */
+  rowIndexBase?: number
+  /** embedded：宿主当前选中的导航下标 */
+  selectedIndex?: number
+  /** embedded：分组标题右侧的短暂结果文字（如切号成功），aria-live */
+  notice?: string | null
 }
 
 function quotaToneBarClass(rem: number | null): string {
@@ -66,6 +82,91 @@ function QuotaMiniBar({ label, fiveHourUsed, weeklyUsed }: QuotaMiniBarProps) {
   )
 }
 
+/* ---------------- embedded：安静行版本（通知 → 智能体） ---------------- */
+
+type QuotaTone = 'none' | 'danger' | 'warning' | 'ok'
+
+function quotaTone(rem: number | null): QuotaTone {
+  if (rem === null) return 'none'
+  if (rem <= 15) return 'danger'
+  if (rem <= 35) return 'warning'
+  return 'ok'
+}
+
+function QuietQuotaBar({ label, fiveHourUsed, weeklyUsed }: QuotaMiniBarProps) {
+  const fiveRem = formatQuotaBarPercent(fiveHourUsed)
+  const weekRem = formatQuotaBarPercent(weeklyUsed)
+  const rem = fiveRem ?? weekRem
+  return (
+    <span className="notif-quota-item">
+      <span className="notif-quota-text">
+        <span>{label}</span>
+        <span>
+          {fiveRem !== null ? `5h ${fiveRem}%` : '--'}
+          {weekRem !== null ? ` · 周 ${weekRem}%` : ''}
+        </span>
+      </span>
+      <span className="notif-quota-track" aria-hidden="true">
+        <span
+          className="notif-quota-fill"
+          data-tone={quotaTone(rem)}
+          style={{ transform: `scaleX(${(rem ?? 0) / 100})` }}
+        />
+      </span>
+    </span>
+  )
+}
+
+interface OrcaAccountQuietRowProps {
+  acc: OrcaAccountItem
+  index: number
+  selected: boolean
+  switchingAccountId: string | null
+  onSwitchAccount?: (acc: OrcaAccountItem) => void
+}
+
+function OrcaAccountQuietRow({ acc, index, selected, switchingAccountId, onSwitchAccount }: OrcaAccountQuietRowProps) {
+  const isSwitching = switchingAccountId === acc.id
+  const gemini5h = acc.quota.geminiFiveHourPercent ?? acc.quota.fiveHourPercent
+  const geminiWeek = acc.quota.geminiWeeklyPercent ?? acc.quota.sevenDayPercent
+  return (
+    <QuietRow
+      index={index}
+      selected={selected}
+      size="tall"
+      lead={<QuietRowMono letter={(acc.shortLabel || acc.email || 'O').slice(0, 1).toUpperCase()} hue="var(--tint-violet)" />}
+      main={
+        <>
+          <QuietRowTitle
+            trailing={acc.quota.rateLimited ? <QuietRowDangerPrefix>限流</QuietRowDangerPrefix> : undefined}
+          >
+            {acc.shortLabel}
+          </QuietRowTitle>
+          <span className="notif-quota">
+            
+              <QuietQuotaBar label="Gemini" fiveHourUsed={gemini5h} weeklyUsed={geminiWeek} />
+            
+            
+              <QuietQuotaBar
+                label="3p"
+                fiveHourUsed={acc.quota.thirdPartyFiveHourPercent}
+                weeklyUsed={acc.quota.thirdPartyWeeklyPercent}
+              />
+            
+          </span>
+        </>
+      }
+      fixedTrail={acc.active ? <span className="notif-tag">当前</span> : undefined}
+      primaryLabel={acc.active ? undefined : '切换'}
+      busy={isSwitching}
+      primaryDisabled={Boolean(switchingAccountId) && !isSwitching}
+      onActivate={() => onSwitchAccount?.(acc)}
+      ariaLabel={acc.active ? `当前活跃账号 ${acc.shortLabel}` : `切换至账号 ${acc.shortLabel}`}
+      className="orca-account-row"
+      dataAttrs={{ 'data-orca-account': acc.id, 'data-active': acc.active ? 'true' : 'false' }}
+    />
+  )
+}
 interface OrcaAccountChipButtonProps {
   acc: OrcaAccountItem
   embedded?: boolean
@@ -172,88 +273,81 @@ export default function OrcaAccountCard({
   onHoverLeave,
   onRefresh,
   onClose,
-  onSwitchAccount
+  onSwitchAccount,
+  rowIndexBase = 0,
+  selectedIndex = -1,
+  notice = null
 }: OrcaAccountCardProps) {
   const showRefreshSpin = useDelayedLoading(refreshing)
   if (embedded) {
     if (!open) return null
+    const activeAcc = accounts.find((a) => a.active) ?? accounts[0]
+    const busy = refreshing || Boolean(switchingAccountId)
     return (
-      <div
-        className="flex flex-none flex-col gap-1.5 rounded-card border border-line bg-surface-2/80 p-2"
-        role="region"
-        aria-label="Orca 双账号看板"
-      >
-        <div className="flex items-center justify-between gap-2">
-          <div className="flex min-w-0 items-center gap-1.5">
-            <span className="text-ctrl font-semibold text-ink">Orca 双账号</span>
-            {accounts.length > 0 && collapsed && (
-              <span className="truncate font-mono text-meta text-ink-2 tabular-nums">
-                {accounts.find((a) => a.active)?.shortLabel ?? accounts[0].shortLabel}
+      <div className="orca-board flex flex-none flex-col" role="region" aria-label="Orca 双账号看板">
+        <div className="notif-sec-row">
+          <QuietSectionLabel>
+            {collapsed && activeAcc ? `Orca 账号 · ${activeAcc.shortLabel}` : 'Orca 账号'}
+          </QuietSectionLabel>
+          <span className="notif-sec-tail">
+            {notice ? (
+              <span className="notif-sec-note" role="status">
+                {notice}
               </span>
-            )}
-          </div>
-          <div className="flex flex-none items-center gap-1">
-            <button
-              type="button"
-              className={`inline-flex h-5 w-5 items-center justify-center rounded-chip text-ink-2 transition-colors hover:bg-[var(--hover)] hover:text-ink${showRefreshSpin && !motionReduced ? ' animate-spin' : ''}`}
-              disabled={refreshing || Boolean(switchingAccountId)}
-              aria-label="刷新 Orca 账号"
+            ) : null}
+            <QuietIconButton
+              icon="refresh"
+              label="刷新 Orca 账号"
+              disabled={busy}
+              className={showRefreshSpin && !motionReduced ? 'notif-spin' : undefined}
               onClick={() => onRefresh?.()}
-            >
-              <Icon name="refresh" size={11} />
-            </button>
-            <button
-              type="button"
-              className="inline-flex h-5 w-5 items-center justify-center rounded-chip text-ink-2 transition-colors hover:bg-[var(--hover)] hover:text-ink"
-              aria-label={collapsed ? '展开双账号看板' : '折叠双账号看板'}
-              aria-expanded={!collapsed}
+            />
+            <QuietIconButton
+              icon={collapsed ? 'chevron-down' : 'chevron-up'}
+              label={collapsed ? '展开双账号看板' : '折叠双账号看板'}
+              pressed={!collapsed}
               onClick={() => onToggleCollapse?.()}
-            >
-              <Icon name={collapsed ? 'chevron-down' : 'chevron-up'} size={12} />
-            </button>
-          </div>
+            />
+          </span>
         </div>
 
-        {!collapsed && (
-          accounts.length > 0 ? (
-            <div className="grid grid-cols-2 gap-1.5">
-              {accounts.map((acc) => (
-                <OrcaAccountChipButton
+        {!collapsed &&
+          (accounts.length > 0 ? (
+            <div className="notif-list" role="listbox" aria-label="Orca 账号">
+              {accounts.map((acc, i) => (
+                <OrcaAccountQuietRow
                   key={acc.id}
                   acc={acc}
-                  embedded
+                  index={rowIndexBase + i}
+                  selected={selectedIndex === rowIndexBase + i}
                   switchingAccountId={switchingAccountId}
-                  actionTapPose={actionTapPose}
-                  formatQuotaLine={formatQuotaLine}
                   onSwitchAccount={onSwitchAccount}
                 />
               ))}
             </div>
           ) : (
-            <div className="px-1 py-1 text-ctrl text-ink-2" role="status">
-              {refreshing ? '读取中…' : error ? error : '暂无 Orca 账号'}
+            <div className="notif-inline-error" role="status">
+              <span>{refreshing ? '读取中…' : error ? error : '暂无 Orca 账号'}</span>
+              {error && !refreshing ? (
+                <QuietRowButton disabled={busy} aria-label="重试刷新 Orca 账号" onClick={() => onRefresh?.()}>
+                  重试
+                </QuietRowButton>
+              ) : null}
             </div>
-          )
-        )}
+          ))}
 
         {!collapsed && error && accounts.length > 0 && (
-          <div className="flex items-center justify-between gap-2 rounded-chip border border-danger/30 bg-danger-weak px-2 py-0.5 text-ctrl text-danger" role="status">
-            <span className="min-w-0 flex-1 truncate">{error}</span>
-            <button
-              type="button"
-              className="flex-none rounded bg-surface px-1.5 py-0.5 text-ctrl font-medium text-danger hover:bg-surface-2"
-              disabled={refreshing || Boolean(switchingAccountId)}
-              aria-label="重试刷新 Orca 账号"
-              onClick={() => onRefresh?.()}
-            >
+          <div className="notif-inline-error" role="status">
+            <QuietRowGlyph icon="alert" tone="danger" />
+            <span title={error}>{error}</span>
+            <QuietRowButton disabled={busy} aria-label="重试刷新 Orca 账号" onClick={() => onRefresh?.()}>
               重试
-            </button>
+            </QuietRowButton>
           </div>
         )}
       </div>
     )
   }
-
   const visible = open && !expanded && !tucked && accounts.length > 0
 
   return (

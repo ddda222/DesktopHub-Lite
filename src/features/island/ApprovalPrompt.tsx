@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import Icon from '@/components/Icon'
 import { RbAgentGateAction } from '@/components/rb'
+import { QuietIconButton } from '@/components/quiet/QuietPreviewSheet'
 import { copyIslandText, focusAgentWindow } from '@/lib/desktop/desktop'
 import { gsap } from '@/lib/gsapMotion'
 import { useActiveMotionPreset, useReducedMotion } from '@/store'
@@ -202,87 +203,69 @@ export default function ApprovalPrompt({
     activeCard.questions?.length !== 1 ||
     Boolean(activeCard.context)
 
+  const queueNav =
+    resolvedItems.length > 1 ? (
+      <div className="queue-nav notif-approval-queue" role="group" aria-label="切换待处理请求">
+        <QuietIconButton icon="back" label="上一条请求" onClick={() => stepQueue(-1)} />
+        <span className="queue-counter notif-approval-queue-count">
+          {activeIndex + 1} / {resolvedItems.length}
+        </span>
+        <QuietIconButton icon="chevron-right" label="下一条请求" onClick={() => stepQueue(1)} />
+      </div>
+    ) : displayCount > 1 ? (
+      <small className="pending-count notif-chip" data-tone="warning">
+        共 {displayCount} 项
+      </small>
+    ) : null
+
   return (
     <section
       ref={rootRef}
-      className={`approval flex flex-col text-ink${embedded ? ' gap-2 rounded-card border border-line bg-surface-2 p-2.5' : ' gap-2.5'}`}
+      className={`approval flex flex-col text-ink${embedded ? ' notif-approval gap-2' : ' gap-2.5'}`}
       aria-label={activeCard.title}
       aria-busy={busy}
       onKeyDown={(e) => {
         if (e.key === 'Enter' && e.repeat) e.preventDefault()
       }}
     >
-      <header className={`prompt-header flex items-center justify-between gap-2 border-b border-line${embedded ? ' pb-1.5' : ' pb-2'}`}>
-        <div className="header-main flex min-w-0 flex-1 flex-wrap items-center gap-1.5">
-          <strong className="project-name max-w-[180px] truncate text-body font-semibold text-ink">{projectTitle}</strong>
-          <span className="role-badge rounded-chip bg-surface-3 px-1.5 py-[1px] text-meta font-medium text-ink-2">{roleText}</span>
+      <header className="prompt-header notif-approval-head">
+        <div className="header-main notif-approval-title">
+          <strong className="project-name notif-approval-project">{projectTitle}</strong>
+          <span className="role-badge notif-chip">{roleText}</span>
           {showChannelBadge && (
             <span
-              className={`channel-badge rounded-chip px-1.5 py-[1px] text-meta font-medium ${replyMode === 'jump-confirm' ? 'is-jump bg-warning-weak text-warning' : 'is-direct bg-success-weak text-success'}`}
+              className={`channel-badge notif-chip ${replyMode === 'jump-confirm' ? 'is-jump' : 'is-direct'}`}
+              data-tone={replyMode === 'jump-confirm' ? 'warning' : 'success'}
             >
               {replyMode === 'jump-confirm' ? '跳转确认' : '直点即回'}
             </span>
           )}
           {activeCard.tool && activeCard.tool !== roleText && (
-            <span className="tool-label rounded-chip border border-line bg-surface-2 px-1.5 py-[1px] font-mono text-meta text-ink-2">{activeCard.tool}</span>
+            <span className="tool-label notif-chip is-mono">{activeCard.tool}</span>
           )}
         </div>
 
-        <div className="header-controls flex flex-none items-center gap-1.5">
-          {resolvedItems.length > 1 ? (
-            <div className="queue-nav inline-flex items-center gap-1 rounded-chip border border-line bg-surface-2 p-0.5" role="group" aria-label="切换待处理请求">
-              <button
-                type="button"
-                className="nav-icon-btn inline-flex h-6 w-6 items-center justify-center rounded-chip text-ink-2 transition-colors hover:bg-surface-3 hover:text-ink disabled:opacity-40"
-                title="上一条"
-                aria-label="上一条请求"
-                onClick={() => stepQueue(-1)}
-              >
-                <Icon name="back" size={12} />
-              </button>
-              <span className="queue-counter px-1 font-mono text-meta text-ink-2 tabular-nums">
-                {activeIndex + 1} / {resolvedItems.length}
-              </span>
-              <button
-                type="button"
-                className="nav-icon-btn inline-flex h-6 w-6 items-center justify-center rounded-chip text-ink-2 transition-colors hover:bg-surface-3 hover:text-ink disabled:opacity-40"
-                title="下一条"
-                aria-label="下一条请求"
-                onClick={() => stepQueue(1)}
-              >
-                <Icon name="chevron-right" size={12} />
-              </button>
-            </div>
-          ) : (
-            displayCount > 1 && <small className="pending-count rounded-chip bg-warning-weak px-1.5 py-0.5 text-meta font-medium text-warning">共 {displayCount} 项</small>
-          )}
+        <div className="header-controls flex flex-none items-center gap-1">
+          {queueNav}
           {!embedded && onClose && (
-            <button
-              type="button"
-              className="nav-icon-btn inline-flex h-6 w-6 items-center justify-center rounded-chip text-ink-2 transition-colors hover:bg-surface-3 hover:text-ink"
-              title="收起为胶囊轻提示"
-              aria-label="收起提问面板"
-              onClick={onClose}
-            >
-              <Icon name="close" size={12} />
-            </button>
+            <QuietIconButton icon="close" label="收起提问面板" onClick={onClose} />
           )}
         </div>
       </header>
 
       {inlineFeedback && (
-        <div className="inline-feedback rounded-chip border border-accent/25 bg-accent-weak px-2.5 py-1.5 text-xs text-accent" role="status">
+        <div className="inline-feedback notif-approval-feedback" role="status">
           <Icon name="check" size={13} />
           <span>{inlineFeedback}</span>
         </div>
       )}
 
       {showSummary && (
-        <div className="request-summary scroll-y max-h-[120px] overflow-y-auto rounded-card border border-line bg-surface-2 px-3 py-2 text-body leading-relaxed text-ink">
+        <div className="request-summary notif-approval-summary scroll-y max-h-[96px] overflow-y-auto">
           {(activeCard.kind !== 'questions' || activeCard.questions?.length !== 1) && (
             <h2>{activeCard.title}</h2>
           )}
-          {activeCard.context && <p className="context mt-1 text-ctrl text-ink-2">{activeCard.context}</p>}
+          {activeCard.context && <p className="context">{activeCard.context}</p>}
         </div>
       )}
 
@@ -297,11 +280,11 @@ export default function ApprovalPrompt({
           onDelegate={() => submit('delegate')}
         />
       ) : activeCard.kind === 'notice' ? (
-        <div className="approval-body notice scroll-y max-h-[160px] overflow-y-auto rounded-card border border-line bg-surface-2 px-3 py-2.5 text-body leading-relaxed text-ink" role="region" tabIndex={0} aria-label="提问内容">
+        <div className="approval-body notice notif-approval-body scroll-y" role="region" tabIndex={0} aria-label="提问内容">
           {activeCard.details}
         </div>
       ) : (
-        <pre className="approval-body scroll-y m-0 max-h-[160px] overflow-y-auto whitespace-pre-wrap break-words rounded-card border border-line bg-well px-3 py-2 font-mono text-ctrl leading-relaxed text-ink" tabIndex={0} aria-label="本次操作内容">
+        <pre className="approval-body notif-approval-body scroll-y" tabIndex={0} aria-label="本次操作内容">
           {details}
         </pre>
       )}
