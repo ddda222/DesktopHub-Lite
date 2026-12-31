@@ -1,4 +1,7 @@
-/* sticky 模块辅助样式（布局/颜色/间距已迁入 StickyNotesView.tsx Tailwind 工具类） */
+/*
+ * sticky 模块样式：高度链 + 安静列表皮肤（原型 clipboard-premium a/b/c 同气质：无框、留白分层、轻选中）。
+ * 颜色 / 阴影 / 圆角只读主题 token（--quiet-* 与通用语义色）；动效只动 transform / opacity。
+ */
 
 .sticky-workspace:not(.is-embedded) .cat-tabs::-webkit-scrollbar {
   display: none;
@@ -46,6 +49,10 @@
   overflow: hidden;
 }
 
+.sticky-workspace {
+  font-family: var(--quiet-font, var(--font-sans));
+}
+
 /* 细滚动条：统一消费自定义主题 v3 --scrollbar-* 令牌，常态极细内缩 */
 .sticky-workspace .scroll-y::-webkit-scrollbar {
   width: calc(var(--scrollbar-w, 5px) + 3px);
@@ -63,36 +70,443 @@
   background: var(--scrollbar-thumb-hover, color-mix(in srgb, var(--text-2) 55%, transparent));
 }
 
-/* 行内输入框：玻璃输入体系 + 明确焦点环 */
-.sticky-workspace .item-input.lg-glass-input {
-  padding-top: 2px;
-  padding-bottom: 2px;
-  line-height: 1.45;
+/* ---------------- 顶栏 ---------------- */
+
+/* 页签沿用 quiet 文字页签皮肤，高度收进 28px 顶栏行（不再占 40px） */
+.sticky-workspace .sticky-tabs.quiet-tabs.dhl-tabs-text {
+  height: 28px;
+  gap: 16px;
 }
 
-.sticky-workspace .item-input.lg-glass-input:focus-visible,
-.sticky-workspace .remark-input.lg-glass-input:focus-visible {
-  box-shadow: var(--glass-focus-ring);
+.sticky-workspace .sticky-tabs.quiet-tabs.dhl-tabs-text .dhl-tab-text {
+  height: 28px;
+  min-height: 28px;
+  gap: 4px;
 }
 
-.sticky-workspace .addrow.lg-glass-input {
-  background: var(--glass-chip-bg);
-  border: 1px solid var(--glass-chip-border);
+.sticky-workspace .sticky-tabs .dhl-tab-count {
+  min-width: 0;
+  color: var(--text-3);
+  font-weight: 500;
 }
 
-.sticky-workspace .addrow.lg-glass-input:focus-within {
-  background: var(--glass-chip-bg);
-  border-color: var(--input-bd-focus, var(--accent));
-  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--input-bd-focus, var(--accent)) 32%, transparent);
+.sticky-workspace .quiet-head-btn.is-copied,
+.sticky-workspace .quiet-head-btn.is-copied svg {
+  color: var(--success, var(--text));
 }
 
-/* 拖拽排序插入位置指示线 */
+/* 周期分组标题行：左「范围 · 下一节点」，右完成读数或归档动作 */
+.sticky-workspace .sticky-cycle-sec {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-width: 0;
+  min-height: 24px;
+  padding: 2px 12px 2px 10px;
+  letter-spacing: 0.02em;
+}
+
+.sticky-workspace .sticky-header .sticky-cycle-sec {
+  padding-right: 0;
+}
+
+.sticky-workspace .sticky-cycle-main {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  flex: 1 1 auto;
+}
+
+.sticky-workspace .sticky-cycle-text {
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.sticky-workspace .sticky-cycle-text.is-warning {
+  color: var(--warning);
+}
+
+.sticky-workspace .sticky-overdue-dot {
+  flex: none;
+  width: 6px;
+  height: 6px;
+  border-radius: 999px;
+  background: var(--warning);
+}
+
+.sticky-workspace .sticky-saving {
+  flex: none;
+  font-weight: 500;
+  color: var(--text-3);
+}
+
+.sticky-workspace .sticky-cycle-count {
+  flex: none;
+  font-weight: 500;
+  color: var(--text-3);
+}
+
+.sticky-workspace .sticky-sec-action {
+  flex: none;
+  height: 24px;
+  padding: 0 8px;
+  border-radius: 8px;
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0;
+  color: var(--warning);
+  transition: transform 160ms var(--quiet-ease, cubic-bezier(0.22, 1, 0.36, 1));
+}
+
+@media (hover: hover) {
+  .sticky-workspace .sticky-sec-action:hover {
+    background: var(--quiet-hover, var(--hover));
+  }
+}
+
+.sticky-workspace .sticky-sec-action:active {
+  transform: scale(0.95);
+}
+
+.sticky-workspace .sticky-sec-action:focus-visible {
+  outline: none;
+  box-shadow: 0 0 0 2px var(--quiet-ring, var(--accent-ring));
+}
+
+/* 独立窗类别文字页签：未选 --text-3，选中轻浮起 */
+.sticky-workspace .cat-tab {
+  border-radius: 8px;
+  color: var(--text-3);
+  font-weight: 500;
+  transition: transform 160ms var(--quiet-ease, cubic-bezier(0.22, 1, 0.36, 1));
+}
+
+@media (hover: hover) {
+  .sticky-workspace .cat-tab:not(.is-active):hover {
+    color: var(--text-2);
+    background: var(--quiet-hover, var(--hover));
+  }
+}
+
+.sticky-workspace .cat-tab.is-active {
+  color: var(--text);
+  font-weight: 600;
+  background: var(--quiet-sel-bg, var(--surface));
+  box-shadow: var(--quiet-sel-shadow, none);
+}
+
+.sticky-workspace .cat-tab .cat-badge {
+  color: var(--text-3);
+}
+
+.sticky-workspace .cat-tab:active {
+  transform: scale(0.97);
+}
+
+.sticky-workspace .cat-tab:focus-visible {
+  outline: none;
+  box-shadow: 0 0 0 2px var(--quiet-ring, var(--accent-ring));
+}
+
+/* ---------------- 面板内块（设置 / 重命名 / 新建类别）：无边框极浅底 ---------------- */
+
+.sticky-workspace .sticky-inline-panel {
+  padding: 8px 12px 8px 10px;
+  border-radius: 12px;
+  background: var(--quiet-chip, var(--glass-chip-bg));
+}
+
+.sticky-workspace .cycle-editor .field-label {
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--text-2);
+}
+
+.sticky-workspace .ms-chip {
+  height: 24px;
+  padding: 0 4px 0 8px;
+  border-radius: 999px;
+  background: var(--quiet-sel-bg, var(--surface));
+  box-shadow: var(--quiet-sel-shadow, none);
+  font-size: 11.5px;
+  color: var(--text-2);
+}
+
+.sticky-workspace .ms-del {
+  width: 16px;
+  height: 16px;
+  border-radius: 999px;
+  color: var(--text-3);
+}
+
+@media (hover: hover) {
+  .sticky-workspace .ms-del:hover {
+    color: var(--danger);
+    background: var(--danger-weak);
+  }
+}
+
+.sticky-workspace .ms-del:focus-visible {
+  outline: none;
+  box-shadow: 0 0 0 2px var(--quiet-ring, var(--accent-ring));
+}
+
+.sticky-workspace .overdue-bar {
+  padding: 6px 4px 6px 10px;
+  border-radius: 12px;
+  background: var(--warning-weak);
+  font-size: 12px;
+  color: var(--warning);
+}
+
+/* 面板内反馈条：同步错误保留警示色，轻反馈只用次级文字 */
+.sticky-workspace .banner-strip {
+  padding: 6px 12px 6px 10px;
+  border-radius: 10px;
+  background: var(--quiet-chip, var(--glass-chip-bg));
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--text-2);
+}
+
+.sticky-workspace .banner-strip.is-error {
+  background: var(--danger-weak);
+  color: color-mix(in srgb, var(--quiet-danger, var(--danger)) 70%, var(--text));
+}
+
+/* ---------------- 当前期：可编辑安静行 ---------------- */
+
+.sticky-workspace .numbered-list {
+  gap: 2px;
+  padding: 2px 0 12px;
+}
+
+/* 行包裹层：错峰入场 / 弹性删除 / 拖拽插入线都挂在 li 上，不与 QuietRow 自身伪元素与 transform 冲突 */
+.sticky-workspace .note-row {
+  flex: none;
+  border-radius: 12px;
+}
+
+.sticky-workspace .note-row.is-dragging {
+  opacity: 0.5;
+}
+
+.sticky-workspace .sticky-note-qrow.quiet-row {
+  align-items: start;
+  min-height: 40px;
+  padding: 6px 8px 6px 10px;
+}
+
+/* 行聚焦即「选中」：只给浮起底，不加描边（零白线约定） */
+.sticky-workspace .sticky-note-qrow.quiet-row:focus-within::after {
+  opacity: 1;
+  transform: none;
+}
+
+/* 行首：序号与拖拽手柄叠在同一格，悬停 / 聚焦时换成手柄 */
+.sticky-workspace .note-lead {
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+}
+
+.sticky-workspace .note-lead > * {
+  grid-area: 1 / 1;
+}
+
+.sticky-workspace .note-num {
+  font: 500 12px/1 var(--font-mono);
+  color: var(--text-3);
+  transition: opacity 160ms var(--quiet-ease, cubic-bezier(0.22, 1, 0.36, 1));
+}
+
+.sticky-workspace .drag-handle {
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 28px;
+  border-radius: 6px;
+  color: var(--text-3);
+  opacity: 0;
+  user-select: none;
+  transition: opacity 160ms var(--quiet-ease, cubic-bezier(0.22, 1, 0.36, 1));
+}
+
+.sticky-workspace .drag-handle:disabled {
+  pointer-events: none;
+}
+
+@media (hover: hover) {
+  .sticky-workspace .note-row:hover .drag-handle:not(:disabled) {
+    opacity: 1;
+  }
+
+  .sticky-workspace .drag-handle:hover {
+    color: var(--text);
+  }
+}
+
+.sticky-workspace .note-row:has(.drag-handle:not(:disabled)):hover .note-num,
+.sticky-workspace .note-row:has(.drag-handle:focus-visible) .note-num,
+.sticky-workspace .note-row.is-dragging .note-num {
+  opacity: 0;
+}
+
+.sticky-workspace .drag-handle:focus-visible,
+.sticky-workspace .note-row.is-dragging .drag-handle {
+  opacity: 1;
+}
+
+.sticky-workspace .drag-handle:focus-visible {
+  outline: none;
+  box-shadow: 0 0 0 2px var(--quiet-ring, var(--accent-ring));
+}
+
+/* 主体：勾选 + 条目正文；备注是次行（与正文左缘对齐） */
+.sticky-workspace .note-main {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.sticky-workspace .note-line {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  min-width: 0;
+}
+
+.sticky-workspace .note-line > .item-check {
+  margin-top: 6px;
+}
+
+.sticky-workspace .item-input,
+.sticky-workspace .remark-input {
+  display: block;
+  flex: 1 1 auto;
+  min-width: 0;
+  width: 100%;
+  margin: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+  outline: none;
+  resize: none;
+  overflow: hidden;
+  font-family: inherit;
+}
+
+.sticky-workspace .item-input {
+  min-height: 28px;
+  padding: 4px 0;
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 20px;
+  color: var(--text);
+}
+
+.sticky-workspace .item-input.is-done {
+  color: var(--text-3);
+  text-decoration: line-through;
+  text-decoration-color: color-mix(in srgb, var(--text-3) 70%, transparent);
+}
+
+.sticky-workspace .remark-input {
+  min-height: 18px;
+  padding: 0 0 2px 24px;
+  font-size: 12px;
+  font-weight: 400;
+  line-height: 18px;
+  color: var(--text-3);
+}
+
+.sticky-workspace .remark-input:focus {
+  color: var(--text-2);
+}
+
+.sticky-workspace :is(.item-input, .remark-input)::placeholder,
+.sticky-workspace .addin::placeholder,
+.sticky-workspace .archive-title-input::placeholder {
+  color: var(--text-3);
+}
+
+/*
+ * 行尾：动作簇（备注 / ···）与时间戳叠放在同一格，宽度恒定，悬停换动作时正文不重排。
+ * 覆盖 quiet-row 的 display 切换，改为只切 opacity。
+ */
+.sticky-workspace .sticky-note-qrow .quiet-row-end {
+  display: grid;
+  align-items: center;
+  justify-items: end;
+  height: 28px;
+  min-width: 58px;
+}
+
+.sticky-workspace .sticky-note-qrow .quiet-row-end > * {
+  grid-area: 1 / 1;
+}
+
+.sticky-workspace .sticky-note-qrow.quiet-row .quiet-row-actions,
+.sticky-workspace .sticky-note-qrow.quiet-row .quiet-row-actions > * {
+  display: inline-flex;
+}
+
+/*
+ * 显隐只切 opacity，并且隐藏时连同按钮一起关掉指针（避免看不见的按钮仍可点）。
+ * 加 :root 前缀，特异性 (0,6,0) 高于 quiet-row.css 的「非悬停隐藏 ···」通用规则 (0,5,0)，
+ * 保证聚焦编辑态（:focus-within、指针不在行上）时 ✎ 与 ··· 成对出现。
+ */
+:root .sticky-workspace .sticky-note-qrow.quiet-row .quiet-row-actions,
+:root .sticky-workspace .sticky-note-qrow.quiet-row .quiet-row-actions :is(.quiet-row-menu, button) {
+  opacity: 0;
+  pointer-events: none;
+}
+
+:root .sticky-workspace .sticky-note-qrow.quiet-row .quiet-row-actions .quiet-row-menu {
+  opacity: 1;
+}
+
+:root .sticky-workspace .sticky-note-qrow.quiet-row .quiet-row-time {
+  opacity: 1;
+  transform: none;
+}
+
+:root .sticky-workspace .sticky-note-qrow.quiet-row:is([data-selected='true'], :focus-within) .quiet-row-actions,
+:root .sticky-workspace .sticky-note-qrow.quiet-row:is([data-selected='true'], :focus-within) .quiet-row-actions :is(.quiet-row-menu, button) {
+  opacity: 1;
+  pointer-events: auto;
+}
+
+:root .sticky-workspace .sticky-note-qrow.quiet-row:is([data-selected='true'], :focus-within) .quiet-row-time {
+  opacity: 0;
+}
+
+@media (hover: hover) {
+  :root .sticky-workspace .sticky-note-qrow.quiet-row:hover .quiet-row-actions,
+  :root .sticky-workspace .sticky-note-qrow.quiet-row:hover .quiet-row-actions :is(.quiet-row-menu, button) {
+    opacity: 1;
+    pointer-events: auto;
+  }
+
+  :root .sticky-workspace .sticky-note-qrow.quiet-row:hover .quiet-row-time {
+    opacity: 0;
+  }
+}
+
+/* 拖拽排序插入位置指示线（画在 li 包裹层上，不占用 QuietRow 的 ::before / ::after） */
 .sticky-workspace .note-row.is-drop-before::before,
 .sticky-workspace .note-row.is-drop-after::after {
   content: '';
   position: absolute;
-  left: 4px;
-  right: 4px;
+  z-index: 3;
+  left: 8px;
+  right: 8px;
   height: 2px;
   border-radius: 999px;
   background: var(--accent);
@@ -100,9 +514,244 @@
 }
 
 .sticky-workspace .note-row.is-drop-before::before {
-  top: -1px;
+  top: -2px;
 }
 
 .sticky-workspace .note-row.is-drop-after::after {
-  bottom: -1px;
+  bottom: -2px;
+}
+
+/* 新建栏：与行同网格对齐的「虚行」 */
+.sticky-workspace .sticky-quick-add {
+  gap: 10px;
+  min-height: 36px;
+  padding: 0 12px 0 10px;
+  border-radius: 12px;
+  background: var(--quiet-chip, var(--glass-chip-bg));
+  color: var(--text-3);
+}
+
+.sticky-workspace .sticky-quick-add:focus-within {
+  color: var(--text-2);
+  box-shadow: inset 0 0 0 1px var(--quiet-ring, var(--accent-ring));
+}
+
+.sticky-workspace .sticky-quick-add-lead {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 28px;
+  height: 28px;
+}
+
+.sticky-workspace .addin {
+  height: 34px;
+  border: 0;
+  background: transparent;
+  outline: none;
+  box-shadow: none;
+  font-family: inherit;
+  font-size: 13px;
+  color: var(--text);
+}
+
+/* 加载骨架：3 条行高占位 */
+.sticky-workspace .sticky-skeleton {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 2px 0;
+}
+
+.sticky-workspace .sticky-skeleton-row {
+  display: block;
+  height: 44px;
+  border-radius: 12px;
+  background: var(--quiet-chip, var(--glass-chip-bg));
+  animation: sticky-skeleton-pulse 1200ms var(--quiet-ease, cubic-bezier(0.22, 1, 0.36, 1)) infinite alternate;
+}
+
+.sticky-workspace .sticky-skeleton-row:nth-child(3) {
+  opacity: 0.7;
+}
+
+.sticky-workspace .sticky-skeleton-row:nth-child(4) {
+  opacity: 0.45;
+}
+
+@keyframes sticky-skeleton-pulse {
+  from {
+    opacity: 1;
+  }
+  to {
+    opacity: 0.55;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .sticky-workspace .sticky-skeleton-row {
+    animation: none;
+  }
+}
+
+:root[data-reduced-motion='1'] .sticky-workspace .sticky-skeleton-row {
+  animation: none;
+}
+
+/* ---------------- 归档：本期归档侧板 / 历史预览 / 只读归档共用 ---------------- */
+
+.sticky-workspace .archive-bar {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding-top: 4px;
+}
+
+.sticky-workspace .archive-title-input {
+  height: 36px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: 10px;
+  background: var(--quiet-chip, var(--glass-chip-bg));
+  outline: none;
+  font-family: inherit;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--text);
+}
+
+.sticky-workspace .archive-title-input:focus-visible {
+  box-shadow: inset 0 0 0 1px var(--quiet-ring, var(--accent-ring));
+}
+
+.sticky-workspace .archive-bar-sub,
+.sticky-workspace .sticky-pv-sub {
+  margin: 0;
+  font-size: 12px;
+  color: var(--text-3);
+}
+
+.sticky-workspace .keep-check {
+  font-size: 12px;
+  color: var(--text-2);
+}
+
+.sticky-workspace .sticky-pv-head {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding-bottom: 8px;
+}
+
+.sticky-workspace .sticky-pv-title,
+.sticky-workspace .locked-title {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 1.4;
+  color: var(--text);
+  overflow-wrap: anywhere;
+  text-wrap: balance;
+}
+
+.sticky-workspace .locked-sub {
+  font-size: 12px;
+  line-height: 1.45;
+  color: var(--text-3);
+  overflow-wrap: anywhere;
+}
+
+.sticky-workspace .sticky-archive-items {
+  gap: 2px;
+}
+
+.sticky-workspace .history-item-card {
+  display: grid;
+  grid-template-columns: 20px minmax(0, 1fr);
+  column-gap: 8px;
+  padding: 6px 4px;
+}
+
+.sticky-workspace .history-item-num {
+  font: 500 12px/20px var(--font-mono);
+  color: var(--text-3);
+  text-align: right;
+}
+
+.sticky-workspace .history-item-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  min-width: 0;
+}
+
+.sticky-workspace .history-item-title {
+  flex: 1 1 auto;
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 20px;
+  color: var(--text);
+  overflow-wrap: anywhere;
+  text-wrap: pretty;
+}
+
+.sticky-workspace .history-item-title.is-done {
+  color: var(--text-3);
+  text-decoration: line-through;
+  text-decoration-color: color-mix(in srgb, var(--text-3) 70%, transparent);
+}
+
+.sticky-workspace .history-time-text {
+  flex: none;
+  font-size: 11.5px;
+  color: var(--text-3);
+  white-space: nowrap;
+}
+
+.sticky-workspace .history-item-note {
+  margin-top: 2px;
+  font-size: 12px;
+  line-height: 18px;
+  color: var(--text-3);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+  border-radius: 4px;
+}
+
+.sticky-workspace .history-item-note:not(.is-expanded) {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+  overflow: hidden;
+}
+
+.sticky-workspace .history-item-note:focus-visible {
+  outline: none;
+  box-shadow: 0 0 0 2px var(--quiet-ring, var(--accent-ring));
+}
+
+/* 历史列表 */
+.sticky-workspace .archive-list {
+  padding-top: 2px;
+}
+
+.sticky-workspace .archive-card {
+  flex: none;
+}
+
+.sticky-workspace .history-search-clear.quiet-qb {
+  width: 20px;
+  height: 20px;
+  margin-right: -6px;
+}
+
+/* 空状态插画卡内容：次级文字色，序号用等宽 */
+.sticky-workspace .sticky-empty-art .quiet-stack-card[data-custom] {
+  display: grid;
+  place-items: center;
+  color: var(--text-2);
+  font: 600 18px/1 var(--font-mono);
 }

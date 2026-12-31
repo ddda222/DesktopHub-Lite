@@ -30,7 +30,20 @@ import SlidingTabs from '@/components/SlidingTabs'
 import { ThemedSelect } from '@/components/ThemedSelect'
 import { UiButton } from '@/components/UiButton'
 import { RbGradualBlur, RbSpringCheck } from '@/components/rb'
-import { GlassLens } from '@/components/liquid-glass'
+import {
+  QuietRow,
+  QuietRowButton,
+  QuietRowGlyph,
+  QuietRowSub,
+  QuietRowSubEm,
+  QuietRowTitle,
+  QuietSwapLabel
+} from '@/components/quiet/QuietRow'
+import { QuietPreviewLayout } from '@/components/quiet/QuietPreviewLayout'
+import { QuietPreviewSheet } from '@/components/quiet/QuietPreviewSheet'
+import { QuietCardStackArt, QuietEmptyState } from '@/components/quiet/QuietEmptyState'
+import { useQuietListNav } from '@/components/quiet/useQuietListNav'
+import { useEscapeLayer } from '@/lib/escapeLayers'
 import { invokeHost } from '@/lib/desktop/desktop'
 import { useDelayedLoading } from '@/lib/useDelayedLoading'
 import { useElasticDelete } from '@/lib/useElasticDelete'
@@ -123,6 +136,85 @@ function autoSizeTextarea(el: HTMLTextAreaElement): void {
   el.style.height = `${nextHeight}px`
 }
 
+/** 当前期行尾短时间：今天只显示 HH:mm，其余显示 MM/DD（完整时间放 title） */
+function formatItemShort(item: StickyNoteItem): string {
+  const ts = item.updatedAt || item.createdAt
+  if (!ts || ts <= 0) return ''
+  const d = new Date(ts)
+  if (Number.isNaN(d.getTime())) return ''
+  const now = new Date()
+  if (d.toDateString() === now.toDateString()) {
+    return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`
+  }
+  return `${String(d.getMonth() + 1).padStart(2, '0')}/${String(d.getDate()).padStart(2, '0')}`
+}
+
+/** 当前期行不使用整行激活（行内 textarea 直接编辑） */
+function noopActivate(): void {}
+
+function formatArchiveShort(ts: number): string {
+  const d = new Date(ts)
+  if (Number.isNaN(d.getTime())) return ''
+  return `${String(d.getMonth() + 1).padStart(2, '0')}/${String(d.getDate()).padStart(2, '0')}`
+}
+
+interface StickyArchiveItemsProps {
+  /** 备注展开键前缀（ro: 只读独立窗 / arc: 历史侧板） */
+  keyPrefix: string
+  items: ReadonlyArray<StickyNoteItem>
+  expandedNoteIds: ReadonlySet<string>
+  onToggleNote: (key: string) => void
+  className: string
+}
+
+/** 归档条目只读清单：历史预览侧板与独立窗只读归档共用（类名 archive-items / archive-readonly-list 保留划词能力）。 */
+function StickyArchiveItems({ keyPrefix, items, expandedNoteIds, onToggleNote, className }: StickyArchiveItemsProps) {
+  return (
+    <ol className={`sticky-archive-items list-none m-0 p-0 flex flex-col ${className}`}>
+      {items.map((item, idx) => {
+        const noteKey = `${keyPrefix}:${item.id}`
+        const noteExpanded = expandedNoteIds.has(noteKey)
+        const ts = formatItemTimestamp(item)
+        const note = item.note?.trim() ? item.note : ''
+        return (
+          <li key={item.id} className="history-item-card">
+            <span className="history-item-num tnum" aria-hidden="true">
+              {idx + 1}.
+            </span>
+            <div className="history-item-body min-w-0">
+              <div className="history-item-head">
+                <span className={`history-item-title min-w-0${item.done ? ' is-done' : ''}`}>
+                  {item.text || '（空条目）'}
+                  {item.done && <span className="sr-only">（已完成）</span>}
+                </span>
+                {ts && <span className="history-time-text tnum">{ts}</span>}
+              </div>
+              {note && (
+                <p
+                  className={`history-item-note m-0${noteExpanded ? ' is-expanded' : ''}`}
+                  role="button"
+                  tabIndex={0}
+                  aria-expanded={noteExpanded}
+                  onClick={() => onToggleNote(noteKey)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' || e.key === ' ') {
+                      e.preventDefault()
+                      e.stopPropagation()
+                      onToggleNote(noteKey)
+                    }
+                  }}
+                >
+                  {note}
+                </p>
+              )}
+            </div>
+          </li>
+        )
+      })}
+    </ol>
+  )
+}
+
 const StickyNotesView = forwardRef<StickyNotesViewHandle, StickyNotesViewProps>(
   function StickyNotesView(
     {
@@ -172,7 +264,6 @@ const StickyNotesView = forwardRef<StickyNotesViewHandle, StickyNotesViewProps>(
     })
     const reducedMotion = useReducedMotion()
     const bodyStageRef = useRef<HTMLDivElement | null>(null)
-    const viewSegRef = useRef<HTMLDivElement | null>(null)
     const viewTabDir = useDirectionalTabDir(viewTab, ['current', 'history'] as const)
     const bodyMotion = useListDirectionalSignal(
       viewTab,
@@ -193,7 +284,15 @@ const StickyNotesView = forwardRef<StickyNotesViewHandle, StickyNotesViewProps>(
     const [keepUnfinished, setKeepUnfinished] = useState(false)
     const [archiving, setArchiving] = useState(false)
     const [historyQuery, setHistoryQuery] = useState('')
-    const [expandedArchiveIds, setExpandedArchiveIds] = useState<Set<string>>(() => new Set())
+    const [historySel, setHistorySel] = useState(0)
+    const [historyPreviewOpen, setHistoryPreviewOpen] = useState(false)
+    const [copiedArchiveId, setCopiedArchiveId] = useState<string | null>(null)
+    const [previewStatus, setPreviewStatus] = useState<string | null>(null)
+    const [archiveMenu, setArchiveMenu] = useState<{ archiveId: string; point: { x: number; y: number } | null } | null>(null)
+    const archiveMenuAnchorRef = useRef<HTMLElement | null>(null)
+    const historySearchRef = useRef<HTMLInputElement | null>(null)
+    const archiveCopyTimerRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
+    const previewStatusTimerRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
     const [expandedHistoryNoteIds, setExpandedHistoryNoteIds] = useState<Set<string>>(() => new Set())
     const [confirmDeleteArchiveId, setConfirmDeleteArchiveId] = useState<string | null>(null)
     const [openNoteItemIds, setOpenNoteItemIds] = useState<Set<string>>(() => new Set())
@@ -206,8 +305,10 @@ const StickyNotesView = forwardRef<StickyNotesViewHandle, StickyNotesViewProps>(
     const catMenuBtnRef = useRef<HTMLButtonElement | null>(null)
     const rowMenuAnchorRef = useRef<HTMLElement | null>(null)
     const addCategoryInputRef = useRef<HTMLInputElement | null>(null)
+    const renameBarRef = useRef<HTMLDivElement | null>(null)
     const renameCategoryInputRef = useRef<HTMLInputElement | null>(null)
     const quickAddInputRef = useRef<HTMLInputElement | null>(null)
+    const archiveTitleInputRef = useRef<HTMLInputElement | null>(null)
 
     // 类别管理内联状态
     const [catMenuOpen, setCatMenuOpen] = useState(false)
@@ -461,6 +562,38 @@ const StickyNotesView = forwardRef<StickyNotesViewHandle, StickyNotesViewProps>(
       })
     }, [])
 
+    /**
+     * 焦点交还：侧板或内联条关闭时会卸载当前活动元素，焦点若停留在其中会掉到 body，
+     * 灵动岛键盘（Esc 收起、Alt+数字/方向键）与列表导航随之失灵。这里在同步与下一帧各补一次。
+     */
+    const restoreFocusTo = useCallback(
+      (getTarget: () => HTMLElement | null, unmountingEl?: HTMLElement | null): void => {
+        const restore = () => {
+          const target = getTarget()
+          if (!target || !target.isConnected) return
+          const activeEl = document.activeElement
+          const lost = !activeEl || activeEl === document.body || !activeEl.isConnected
+          const inPane = Boolean(activeEl?.closest?.('.quiet-pv-pane'))
+          const inUnmounting = Boolean(unmountingEl && activeEl && unmountingEl.contains(activeEl))
+          if (lost || inPane || inUnmounting) target.focus({ preventScroll: true })
+        }
+        restore()
+        requestAnimationFrame(restore)
+      },
+      []
+    )
+
+    const getRenameReturnTarget = useCallback((): HTMLElement | null => {
+      const candidates: Array<HTMLElement | null | undefined> = [
+        catMenuBtnRef.current,
+        workspaceRef.current?.querySelector<HTMLElement>('.cat-tab.is-active, .cat-tab'),
+        archiveScrollRef.current,
+        quickAddInputRef.current,
+        workspaceRef.current?.querySelector<HTMLElement>('button, input, textarea')
+      ]
+      return candidates.find((el): el is HTMLElement => Boolean(el && el.isConnected)) ?? null
+    }, [])
+
     /* ---------- 类别管理 ---------- */
 
     const selectCategory = useCallback(
@@ -478,7 +611,9 @@ const StickyNotesView = forwardRef<StickyNotesViewHandle, StickyNotesViewProps>(
         setConfirmDeleteCategory(false)
         setHistoryQuery('')
         setConfirmDeleteArchiveId(null)
-        setExpandedArchiveIds(new Set())
+        setHistorySel(0)
+        setHistoryPreviewOpen(false)
+        setArchiveMenu(null)
         setExpandedHistoryNoteIds(new Set())
         setOpenNoteItemIds(new Set())
         if (!standalone && store.activeCategoryId !== id) {
@@ -495,6 +630,8 @@ const StickyNotesView = forwardRef<StickyNotesViewHandle, StickyNotesViewProps>(
       setViewTab(tab)
       setConfirmDeleteArchiveId(null)
       setShowArchiveBar(false)
+      setHistoryPreviewOpen(false)
+      setArchiveMenu(null)
     }, [])
 
     const startAddCategory = useCallback((): void => {
@@ -574,21 +711,31 @@ const StickyNotesView = forwardRef<StickyNotesViewHandle, StickyNotesViewProps>(
       [store.categories]
     )
 
+    const cancelRenameCategory = useCallback((): void => {
+      const bar = renameBarRef.current
+      setRenamingCategoryId(null)
+      restoreFocusTo(getRenameReturnTarget, bar)
+    }, [restoreFocusTo, getRenameReturnTarget])
+
     const commitRenameCategory = useCallback((): void => {
       const id = renamingCategoryId
+      const bar = renameBarRef.current
       setRenamingCategoryId(null)
-      if (!id) return
-      const name = renameDraft.trim()
-      if (!name) return
-      const trimmed = name.slice(0, 30)
-      mutateStore(
-        (prev) => ({
-          ...prev,
-          categories: prev.categories.map((c) => (c.id === id ? { ...c, name: trimmed } : c))
-        }),
-        { immediate: true, categoryId: id }
-      )
-    }, [renamingCategoryId, renameDraft, mutateStore])
+      if (id) {
+        const name = renameDraft.trim()
+        if (name) {
+          const trimmed = name.slice(0, 30)
+          mutateStore(
+            (prev) => ({
+              ...prev,
+              categories: prev.categories.map((c) => (c.id === id ? { ...c, name: trimmed } : c))
+            }),
+            { immediate: true, categoryId: id }
+          )
+        }
+      }
+      restoreFocusTo(getRenameReturnTarget, bar)
+    }, [renamingCategoryId, renameDraft, mutateStore, restoreFocusTo, getRenameReturnTarget])
 
     const removeActiveCategory = useCallback((): void => {
       const cat = activeCategoryRef.current
@@ -900,7 +1047,7 @@ const StickyNotesView = forwardRef<StickyNotesViewHandle, StickyNotesViewProps>(
     )
 
     const openRowContextMenu = useCallback(
-      (event: ReactMouseEvent<HTMLLIElement>, idx: number, item: StickyNoteItem): void => {
+      (event: ReactMouseEvent<HTMLElement>, idx: number, item: StickyNoteItem): void => {
         event.preventDefault()
         openRowMenuAt(idx, item, event.clientX, event.clientY, null)
       },
@@ -916,9 +1063,7 @@ const StickyNotesView = forwardRef<StickyNotesViewHandle, StickyNotesViewProps>(
       [openNoteItemIds]
     )
 
-    const handleMenuToggleRemark = useCallback((): void => {
-      const item = activeRowMenuItem
-      if (!item) return
+    const toggleRemarkEditor = useCallback((item: StickyNoteItem): void => {
       if (openNoteItemIds.has(item.id) && !item.note.trim()) {
         toggleItemNote(item.id)
         closeRowMenu()
@@ -941,7 +1086,11 @@ const StickyNotesView = forwardRef<StickyNotesViewHandle, StickyNotesViewProps>(
           autoSizeTextarea(remarkEl)
         }
       })
-    }, [activeRowMenuItem, openNoteItemIds, toggleItemNote, closeRowMenu])
+    }, [openNoteItemIds, toggleItemNote, closeRowMenu])
+
+    const handleMenuToggleRemark = useCallback((): void => {
+      if (activeRowMenuItem) toggleRemarkEditor(activeRowMenuItem)
+    }, [activeRowMenuItem, toggleRemarkEditor])
 
     const handleMenuMove = useCallback(
       (delta: -1 | 1): void => {
@@ -1197,25 +1346,54 @@ const StickyNotesView = forwardRef<StickyNotesViewHandle, StickyNotesViewProps>(
     /* ---------- 复制汇报 / 归档 / 历史 / 钉屏 ---------- */
 
     const copyItemsAsReport = useCallback(
-      async (items: ReadonlyArray<StickyNoteItem>, label = '已复制汇报要点'): Promise<void> => {
+      async (
+        items: ReadonlyArray<StickyNoteItem>,
+        successBanner: string | null = null
+      ): Promise<boolean> => {
         const text = formatStickyReportText(items)
         if (!text) {
           flashBanner('当前暂无可复制的记录内容')
-          return
+          return false
         }
         try {
           await invokeHost('copy_island_text', { text })
-          setCopiedNotice(true)
-          clearTimeout(copiedTimerRef.current)
-          copiedTimerRef.current = setTimeout(() => {
-            setCopiedNotice(false)
-          }, 1500)
-          flashBanner(label)
+          if (successBanner) flashBanner(successBanner)
+          return true
         } catch (error) {
           flashBanner(`复制失败：${String(error)}`)
+          return false
         }
       },
       [flashBanner]
+    )
+
+    /** 头部「复制汇报」/ 只读归档「复制」：按钮原位换「已复制」1.5s */
+    const copyWithButtonFeedback = useCallback(
+      async (items: ReadonlyArray<StickyNoteItem>): Promise<void> => {
+        const ok = await copyItemsAsReport(items)
+        if (!ok) return
+        setCopiedNotice(true)
+        clearTimeout(copiedTimerRef.current)
+        copiedTimerRef.current = setTimeout(() => {
+          setCopiedNotice(false)
+        }, 1500)
+      },
+      [copyItemsAsReport]
+    )
+
+    /** 历史行 / 侧板复制：行主动作换「已复制」，侧板底栏显示状态 */
+    const copyArchive = useCallback(
+      async (arc: StickyArchiveRecord): Promise<void> => {
+        const ok = await copyItemsAsReport(arc.items)
+        if (!ok) return
+        setCopiedArchiveId(arc.id)
+        clearTimeout(archiveCopyTimerRef.current)
+        archiveCopyTimerRef.current = setTimeout(() => setCopiedArchiveId(null), 1500)
+        setPreviewStatus(`已复制「${arc.title}」`)
+        clearTimeout(previewStatusTimerRef.current)
+        previewStatusTimerRef.current = setTimeout(() => setPreviewStatus(null), 1800)
+      },
+      [copyItemsAsReport]
     )
 
     const openArchivePrompt = useCallback((): void => {
@@ -1226,7 +1404,13 @@ const StickyNotesView = forwardRef<StickyNotesViewHandle, StickyNotesViewProps>(
       }
       setArchiveTitleDraft(`${cat.name} · ${cycleStatus?.rangeLabel || '本期'}`)
       setKeepUnfinished(cat.items.some((i) => !i.done && i.text.trim()))
+      setViewTab('current')
+      setHistoryPreviewOpen(false)
+      setShowCycleEditor(false)
       setShowArchiveBar(true)
+      requestAnimationFrame(() => {
+        archiveTitleInputRef.current?.focus()
+      })
     }, [hasNonEmptyItems, cycleStatus, flashBanner])
 
     const confirmArchiveNow = useCallback(async (): Promise<void> => {
@@ -1242,21 +1426,21 @@ const StickyNotesView = forwardRef<StickyNotesViewHandle, StickyNotesViewProps>(
         })
         if (ok) {
           setShowArchiveBar(false)
+          // 侧板关闭后焦点交还新建栏，避免掉到 body
+          const restore = () => {
+            const activeEl = document.activeElement
+            if (!activeEl || activeEl === document.body || !activeEl.isConnected || activeEl.closest('.quiet-pv-pane')) {
+              quickAddInputRef.current?.focus({ preventScroll: true })
+            }
+          }
+          restore()
+          requestAnimationFrame(restore)
           flashBanner('已归档到历史记录，并开启新周期')
         }
       } finally {
         setArchiving(false)
       }
     }, [archiving, archiveCategory, archiveTitleDraft, cycleStatus, keepUnfinished, flashBanner])
-
-    const toggleArchiveExpand = useCallback((id: string): void => {
-      setExpandedArchiveIds((prev) => {
-        const next = new Set(prev)
-        if (next.has(id)) next.delete(id)
-        else next.add(id)
-        return next
-      })
-    }, [])
 
     const handleDeleteArchive = useCallback(
       async (archiveId: string): Promise<void> => {
@@ -1265,12 +1449,6 @@ const StickyNotesView = forwardRef<StickyNotesViewHandle, StickyNotesViewProps>(
         setConfirmDeleteArchiveId(null)
         const ok = await deleteArchive(cat.id, archiveId)
         if (!ok) return
-        setExpandedArchiveIds((prev) => {
-          if (!prev.has(archiveId)) return prev
-          const next = new Set(prev)
-          next.delete(archiveId)
-          return next
-        })
         flashBanner('已删除该条历史归档')
       },
       [deleteArchive, flashBanner]
@@ -1298,9 +1476,137 @@ const StickyNotesView = forwardRef<StickyNotesViewHandle, StickyNotesViewProps>(
         clearTimeout(passiveFocusTimerRef.current)
         clearTimeout(copiedTimerRef.current)
         clearTimeout(bannerTimerRef.current)
+        clearTimeout(archiveCopyTimerRef.current)
+        clearTimeout(previewStatusTimerRef.current)
         dragCleanupRef.current?.()
       }
     }, [])
+
+    /* ---------- 历史列表：选中 / 预览侧板 / 键盘 ---------- */
+
+    const historyIndex = displayedArchives.length
+      ? Math.min(Math.max(historySel, 0), displayedArchives.length - 1)
+      : 0
+    const selectedArchive = displayedArchives[historyIndex] ?? null
+    const historyPreviewMode = embedded ? 'split' : 'overlay'
+    const historyPreviewShown = historyPreviewOpen && Boolean(selectedArchive)
+    const archiveMenuTarget = archiveMenu
+      ? activeCategory?.archives.find((a) => a.id === archiveMenu.archiveId) ?? null
+      : null
+
+    const closeArchiveMenu = useCallback((): void => {
+      setArchiveMenu(null)
+      setConfirmDeleteArchiveId(null)
+    }, [])
+
+    const scrollArchiveIntoView = useCallback((index: number): void => {
+      requestAnimationFrame(() => {
+        archiveScrollRef.current
+          ?.querySelector<HTMLElement>(`.quiet-row[data-index="${index}"]`)
+          ?.scrollIntoView({ block: 'nearest' })
+      })
+    }, [])
+
+    const closeHistoryPreview = useCallback((): void => {
+      setHistoryPreviewOpen(false)
+      restoreFocusTo(() => archiveScrollRef.current ?? workspaceRef.current)
+    }, [restoreFocusTo])
+
+    const closeArchiveSheet = useCallback((): void => {
+      setShowArchiveBar(false)
+      restoreFocusTo(() => quickAddInputRef.current ?? workspaceRef.current)
+    }, [restoreFocusTo])
+
+    const setHistoryPreviewFromNav = useCallback(
+      (open: boolean): void => {
+        if (open) setHistoryPreviewOpen(true)
+        else closeHistoryPreview()
+      },
+      [closeHistoryPreview]
+    )
+
+    // 分层 Esc：侧板 / 重命名条先于灵动岛收起（灵动岛全局 Esc 先问 runTopEscapeLayer）
+    useEscapeLayer(historyPreviewShown && viewTab === 'history', closeHistoryPreview)
+    useEscapeLayer(showArchiveBar && viewTab === 'current', closeArchiveSheet)
+    useEscapeLayer(Boolean(renamingCategoryId && activeCategory), cancelRenameCategory)
+
+    // 列表为空（搜索无匹配 / 归档删光）时复位预览开关，避免清空搜索后侧板自己弹出来
+    useEffect(() => {
+      if (!displayedArchives.length && historyPreviewOpen) setHistoryPreviewOpen(false)
+    }, [displayedArchives.length, historyPreviewOpen])
+
+    const historyNav = useQuietListNav({
+      count: displayedArchives.length,
+      index: historyIndex,
+      setIndex: setHistorySel,
+      onActivate: (index) => {
+        const arc = displayedArchives[index]
+        if (arc) void copyArchive(arc)
+      },
+      previewOpen: historyPreviewShown,
+      setPreviewOpen: setHistoryPreviewFromNav,
+      searchRef: historySearchRef,
+      listRef: archiveScrollRef,
+      query: historyQuery,
+      onIndexChangeByKey: scrollArchiveIntoView,
+      disabled: viewTab !== 'history' || Boolean(lockedArchive) || Boolean(archiveMenu)
+    })
+
+    /** 只挂在搜索框与归档列表上：列表外按钮、预览侧板内的按键不进列表导航 */
+    const onHistoryKeyDown = useCallback(
+      (event: ReactKeyboardEvent<HTMLElement>): void => {
+        const target = event.target as HTMLElement | null
+        const inList = Boolean(target && archiveScrollRef.current?.contains(target))
+        if (!inList && target !== historySearchRef.current) return
+        if (historyNav.handleKeyDown(event)) event.stopPropagation()
+      },
+      [historyNav]
+    )
+
+    const toggleArchivePreview = useCallback(
+      (index: number): void => {
+        if (historyPreviewShown && index === historyIndex) {
+          closeHistoryPreview()
+          return
+        }
+        setHistorySel(index)
+        setHistoryPreviewOpen(true)
+      },
+      [historyPreviewShown, historyIndex, closeHistoryPreview]
+    )
+
+    /** 独立便签窗没有灵动岛的全局 Esc 分层，这里就地处理侧板与重命名条 */
+    const onWorkspaceKeyDown = useCallback(
+      (event: ReactKeyboardEvent<HTMLElement>): void => {
+        if (embedded || event.key !== 'Escape' || event.defaultPrevented) return
+        if (event.nativeEvent.isComposing || event.keyCode === 229) return
+        const target = event.target as HTMLElement | null
+        if (target?.closest?.('[role="menu"], [data-island-floating-menu="true"]')) return
+        const inRenameBar = Boolean(target && renameBarRef.current?.contains(target))
+        if (renamingCategoryId && (inRenameBar || (!showArchiveBar && !historyPreviewShown))) {
+          event.preventDefault()
+          event.stopPropagation()
+          cancelRenameCategory()
+        } else if (showArchiveBar) {
+          event.preventDefault()
+          event.stopPropagation()
+          closeArchiveSheet()
+        } else if (historyPreviewShown) {
+          event.preventDefault()
+          event.stopPropagation()
+          closeHistoryPreview()
+        }
+      },
+      [
+        embedded,
+        renamingCategoryId,
+        showArchiveBar,
+        historyPreviewShown,
+        cancelRenameCategory,
+        closeArchiveSheet,
+        closeHistoryPreview
+      ]
+    )
 
     void readerTheme
     const workspaceClass = [
@@ -1311,108 +1617,603 @@ const StickyNotesView = forwardRef<StickyNotesViewHandle, StickyNotesViewProps>(
       .filter(Boolean)
       .join(' ')
 
+    const isOverdue = Boolean(cycleStatus?.isOverdue)
+    const nonEmptyItems = currentItems.filter((it) => it.text.trim().length > 0)
+    const doneCount = nonEmptyItems.filter((it) => it.done).length
+    const stickyEmptyAttrs = { 'data-dhl-part': 'sticky-empty', 'data-fx-row': 'item' }
+    /* 空状态插画：三张便签卡（勾选 / 序号 / 归档），内容自带长相 */
+    const stickyEmptyArt = (
+      <QuietCardStackArt
+        className="sticky-empty-art"
+        cards={[<Icon key="l" name="check" size={18} />, '1.', <Icon key="r" name="bookmark" size={18} />]}
+      />
+    )
+
+    const loadingSkeleton = (
+      <div data-fx-row="item" className="sticky-skeleton" role="status" aria-live="polite">
+        <span className="sr-only">读取中…</span>
+        {[0, 1, 2].map((i) => (
+          <span key={i} className="sticky-skeleton-row" aria-hidden="true" />
+        ))}
+      </div>
+    )
+
+    const bannerNode =
+      syncError || inlineBanner ? (
+        <div
+          className={`banner-strip flex-none${syncError ? ' is-error' : ''}`}
+          role="status"
+          aria-live="polite"
+        >
+          <span>{syncError || inlineBanner}</span>
+        </div>
+      ) : null
+
+    const viewTabs = activeCategory ? (
+      <SlidingTabs
+        activeKey={viewTab}
+        ariaLabel="便签视图"
+        className="sticky-tabs quiet-tabs"
+        measureKey={activeCategory.archives.length}
+      >
+        <button
+          type="button"
+          role="tab"
+          aria-selected={viewTab === 'current'}
+          className={`dhl-tab-text${viewTab === 'current' ? ' is-active is-on' : ''}`}
+          onClick={() => switchViewTab('current')}
+        >
+          当前
+        </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={viewTab === 'history'}
+          className={`dhl-tab-text${viewTab === 'history' ? ' is-active is-on' : ''}`}
+          onClick={() => switchViewTab('history')}
+        >
+          <span>历史</span>
+          {activeCategory.archives.length > 0 && (
+            <span className="dhl-tab-count tnum">{activeCategory.archives.length}</span>
+          )}
+        </button>
+      </SlidingTabs>
+    ) : null
+
+    const cycleLeft = cycleStatus ? (
+      <span className="sticky-cycle-main">
+        {isOverdue ? (
+          <>
+            <span className="sticky-overdue-dot" aria-hidden="true" />
+            <span className="sticky-cycle-text is-warning" title={`本期已过截止时间（${cycleStatus.deadlineLabel}）`}>
+              已过截止（{cycleStatus.deadlineLabel}）
+            </span>
+          </>
+        ) : (
+          <span className="sticky-cycle-text tnum" title={compactCycleLine}>
+            {embedded ? compactCycleLine || shortRangeLabel : shortRangeLabel}
+          </span>
+        )}
+        {saving && <span className="sticky-saving">保存中…</span>}
+      </span>
+    ) : null
+
+    /* ---------- 当前期：可编辑安静行 ---------- */
+
+    const renderNoteRow = (item: StickyNoteItem, idx: number) => {
+      const menuOpen = rowMenu?.itemId === item.id
+      const showRemark = openNoteItemIds.has(item.id) || Boolean(item.note)
+      const ts = formatItemShort(item)
+      const tsFull = formatItemTimestamp(item)
+      const liClass = [
+        'note-row relative',
+        item.done ? 'is-done' : '',
+        draggingItemIdx === idx ? 'is-dragging' : '',
+        dragOverIdx === idx && dragInsertPos === 'before' ? 'is-drop-before' : '',
+        dragOverIdx === idx && dragInsertPos === 'after' ? 'is-drop-after' : '',
+        menuOpen ? 'is-menu-open' : '',
+        noteElasticDelete.isDeleting(item.id) ? 'dhl-row-deleting' : ''
+      ]
+        .filter(Boolean)
+        .join(' ')
+
+      return (
+        <li
+          key={item.id}
+          data-fx-row="item"
+          data-delete-id={item.id}
+          data-sticky-item-id={item.id}
+          className={liClass}
+          onMouseDown={(e) => {
+            if (e.button !== 0) return
+            const target = e.target as HTMLElement
+            if (target.closest('button, textarea, input, [role="checkbox"]')) return
+            e.preventDefault()
+            focusItem(item.id)
+          }}
+        >
+          <QuietRow
+            index={idx}
+            selected={menuOpen}
+            size="dense"
+            clickBehavior="none"
+            role="group"
+            onActivate={noopActivate}
+            ariaLabel={`第 ${idx + 1} 条：${item.text || '空条目'}`}
+            className="sticky-note-qrow"
+            dataAttrs={{ 'data-done': item.done ? 'true' : undefined }}
+            onContextMenu={(e) => openRowContextMenu(e, idx, item)}
+            lead={
+              <span className="note-lead">
+                <span className="note-num tnum" aria-hidden="true">
+                  {idx + 1}.
+                </span>
+                <button
+                  type="button"
+                  className="drag-handle"
+                  data-drag-handle=""
+                  disabled={currentItems.length <= 1}
+                  aria-label="拖拽排序"
+                  onPointerDown={(e) => onDragHandlePointerDown(e, idx)}
+                  onClick={(e) => {
+                    e.stopPropagation()
+                    e.preventDefault()
+                  }}
+                >
+                  <Icon name="grip" size={12} />
+                </button>
+              </span>
+            }
+            main={
+              <div className="note-main">
+                <div className="note-line">
+                  <RbSpringCheck
+                    boxOnly
+                    size={16}
+                    checked={item.done}
+                    ariaLabel={`标记第 ${idx + 1} 条完成`}
+                    className="item-check flex-none"
+                    onChange={() => toggleItemDone(item.id)}
+                  />
+                  <textarea
+                    ref={getItemRefCallback(item.id)}
+                    data-dhl-part="textarea"
+                    value={item.text}
+                    rows={1}
+                    className={`dhl-bare-textarea item-input${item.done ? ' is-done' : ''}`}
+                    placeholder="输入待办条目…"
+                    aria-label={`第 ${idx + 1} 条`}
+                    onFocus={(e) => {
+                      e.currentTarget.dataset.stickyPassiveFocus = 'true'
+                    }}
+                    onCompositionStart={(e) => markTextareaActiveEditing(e.currentTarget)}
+                    onChange={(e) => {
+                      markTextareaActiveEditing(e.currentTarget)
+                      onItemInput(item.id, e)
+                    }}
+                    onKeyDown={(e) => onItemKeydown(e, idx, item)}
+                    onBlur={(e) => {
+                      e.currentTarget.dataset.stickyPassiveFocus = 'true'
+                      clearTimeout(passiveFocusTimerRef.current)
+                      void persistNow()
+                    }}
+                  />
+                </div>
+                {showRemark && (
+                  <textarea
+                    ref={getRemarkRefCallback(item.id)}
+                    data-dhl-part="textarea"
+                    value={item.note}
+                    rows={1}
+                    className="dhl-bare-textarea remark-input"
+                    aria-label="便签备注"
+                    placeholder="添加备注…"
+                    onFocus={(e) => {
+                      e.currentTarget.dataset.stickyPassiveFocus = 'true'
+                    }}
+                    onCompositionStart={(e) => markTextareaActiveEditing(e.currentTarget)}
+                    onChange={(e) => {
+                      markTextareaActiveEditing(e.currentTarget)
+                      onItemNoteInput(item.id, e)
+                    }}
+                    onBlur={(e) => {
+                      e.currentTarget.dataset.stickyPassiveFocus = 'true'
+                      clearTimeout(passiveFocusTimerRef.current)
+                      void persistNow()
+                    }}
+                  />
+                )}
+              </div>
+            }
+            meta={ts ? <span className="tnum" title={tsFull}>{ts}</span> : undefined}
+            actions={
+              <QuietRowButton
+                icon="edit"
+                iconOnly
+                className="note-remark-btn"
+                aria-label={getMenuRemarkActionLabel(item)}
+                title={getMenuRemarkActionLabel(item)}
+                onClick={(e) => {
+                  e.stopPropagation()
+                  toggleRemarkEditor(item)
+                }}
+              />
+            }
+            menuSlot={
+              <QuietRowButton
+                icon="more"
+                iconOnly
+                className={`row-more-btn${menuOpen ? ' is-open' : ''}`}
+                pressed={menuOpen}
+                aria-label="更多操作"
+                aria-haspopup="menu"
+                aria-expanded={menuOpen}
+                onClick={(e) => toggleRowMoreMenu(e, idx, item)}
+              />
+            }
+          />
+        </li>
+      )
+    }
+
+    const currentStage = activeCategory ? (
+      <div
+        className="items-stage flex-1 min-h-0 flex flex-col gap-1.5 overflow-hidden"
+        inert={showArchiveBar ? true : undefined}
+        aria-hidden={showArchiveBar ? true : undefined}
+      >
+        <div
+          ref={itemsScrollRef}
+          className="items-card scroll-y flex flex-1 min-h-0 flex-col overflow-y-auto overflow-x-hidden [scrollbar-gutter:stable]"
+          onScroll={closeRowMenu}
+        >
+          {showDelayedLoading && !currentItems.length ? (
+            loadingSkeleton
+          ) : !currentItems.length ? (
+            <QuietEmptyState
+              compact
+              art={stickyEmptyArt}
+              title="这一期还没有条目"
+              description="在下方输入，按 Enter 添加"
+              action={{
+                label: '新建条目',
+                icon: 'plus',
+                onClick: () => quickAddInputRef.current?.focus()
+              }}
+              dataAttrs={stickyEmptyAttrs}
+            />
+          ) : (
+            <ol ref={numberedListRef} className="numbered-list list-none m-0 p-0 flex flex-col">
+              {displayedItems.map((item, localIdx) => renderNoteRow(item, displayedItemOffset + localIdx))}
+            </ol>
+          )}
+        </div>
+        <RbGradualBlur scrollRef={itemsScrollRef} />
+        <form
+          data-fx-fixed="true"
+          data-dhl-part="sticky-quick-add"
+          className="addrow sticky-quick-add flex-none flex items-center"
+          onSubmit={commitQuickAdd}
+        >
+          <span className="sticky-quick-add-lead" aria-hidden="true">
+            <Icon name="plus" size={14} />
+          </span>
+          <input
+            ref={quickAddInputRef}
+            value={quickAddDraft}
+            onChange={(e) => setQuickAddDraft(e.target.value)}
+            className="addin dhl-bare-input flex-1 min-w-0"
+            type="text"
+            placeholder="新建条目"
+            aria-label="新建条目"
+            onKeyDown={onQuickAddKeydown}
+          />
+        </form>
+      </div>
+    ) : null
+
+    const archiveSheet =
+      showArchiveBar && activeCategory ? (
+        <QuietPreviewSheet
+          mode="overlay"
+          title="归档本期"
+          onClose={closeArchiveSheet}
+          contentKey={`archive:${activeCategory.id}`}
+          footMeta={
+            <RbSpringCheck
+              size={14}
+              checked={keepUnfinished}
+              label="保留未完成项到下期"
+              className="keep-check"
+              onChange={(next) => setKeepUnfinished(next)}
+            />
+          }
+          primary={{
+            label: archiving ? '归档中…' : '确认归档',
+            icon: 'bookmark',
+            onClick: () => void confirmArchiveNow()
+          }}
+          dataAttrs={{ 'data-dhl-part': 'sticky-archive-sheet' }}
+        >
+          <div className="archive-bar">
+            <input
+              ref={archiveTitleInputRef}
+              value={archiveTitleDraft}
+              onChange={(e) => setArchiveTitleDraft(e.target.value)}
+              className="archive-title-input dhl-bare-input"
+              type="text"
+              maxLength={60}
+              placeholder="归档标题"
+              aria-label="归档标题"
+              onKeyDown={(e) => {
+                if (e.nativeEvent.isComposing || e.keyCode === 229) return
+                if (e.key === 'Enter') {
+                  e.preventDefault()
+                  void confirmArchiveNow()
+                } else if (e.key === 'Escape') {
+                  e.preventDefault()
+                  e.stopPropagation()
+                  closeArchiveSheet()
+                }
+              }}
+            />
+            <p className="archive-bar-sub tnum">
+              {nonEmptyItems.length} 条 · 已完成 {doneCount}
+            </p>
+            <StickyArchiveItems
+              keyPrefix={`cur:${activeCategory.id}`}
+              items={nonEmptyItems}
+              expandedNoteIds={expandedHistoryNoteIds}
+              onToggleNote={toggleHistoryNoteExpand}
+              className="archive-items"
+            />
+          </div>
+        </QuietPreviewSheet>
+      ) : null
+
+    /* ---------- 历史期：安静行 + 预览侧板 ---------- */
+
+    const historyListCovered = historyPreviewShown && historyPreviewMode === 'overlay'
+    const historyCompact = historyPreviewShown && historyPreviewMode === 'split'
+    const archiveList = (
+      <div
+        className="relative flex flex-1 min-h-0 flex-col overflow-hidden"
+        inert={historyListCovered ? true : undefined}
+        aria-hidden={historyListCovered ? true : undefined}
+      >
+        <ul
+          ref={archiveScrollRef}
+          className="archive-list quiet-list scroll-y list-none m-0 p-0 flex-1 min-h-0 overflow-y-auto overflow-x-hidden [scrollbar-gutter:stable] pb-1"
+          role="listbox"
+          aria-label="历史归档"
+          tabIndex={0}
+          data-quiet-focus-root=""
+          onKeyDown={onHistoryKeyDown}
+        >
+          {displayedArchives.map((arc, i) => {
+            const arcDone = arc.items.filter((it) => it.done && it.text.trim()).length
+            const isSel = i === historyIndex
+            return (
+              <li key={arc.id} role="none" data-fx-row="item" className="archive-card">
+                <QuietRow
+                  index={i}
+                  selected={isSel}
+                  size="dense"
+                  lead={<QuietRowGlyph icon="bookmark" />}
+                  main={
+                    <>
+                      <QuietRowTitle>{arc.title}</QuietRowTitle>
+                      <QuietRowSub>
+                        {historyCompact ? (
+                          <span className="tnum">
+                            已完成 <QuietRowSubEm>{arcDone}</QuietRowSubEm>/{arc.items.length}
+                          </span>
+                        ) : (
+                          <span className="tnum">
+                            {arc.items.length} 条 · 已完成 <QuietRowSubEm>{arcDone}</QuietRowSubEm>
+                          </span>
+                        )}
+                      </QuietRowSub>
+                    </>
+                  }
+                  meta={<span className="tnum">{formatArchiveShort(arc.archivedAt)}</span>}
+                  primaryLabel="复制"
+                  doneLabel="已复制"
+                  justDone={copiedArchiveId === arc.id}
+                  onActivate={() => void copyArchive(arc)}
+                  onSelect={() => setHistorySel(i)}
+                  onTogglePreview={() => toggleArchivePreview(i)}
+                  previewOpen={historyPreviewShown && isSel}
+                  compact={historyCompact}
+                  ariaLabel={arc.title}
+                  dataAttrs={{ 'data-archive-id': arc.id }}
+                  onContextMenu={(e) => {
+                    e.preventDefault()
+                    setHistorySel(i)
+                    setConfirmDeleteArchiveId(null)
+                    setArchiveMenu({ archiveId: arc.id, point: { x: e.clientX, y: e.clientY } })
+                  }}
+                  menuSlot={
+                    <QuietRowButton
+                      icon="more"
+                      iconOnly
+                      pressed={archiveMenu?.archiveId === arc.id}
+                      aria-label="归档更多操作"
+                      aria-haspopup="menu"
+                      aria-expanded={archiveMenu?.archiveId === arc.id}
+                      onClick={(e) => {
+                        e.stopPropagation()
+                        if (archiveMenu?.archiveId === arc.id) {
+                          closeArchiveMenu()
+                          return
+                        }
+                        archiveMenuAnchorRef.current = e.currentTarget
+                        setHistorySel(i)
+                        setConfirmDeleteArchiveId(null)
+                        setArchiveMenu({ archiveId: arc.id, point: null })
+                      }}
+                    />
+                  }
+                />
+              </li>
+            )
+          })}
+        </ul>
+        <RbGradualBlur scrollRef={archiveScrollRef} />
+      </div>
+    )
+
+    const archivePreview = selectedArchive ? (
+      <QuietPreviewSheet
+        mode={historyPreviewMode}
+        title="归档"
+        onClose={closeHistoryPreview}
+        contentKey={selectedArchive.id}
+        footMeta={<span className="tnum">{selectedArchive.rangeLabel}</span>}
+        primary={{ label: '复制要点', icon: 'copy', onClick: () => void copyArchive(selectedArchive) }}
+        status={previewStatus}
+        dataAttrs={{ 'data-dhl-part': 'sticky-archive-preview' }}
+      >
+        <div className="sticky-pv-head">
+          <h3 className="sticky-pv-title">{selectedArchive.title}</h3>
+          <p className="sticky-pv-sub tnum">
+            {selectedArchive.items.length} 条 · 归档于 {formatArchiveTime(selectedArchive.archivedAt)}
+          </p>
+        </div>
+        <StickyArchiveItems
+          keyPrefix={`arc:${selectedArchive.id}`}
+          items={selectedArchive.items}
+          expandedNoteIds={expandedHistoryNoteIds}
+          onToggleNote={toggleHistoryNoteExpand}
+          className="archive-items"
+        />
+      </QuietPreviewSheet>
+    ) : null
+
+    const historyStage = activeCategory ? (
+      <div className="history-stage flex-1 min-h-0 flex flex-col gap-2 overflow-hidden">
+        {activeCategory.archives.length > 0 && (
+          <label data-fx-row="item" onKeyDown={onHistoryKeyDown} className="history-search lg-glass-input flex w-full flex-none items-center gap-1.5 h-7 min-h-[28px] px-2.5 rounded-control text-ink-2 transition-shadow">
+            <Icon name="search" size={12} className="shrink-0" />
+            <input
+              ref={historySearchRef}
+              value={historyQuery}
+              onChange={(e) => {
+                setHistoryQuery(e.target.value)
+                setHistorySel(0)
+                historyNav.notifyTyping()
+              }}
+              type="search"
+              placeholder="搜索归档"
+              aria-label="搜索归档"
+              className="dhl-bare-input h-full w-full min-w-0 bg-transparent border-0 text-xs leading-none text-ink placeholder:text-ink-2"
+            />
+            {historyQuery && (
+              <QuietRowButton
+                icon="close"
+                iconOnly
+                className="history-search-clear"
+                aria-label="清空搜索"
+                onClick={() => {
+                  setHistoryQuery('')
+                  historySearchRef.current?.focus()
+                }}
+              />
+            )}
+          </label>
+        )}
+
+        {!activeCategory.archives.length ? (
+          <QuietEmptyState
+            compact
+            art={stickyEmptyArt}
+            title="还没有归档"
+            description="一期结束后归档，会在这里留档"
+            dataAttrs={stickyEmptyAttrs}
+          />
+        ) : !filteredArchives.length ? (
+          <QuietEmptyState
+            compact
+            art={null}
+            title="没有匹配的归档"
+            action={{
+              label: '清空搜索',
+              icon: 'close',
+              onClick: () => {
+                setHistoryQuery('')
+                historySearchRef.current?.focus()
+              }
+            }}
+            dataAttrs={stickyEmptyAttrs}
+          />
+        ) : (
+          <QuietPreviewLayout
+            mode={historyPreviewMode}
+            open={historyPreviewShown}
+            reducedMotion={reducedMotion}
+            className="sticky-history-layout"
+            list={archiveList}
+            preview={historyPreviewShown ? archivePreview : null}
+          />
+        )}
+      </div>
+    ) : null
+
     return (
-      <section ref={workspaceRef} data-dhl-part="sticky-panel" className={workspaceClass} aria-label="周期汇报便利贴">
+      <section ref={workspaceRef} data-dhl-part="sticky-panel" className={workspaceClass} aria-label="周期汇报便利贴" onKeyDown={onWorkspaceKeyDown}>
         {lockedArchive ? (
           <>
-            <div className="locked-archive-bar flex-none flex items-center justify-between gap-2 pb-2 mb-2 border-b border-line">
+            <div className="locked-archive-bar flex-none flex items-start justify-between gap-3 pb-2">
               <div
                 className="locked-meta flex flex-col min-w-0 gap-0.5"
                 title={`${lockedArchive.rangeLabel} · 归档于 ${formatArchiveTime(lockedArchive.archivedAt)}`}
               >
-                <strong className="text-sm font-semibold text-ink break-words">
-                  {lockedArchive.title}
-                </strong>
-                <span className="tnum text-xs text-ink-2 tabular-nums leading-snug [overflow-wrap:anywhere]">
-                  {lockedArchive.rangeLabel}
-                </span>
-                <span className="tnum text-xs text-ink-2 tabular-nums leading-snug whitespace-nowrap">
+                <strong className="locked-title">{lockedArchive.title}</strong>
+                <span className="locked-sub tnum">{lockedArchive.rangeLabel}</span>
+                <span className="locked-sub tnum whitespace-nowrap">
                   归档于 {formatArchiveTime(lockedArchive.archivedAt)}
                 </span>
               </div>
-              <div className="locked-ops flex-none inline-flex items-center gap-1.5">
+              <div className="locked-ops flex-none inline-flex items-center gap-0.5">
                 <UiButton
-                  variant="primary"
-                  size="sm"
-                  leadingIcon={<Icon name="copy" size={11} />}
-                  onClick={() => void copyItemsAsReport(lockedArchive.items, '已复制历史归档要点')}
+                  variant="ghost"
+                  size="md"
+                  className={`quiet-head-btn${copiedNotice ? ' is-copied' : ''}`}
+                  leadingIcon={<Icon name={copiedNotice ? 'check' : 'copy'} size={14} />}
+                  aria-label="复制历史归档要点"
+                  onClick={() => void copyWithButtonFeedback(lockedArchive.items)}
                 >
-                  复制
+                  <QuietSwapLabel on={copiedNotice} rest="复制" done="已复制" />
                 </UiButton>
-                <UiButton variant="secondary" size="sm" onClick={() => setLockedArchiveId(null)}>
+                <UiButton variant="ghost" size="md" className="quiet-head-btn" onClick={() => setLockedArchiveId(null)}>
                   切回当前期
                 </UiButton>
               </div>
             </div>
-
-            <ol className="archive-readonly-list scroll-y list-none m-0 p-0 flex-1 min-h-0 overflow-y-auto flex flex-col divide-y divide-line">
-              {lockedArchive.items.map((item, idx) => {
-                const noteKey = `ro:${lockedArchive.id}:${item.id}`
-                const noteExpanded = expandedHistoryNoteIds.has(noteKey)
-                const ts = formatItemTimestamp(item)
-                return (
-                  <li key={item.id} className="history-item-card is-readonly flex flex-col gap-1 py-2 px-1">
-                    <div className="history-item-head flex items-baseline gap-1.5 min-w-0">
-                      <span className="history-item-num tnum flex-none text-meta text-ink-2 tabular-nums">
-                        {idx + 1}.
-                      </span>
-                      <strong
-                        className={`history-item-title flex-1 min-w-0 text-sm font-medium break-words ${
-                          item.done ? 'is-done line-through text-ink-2' : 'text-ink'
-                        }`}
-                      >
-                        {item.text || '（空条目）'}
-                      </strong>
-                      {(item.done || ts) && (
-                        <span className="history-item-meta tnum flex-none inline-flex items-center gap-1 text-meta text-ink-2 tabular-nums">
-                          {item.done && (
-                            <span className="history-status-pill px-1.5 py-0.5 rounded-badge bg-success-weak text-success text-meta font-medium">
-                              已完成
-                            </span>
-                          )}
-                          {ts && <span className="history-time-text">{ts}</span>}
-                        </span>
-                      )}
-                    </div>
-                    {item.note && item.note.trim() && (
-                      <p
-                        className={`history-item-note m-0 pl-4 text-xs text-ink-2 cursor-pointer whitespace-pre-wrap break-words ${
-                          noteExpanded ? 'is-expanded' : 'line-clamp-2'
-                        }`}
-                        role="button"
-                        tabIndex={0}
-                        aria-expanded={noteExpanded}
-                        onClick={() => toggleHistoryNoteExpand(noteKey)}
-                        onKeyDown={(e) => {
-                          if (e.key === 'Enter' || e.key === ' ') {
-                            e.preventDefault()
-                            toggleHistoryNoteExpand(noteKey)
-                          }
-                        }}
-                      >
-                        {item.note}
-                      </p>
-                    )}
-                  </li>
-                )
-              })}
-            </ol>
+            {bannerNode}
+            <StickyArchiveItems
+              keyPrefix={`ro:${lockedArchive.id}`}
+              items={lockedArchive.items}
+              expandedNoteIds={expandedHistoryNoteIds}
+              onToggleNote={toggleHistoryNoteExpand}
+              className="archive-readonly-list scroll-y flex-1 min-h-0 overflow-y-auto"
+            />
           </>
         ) : (
           <div
             className={`wb flex-1 min-h-0 min-w-0 flex flex-col ${
-              embedded ? 'gap-1.5' : 'gap-2'
+              embedded ? 'gap-1' : 'gap-1.5'
             }`}
           >
-            {/* 灵动岛内嵌视图：撤销 152px 左侧栏，改全宽 472px 单栏（Row1 类别下拉+纯字页签+静默动作 / Row2 极轻周期与超期提醒条） */}
+            {/* 灵动岛内嵌视图：Row1 类别下拉 + 文字页签 + 轻动作；Row2 周期分组标题 */}
             {embedded && (
-              <header data-fx-fixed="true" className="sticky-embedded-header flex-none flex flex-col gap-1">
-                <div className="dhl-page-toolbar justify-between gap-2 min-w-0">
+              <header data-fx-fixed="true" className="sticky-embedded-header flex-none flex flex-col">
+                <div className="dhl-page-toolbar sticky-toolbar justify-between gap-2 min-w-0">
                   <div className="flex min-w-0 flex-1 items-center gap-3">
                     <button
                       ref={catMenuBtnRef}
                       type="button"
-                      className={`dhl-live-trigger max-w-[160px] !text-tab font-semibold text-ink${catMenuOpen ? ' is-open' : ''}`}
+                      className={`dhl-live-trigger sticky-cat-trigger max-w-[160px] !text-tab font-semibold text-ink${catMenuOpen ? ' is-open' : ''}`}
                       aria-haspopup="menu"
                       aria-expanded={catMenuOpen}
                       aria-label="切换或管理便签类别"
@@ -1420,94 +2221,70 @@ const StickyNotesView = forwardRef<StickyNotesViewHandle, StickyNotesViewProps>(
                     >
                       <span className="min-w-0 truncate">{activeCategory?.name || '便签'}</span>
                       {activeCategory && countNonEmptyItems(activeCategory) > 0 && (
-                        <span className="font-mono text-meta font-normal text-ink-2 tabular-nums">
+                        <span className="font-mono text-meta font-normal text-ink-3 tabular-nums">
                           {countNonEmptyItems(activeCategory)}
                         </span>
                       )}
                       <Icon name="chevron-down" size={11} className="flex-none text-ink-3" />
                     </button>
 
-                    {activeCategory && (
-                      <SlidingTabs
-                        activeKey={viewTab}
-                        ariaLabel="便签视图"
-                        measureKey={activeCategory.archives.length}
-                      >
-                        <button
-                          type="button"
-                          role="tab"
-                          aria-selected={viewTab === 'current'}
-                          className={`dhl-tab-text${viewTab === 'current' ? ' is-active is-on' : ''}`}
-                          onClick={() => switchViewTab('current')}
-                        >
-                          当前
-                        </button>
-                        <button
-                          type="button"
-                          role="tab"
-                          aria-selected={viewTab === 'history'}
-                          className={`dhl-tab-text${viewTab === 'history' ? ' is-active is-on' : ''}`}
-                          onClick={() => switchViewTab('history')}
-                        >
-                          <span>历史</span>
-                          {activeCategory.archives.length > 0 && (
-                            <span className="dhl-tab-count">{activeCategory.archives.length}</span>
-                          )}
-                        </button>
-                      </SlidingTabs>
-                    )}
+                    {viewTabs}
                   </div>
 
                   {activeCategory && (
                     <div className="flex flex-none items-center gap-0.5">
                       {viewTab === 'current' && (
                         <>
-                          <button
-                            type="button"
-                            className={`dhl-btn-verb px-1.5${copiedNotice ? ' is-active text-success' : ''}`}
+                          <UiButton
+                            variant="ghost"
+                            size="md"
+                            className={`quiet-head-btn${copiedNotice ? ' is-copied' : ''}`}
                             disabled={!hasNonEmptyItems}
                             title="整理为 1. 2. 3. 格式复制到剪贴板"
                             aria-label="复制汇报要点"
-                            onClick={() => void copyItemsAsReport(activeCategory.items)}
+                            onClick={() => void copyWithButtonFeedback(activeCategory.items)}
                           >
-                            {copiedNotice ? '已复制' : '复制汇报'}
-                          </button>
-                          {!cycleStatus?.isOverdue && (
-                            <button
-                              type="button"
-                              className="dhl-btn-verb px-1.5"
+                            <QuietSwapLabel on={copiedNotice} rest="复制汇报" done="已复制" />
+                          </UiButton>
+                          {!isOverdue && (
+                            <UiButton
+                              variant="ghost"
+                              size="md"
+                              className="quiet-head-btn"
                               disabled={!hasNonEmptyItems}
                               title="将本期要点存入历史记录并开启下一周期"
                               aria-label="归档本期"
                               onClick={openArchivePrompt}
                             >
                               归档
-                            </button>
+                            </UiButton>
                           )}
                         </>
                       )}
                       <UiButton
                         variant="ghost"
-                        size="sm"
+                        size="md"
                         iconOnly
+                        className="quiet-head-btn"
                         active={showCycleEditor}
+                        aria-expanded={showCycleEditor}
                         title="周期与类别设置"
                         aria-label="周期与类别设置"
                         onClick={() => setShowCycleEditor((v) => !v)}
                       >
-                        <Icon name="settings" size={13} />
+                        <Icon name="settings" size={14} />
                       </UiButton>
                       {!standalone && (
                         <UiButton
                           variant="ghost"
-                          size="sm"
+                          size="md"
                           iconOnly
-                          className="pin-action-btn"
+                          className="pin-action-btn quiet-head-btn"
                           title="将当前类别以独立无边框窗口钉在屏幕上（支持会议/录屏隐身）"
                           aria-label="钉到桌面"
                           onClick={() => void handlePinCurrent()}
                         >
-                          <Icon name="pin" size={13} />
+                          <Icon name="pin" size={14} />
                         </UiButton>
                       )}
                     </div>
@@ -1517,7 +2294,7 @@ const StickyNotesView = forwardRef<StickyNotesViewHandle, StickyNotesViewProps>(
                 {/* 内嵌新建类别内联条 */}
                 {addingCategory && (
                   <form
-                    className="cat-add-form flex items-center gap-1.5 border-b border-line pb-1"
+                    className="cat-add-form sticky-inline-panel flex items-center gap-1.5"
                     onSubmit={(e) => {
                       e.preventDefault()
                       commitAddCategory()
@@ -1527,10 +2304,11 @@ const StickyNotesView = forwardRef<StickyNotesViewHandle, StickyNotesViewProps>(
                       ref={addCategoryInputRef}
                       value={newCategoryName}
                       onChange={(e) => setNewCategoryName(e.target.value)}
-                      className="sticky-cat-input lg-glass-input flex-1 min-w-0 h-6 px-2 rounded-control text-ink text-xs placeholder:text-ink-3"
+                      className="sticky-cat-input lg-glass-input flex-1 min-w-0 h-7 px-2 rounded-control text-ink text-xs placeholder:text-ink-3"
                       type="text"
                       maxLength={30}
                       placeholder="输入新类别名称…"
+                      aria-label="新类别名称"
                       onBlur={commitAddCategory}
                       onKeyDown={(e) => {
                         if (e.key === 'Escape') {
@@ -1546,40 +2324,20 @@ const StickyNotesView = forwardRef<StickyNotesViewHandle, StickyNotesViewProps>(
                   </form>
                 )}
 
-                {/* Row 2：极轻周期与超期归档提醒条 */}
+                {/* Row 2：周期分组标题（范围 · 下一节点 / 已过截止）+ 右侧完成读数或归档 */}
                 {activeCategory && cycleStatus && (
-                  <div className="dhl-live-strip text-ctrl">
-                    <div className="flex min-w-0 flex-1 items-center gap-1.5">
-                      {cycleStatus.isOverdue ? (
-                        <>
-                          <span className="h-1.5 w-1.5 flex-none rounded-full bg-warning" aria-hidden="true" />
-                          <span className="min-w-0 truncate font-medium text-warning">
-                            已过截止（{cycleStatus.deadlineLabel}）
-                          </span>
-                        </>
-                      ) : (
-                        <span className="min-w-0 truncate text-ink-2 tabular-nums" title={compactCycleLine}>
-                          {compactCycleLine || shortRangeLabel}
-                        </span>
-                      )}
-                      {saving && <span className="flex-none text-accent-ink">保存中…</span>}
-                    </div>
-                    <div className="flex flex-none items-center gap-1.5">
-                      {cycleStatus.isOverdue ? (
-                        <button
-                          type="button"
-                          className="dhl-btn-verb h-5 min-h-5 px-1.5 font-medium text-warning"
-                          onClick={openArchivePrompt}
-                        >
-                          一键归档
-                        </button>
-                      ) : (
-                        <span className="font-mono text-meta text-ink-2 tabular-nums">
-                          {activeCategory.items.filter((i) => i.done && i.text.trim()).length}/
-                          {countNonEmptyItems(activeCategory)} 完成
-                        </span>
-                      )}
-                    </div>
+                  <div className="quiet-sec sticky-cycle-sec" data-overdue={isOverdue ? 'true' : undefined}>
+                    {cycleLeft}
+                    {isOverdue ? (
+                      <button type="button" className="sticky-sec-action" onClick={openArchivePrompt}>
+                        一键归档
+                      </button>
+                    ) : (
+                      <span className="sticky-cycle-count tnum">
+                        {activeCategory.items.filter((i) => i.done && i.text.trim()).length}/
+                        {countNonEmptyItems(activeCategory)} 完成
+                      </span>
+                    )}
                   </div>
                 )}
 
@@ -1614,7 +2372,7 @@ const StickyNotesView = forwardRef<StickyNotesViewHandle, StickyNotesViewProps>(
                       </IslandPopoverItem>
                     )
                   })}
-                  <IslandPopoverSeparator />
+                  {store.categories.length > 0 && <IslandPopoverSeparator />}
                   <IslandPopoverItem
                     icon="plus"
                     onClick={() => {
@@ -1656,9 +2414,9 @@ const StickyNotesView = forwardRef<StickyNotesViewHandle, StickyNotesViewProps>(
               </header>
             )}
 
-            {/* 非内嵌视图：精简两行低噪头部 */}
+            {/* 非内嵌视图（独立钉屏窗）：类别文字页签 + 视图页签；第二行周期分组标题 + 图标动作 */}
             {!embedded && (
-              <header data-fx-fixed="true" className="sticky-header relative flex-none flex flex-col gap-1.5 px-0.5 py-0.5 mb-1">
+              <header data-fx-fixed="true" className="sticky-header relative flex-none flex flex-col gap-1">
                 <div className="head-primary flex items-center justify-between gap-2 min-w-0">
                   <div
                     className="cat-tabs flex items-center gap-1 overflow-x-auto py-0.5 min-w-0 flex-1"
@@ -1673,10 +2431,8 @@ const StickyNotesView = forwardRef<StickyNotesViewHandle, StickyNotesViewProps>(
                           key={cat.id}
                           type="button"
                           role="tab"
-                          className={`cat-tab flex-none inline-flex items-center gap-1 h-6 px-2.5 rounded-full text-xs whitespace-nowrap transition-colors ${
-                            active
-                              ? 'is-active lg-chip-active'
-                              : 'lg-glass-chip text-ink-2 font-medium hover:text-ink'
+                          className={`cat-tab flex-none inline-flex items-center gap-1 h-7 px-2.5 text-xs whitespace-nowrap${
+                            active ? ' is-active' : ''
                           }`}
                           aria-selected={active}
                           onClick={() => selectCategory(cat.id)}
@@ -1684,9 +2440,7 @@ const StickyNotesView = forwardRef<StickyNotesViewHandle, StickyNotesViewProps>(
                         >
                           <span className="cat-name">{cat.name}</span>
                           {nonEmpty > 0 && (
-                            <span className={`cat-badge tnum font-mono text-meta tabular-nums ${active ? 'opacity-85' : 'text-ink-3'}`}>
-                              {nonEmpty}
-                            </span>
+                            <span className="cat-badge tnum font-mono text-meta tabular-nums">{nonEmpty}</span>
                           )}
                         </button>
                       )
@@ -1704,10 +2458,11 @@ const StickyNotesView = forwardRef<StickyNotesViewHandle, StickyNotesViewProps>(
                           ref={addCategoryInputRef}
                           value={newCategoryName}
                           onChange={(e) => setNewCategoryName(e.target.value)}
-                          className="sticky-cat-input lg-glass-input w-24 h-6 px-2 rounded-control text-ink text-xs placeholder:text-ink-2"
+                          className="sticky-cat-input lg-glass-input w-24 h-7 px-2 rounded-control text-ink text-xs placeholder:text-ink-2"
                           type="text"
                           maxLength={30}
                           placeholder="类别名"
+                          aria-label="新类别名称"
                           onBlur={commitAddCategory}
                           onKeyDown={(e) => {
                             if (e.key === 'Escape') {
@@ -1721,62 +2476,20 @@ const StickyNotesView = forwardRef<StickyNotesViewHandle, StickyNotesViewProps>(
                     ) : (
                       <UiButton
                         variant="ghost"
-                        size="sm"
+                        size="md"
                         iconOnly
-                        className="cat-add-btn flex-none"
+                        className="cat-add-btn quiet-head-btn flex-none"
                         title="新建自定义便签类别"
                         aria-label="新建便签类别"
                         onClick={startAddCategory}
                       >
-                        <Icon name="plus" size={13} />
+                        <Icon name="plus" size={14} />
                       </UiButton>
                     )}
                   </div>
 
                   <div className="head-controls flex-none inline-flex items-center gap-1.5">
-                    {activeCategory && (
-                      <div
-                        ref={viewSegRef}
-                        className="view-seg seg dhl-seg dhl-seg-sm has-thumb relative inline-flex items-center"
-                        role="tablist"
-                        aria-label="便签视图"
-                      >
-                        <GlassLens
-                          containerRef={viewSegRef}
-                          activeKey={viewTab}
-                          activeSelector=".seg-tab.is-on"
-                          radius="var(--r-inner, 6px)"
-                          disabled={reducedMotion}
-                        />
-                        <button
-                          type="button"
-                          role="tab"
-                          className={`seg-tab seg-item${
-                            viewTab === 'current' ? ' is-on is-active' : ''
-                          }`}
-                          aria-selected={viewTab === 'current'}
-                          onClick={() => switchViewTab('current')}
-                        >
-                          当前
-                        </button>
-                        <button
-                          type="button"
-                          role="tab"
-                          className={`seg-tab seg-item gap-1${
-                            viewTab === 'history' ? ' is-on is-active' : ''
-                          }`}
-                          aria-selected={viewTab === 'history'}
-                          onClick={() => switchViewTab('history')}
-                        >
-                          历史
-                          {activeCategory.archives.length > 0 && (
-                            <span className="seg-count tnum tabular-nums">
-                              {activeCategory.archives.length}
-                            </span>
-                          )}
-                        </button>
-                      </div>
-                    )}
+                    {viewTabs}
 
                     {!standalone && (
                       <>
@@ -1807,38 +2520,28 @@ const StickyNotesView = forwardRef<StickyNotesViewHandle, StickyNotesViewProps>(
                 </div>
 
                 {activeCategory && cycleStatus && (
-                  <div className="head-meta flex items-center justify-between gap-2 text-xs text-ink-2">
-                    <div className="meta-info flex items-center gap-1.5 min-w-0">
-                      <span className="meta-text tnum truncate tabular-nums" title={compactCycleLine}>{shortRangeLabel}</span>
-                      {cycleStatus.isOverdue && (
-                        <span
-                          className="meta-overdue-dot flex-none w-1.5 h-1.5 rounded-full bg-danger"
-                          title={`本期已过截止时间（${cycleStatus.deadlineLabel}）`}
-                        />
-                      )}
-                      {saving && <span className="save-dot flex-none text-accent-ink">保存中…</span>}
-                    </div>
-
+                  <div className="head-meta quiet-sec sticky-cycle-sec">
+                    {cycleLeft}
                     <div className="meta-actions flex-none inline-flex items-center gap-0.5">
                       {viewTab === 'current' && (
                         <>
                           <UiButton
                             variant="ghost"
-                            size="sm"
+                            size="md"
                             iconOnly
-                            active={copiedNotice}
-                            className={copiedNotice ? '!bg-success-weak !text-success' : ''}
+                            className={`quiet-head-btn${copiedNotice ? ' is-copied' : ''}`}
                             disabled={!hasNonEmptyItems}
                             title="整理为 1. 2. 3. 格式复制到剪贴板"
                             aria-label="复制汇报要点"
-                            onClick={() => void copyItemsAsReport(activeCategory.items)}
+                            onClick={() => void copyWithButtonFeedback(activeCategory.items)}
                           >
                             <Icon name={copiedNotice ? 'check' : 'copy'} size={14} />
                           </UiButton>
                           <UiButton
                             variant="ghost"
-                            size="sm"
+                            size="md"
                             iconOnly
+                            className="quiet-head-btn"
                             disabled={!hasNonEmptyItems}
                             title="将本期要点存入历史记录并开启下一周期"
                             aria-label="归档本期"
@@ -1850,9 +2553,11 @@ const StickyNotesView = forwardRef<StickyNotesViewHandle, StickyNotesViewProps>(
                       )}
                       <UiButton
                         variant="ghost"
-                        size="sm"
+                        size="md"
                         iconOnly
+                        className="quiet-head-btn"
                         active={showCycleEditor}
+                        aria-expanded={showCycleEditor}
                         title="周期与类别设置"
                         aria-label="周期与类别设置"
                         onClick={() => setShowCycleEditor((v) => !v)}
@@ -1868,59 +2573,55 @@ const StickyNotesView = forwardRef<StickyNotesViewHandle, StickyNotesViewProps>(
             <div className="wb-main relative flex-1 h-full min-h-0 min-w-0 overflow-hidden flex flex-col gap-1.5">
               {/* 类别重命名内联输入 */}
               {renamingCategoryId && activeCategory && (
-                <div className="inline-bar flex-none flex items-center gap-1.5 p-1.5 rounded-control bg-[var(--glass-chip-bg)] border border-line">
+                <div
+                  ref={renameBarRef}
+                  className="inline-bar sticky-inline-panel flex-none flex items-center gap-1.5"
+                >
                   <input
                     ref={renameCategoryInputRef}
                     value={renameDraft}
                     onChange={(e) => setRenameDraft(e.target.value)}
-                    className="sticky-rename-input lg-glass-input flex-1 min-w-0 h-6 px-2 rounded-control text-ink text-xs"
+                    className="sticky-rename-input lg-glass-input flex-1 min-w-0 h-7 px-2 rounded-control text-ink text-xs"
                     type="text"
                     maxLength={30}
                     placeholder="类别名称"
+                    aria-label="类别名称"
                     onKeyDown={(e) => {
+                      if (e.nativeEvent.isComposing || e.keyCode === 229) return
                       if (e.key === 'Enter') {
                         e.preventDefault()
                         commitRenameCategory()
                       } else if (e.key === 'Escape') {
-                        setRenamingCategoryId(null)
+                        e.preventDefault()
+                        e.stopPropagation()
+                        cancelRenameCategory()
                       }
                     }}
                   />
                   <UiButton variant="primary" size="sm" onClick={commitRenameCategory}>
                     确定
                   </UiButton>
-                  <UiButton
-                    variant="secondary"
-                    size="sm"
-                    onClick={() => setRenamingCategoryId(null)}
-                  >
+                  <UiButton variant="secondary" size="sm" onClick={cancelRenameCategory}>
                     取消
                   </UiButton>
                 </div>
               )}
 
-              {/* 独立窗/非内嵌态超期归档轻提示（内嵌态已并入 Row 2 极轻条） */}
-              {!embedded && cycleStatus?.isOverdue && (
-                <div
-                  className="overdue-bar flex-none flex items-center justify-between gap-2 px-3 py-1.5 rounded-control bg-warning-weak border border-warning/25 text-xs text-warning"
-                  role="status"
-                >
+              {/* 独立窗/非内嵌态超期归档轻提示（内嵌态已并入 Row 2 分组标题） */}
+              {!embedded && isOverdue && cycleStatus && (
+                <div className="overdue-bar flex-none flex items-center justify-between gap-2" role="status">
                   <span className="truncate">本期已过截止（{cycleStatus.deadlineLabel}）</span>
-                  <button
-                    type="button"
-                    className="ghost-text-btn is-accent flex-none text-xs font-semibold text-accent-ink hover:underline"
-                    onClick={openArchivePrompt}
-                  >
+                  <button type="button" className="sticky-sec-action flex-none" onClick={openArchivePrompt}>
                     一键归档并开启下期
                   </button>
                 </div>
               )}
 
-              {/* 折叠式周期规则 & 类别管理区 */}
+              {/* 折叠式周期规则 & 类别管理区（字段行，无边框） */}
               {showCycleEditor && activeCategory && (
-                <div className="cycle-editor scroll-y flex-none max-h-[72%] overflow-y-auto flex flex-col gap-2 p-3 rounded-card bg-[var(--glass-chip-bg)] border border-line text-xs">
+                <div className="cycle-editor sticky-inline-panel scroll-y flex-none max-h-[72%] overflow-y-auto flex flex-col gap-2 text-xs">
                   <div className="cycle-row flex items-center justify-between gap-2">
-                    <span className="field-label flex-none text-xs font-medium text-ink-2">类别</span>
+                    <span className="field-label flex-none">类别</span>
                     <div className="cat-manage-ops inline-flex items-center gap-1.5">
                       <UiButton
                         variant="secondary"
@@ -1942,18 +2643,10 @@ const StickyNotesView = forwardRef<StickyNotesViewHandle, StickyNotesViewProps>(
                           </UiButton>
                         ) : (
                           <>
-                            <UiButton
-                              variant="danger"
-                              size="sm"
-                              onClick={removeActiveCategory}
-                            >
+                            <UiButton variant="danger" size="sm" onClick={removeActiveCategory}>
                               确认删除
                             </UiButton>
-                            <UiButton
-                              variant="secondary"
-                              size="sm"
-                              onClick={() => setConfirmDeleteCategory(false)}
-                            >
+                            <UiButton variant="secondary" size="sm" onClick={() => setConfirmDeleteCategory(false)}>
                               取消
                             </UiButton>
                           </>
@@ -1962,16 +2655,14 @@ const StickyNotesView = forwardRef<StickyNotesViewHandle, StickyNotesViewProps>(
                   </div>
 
                   <div className="cycle-row flex items-center justify-between gap-2">
-                    <span className="field-label flex-none text-xs font-medium text-ink-2">周期</span>
+                    <span className="field-label flex-none">周期</span>
                     <div className="mode-pills seg dhl-seg dhl-seg-sm seg-wrap inline-flex items-center">
                       {CYCLE_MODE_OPTIONS.map((opt) => (
                         <button
                           key={opt.value}
                           type="button"
                           className={`mode-pill seg-item${
-                            activeCategory.cycle.mode === opt.value
-                              ? ' is-on is-active lg-glass-selected'
-                              : ''
+                            activeCategory.cycle.mode === opt.value ? ' is-on is-active lg-glass-selected' : ''
                           }`}
                           onClick={() => onCycleModeChange(opt.value)}
                         >
@@ -1983,9 +2674,7 @@ const StickyNotesView = forwardRef<StickyNotesViewHandle, StickyNotesViewProps>(
 
                   {activeCategory.cycle.mode !== 'none' && (
                     <div className="cycle-row flex items-center justify-between gap-2">
-                      <span className="field-label flex-none text-xs font-medium text-ink-2">
-                        归档截止
-                      </span>
+                      <span className="field-label flex-none">归档截止</span>
                       <div className="deadline-inputs inline-flex items-center gap-1.5">
                         {activeCategory.cycle.mode !== 'daily' && (
                           <ThemedSelect
@@ -2012,26 +2701,25 @@ const StickyNotesView = forwardRef<StickyNotesViewHandle, StickyNotesViewProps>(
                   )}
 
                   {activeCategory.cycle.mode !== 'none' && (
-                    <div className="cycle-milestones flex flex-col gap-1.5 pt-1 border-t border-line">
-                      <span className="field-label text-xs font-medium text-ink-2">会议节点</span>
-                      <div className="ms-list flex flex-wrap gap-1">
-                        {activeCategory.cycle.milestones.map((ms) => (
-                          <span
-                            key={ms.id}
-                            className="ms-chip tnum inline-flex items-center gap-1 px-2 py-0.5 rounded-pill bg-[var(--glass-chip-bg)] border border-[var(--glass-chip-border)] text-meta text-ink-2 tabular-nums"
-                          >
-                            {weekdayShort(ms.weekday)} {ms.time} {ms.label}
-                            <button
-                              type="button"
-                              className="ms-del inline-flex items-center justify-center w-3.5 h-3.5 rounded-badge hover:bg-danger-weak hover:text-danger"
-                              aria-label="删除节点"
-                              onClick={() => removeMilestone(ms.id)}
-                            >
-                              ×
-                            </button>
-                          </span>
-                        ))}
-                      </div>
+                    <div className="cycle-milestones flex flex-col gap-1.5">
+                      <span className="field-label">会议节点</span>
+                      {activeCategory.cycle.milestones.length > 0 && (
+                        <div className="ms-list flex flex-wrap gap-1">
+                          {activeCategory.cycle.milestones.map((ms) => (
+                            <span key={ms.id} className="ms-chip tnum inline-flex items-center gap-1">
+                              {weekdayShort(ms.weekday)} {ms.time} {ms.label}
+                              <button
+                                type="button"
+                                className="ms-del inline-flex items-center justify-center"
+                                aria-label="删除节点"
+                                onClick={() => removeMilestone(ms.id)}
+                              >
+                                <Icon name="close" size={10} />
+                              </button>
+                            </span>
+                          ))}
+                        </div>
+                      )}
                       <form className="ms-add-row flex items-center gap-1.5" onSubmit={addMilestone}>
                         <ThemedSelect
                           size="xs"
@@ -2058,6 +2746,7 @@ const StickyNotesView = forwardRef<StickyNotesViewHandle, StickyNotesViewProps>(
                           type="text"
                           maxLength={12}
                           placeholder="节点名称"
+                          aria-label="节点名称"
                         />
                         <UiButton type="submit" variant="secondary" size="sm">
                           添加
@@ -2068,453 +2757,35 @@ const StickyNotesView = forwardRef<StickyNotesViewHandle, StickyNotesViewProps>(
                 </div>
               )}
 
-              {/* 内联归档确认条 */}
-              {showArchiveBar && viewTab === 'current' && (
-                <div className="archive-bar lg-glass-card flex-none flex flex-col gap-2 p-3 rounded-card">
-                  <input
-                    value={archiveTitleDraft}
-                    onChange={(e) => setArchiveTitleDraft(e.target.value)}
-                    className="archive-title-input lg-glass-input w-full h-7 px-2.5 rounded-control text-ink text-xs placeholder:text-ink-2"
-                    type="text"
-                    maxLength={60}
-                    placeholder="归档标题"
-                    onKeyDown={(e) => {
-                      if (e.key === 'Enter') {
-                        e.preventDefault()
-                        void confirmArchiveNow()
-                      }
-                    }}
-                  />
-                  <div className="archive-bar-bottom flex items-center justify-between gap-2">
-                    <label className="keep-check inline-flex items-center gap-1.5 text-xs text-ink-2 cursor-pointer">
-                      <input
-                        checked={keepUnfinished}
-                        onChange={(e) => setKeepUnfinished(e.target.checked)}
-                        type="checkbox"
-                        className="w-3.5 h-3.5 accent-[var(--accent)]"
-                      />
-                      <span>保留未完成项到下期</span>
-                    </label>
-                    <div className="archive-bar-btns inline-flex items-center gap-1.5">
-                      <UiButton
-                        variant="primary"
-                        size="sm"
-                        loading={archiving}
-                        onClick={() => void confirmArchiveNow()}
-                      >
-                        {archiving ? '归档中…' : '确认归档'}
-                      </UiButton>
-                      <UiButton
-                        variant="secondary"
-                        size="sm"
-                        onClick={() => setShowArchiveBar(false)}
-                      >
-                        取消
-                      </UiButton>
-                    </div>
-                  </div>
-                </div>
-              )}
-
-              {/* 内联状态 / 错误提示条 */}
-              {(syncError || inlineBanner) && (
-                <div
-                  className={`banner-strip flex-none px-3 py-1.5 rounded-control text-xs font-medium ${
-                    syncError
-                      ? 'is-error bg-danger-weak text-danger border border-danger/25'
-                      : 'bg-success-weak text-success border border-success/25'
-                  }`}
-                  role="status"
-                >
-                  <span>{syncError || inlineBanner}</span>
-                </div>
-              )}
+              {/* 面板内状态 / 错误提示条（不弹独立 Toast） */}
+              {bannerNode}
 
               {/* 主体（翻页视角逐行 85ms 错峰滑入） */}
               <div ref={bodyStageRef} className="flex flex-1 min-h-0 flex-col overflow-hidden">
-              {!activeCategory && showDelayedLoading ? (
-                <p data-fx-row="item" className="empty-msg m-0 py-8 text-center text-xs text-ink-2">读取中…</p>
-              ) : activeCategory && viewTab === 'current' ? (
-                <div className="items-stage flex-1 min-h-0 flex flex-col gap-1.5 overflow-hidden">
-                  <div
-                    ref={itemsScrollRef}
-                    className="items-card scroll-y flex flex-1 min-h-0 flex-col overflow-y-auto overflow-x-hidden [scrollbar-gutter:stable] pr-0.5"
-                    onScroll={closeRowMenu}
-                  >
-                    {showDelayedLoading && !activeCategory.items.length ? (
-                      <p data-fx-row="item" className="empty-msg m-0 py-6 text-center text-xs text-ink-2">读取中…</p>
-                    ) : (
-                      <ol
-                        ref={numberedListRef}
-                        className="numbered-list list-none m-0 p-0.5 flex flex-col gap-1"
-                      >
-                        {displayedItems.map((item, localIdx) => {
-                          const idx = displayedItemOffset + localIdx
-                          const rowClass = [
-                            'note-row group relative flex flex-col py-1 px-1.5',
-                            embedded
-                              ? 'dhl-row-flat'
-                              : 'rounded-control border border-[var(--line)] bg-[var(--glass-surface-bg)] transition-colors hover:bg-[var(--hover)]',
-                            item.done ? 'is-done opacity-70' : '',
-                            draggingItemIdx === idx ? 'is-dragging opacity-45 bg-[var(--glass-chip-bg)]' : '',
-                            dragOverIdx === idx && dragInsertPos === 'before'
-                              ? 'is-drop-before'
-                              : '',
-                            dragOverIdx === idx && dragInsertPos === 'after' ? 'is-drop-after' : '',
-                            rowMenu?.itemId === item.id ? 'is-menu-open bg-[var(--hover)]' : '',
-                            noteElasticDelete.isDeleting(item.id) ? 'dhl-row-deleting' : ''
-                          ]
-                            .filter(Boolean)
-                            .join(' ')
-
-                          return (
-                            <li
-                              key={item.id}
-                              data-fx-row="item"
-                              data-delete-id={item.id}
-                              className={rowClass}
-                              onContextMenu={(e) => openRowContextMenu(e, idx, item)}
-                            >
-                              <div className="note-line flex items-center gap-1.5 min-w-0 min-h-[28px]">
-                                <button
-                                  type="button"
-                                  className="drag-handle flex-none inline-flex items-center justify-center w-3.5 h-5 rounded text-ink-3 opacity-35 cursor-grab transition-opacity touch-none select-none group-hover:opacity-100 hover:text-ink focus-visible:opacity-100 disabled:opacity-25 disabled:cursor-default"
-                                  disabled={activeCategory.items.length <= 1}
-                                  aria-label="拖拽排序"
-                                  onPointerDown={(e) => onDragHandlePointerDown(e, idx)}
-                                  onClick={(e) => {
-                                    e.stopPropagation()
-                                    e.preventDefault()
-                                  }}
-                                >
-                                  <Icon name="grip" size={11} />
-                                </button>
-                                <span
-                                  className="w-4 flex-none text-right font-mono text-meta text-ink-3 tabular-nums select-none"
-                                  aria-hidden="true"
-                                >
-                                  {idx + 1}.
-                                </span>
-                                <RbSpringCheck
-                                  boxOnly
-                                  size={16}
-                                  checked={item.done}
-                                  ariaLabel={`标记第 ${idx + 1} 条完成`}
-                                  className="item-check flex-none"
-                                  onChange={() => toggleItemDone(item.id)}
-                                />
-                                <textarea
-                                  ref={getItemRefCallback(item.id)}
-                                  data-dhl-part="textarea"
-                                  value={item.text}
-                                  rows={1}
-                                  className={`dhl-bare-textarea item-input flex-1 min-w-0 py-0.5 px-1.5 rounded-inner border border-transparent bg-transparent resize-none text-body leading-[1.42] placeholder:text-ink-3 overflow-hidden focus:bg-[var(--well-bg)] focus:border-[var(--line-strong)] ${
-                                    item.done ? 'line-through text-ink-3' : 'text-ink'
-                                  }`}
-                                  placeholder="输入待办条目…"
-                                  onFocus={(e) => {
-                                    e.currentTarget.dataset.stickyPassiveFocus = 'true'
-                                  }}
-                                  onCompositionStart={(e) => markTextareaActiveEditing(e.currentTarget)}
-                                  onChange={(e) => {
-                                    markTextareaActiveEditing(e.currentTarget)
-                                    onItemInput(item.id, e)
-                                  }}
-                                  onKeyDown={(e) => onItemKeydown(e, idx, item)}
-                                  onBlur={(e) => {
-                                    e.currentTarget.dataset.stickyPassiveFocus = 'true'
-                                    clearTimeout(passiveFocusTimerRef.current)
-                                    void persistNow()
-                                  }}
-                                />
-                                {item.done ? (
-                                  <span
-                                    className="inline-flex flex-none items-center gap-1 rounded-full border px-1.5 py-[1px] text-meta font-medium"
-                                    style={{
-                                      background: 'var(--success-weak)',
-                                      color: 'var(--success)',
-                                      borderColor: 'color-mix(in srgb, var(--success) 32%, transparent)'
-                                    }}
-                                  >
-                                    <span className="h-1 w-1 rounded-full" style={{ background: 'var(--success)' }} />
-                                    已完成
-                                  </span>
-                                ) : Boolean(item.note?.trim()) ? (
-                                  <span
-                                    className="inline-flex flex-none items-center gap-1 rounded-full border px-1.5 py-[1px] text-meta font-medium"
-                                    style={{
-                                      background: 'var(--glass-chip-bg)',
-                                      color: 'var(--text-2)',
-                                      borderColor: 'var(--line)'
-                                    }}
-                                  >
-                                    <span className="h-1 w-1 rounded-full" style={{ background: 'var(--text-3)' }} />
-                                    有备注
-                                  </span>
-                                ) : null}
-                                <UiButton
-                                  variant="ghost"
-                                  size="sm"
-                                  iconOnly
-                                  active={rowMenu?.itemId === item.id}
-                                  className={`row-more-btn flex-none ${
-                                    rowMenu?.itemId === item.id
-                                      ? 'is-open opacity-100'
-                                      : 'opacity-45 group-hover:opacity-100 group-focus-within:opacity-100'
-                                  }`}
-                                  aria-label="更多操作"
-                                  aria-haspopup="menu"
-                                  aria-expanded={rowMenu?.itemId === item.id}
-                                  onClick={(e) => toggleRowMoreMenu(e, idx, item)}
-                                >
-                                  <Icon name="more" size={13} />
-                                </UiButton>
-                              </div>
-
-                              {(openNoteItemIds.has(item.id) || Boolean(item.note)) && (
-                                <div className="note-remark-row pl-12 pr-6 pt-0.5">
-                                  <textarea
-                                    ref={getRemarkRefCallback(item.id)}
-                                    data-dhl-part="textarea"
-                                    value={item.note}
-                                    rows={1}
-                                    className="remark-input lg-glass-input w-full py-0.5 px-2 rounded-control text-xs leading-relaxed text-ink-2 placeholder:text-ink-2 resize-none overflow-hidden"
-                                    aria-label="便签备注"
-                                    placeholder="添加备注…"
-                                    onFocus={(e) => {
-                                      e.currentTarget.dataset.stickyPassiveFocus = 'true'
-                                    }}
-                                    onCompositionStart={(e) => markTextareaActiveEditing(e.currentTarget)}
-                                    onChange={(e) => {
-                                      markTextareaActiveEditing(e.currentTarget)
-                                      onItemNoteInput(item.id, e)
-                                    }}
-                                    onBlur={(e) => {
-                                      e.currentTarget.dataset.stickyPassiveFocus = 'true'
-                                      clearTimeout(passiveFocusTimerRef.current)
-                                      void persistNow()
-                                    }}
-                                  />
-                                </div>
-                              )}
-                            </li>
-                          )
-                        })}
-                      </ol>
-                    )}
-                  </div>
-                  <RbGradualBlur scrollRef={itemsScrollRef} />
-                  <form
-                    data-fx-fixed="true"
-                    className="addrow lg-glass-input flex-none flex items-center gap-2 px-3 py-1.5 rounded-control text-ink-2"
-                    onSubmit={commitQuickAdd}
-                  >
-                    <Icon name="plus" size={13} />
-                    <input
-                      ref={quickAddInputRef}
-                      value={quickAddDraft}
-                      onChange={(e) => setQuickAddDraft(e.target.value)}
-                      className="addin flex-1 min-w-0 bg-transparent border-0 text-xs text-ink placeholder:text-ink-2"
-                      type="text"
-                      placeholder="新建条目"
-                      aria-label="新建条目"
-                      onKeyDown={onQuickAddKeydown}
+                {!activeCategory ? (
+                  showDelayedLoading ? (
+                    loadingSkeleton
+                  ) : loading ? null : (
+                    <QuietEmptyState
+                      art={stickyEmptyArt}
+                      title="还没有便签类别"
+                      description="建一个类别，开始记录这一期的要点"
+                      action={{ label: '新建类别', icon: 'plus', onClick: startAddCategory }}
+                      dataAttrs={stickyEmptyAttrs}
                     />
-                  </form>
-                </div>
-              ) : activeCategory && viewTab === 'history' ? (
-                <div className="history-stage flex-1 min-h-0 flex flex-col gap-2 overflow-hidden">
-                  {activeCategory.archives.length > 0 && (
-                    <label data-fx-row="item" className="history-search lg-glass-input flex w-full flex-none items-center gap-1.5 h-7 min-h-[28px] px-2.5 rounded-control text-ink-2 transition-shadow">
-                      <Icon name="search" size={12} className="shrink-0" />
-                      <input
-                        value={historyQuery}
-                        onChange={(e) => setHistoryQuery(e.target.value)}
-                        type="search"
-                        placeholder="搜索归档"
-                        aria-label="搜索归档"
-                        className="dhl-bare-input h-full w-full min-w-0 bg-transparent border-0 text-xs leading-none text-ink placeholder:text-ink-2"
-                      />
-                      {historyQuery && (
-                        <UiButton
-                          variant="ghost"
-                          size="sm"
-                          iconOnly
-                          pill
-                          className="h-5 w-5 min-h-[20px] min-w-[20px]"
-                          aria-label="清空搜索"
-                          onClick={() => setHistoryQuery('')}
-                        >
-                          <Icon name="close" size={11} />
-                        </UiButton>
-                      )}
-                    </label>
-                  )}
-
-                  {!activeCategory.archives.length ? (
-                    <p data-fx-row="item" className="empty-msg flex-1 grid place-items-center m-0 p-0 text-center text-xs text-ink-2">暂无归档</p>
-                  ) : !filteredArchives.length ? (
-                    <p data-fx-row="item" className="empty-msg flex-1 grid place-items-center m-0 p-0 text-center text-xs text-ink-2">无匹配归档</p>
-                  ) : (
-                    <div className="flex flex-1 min-h-0 flex-col gap-1 overflow-hidden">
-                    <ul
-                      ref={archiveScrollRef}
-                      className="archive-list scroll-y list-none m-0 p-0 flex-1 min-h-0 overflow-y-auto overflow-x-hidden [scrollbar-gutter:stable] flex flex-col border-t border-line pr-0.5 pb-1"
-                    >
-                      {displayedArchives.map((arc) => (
-                        <li
-                          key={arc.id}
-                          data-fx-row="item"
-                          className="archive-card flex flex-col border-b border-line"
-                        >
-                          <div className="archive-head flex flex-wrap items-start justify-between gap-x-2 gap-y-1 py-2 px-1.5 transition-colors hover:bg-[var(--hover)]">
-                            <button
-                              type="button"
-                              className="archive-toggle flex-1 min-w-[140px] flex items-start gap-1.5 text-left bg-transparent border-0 p-0 cursor-pointer"
-                              aria-expanded={expandedArchiveIds.has(arc.id)}
-                              onClick={() => toggleArchiveExpand(arc.id)}
-                            >
-                              <Icon
-                                name={expandedArchiveIds.has(arc.id) ? 'chevron-down' : 'chevron-right'}
-                                size={12}
-                                className="flex-none mt-0.5 text-ink-2"
-                              />
-                              <span className="archive-meta flex-1 min-w-0 flex flex-col gap-0.5">
-                                <strong className="text-sm font-medium text-ink break-words">
-                                  {arc.title}
-                                </strong>
-                                <span
-                                  className="tnum text-xs text-ink-2 tabular-nums whitespace-nowrap"
-                                  title={`${arc.items.length} 条 · ${formatArchiveTime(arc.archivedAt)}`}
-                                >
-                                  {arc.items.length} 条 · {formatArchiveTime(arc.archivedAt)}
-                                </span>
-                              </span>
-                            </button>
-                            <div
-                              className="archive-ops flex-none ml-auto flex flex-wrap justify-end items-center gap-1"
-                              onClick={(e) => e.stopPropagation()}
-                            >
-                              <UiButton
-                                variant="ghost"
-                                size="sm"
-                                iconOnly
-                                title="复制该期要点"
-                                aria-label="复制该期要点"
-                                onClick={() =>
-                                  void copyItemsAsReport(arc.items, `已复制「${arc.title}」`)
-                                }
-                              >
-                                <Icon name="copy" size={12} />
-                              </UiButton>
-                              <UiButton
-                                variant="ghost"
-                                size="sm"
-                                iconOnly
-                                title="在独立便利贴窗口中打开"
-                                aria-label="在独立便利贴窗口中打开"
-                                onClick={() => void handlePinArchive(arc.id)}
-                              >
-                                <Icon name="pin" size={12} />
-                              </UiButton>
-                              {confirmDeleteArchiveId === arc.id ? (
-                                <>
-                                  <UiButton
-                                    variant="danger"
-                                    size="sm"
-                                    onClick={() => void handleDeleteArchive(arc.id)}
-                                  >
-                                    删除
-                                  </UiButton>
-                                  <UiButton
-                                    variant="secondary"
-                                    size="sm"
-                                    onClick={() => setConfirmDeleteArchiveId(null)}
-                                  >
-                                    取消
-                                  </UiButton>
-                                </>
-                              ) : (
-                                <UiButton
-                                  variant="ghost"
-                                  size="sm"
-                                  iconOnly
-                                  className="hover:!bg-danger-weak hover:!text-danger"
-                                  title="删除该条归档"
-                                  aria-label="删除该条归档"
-                                  onClick={() => setConfirmDeleteArchiveId(arc.id)}
-                                >
-                                  <Icon name="trash" size={12} />
-                                </UiButton>
-                              )}
-                            </div>
-                          </div>
-
-                          {expandedArchiveIds.has(arc.id) && (
-                            <ol className="archive-items list-none m-0 px-2 pb-2 pt-1 flex flex-col gap-1 bg-[var(--glass-chip-bg)]/50 border-t border-line">
-                              {arc.items.map((item, i) => {
-                                const noteKey = `arc:${arc.id}:${item.id}`
-                                const noteExpanded = expandedHistoryNoteIds.has(noteKey)
-                                const ts = formatItemTimestamp(item)
-                                return (
-                                  <li
-                                    key={item.id}
-                                    className="history-item-card flex flex-col gap-0.5 py-1"
-                                  >
-                                    <div className="history-item-head flex items-baseline gap-1.5 min-w-0">
-                                      <span className="history-item-num tnum flex-none text-meta text-ink-2 tabular-nums">
-                                        {i + 1}.
-                                      </span>
-                                      <strong
-                                        className={`history-item-title flex-1 min-w-0 text-xs font-medium break-words ${
-                                          item.done ? 'is-done line-through text-ink-2' : 'text-ink'
-                                        }`}
-                                      >
-                                        {item.text || '（空条目）'}
-                                      </strong>
-                                      {(item.done || ts) && (
-                                        <span className="history-item-meta tnum flex-none max-w-[55%] flex-wrap justify-end inline-flex items-center gap-1 text-meta text-ink-2 tabular-nums">
-                                          {item.done && (
-                                            <span className="history-status-pill px-1 py-0.5 rounded-badge bg-success-weak text-success text-meta font-medium">
-                                              已完成
-                                            </span>
-                                          )}
-                                          {ts && <span className="history-time-text">{ts}</span>}
-                                        </span>
-                                      )}
-                                    </div>
-                                    {item.note && item.note.trim() && (
-                                      <p
-                                        className={`history-item-note m-0 pl-4 text-xs text-ink-2 cursor-pointer whitespace-pre-wrap break-words ${
-                                          noteExpanded ? 'is-expanded' : 'line-clamp-2'
-                                        }`}
-                                        role="button"
-                                        tabIndex={0}
-                                        aria-expanded={noteExpanded}
-                                        onClick={() => toggleHistoryNoteExpand(noteKey)}
-                                        onKeyDown={(e) => {
-                                          if (e.key === 'Enter' || e.key === ' ') {
-                                            e.preventDefault()
-                                            toggleHistoryNoteExpand(noteKey)
-                                          }
-                                        }}
-                                      >
-                                        {item.note}
-                                      </p>
-                                    )}
-                                  </li>
-                                )
-                              })}
-                            </ol>
-                          )}
-                        </li>
-                      ))}
-                    </ul>
-                    <RbGradualBlur scrollRef={archiveScrollRef} />
-                    </div>
-                  )}
-                </div>
-              ) : null}
+                  )
+                ) : viewTab === 'current' ? (
+                  <QuietPreviewLayout
+                    mode="overlay"
+                    open={showArchiveBar}
+                    reducedMotion={reducedMotion}
+                    className="sticky-current-layout"
+                    list={currentStage}
+                    preview={archiveSheet}
+                  />
+                ) : (
+                  historyStage
+                )}
               </div>
 
               {/* 共享防裁切行浮层菜单（按钮触发与右键触发统一走 IslandPopover） */}
@@ -2560,6 +2831,62 @@ const StickyNotesView = forwardRef<StickyNotesViewHandle, StickyNotesViewProps>(
                       onClick={handleMenuRemove}
                     >
                       {confirmMenuDelete ? '确认删除' : '删除'}
+                    </IslandPopoverItem>
+                  </>
+                )}
+              </IslandPopover>
+
+              {/* 历史归档行菜单 */}
+              <IslandPopover
+                open={Boolean(archiveMenu && archiveMenuTarget)}
+                onClose={closeArchiveMenu}
+                anchorRef={archiveMenu?.point ? undefined : archiveMenuAnchorRef}
+                anchorPoint={archiveMenu?.point ?? null}
+                align="end"
+                minWidth={168}
+                maxWidth={224}
+                role="menu"
+                ariaLabel="历史归档操作菜单"
+                className="row-ctx-menu"
+              >
+                {archiveMenuTarget && (
+                  <>
+                    <IslandPopoverItem
+                      icon="copy"
+                      onClick={() => {
+                        const arc = archiveMenuTarget
+                        closeArchiveMenu()
+                        void copyArchive(arc)
+                      }}
+                    >
+                      复制该期要点
+                    </IslandPopoverItem>
+                    <IslandPopoverItem
+                      icon="pin"
+                      onClick={() => {
+                        const id = archiveMenuTarget.id
+                        closeArchiveMenu()
+                        void handlePinArchive(id)
+                      }}
+                    >
+                      在独立便利贴窗口中打开
+                    </IslandPopoverItem>
+                    <IslandPopoverSeparator />
+                    <IslandPopoverItem
+                      icon="trash"
+                      danger
+                      active={confirmDeleteArchiveId === archiveMenuTarget.id}
+                      onClick={() => {
+                        const id = archiveMenuTarget.id
+                        if (confirmDeleteArchiveId !== id) {
+                          setConfirmDeleteArchiveId(id)
+                          return
+                        }
+                        closeArchiveMenu()
+                        void handleDeleteArchive(id)
+                      }}
+                    >
+                      {confirmDeleteArchiveId === archiveMenuTarget.id ? '再次点击确认删除' : '删除该条归档'}
                     </IslandPopoverItem>
                   </>
                 )}
