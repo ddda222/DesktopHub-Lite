@@ -3,6 +3,7 @@ import {
   useMemo,
   useRef,
   type ButtonHTMLAttributes,
+  type HTMLAttributes,
   type MouseEvent as ReactMouseEvent,
   type PointerEvent as ReactPointerEvent
 } from 'react'
@@ -144,6 +145,34 @@ function PressButton({ tapPose, children, ...rest }: PressBtnProps) {
     <button ref={ref} {...rest}>
       {children}
     </button>
+  )
+}
+
+interface CapsuleInlineActionProps extends Omit<HTMLAttributes<HTMLSpanElement>, 'onClick' | 'onKeyDown' | 'role'> {
+  onActivate: () => void
+}
+
+/**
+ * 胶囊主按钮内部的快捷动作。外层 .capsule 已是原生 <button>，HTML 禁止 button 嵌套 button，
+ * 因此内层以 role="button" + tabIndex 承载，Enter / 空格与点击同样触发且不冒泡到外层胶囊。
+ */
+function CapsuleInlineAction({ onActivate, tabIndex = 0, ...rest }: CapsuleInlineActionProps) {
+  return (
+    <span
+      role="button"
+      tabIndex={tabIndex}
+      {...rest}
+      onClick={(e) => {
+        e.stopPropagation()
+        onActivate()
+      }}
+      onKeyDown={(e) => {
+        if (e.key !== 'Enter' && e.key !== ' ') return
+        e.preventDefault()
+        e.stopPropagation()
+        if (!e.repeat) onActivate()
+      }}
+    />
   )
 }
 
@@ -443,6 +472,8 @@ export default function IslandCapsuleBar(props: IslandCapsuleBarProps) {
     .filter(Boolean)
     .join(' ')
 
+  // 回执层盖住常驻层时（is-recessed），常驻层内的快捷动作退出 Tab 序列，与 aria-hidden 保持一致
+  const restingTabIndex = hasLivingReceipt ? -1 : 0
   const restingLayerClassName = [
     'capsule-resting-layer',
     hasLivingReceipt ? 'is-recessed' : '',
@@ -534,7 +565,7 @@ export default function IslandCapsuleBar(props: IslandCapsuleBarProps) {
             onContextMenu={onCapsuleContextMenu}
             onClick={(e) => onActivateCapsule(e.nativeEvent)}
           >
-            <span ref={bindCapsuleTextEl} className={capsuleTextClassName} aria-hidden="true">
+            <span ref={bindCapsuleTextEl} className={capsuleTextClassName}>
               {/* 同槽双层重叠景深舞台（grid-area: 1 / 1） */}
               <span
                 className={`capsule-depth-stage relative flex min-w-0 flex-1 items-center justify-center${hasLivingReceipt ? ' has-living-receipt' : ''}`}
@@ -544,7 +575,7 @@ export default function IslandCapsuleBar(props: IslandCapsuleBarProps) {
                   {isThreeZone ? (
                     <>
                       {/* 左区：会议隐身微指示 + 今日天气 + 时钟（均匀分布下移除偏置竖线分隔） */}
-                      <span className="capsule-zone-left">
+                      <span className="capsule-zone-left" aria-hidden="true">
                         {telemetry && (
                           <span className={`telemetry-led ${capsuleStatus.kind}`} />
                         )}
@@ -569,7 +600,7 @@ export default function IslandCapsuleBar(props: IslandCapsuleBarProps) {
 
                       {/* 中区：刚性固定槽宽的全量遥测微读数（绝不隐藏任何已启用项） */}
                       {hasCenterContent && (
-                        <span className="capsule-zone-center">
+                        <span className="capsule-zone-center" aria-hidden="true">
                           <span className={labelClassName}>
                             {hasCenterTelemetry && fittedTelemetryReadout ? (
                               <TelemetryCapsuleReadout
@@ -592,50 +623,44 @@ export default function IslandCapsuleBar(props: IslandCapsuleBarProps) {
                       {hasRightZone && (
                         <span className="capsule-zone-right">
                           {showBudgetedWechat && (
-                            <button
-                              type="button"
+                            <CapsuleInlineAction
+                              tabIndex={restingTabIndex}
                               className={`living-inline-wechat-btn${motionReduced ? ' is-reduced' : ''}`}
                               title="微信有待关注提醒 · 点击切回微信查看"
                               aria-label="微信有待关注提醒，点击切回微信查看"
                               onPointerEnter={(e) => onQuickActionHoverEnter?.(e)}
                               onPointerLeave={(e) => onQuickActionHoverLeave?.(e)}
                               onPointerDown={(e) => e.stopPropagation()}
-                              onClick={(e) => {
-                                e.stopPropagation()
-                                onOpenWechat()
-                              }}
+                              onActivate={onOpenWechat}
                             >
                               <span className="wechat-inline-core" aria-hidden="true">
                                 <Icon name="wechat" size={12} stroke={1.75} />
                                 <span className="wechat-pulse-ring" />
                               </span>
-                            </button>
+                            </CapsuleInlineAction>
                           )}
 
                           {showBudgetedMail && (
-                            <button
-                              type="button"
+                            <CapsuleInlineAction
+                              tabIndex={restingTabIndex}
                               className="living-inline-mail-btn"
                               title={ordinaryMailTooltip || '收到新邮件 · 点击标记已阅'}
                               aria-label={ordinaryMailTooltip || '收到新邮件，点击标记已阅'}
                               onPointerEnter={(e) => onQuickActionHoverEnter?.(e)}
                               onPointerLeave={(e) => onQuickActionHoverLeave?.(e)}
                               onPointerDown={(e) => e.stopPropagation()}
-                              onClick={(e) => {
-                                e.stopPropagation()
-                                onAcknowledgeOrdinaryMail?.()
-                              }}
+                              onActivate={() => onAcknowledgeOrdinaryMail?.()}
                             >
                               <span className="mail-inline-core" aria-hidden="true">
                                 <Icon name="mail" size={12} stroke={1.75} />
                                 <span className="mail-attention-dot" />
                               </span>
-                            </button>
+                            </CapsuleInlineAction>
                           )}
 
                           {showBudgetedOrcaBot && (
-                            <button
-                              type="button"
+                            <CapsuleInlineAction
+                              tabIndex={restingTabIndex}
                               className={`living-inline-orca-btn${orcaWaiting ? ' is-waiting' : ''}${
                                 orcaQuickCardOpen ? ' is-active' : ''
                               }`}
@@ -657,10 +682,7 @@ export default function IslandCapsuleBar(props: IslandCapsuleBarProps) {
                               onPointerEnter={(e) => onQuickActionHoverEnter?.(e)}
                               onPointerLeave={(e) => onQuickActionHoverLeave?.(e)}
                               onPointerDown={(e) => e.stopPropagation()}
-                              onClick={(e) => {
-                                e.stopPropagation()
-                                onOpenOrcaQuickCard()
-                              }}
+                              onActivate={onOpenOrcaQuickCard}
                             >
                               <MorphIconSwap
                                 kind="bot"
@@ -669,22 +691,19 @@ export default function IslandCapsuleBar(props: IslandCapsuleBarProps) {
                                 bare
                                 reduced={motionReduced}
                               />
-                            </button>
+                            </CapsuleInlineAction>
                           )}
 
                           {showBudgetedDownloadChip && downloadChip ? (
-                            <button
-                              type="button"
-                              className="living-download-chip inline-flex h-[20px] flex-none items-center gap-[3px] rounded-full border border-success/30 bg-[var(--capsule-chip-bg)] px-[5px] text-[10px] leading-none text-ink shadow-[var(--capsule-chip-shadow)] transition-[background-color,color,transform] duration-[140ms] ease-[var(--ease-out)] hover:bg-[var(--glass-chip-hover-bg)] active:scale-[0.97]"
+                            <CapsuleInlineAction
+                              tabIndex={restingTabIndex}
+                              className="living-download-chip inline-flex cursor-pointer h-[20px] flex-none items-center gap-[3px] rounded-full border border-success/30 bg-[var(--capsule-chip-bg)] px-[5px] text-[10px] leading-none text-ink shadow-[var(--capsule-chip-shadow)] transition-[background-color,color,transform] duration-[140ms] ease-[var(--ease-out)] hover:bg-[var(--glass-chip-hover-bg)] active:scale-[0.97]"
                               title={downloadChip.tooltip}
                               aria-label={downloadChip.tooltip}
                               onPointerEnter={(e) => onQuickActionHoverEnter?.(e)}
                               onPointerLeave={(e) => onQuickActionHoverLeave?.(e)}
                               onPointerDown={(e) => e.stopPropagation()}
-                              onClick={(e) => {
-                                e.stopPropagation()
-                                openRoutingTrafficPanel()
-                              }}
+                              onActivate={openRoutingTrafficPanel}
                             >
                               <span className="flex-none font-mono text-[9.5px] font-semibold text-success" aria-hidden="true">
                                 ↓
@@ -695,7 +714,7 @@ export default function IslandCapsuleBar(props: IslandCapsuleBarProps) {
                               <span className="living-dl-speed flex-none font-mono text-[9px] font-semibold leading-none text-success tabular-nums">
                                 {downloadChip.speedText}
                               </span>
-                            </button>
+                            </CapsuleInlineAction>
                           ) : null}
 
                           {(peripheralStripItems.length > 0 || visibleOtherBadges.length > 0) && (
@@ -720,7 +739,8 @@ export default function IslandCapsuleBar(props: IslandCapsuleBarProps) {
                                   <span
                                     key={badge.id}
                                     role={isClickableBadge ? 'button' : undefined}
-                                    tabIndex={isClickableBadge ? 0 : undefined}
+                                    tabIndex={isClickableBadge ? restingTabIndex : undefined}
+                                    aria-hidden={isClickableBadge ? undefined : true}
                                     className={[
                                       'capsule-badge',
                                       badge.tone ? `tone-${badge.tone}` : '',
@@ -788,7 +808,7 @@ export default function IslandCapsuleBar(props: IslandCapsuleBarProps) {
                   )}
                 </>
               ) : (
-                <span className={labelClassName}>
+                <span className={labelClassName} aria-hidden="true">
                   {capsuleStatus.kind === 'question' && capsuleStatus.projectName ? (
                     <>
                       <CapsuleMorphGlyph kind="question" reduced={motionReduced} />
@@ -960,6 +980,7 @@ export default function IslandCapsuleBar(props: IslandCapsuleBarProps) {
               {hasLivingReceipt && livingReceipt ? (
                 <span
                   key={livingReceipt.key}
+                  aria-hidden="true"
                   className={`capsule-receipt-layer kind-${livingReceipt.kind}${
                     motionReduced ? ' is-reduced' : ''
                   }`}
