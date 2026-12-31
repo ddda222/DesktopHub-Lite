@@ -48,7 +48,7 @@
   box-shadow: none;
   color: var(--text);
   font-family: var(--quiet-font, var(--font-sans));
-  font-size: 13px;
+  font-size: calc(13px * var(--font-scale, 1));
   line-height: 1.4;
   font-variant-numeric: tabular-nums;
   text-align: left;
@@ -253,7 +253,7 @@
 
 .quiet-row-t {
   min-width: 0;
-  font-size: 14px;
+  font-size: calc(14px * var(--font-scale, 1));
   font-weight: 600;
   letter-spacing: -0.005em;
   white-space: nowrap;
@@ -262,7 +262,7 @@
 }
 
 .quiet-row-t.is-mono {
-  font: 600 14px/1.35 var(--font-mono);
+  font: 600 calc(14px * var(--font-scale, 1))/1.35 var(--font-mono);
   letter-spacing: 0.01em;
 }
 
@@ -279,7 +279,7 @@
 
 .quiet-row-s {
   margin-top: 2px;
-  font-size: 12px;
+  font-size: calc(12px * var(--font-scale, 1));
   color: var(--text-3);
   white-space: nowrap;
   overflow: hidden;
@@ -297,12 +297,12 @@
   line-clamp: 2;
   overflow: hidden;
   overflow-wrap: anywhere;
-  font-size: 13.5px;
+  font-size: calc(13.5px * var(--font-scale, 1));
   line-height: 1.55;
 }
 
 .quiet-row-clamp.is-mono {
-  font: 12.5px/1.55 var(--font-mono);
+  font: calc(12.5px * var(--font-scale, 1))/1.55 var(--font-mono);
   color: var(--text-2);
 }
 
@@ -347,7 +347,7 @@
 }
 
 .quiet-row-time {
-  font-size: 11.5px;
+  font-size: calc(11.5px * var(--font-scale, 1));
   color: var(--text-3);
   white-space: nowrap;
   transition:
@@ -367,7 +367,7 @@
   background: transparent;
   color: var(--text-2);
   font-family: inherit;
-  font-size: 12px;
+  font-size: calc(12px * var(--font-scale, 1));
   font-weight: 600;
   line-height: 1;
   white-space: nowrap;
@@ -513,7 +513,7 @@
   box-shadow: none;
   color: var(--text-2);
   font-family: inherit;
-  font-size: 12px;
+  font-size: calc(12px * var(--font-scale, 1));
   font-weight: 500;
   line-height: 1;
   white-space: nowrap;
@@ -621,7 +621,7 @@
   white-space: nowrap;
   text-overflow: ellipsis;
   font-family: var(--quiet-font, var(--font-sans));
-  font-size: 11.5px;
+  font-size: calc(11.5px * var(--font-scale, 1));
   line-height: 16px;
   font-weight: 600;
   letter-spacing: 0.04em;
@@ -654,7 +654,7 @@
   min-height: 32px;
   padding: 0;
   border-bottom: 0;
-  font-size: 13px;
+  font-size: calc(13px * var(--font-scale, 1));
   font-weight: 600;
   color: var(--text-3);
   transition: transform 160ms var(--quiet-ease-x);
@@ -726,7 +726,7 @@
   background: transparent;
   box-shadow: none;
   color: var(--text-2);
-  font-size: 12px;
+  font-size: calc(12px * var(--font-scale, 1));
   font-weight: 500;
   transition: transform 160ms var(--quiet-ease, cubic-bezier(0.22, 1, 0.36, 1));
 }
@@ -947,10 +947,24 @@
   cursor: default;
 }
 
-/* P0-3 主动作禁用 / 行禁用 / 忙碌 / 降权 */
-.quiet-row .quiet-row-go:disabled {
-  opacity: 0.4;
+/* 非点击行（无 .quiet-row-hit）内容层带 title 的文本直接恢复指针以显示原生悬停提示（排除 .quiet-row-time，避免叠放行尾时遮挡动作钮） */
+.quiet-row[data-click='none'] :is(.quiet-row-main, .quiet-row-lead)[title],
+.quiet-row[data-click='none'] :is(.quiet-row-main, .quiet-row-lead) [title] {
+  pointer-events: auto;
+}
+
+/* 禁用行让指针落到 .quiet-row 本体，避免禁用 button 吞掉 pointermove 导致悬停提示失效 */
+.quiet-row[data-disabled='true'] > .quiet-row-hit {
   pointer-events: none;
+}
+
+/* P0-3 主动作禁用 / 行禁用 / 忙碌 / 降权 */
+/* 禁用的 ↵ 只在它本该露出时（选中 / 键盘聚焦）降为 0.4；未选中行保持隐藏，不与时间戳叠在一起 */
+.quiet-row .quiet-row-go:disabled {
+  pointer-events: none;
+}
+.quiet-row:not([data-selecting='true'])[data-selected='true'] .quiet-row-go:disabled {
+  opacity: 0.4;
 }
 .quiet-row[data-disabled='true'] {
   cursor: not-allowed;
@@ -999,11 +1013,11 @@
   height: 28px;
 }
 .quiet-row[data-size='dense'] .quiet-row-t {
-  font-size: 13px;
+  font-size: calc(13px * var(--font-scale, 1));
 }
 .quiet-row[data-size='dense'] .quiet-row-s {
   margin-top: 0;
-  font-size: 11.5px;
+  font-size: calc(11.5px * var(--font-scale, 1));
 }
 .quiet-row[data-size='mini'] {
   min-height: 32px;
@@ -1017,7 +1031,7 @@
   height: 20px;
 }
 .quiet-row[data-size='mini'] .quiet-row-t {
-  font-size: 12.5px;
+  font-size: calc(12.5px * var(--font-scale, 1));
   font-weight: 500;
 }
 .quiet-row[data-size='mini'] .quiet-row-s {
@@ -1045,4 +1059,248 @@
 }
 [data-quiet-focus-root]:focus-visible .quiet-row[data-selected='true']::after {
   box-shadow: var(--quiet-sel-shadow), 0 0 0 1px var(--quiet-ring), 0 0 0 4px var(--quiet-glow);
+}
+
+/*
+ * 行内图标按钮统一（预览眼睛、行 ···、宿主传入的纯图标按钮）：无底色、无描边，
+ * 静息 --text-3 半透明，自身悬停 / 菜单打开时提亮到 --text；不画灰色方底。
+ * 宿主若用 UiButton（.dhl-btn ghost）当行 ··· 触发钮，ghost 悬停底与自定义主题按钮底在这里统一清掉。
+ */
+.quiet-row .quiet-qb.is-icon::before {
+  display: none;
+}
+.quiet-row :is(.quiet-row-menu, .quiet-row-actions) .dhl-btn.dhl-btn-icon::before {
+  background: none !important;
+  box-shadow: none !important;
+}
+.quiet-row :is(.quiet-row-menu, .quiet-row-actions) .dhl-btn.dhl-btn-icon,
+.quiet-row :is(.quiet-row-menu, .quiet-row-actions) .dhl-btn.dhl-btn-icon:is(:hover, :active, .is-active, [aria-pressed='true'], [aria-expanded='true']) {
+  background: transparent !important;
+  border-color: transparent !important;
+  box-shadow: none !important;
+}
+.quiet-row :is(.quiet-qb.is-icon, :is(.quiet-row-menu, .quiet-row-actions) .dhl-btn.dhl-btn-icon) {
+  color: var(--text-3);
+}
+.quiet-row :is(.quiet-row-menu, .quiet-row-actions) .dhl-btn.dhl-btn-icon svg {
+  color: inherit;
+}
+.quiet-row :is(.quiet-row-menu, .quiet-row-actions) .dhl-btn.dhl-btn-icon:focus-visible {
+  box-shadow: 0 0 0 2px var(--quiet-ring, var(--accent-ring)) !important;
+}
+.quiet-row :is(.quiet-qb.is-icon, :is(.quiet-row-menu, .quiet-row-actions) .dhl-btn.dhl-btn-icon):is([aria-expanded='true'], [data-pressed='true']) {
+  color: var(--text);
+}
+@media (hover: hover) {
+  .quiet-row :is(.quiet-qb.is-icon, :is(.quiet-row-menu, .quiet-row-actions) .dhl-btn.dhl-btn-icon):hover:not(:disabled) {
+    color: var(--text);
+  }
+}
+/* 行下方展开区（expandSlot）：横跨所有列，仍在行元素内；区内控件全部可交互 */
+.quiet-row > .quiet-row-expand {
+  grid-column: 1 / -1;
+  min-width: 0;
+  margin-top: 8px;
+  pointer-events: auto;
+  cursor: auto;
+}
+.quiet-row[data-expanded='true'] {
+  row-gap: 0;
+}
+/* ===================== 第二波通用能力 ===================== */
+
+/* 紧凑档行首徽标跟随行首尺寸：dense 28px、mini 20px */
+.quiet-row[data-size='dense'] .quiet-row-mono {
+  width: 28px;
+  height: 28px;
+  border-radius: 8px;
+  font-size: 12.5px;
+}
+.quiet-row[data-size='dense'] .quiet-row-swatch {
+  width: 28px;
+  height: 28px;
+  border-radius: 8px;
+}
+.quiet-row[data-size='mini'] .quiet-row-mono {
+  width: 20px;
+  height: 20px;
+  border-radius: 6px;
+  font-size: 10px;
+}
+.quiet-row[data-size='mini'] .quiet-row-swatch {
+  width: 20px;
+  height: 20px;
+  border-radius: 6px;
+}
+
+/* 分组标题右侧插槽 */
+.quiet-sec.has-trailing {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+.quiet-sec.has-trailing > .quiet-sec-label {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.quiet-sec.has-trailing > .quiet-sec-trailing {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  letter-spacing: 0;
+  font-weight: 500;
+  color: var(--text-3);
+  font-variant-numeric: tabular-nums;
+}
+
+/* 危险轻按钮 */
+.quiet-qb[data-danger='true'],
+.quiet-qb[data-danger='true'] > svg {
+  color: var(--quiet-danger, var(--danger));
+}
+.quiet-qb[data-danger='true']::before {
+  background: color-mix(in srgb, var(--quiet-danger, var(--danger)) 14%, transparent);
+}
+@media (hover: hover) {
+  .quiet-qb[data-danger='true']:hover:not(:disabled),
+  .quiet-qb[data-danger='true']:hover:not(:disabled) > svg {
+    color: var(--quiet-danger, var(--danger));
+  }
+}
+
+/* 动作簇常驻：宿主声明，或簇内长按确认正在蓄力 / 已完成 */
+.quiet-row:is([data-actions-pinned='true'], :has(.quiet-row-actions .rb-hold-btn:is([data-phase='holding'], [data-phase='done']))) .quiet-row-actions {
+  display: inline-flex;
+}
+.quiet-row:is([data-actions-pinned='true'], :has(.quiet-row-actions .rb-hold-btn:is([data-phase='holding'], [data-phase='done']))) .quiet-row-actions > * {
+  display: inline-flex;
+  opacity: 1;
+  pointer-events: auto;
+}
+
+/* 行尾叠放：动作簇与时间戳 / 主动作同格叠放，只切透明度，行尾宽度恒定、正文不重排 */
+.quiet-row[data-stacked-trail='true'] .quiet-row-end {
+  display: grid;
+  align-items: center;
+  justify-items: end;
+}
+.quiet-row[data-stacked-trail='true'] .quiet-row-end > * {
+  grid-area: 1 / 1;
+}
+.quiet-row[data-stacked-trail='true'] .quiet-row-actions,
+.quiet-row[data-stacked-trail='true'] .quiet-row-actions > * {
+  display: inline-flex;
+}
+.quiet-row[data-stacked-trail='true'] .quiet-row-actions {
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 160ms var(--quiet-ease-x);
+}
+.quiet-row[data-stacked-trail='true'] .quiet-row-trail {
+  transition: opacity 160ms var(--quiet-ease-x);
+}
+.quiet-row[data-stacked-trail='true']:is(:focus-within, [data-actions-pinned='true'], :has(.quiet-row-actions [aria-expanded='true'])) .quiet-row-actions {
+  opacity: 1;
+  pointer-events: auto;
+}
+.quiet-row[data-stacked-trail='true']:is(:focus-within, [data-actions-pinned='true'], :has(.quiet-row-actions [aria-expanded='true'])) .quiet-row-trail {
+  opacity: 0;
+}
+@media (hover: hover) {
+  .quiet-row[data-stacked-trail='true']:hover .quiet-row-actions {
+    opacity: 1;
+    pointer-events: auto;
+  }
+  .quiet-row[data-stacked-trail='true']:hover .quiet-row-trail {
+    opacity: 0;
+  }
+}
+@starting-style {
+  .quiet-row[data-stacked-trail='true'] .quiet-row-actions {
+    transform: none;
+  }
+}
+
+/* 行首悬停变勾选框（批量入口） */
+.quiet-row[data-lead-check='true'] .quiet-row-lead {
+  position: relative;
+}
+.quiet-row-leadcheck {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 160ms var(--quiet-ease-x);
+}
+.quiet-row[data-lead-check='true'] .quiet-row-lead > :not(.quiet-row-leadcheck) {
+  transition: opacity 160ms var(--quiet-ease-x);
+}
+.quiet-row[data-lead-check='true'] .quiet-row-lead:has(:focus-visible) > .quiet-row-leadcheck {
+  opacity: 1;
+  pointer-events: auto;
+}
+.quiet-row[data-lead-check='true'] .quiet-row-lead:has(:focus-visible) > :not(.quiet-row-leadcheck) {
+  opacity: 0;
+}
+@media (hover: hover) {
+  .quiet-row[data-lead-check='true']:hover .quiet-row-leadcheck {
+    opacity: 1;
+    pointer-events: auto;
+  }
+  .quiet-row[data-lead-check='true']:hover .quiet-row-lead > :not(.quiet-row-leadcheck) {
+    opacity: 0;
+  }
+}
+
+/* 行内进度线：行底 2px，左右收进圆角；确定进度用 scaleX，不确定进度来回扫 */
+.quiet-row > .quiet-row-progress {
+  position: absolute;
+  left: 12px;
+  right: 12px;
+  bottom: 3px;
+  z-index: 1;
+  height: 2px;
+  overflow: hidden;
+  border-radius: 2px;
+  background: color-mix(in srgb, var(--text-3) 18%, transparent);
+  pointer-events: none;
+}
+.quiet-row-progress-bar {
+  display: block;
+  width: 100%;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--accent);
+  transform-origin: 0 50%;
+  transition: transform 200ms var(--quiet-ease-x);
+}
+.quiet-row[data-progress='indeterminate'] .quiet-row-progress-bar {
+  width: 36%;
+  animation: quiet-row-progress-sweep 1200ms var(--quiet-ease-x) infinite;
+}
+@keyframes quiet-row-progress-sweep {
+  from {
+    transform: translateX(-100%);
+  }
+  to {
+    transform: translateX(280%);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .quiet-row[data-progress='indeterminate'] .quiet-row-progress-bar {
+    width: 100%;
+    animation: none;
+    opacity: 0.5;
+  }
+}
+:root[data-reduced-motion='1'] .quiet-row[data-progress='indeterminate'] .quiet-row-progress-bar {
+  width: 100%;
+  animation: none;
+  opacity: 0.5;
 }

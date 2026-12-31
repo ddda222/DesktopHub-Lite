@@ -70,6 +70,34 @@ export interface QuietRowProps {
   busy?: boolean
   /** 视觉降权（如运行中其它行）：半透明但仍可交互 */
   dimmed?: boolean
+  /**
+   * 行的 ARIA 角色：'option'（默认，listbox 里的可选行，带 aria-selected）/
+   * 'group'（行内含滑杆、开关、表单等控件或展开区时用，不带 aria-selected）/ 'none'（不声明角色，纯排版行）
+   */
+  role?: 'option' | 'group' | 'none'
+  /**
+   * 行下方展开区（例如 Wi-Fi 密码表单）：横跨整行、仍在本行元素内（列表语义不断开），
+   * 区内控件可点击、可打字，键盘导航不拦截（data-quiet-interactive）。传 null / undefined 不渲染。
+   */
+  expandSlot?: ReactNode
+  /**
+   * 行尾叠放：动作簇与时间戳 / 主动作叠在同一格，悬停 / 选中只切透明度，行尾宽度恒定，
+   * 正文不因动作出现而重排（便签等正文多行折行的列表用）。
+   */
+  stackedTrail?: boolean
+  /** 动作簇常驻可见（例如长按确认进行中、行内菜单打开） */
+  actionsPinned?: boolean
+  /**
+   * 行首悬停变勾选框（批量模式入口）：未进入批量模式时悬停行首露出勾选框，点击调用 onToggleBatch，
+   * 宿主据此进入批量模式并勾选本行。需同时传 onToggleBatch。
+   */
+  leadCheckOnHover?: boolean
+  /**
+   * 行内进度线（行底 2px，transform: scaleX）：0–1 为确定进度，'indeterminate' 为不确定进度；null / undefined 不显示。
+   */
+  progress?: number | 'indeterminate' | null
+  /** 整行默认悬停提示；行内内容元素自带 title 时悬停该元素优先显示其自身 title */
+  title?: string
   ariaLabel: string
   className?: string
   dataAttrs?: QuietDataAttrs
@@ -106,6 +134,11 @@ export interface QuietListNavOptions {
   disabled?: boolean
   /** Enter 前询问该行能否激活（主动作禁用 / 行禁用 / 忙碌时返回 false）；不传视为可激活 */
   canActivate?: (index: number) => boolean
+  /**
+   * 焦点兜底：焦点从 rootRef 内落到 body（预览卸载、行被删除、菜单关闭后）时，
+   * 下一帧把焦点还给列表（count 为 0 时还给搜索框）。isBlocked 返回 true 时跳过（例如 Portal 菜单仍打开）。
+   */
+  focusFallback?: { rootRef: { current: HTMLElement | null }; isBlocked?: () => boolean }
 }
 
 export interface QuietListNav {
@@ -125,8 +158,33 @@ export interface QuietPreviewLayoutProps {
   reducedMotion: boolean
   list: ReactNode
   preview: ReactNode
+  /**
+   * 预览关闭时焦点归还的目标；不传时找列表区里的 [data-quiet-focus-root]，再找第一个 tabIndex>=0 的元素。
+   * 只在焦点原本位于侧板内或已落到 body 时归还，不抢用户已移走的焦点。
+   */
+  returnFocusRef?: { current: HTMLElement | null }
   className?: string
   dataAttrs?: QuietDataAttrs
+  /**
+   * 宿主高度模式：
+   * - 'fixed'（默认）：固定高度宿主（灵动岛展开面板、独立副窗），容器使用 flex: 1 1 0 填满剩余空间；
+   * - 'auto'：不定高宿主（如 PopWindow 随内容撑开），容器使用 flex: 1 1 auto 并给列表区最小高度，避免高度塌成 0。
+   */
+  host?: 'fixed' | 'auto'
+}
+
+export interface QuietPreviewPrimary {
+  label: string
+  onClick: () => void
+  icon?: IconName
+  /** 不可用：置灰、不可点 */
+  disabled?: boolean
+  /** 进行中：图标换转圈、aria-busy、不可再次点击 */
+  loading?: boolean
+  /** 危险动作（删除 / 结束进程）：警示色 */
+  danger?: boolean
+  /** 悬停提示（例如说明为何不可用） */
+  title?: string
 }
 
 export interface QuietPreviewSheetProps {
@@ -140,20 +198,73 @@ export interface QuietPreviewSheetProps {
   /** 底栏左侧元信息（时间 / 账号 / 「常用短语」） */
   footMeta?: ReactNode
   /** 底栏主动作 */
-  primary?: { label: string; onClick: () => void; icon?: IconName }
+  primary?: QuietPreviewPrimary
   /** 面板内 aria-live 反馈文本（已复制 / 复制失败） */
   status?: string | null
+  /** status 的语气：ok 成功色 / err 警示色；不传为中性次级色 */
+  statusTone?: 'ok' | 'err'
   dataAttrs?: QuietDataAttrs
 }
 
 /* ---------------- 空状态 QuietEmptyState ---------------- */
+
+export type QuietFieldValueAttrs = QuietDataAttrs & { title?: string }
 
 export interface QuietEmptyStateProps {
   /** 插画位；默认三张叠放卡片（原型 C） */
   art?: ReactNode
   title: string
   description?: string
-  action?: { label: string; onClick: () => void; icon?: IconName; dataAttrs?: QuietDataAttrs }
+  action?: { label: string; onClick: () => void; icon?: IconName; title?: string; dataAttrs?: QuietDataAttrs }
   compact?: boolean
   dataAttrs?: QuietDataAttrs
+}
+
+/* ---------------- 「···」更多菜单 QuietMoreMenu ---------------- */
+
+export type QuietMenuItem =
+  | {
+      type: 'action'
+      id: string
+      label: string
+      icon?: IconName
+      danger?: boolean
+      disabled?: boolean
+      /** 需要二次确认：第一次点击把文案换成 confirmLabel，再点才执行；菜单关闭即复位 */
+      confirmLabel?: string
+      onSelect: () => void
+    }
+  | {
+      type: 'toggle'
+      id: string
+      label: string
+      icon?: IconName
+      checked: boolean
+      disabled?: boolean
+      onToggle: (next: boolean) => void
+    }
+  | {
+      type: 'radio-group'
+      id: string
+      label: string
+      value: string
+      options: Array<{ value: string; label: string }>
+      onChange: (value: string) => void
+    }
+  | { type: 'separator'; id: string }
+
+export interface QuietMoreMenuProps {
+  items: QuietMenuItem[]
+  /** 'toolbar'：顶栏 28px 方钮；'row'：行内 24px 方钮 */
+  variant: 'toolbar' | 'row'
+  ariaLabel: string
+  /** 有非默认筛选时让触发钮呈激活态 */
+  active?: boolean
+  /** 受控打开（右键行时由宿主打开在指针处） */
+  open?: boolean
+  onOpenChange?: (open: boolean) => void
+  /** 受控打开时的锚点（clientX/Y）；不传则锚定触发钮 */
+  anchorPoint?: { x: number; y: number } | null
+  title?: string
+  className?: string
 }

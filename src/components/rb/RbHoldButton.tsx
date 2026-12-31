@@ -8,6 +8,7 @@ import {
   type ReactNode
 } from 'react'
 import { isRbReducedMotionNow } from './reducedMotion'
+import { holdCompleteDelayMs, planHoldDrive } from './rbHoldTiming'
 
 export interface RbHoldButtonProps {
   children: ReactNode
@@ -78,7 +79,9 @@ export function RbHoldButton({
       cancelAnimationFrame(m.raf)
       m.raf = 0
     }
-    if (isRbReducedMotionNow()) {
+    const plan = planHoldDrive(isRbReducedMotionNow(), m.p, to)
+    if (plan === 'defer') return
+    if (plan === 'instant') {
       m.p = to
       btnRef.current?.style.setProperty('--rb-hb-p', to.toFixed(4))
       finish?.()
@@ -123,7 +126,7 @@ export function RbHoldButton({
     gestureRef.current.input = kind
     setPhaseSync('holding')
     drive(1, holdDurationMs, LINEAR, complete)
-    timersRef.current.complete = window.setTimeout(complete, holdDurationMs + 90)
+    timersRef.current.complete = window.setTimeout(complete, holdCompleteDelayMs(isRbReducedMotionNow(), holdDurationMs))
     return true
   }
 

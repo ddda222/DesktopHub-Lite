@@ -378,7 +378,7 @@ test('行高常量 = 原型 a-quiet-list 实测行高（Math.ceil，不含 2px �
 })
 
 test('useQuietListNav 纯函数：isQuietTypingTarget / shouldToggleQuietPreview / stepQuietIndex', async () => {
-  const reactStub = transpileToDataUrl('export const useCallback = (f) => f; export const useMemo = (f) => f(); export const useRef = (v) => ({ current: v });')
+  const reactStub = transpileToDataUrl('export const useCallback = (f) => f; export const useMemo = (f) => f(); export const useRef = (v) => ({ current: v }); export const useEffect = () => {};')
   const N = await importTsModule('src/components/quiet/useQuietListNav.ts', { react: reactStub })
   const search = { tag: 'search', closest: () => null }
   const button = { closest: (sel) => (sel.includes('button') ? {} : null) }
@@ -411,7 +411,7 @@ test('useQuietListNav 纯函数：isQuietTypingTarget / shouldToggleQuietPreview
 })
 
 test('quiet P0 通用能力：行内控件不被行导航拦截、单击/激活分离、主动作禁用、紧凑档、主题映射', async () => {
-  const reactStub = transpileToDataUrl('export const useCallback = (f) => f; export const useMemo = (f) => f(); export const useRef = (v) => ({ current: v });')
+  const reactStub = transpileToDataUrl('export const useCallback = (f) => f; export const useMemo = (f) => f(); export const useRef = (v) => ({ current: v }); export const useEffect = () => {};')
   const N = await importTsModule('src/components/quiet/useQuietListNav.ts', { react: reactStub })
   const search = { closest: () => null }
   for (const sel of ['[role="slider"]', 'textarea', '[role="switch"]', '[data-quiet-interactive]', 'select']) {
@@ -474,6 +474,275 @@ function listPremium(ext) {
     .filter((f) => f.endsWith(ext))
     .map((f) => ({ name: f, text: fs.readFileSync(path.join(PREMIUM_DIR, f), 'utf8') }))
 }
+
+test('quiet 第一波通用能力：行角色、展开区、行内图标按钮无底、空状态句读断行、compact 档、字号跟随 --font-scale、自定义主题清理', () => {
+  const rowSrc = fs.readFileSync(path.join(ROOT, 'src/components/quiet/QuietRow.tsx'), 'utf8')
+  const typesSrc = fs.readFileSync(path.join(ROOT, 'src/components/quiet/types.ts'), 'utf8')
+  const rowCss = fs.readFileSync(path.join(ROOT, 'src/components/quiet/quiet-row.css'), 'utf8')
+  const emptySrc = fs.readFileSync(path.join(ROOT, 'src/components/quiet/QuietEmptyState.tsx'), 'utf8')
+  const emptyCss = fs.readFileSync(path.join(ROOT, 'src/components/quiet/quiet-empty.css'), 'utf8')
+  const custom = fs.readFileSync(path.join(ROOT, 'src/styles/theme-custom.css'), 'utf8')
+
+  // 行角色：option（默认，带 aria-selected）/ group / none（不声明角色），aria-selected 只给 option
+  assert.match(typesSrc, /role\?:\s*'option'\s*\|\s*'group'\s*\|\s*'none'/)
+  assert.match(rowSrc, /role = 'option'/)
+  assert.match(rowSrc, /role=\{role === 'none' \? undefined : role\}/)
+  assert.match(rowSrc, /aria-selected=\{role === 'option' \? selected : undefined\}/)
+  assert.doesNotMatch(rowSrc, /role="option"/, '行角色不得写死 option')
+
+  // 展开区：在行元素内、横跨整行、标 data-quiet-interactive（键盘导航不拦截、指针可用）
+  assert.match(typesSrc, /expandSlot\?:\s*ReactNode/)
+  assert.match(rowSrc, /className="quiet-row-expand" data-quiet-interactive=""/)
+  assert.match(rowCss, /\.quiet-row > \.quiet-row-expand \{[^}]*grid-column:\s*1 \/ -1[^}]*pointer-events:\s*auto/)
+
+  // 行内图标按钮：预览眼睛 / 宿主纯图标按钮 / 行 ··· 都不画底色（含 ::before 叠层），只靠颜色提亮
+  assert.match(rowCss, /\.quiet-row \.quiet-qb\.is-icon::before \{\s*display:\s*none;/)
+  assert.match(rowCss, /\.quiet-row :is\(\.quiet-row-menu, \.quiet-row-actions\) \.dhl-btn\.dhl-btn-icon::before \{\s*background:\s*none !important;\s*box-shadow:\s*none !important;/)
+  assert.match(
+    rowCss,
+    /\.quiet-row :is\(\.quiet-row-menu, \.quiet-row-actions\) \.dhl-btn\.dhl-btn-icon:is\(:hover, :active, \.is-active, \[aria-pressed='true'\], \[aria-expanded='true'\]\) \{\s*background:\s*transparent !important;\s*border-color:\s*transparent !important;\s*box-shadow:\s*none !important;/
+  )
+
+  // 空状态说明：按句读切成不可拆短句，断点只落在标点后
+  const re = emptySrc.match(/text\.match\((\/[^\n]+\/g)\)/)
+  assert.ok(re, 'QuietEmptyState 有句读切分正则')
+  const split = (s) => s.match(eval(re[1])) ?? [s]
+  assert.deepEqual(split('复制文字、链接或截图后，会按时间出现在这里'), ['复制文字、链接或截图后，', '会按时间出现在这里'])
+  assert.deepEqual(split('从账单里找出周期扣款'), ['从账单里找出周期扣款'])
+  assert.equal(split('一句。二句！三句').join(''), '一句。二句！三句', '切分不丢字')
+  assert.match(emptySrc, /className="quiet-empty-seg"/)
+  assert.match(emptyCss, /\.quiet-empty-seg \{\s*display:\s*inline-block;/)
+
+  // compact 档：控制中心原先在 audio.css 局部压的三项收进通用样式
+  assert.match(emptyCss, /\.quiet-empty\.is-compact \{\s*padding:\s*0;/)
+  assert.match(emptyCss, /\.quiet-empty\.is-compact \.quiet-empty-title \{\s*font-size:\s*calc\(13\.5px \* var\(--font-scale, 1\)\);/)
+  assert.match(emptyCss, /\.quiet-empty\.is-compact \.quiet-empty-action \{\s*margin-top:\s*12px;/)
+
+  // 文字字号跟随 --font-scale（与预览侧板一致）；固定尺寸徽标里的字母不缩放
+  const stripComments = (s) => s.replace(/\/\*[\s\S]*?\*\//g, '')
+  // 固定尺寸徽标（首字母 mono、插画卡）的字母随盒子定尺寸，不随 --font-scale；其余文字一律跟随
+  const stripFixedBoxes = (s) => s.replace(/[^{}]*\.(?:quiet-row-mono|quiet-stack-card)[^{}]*\{[^}]*\}/g, '')
+  for (const [name, css] of [['quiet-row.css', rowCss], ['quiet-empty.css', emptyCss]]) {
+    const fixed = (stripFixedBoxes(stripComments(css)).match(/font(?:-size)?:[^;]*\b\d+(?:\.\d+)?px[^;]*;/g) || []).filter((d) => !d.includes('--font-scale'))
+    assert.deepEqual(fixed, [], `${name} 有未跟随 --font-scale 的字号：${fixed.join(' | ')}`)
+  }
+
+  // 自定义主题：调音台改版后不存在的行类 / 磁贴卡面已删除
+  for (const dead of ['.audio-mixer .conn-list-row', '.audio-mixer .audio-app-row', '.audio-mixer .conn-tile']) {
+    assert.ok(!custom.includes(dead), `theme-custom.css 仍有死选择器 ${dead}`)
+  }
+})
+
+test('quiet 第二波通用能力：焦点归还 / 方向键作用域 / 焦点兜底、预览主按钮三态、字段标签宽、行尾叠放、行首勾选、进度线、更多菜单上收、主题清理', async () => {
+  const reactStub = transpileToDataUrl('export const useCallback = (f) => f; export const useMemo = (f) => f(); export const useRef = (v) => ({ current: v }); export const useEffect = () => {};')
+  const N = await importTsModule('src/components/quiet/useQuietListNav.ts', { react: reactStub })
+  const read = (rel) => fs.readFileSync(path.join(ROOT, rel), 'utf8')
+
+  // 方向键作用域：给了列表容器时，只有列表内 / 搜索框 / 预览侧板里的方向键归列表导航
+  const listChild = { closest: () => null }
+  const list = { contains: (n) => n === listChild, focus() { this.focused = true } }
+  const search = { closest: () => null }
+  const tabBtn = { closest: (s) => (s.includes('button') ? {} : null) }
+  const sheetBtn = { closest: (s) => (s.includes('.quiet-pv') ? {} : s.includes('button') ? {} : null) }
+  assert.equal(N.isQuietNavScope(listChild, list, search), true)
+  assert.equal(N.isQuietNavScope(list, list, search), true)
+  assert.equal(N.isQuietNavScope(search, list, search), true)
+  assert.equal(N.isQuietNavScope(sheetBtn, list, search), true)
+  assert.equal(N.isQuietNavScope(tabBtn, list, search), false, '页签等列表外按钮不归列表导航')
+
+  let idx = 0
+  const nav = N.useQuietListNav({
+    count: 3,
+    index: 0,
+    setIndex: (n) => { idx = n },
+    onActivate: () => {},
+    previewOpen: false,
+    setPreviewOpen: () => {},
+    listRef: { current: list },
+    searchRef: { current: search }
+  })
+  const ev = (key, target) => ({ key, target, preventDefault() {}, nativeEvent: {} })
+  assert.equal(nav.handleKeyDown(ev('ArrowDown', tabBtn)), false, '页签上的方向键不被拦截')
+  assert.equal(idx, 0)
+  assert.equal(nav.handleKeyDown(ev('ArrowDown', listChild)), true)
+  assert.equal(idx, 1)
+  const inlineArea = { closest: (s) => (s.includes('[data-quiet-interactive]') || s.includes('button') ? {} : null) }
+  list.contains = (n) => n === listChild || n === inlineArea
+  assert.equal(nav.handleKeyDown(ev('ArrowDown', inlineArea)), false, '行内交互区（待答块 / 展开区）里的方向键留给区内控件')
+  // 列表内的行按钮（预览钮）上按方向键：选中移动后焦点交给列表，紧接着的 Enter 激活新选中行
+  const rowBtn = { closest: (s) => (s.includes('button') ? {} : null) }
+  list.contains = (n) => n === listChild || n === rowBtn
+  list.focused = false
+  assert.equal(nav.handleKeyDown(ev('ArrowDown', rowBtn)), true)
+  assert.equal(list.focused, true)
+
+  // 未给列表容器（纯函数宿主）时保持旧行为
+  const legacy = N.useQuietListNav({ count: 3, index: 0, setIndex: (n) => { idx = n }, onActivate: () => {}, previewOpen: false, setPreviewOpen: () => {} })
+  idx = 0
+  assert.equal(legacy.handleKeyDown(ev('ArrowDown', tabBtn)), true)
+  assert.equal(idx, 1)
+
+  const navSrc = read('src/components/quiet/useQuietListNav.ts')
+  assert.match(navSrc, /focusFallback/)
+  assert.match(navSrc, /addEventListener\('focusout'/)
+  assert.match(navSrc, /ae !== document\.body/)
+
+  // 预览关闭归还焦点：侧板内或 body 时还给 returnFocusRef / [data-quiet-focus-root]
+  const layoutSrc = read('src/components/quiet/QuietPreviewLayout.tsx')
+  assert.match(layoutSrc, /returnFocusRef\?\.current \?\?\s*wrap\?\.querySelector<HTMLElement>\('\[data-quiet-focus-root\]'\)/)
+  assert.match(layoutSrc, /if \(!lost && !\(pane && ae && pane\.contains\(ae\)\)\) return/)
+
+  // 预览主按钮三态与状态语气、字段标签宽与值提示
+  const sheetSrc = read('src/components/quiet/QuietPreviewSheet.tsx')
+  const pvCss = read('src/components/quiet/quiet-preview.css')
+  assert.match(sheetSrc, /data-danger=\{primary\.danger \? 'true' : undefined\}/)
+  assert.match(sheetSrc, /disabled=\{primaryInert\}/)
+  assert.match(sheetSrc, /aria-busy=\{primary\.loading \|\| undefined\}/)
+  assert.match(sheetSrc, /data-tone=\{hasStatus \? statusTone : undefined\}/)
+  assert.match(sheetSrc, /'--quiet-fl-w'/)
+  assert.match(sheetSrc, /title=\{resolvedValueTitle\}/)
+  assert.match(sheetSrc, /QuietFieldValueAttrs/)
+  assert.match(pvCss, /width:\s*var\(--quiet-fl-w, 36px\)/, '标签列默认宽度不变')
+  for (const sel of ["\\.quiet-primary\\[data-danger='true'\\]", "\\.quiet-primary:disabled:not\\(\\[data-loading='true'\\]\\)", "\\.quiet-primary\\[data-loading='true'\\] svg", "\\[data-tone='ok'\\]", "\\[data-tone='err'\\]"]) {
+    assert.match(pvCss, new RegExp(sel))
+  }
+
+  // 行：分组标题右侧插槽、危险轻按钮、紧凑档徽标、行尾叠放、动作簇常驻、行首勾选、进度线、禁用 ↵ 不与时间戳叠
+  const rowSrc = read('src/components/quiet/QuietRow.tsx')
+  const rowCss = read('src/components/quiet/quiet-row.css')
+  assert.match(rowSrc, /className="quiet-sec-trailing"/)
+  assert.match(rowSrc, /\{\.\.\.dataAttrs\} className=\{cx\('quiet-sec'/)
+  assert.match(rowSrc, /data-danger=\{danger \? 'true' : undefined\}/)
+  assert.match(rowCss, /\.quiet-row\[data-size='dense'\] \.quiet-row-mono \{\s*width:\s*28px;\s*height:\s*28px;/)
+  assert.match(rowCss, /\.quiet-row\[data-stacked-trail='true'\] \.quiet-row-end > \* \{\s*grid-area:\s*1 \/ 1;/)
+  assert.match(rowCss, /\.rb-hold-btn:is\(\[data-phase='holding'\], \[data-phase='done'\]\)/)
+  assert.match(rowSrc, /className="quiet-row-leadcheck"/)
+  assert.match(rowSrc, /role="progressbar"/)
+  assert.match(rowCss, /\.quiet-row > \.quiet-row-progress \{\s*position:\s*absolute;/)
+  assert.match(rowCss, /transform-origin:\s*0 50%/)
+  assert.doesNotMatch(rowCss, /\.quiet-row \.quiet-row-go:disabled \{[^}]*opacity/, '禁用 ↵ 不得在未选中行露出')
+  assert.match(rowCss, /\[data-selected='true'\] \.quiet-row-go:disabled \{\s*opacity:\s*0\.4;/)
+
+  // 更多菜单上收：实现与样式在 quiet，剪贴板旧名只做转出口
+  const clipMenu = read('src/features/clipboard/premium/ClipMoreMenu.tsx')
+  assert.match(clipMenu, /export \{ QuietMoreMenu as ClipMoreMenu, QuietMoreMenu as default \} from '@\/components\/quiet\/QuietMoreMenu'/)
+  assert.ok(fs.existsSync(path.join(ROOT, 'src/components/quiet/quiet-more-menu.css')))
+  assert.ok(!fs.existsSync(path.join(ROOT, 'src/features/clipboard/premium/clip-more-menu.css')))
+  assert.match(read('src/components/quiet/QuietMoreMenu.tsx'), /data-dhl-part="clip-more-menu"/, 'DOM 契约不变')
+  assert.match(read('src/features/clipboard/premium/types.ts'), /QuietMenuItem as ClipMenuItem/)
+
+  // 主题：消费死选择器删除；应用磁贴阴影只在凸起 / 内凹行面下接管；流光不再给应用磁贴画行卡
+  const custom = read('src/styles/theme-custom.css')
+  const lumina = read('src/styles/lumina-theme.css')
+  assert.ok(!custom.includes('.expenses-panel .expenses-feedback'))
+  assert.ok(!custom.includes('.expenses-panel .expenses-cat-popover'))
+  assert.doesNotMatch(custom, /\]\s*\.app-tile \{\s*box-shadow:\s*var\(--tile-shadow\)/, '.app-tile 阴影不得无条件强制')
+  assert.match(custom, /\[data-dhl-row-surface='convex'\]\) \.app-tile \{\s*box-shadow:\s*var\(--tile-shadow\) !important;/)
+  assert.ok(!lumina.includes('.app-tile'))
+})
+
+test('quiet 第三波通用能力与浅色审查守卫：data-host="auto"、正式 title、QuietPill disabled、valueAttrs.title、resolveQuietHitTitle、浅色 CSS 守卫', async () => {
+  const read = (rel) => fs.readFileSync(path.join(ROOT, rel), 'utf8')
+  const typesSrc = read('src/components/quiet/types.ts')
+  const layoutSrc = read('src/components/quiet/QuietPreviewLayout.tsx')
+  const pvCss = read('src/components/quiet/quiet-preview.css')
+  const rowSrc = read('src/components/quiet/QuietRow.tsx')
+  const rowCss = read('src/components/quiet/quiet-row.css')
+  const sheetSrc = read('src/components/quiet/QuietPreviewSheet.tsx')
+  const menuSrc = read('src/components/quiet/QuietMoreMenu.tsx')
+  const emptySrc = read('src/components/quiet/QuietEmptyState.tsx')
+  const navSrc = read('src/components/quiet/useQuietListNav.ts')
+  const tokensCss = read('src/styles/tokens.css')
+
+  // 不定高宿主与开发态报警
+  assert.match(typesSrc, /host\?:\s*'fixed'\s*\|\s*'auto'/)
+  assert.match(layoutSrc, /data-host=\{resolvedHost\}/)
+  assert.match(layoutSrc, /el\.offsetWidth > 0 && el\.offsetHeight === 0/)
+  assert.match(layoutSrc, /console\.warn\(/)
+  assert.match(pvCss, /\.quiet-pv-layout\[data-host='auto'\]\s*\{[^}]*flex:\s*1 1 auto;[^}]*min-height:\s*var\(--quiet-pv-auto-min-h,\s*240px\);/)
+  assert.match(pvCss, /\.quiet-pv-layout\[data-host='auto'\] > \.quiet-pv-list\s*\{[^}]*min-height:\s*var\(--quiet-pv-auto-min-h,\s*240px\);/)
+
+  // focusFallback 改为监听 document focusout，避免 rootRef 延迟挂载漏绑
+  assert.match(navSrc, /document\.addEventListener\('focusout',\s*onFocusOut\)/)
+
+  // 正式 title 属性与 QuietPill disabled
+  assert.match(typesSrc, /export type QuietFieldValueAttrs = QuietDataAttrs & \{ title\?: string \}/)
+  assert.match(typesSrc, /title\?: string\s*\n\s*ariaLabel: string/)
+  assert.match(typesSrc, /action\?: \{[^}]*title\?: string/)
+  assert.match(typesSrc, /anchorPoint\?: \{ x: number; y: number \} \| null\s*\n\s*title\?: string/)
+  assert.match(sheetSrc, /disabled\?: boolean/)
+  assert.match(sheetSrc, /title=\{title \?\? label\}/)
+  assert.match(sheetSrc, /title=\{title\}/)
+  assert.match(sheetSrc, /const \{ title: attrTitle, \.\.\.restValueAttrs \} = valueAttrs \?\? \{\}/)
+  assert.match(pvCss, /\.quiet-pill:disabled\s*\{/)
+  assert.match(menuSrc, /title=\{title\}/)
+  assert.match(emptySrc, /title=\{action\.title\}/)
+  for (const name of ['QuietRowTitle', 'QuietRowSub', 'QuietRowClamp', 'QuietSectionLabel']) {
+    assert.match(rowSrc, new RegExp(`function ${name}[\\s\\S]{0,420}title\\s*=|function ${name}[\\s\\S]{0,420}title\\?`))
+  }
+
+  // TypeScript 类型检查：valueAttrs 允许传 title
+  const tsCheckSource = `
+    import type { QuietFieldProps } from './QuietPreviewSheet'
+    const ok: QuietFieldProps = { label: '路径', value: 'x', valueAttrs: { title: '全文', 'data-k': '1' } }
+    void ok
+  `
+  const checkPath = path.join(ROOT, 'src/components/quiet/__tmp_title_check.tsx')
+  const checkOptions = {
+    jsx: ts.JsxEmit.ReactJSX,
+    moduleResolution: ts.ModuleResolutionKind.Bundler,
+    module: ts.ModuleKind.ESNext,
+    target: ts.ScriptTarget.ES2022,
+    noEmit: true,
+    skipLibCheck: true,
+    baseUrl: ROOT,
+    paths: { '@/*': ['src/*'] }
+  }
+  const host = ts.createCompilerHost(checkOptions)
+  const origGetSource = host.getSourceFile.bind(host)
+  const origFileExists = host.fileExists.bind(host)
+  host.fileExists = (f) => (path.resolve(f) === checkPath ? true : origFileExists(f))
+  host.getSourceFile = (f, lang) =>
+    path.resolve(f) === checkPath
+      ? ts.createSourceFile(f, tsCheckSource, lang, true, ts.ScriptKind.TSX)
+      : origGetSource(f, lang)
+  const prog = ts.createProgram([checkPath], checkOptions, host)
+  const diags = prog.getSemanticDiagnostics(prog.getSourceFile(checkPath))
+  assert.deepEqual(
+    diags.map((d) => ts.flattenDiagnosticMessageText(d.messageText, '\n')),
+    [],
+    'QuietField valueAttrs 应允许传 title'
+  )
+
+  // resolveQuietHitTitle 纯函数实测
+  const T = await importTsModule('src/components/quiet/quietRowTitle.ts')
+  const cands = [
+    { title: '外层标题', rect: { left: 10, right: 200, top: 10, bottom: 40 } },
+    { title: '内层徽章', rect: { left: 80, right: 120, top: 14, bottom: 32 } },
+    { title: '次行说明', rect: { left: 10, right: 200, top: 44, bottom: 64 } },
+    { title: '零宽占位', rect: { left: 50, right: 50, top: 10, bottom: 40 } }
+  ]
+  assert.equal(T.resolveQuietHitTitle(cands, 30, 20, '整行兜底'), '外层标题')
+  assert.equal(T.resolveQuietHitTitle(cands, 95, 22, '整行兜底'), '内层徽章')
+  assert.equal(T.resolveQuietHitTitle(cands, 30, 50, '整行兜底'), '次行说明')
+  assert.equal(T.resolveQuietHitTitle(cands, 50, 20, '整行兜底'), '外层标题', '零宽元素应跳过')
+  assert.equal(T.resolveQuietHitTitle(cands, 250, 20, '整行兜底'), '整行兜底')
+  assert.equal(T.resolveQuietHitTitle(cands, 250, 20), undefined)
+
+  // QuietRow 非点击行与禁用行悬停提示 CSS 守卫
+  assert.match(rowCss, /\.quiet-row\[data-click='none'\][\s\S]{0,200}pointer-events:\s*auto;/)
+  assert.match(rowCss, /\.quiet-row\[data-disabled='true'\] > \.quiet-row-hit\s*\{\s*pointer-events:\s*none;/)
+
+  // 极简石墨浅色审查 CSS 守卫
+  const lightStart = tokensCss.indexOf(":root[data-theme='dark'][data-tone='light']")
+  assert.ok(lightStart >= 0, 'tokens.css 缺少极简石墨浅色块')
+  const lightChunk = tokensCss.slice(lightStart)
+  const subwinShadows = lightChunk.match(/--subwin-outer-shadow:/g) || []
+  assert.equal(subwinShadows.length, 1, '浅色块内 --subwin-outer-shadow 只能定义 1 次')
+  assert.match(lightChunk, /--subwin-outer-shadow:\s*0 0 0 1px rgba\(23, 23, 26, 0\.08\),\s*0 2px 8px/)
+  assert.match(lightChunk, /\.island\.shape-floating\.variant-standard:not\(\.tucked\)/)
+  assert.match(lightChunk, /\.glass-slide-confirm:not\(\.tone-danger\):not\(\.is-dragging\) \.glass-slide-thumb\s*\{\s*color:\s*var\(--accent\);/)
+})
 
 test('源码守卫：premium/*.tsx 零 TODO / FIXME', () => {
   const files = [...listPremium('.tsx'), ...listPremium('.ts')]
@@ -607,7 +876,7 @@ test('灵动岛剪贴板历史 / 短语：滚动列表（无页码条、overflow
   assert.ok(!tsx.includes('clip-section-block'))
 })
 test('审查回归（review-1）：键盘焦点、空历史暂停入口、残留行菜单、账号主按钮、账密判定统一', async () => {
-  const reactStub = transpileToDataUrl('export const useCallback = (f) => f; export const useMemo = (f) => f(); export const useRef = (v) => ({ current: v });')
+  const reactStub = transpileToDataUrl('export const useCallback = (f) => f; export const useMemo = (f) => f(); export const useRef = (v) => ({ current: v }); export const useEffect = () => {};')
   const N = await importTsModule('src/components/quiet/useQuietListNav.ts', { react: reactStub })
 
   // 第 7 条：Tab 只在焦点位于列表且预览未开时切页；搜索框里 Tab 走原生焦点序；方向键从搜索框把焦点移进列表

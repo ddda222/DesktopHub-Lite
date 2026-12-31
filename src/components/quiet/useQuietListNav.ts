@@ -9,7 +9,7 @@
  * - 「/」在非输入焦点时聚焦搜索框。
  * 复杂宿主（如灵动岛剪贴板的多级 Esc 链）可只用两个纯函数 isQuietTypingTarget / shouldToggleQuietPreview。
  */
-import { useCallback, useMemo, useRef } from 'react'
+import { useCallback, useEffect, useMemo, useRef } from 'react'
 import type { KeyboardEvent as ReactKeyboardEvent } from 'react'
 import type { QuietListNav, QuietListNavOptions } from './types'
 
@@ -90,6 +90,23 @@ export function isQuietListFocus(target: EventTarget | null, list: HTMLElement |
   return node === list || !isQuietTypingTarget(target, null)
 }
 
+/**
+ * 方向键是否归列表导航：焦点在列表容器或其内部、搜索框、预览侧板（.quiet-pv / .quiet-pv-pane）里。
+ * 列表外的页签、顶栏按钮等返回 false，方向键保留给它们自己。
+ */
+export function isQuietNavScope(
+  target: EventTarget | null,
+  list: HTMLElement | null,
+  searchInput: HTMLInputElement | null
+): boolean {
+  if (!target) return false
+  if (target === searchInput || target === list) return true
+  const node = target as Node
+  if (list && typeof list.contains === 'function' && list.contains(node)) return true
+  const el = target as ClosestCapable
+  return Boolean(el.closest?.('.quiet-pv, .quiet-pv-pane'))
+}
+
 /** 可打印字符（不含空格与修饰组合）。 */
 export function isQuietPrintableKey(event: QuietKeyLike): boolean {
   if (event.ctrlKey || event.altKey || event.metaKey) return false
@@ -109,6 +126,7 @@ export function useQuietListNav(options: QuietListNavOptions): QuietListNav {
   const optionsRef = useRef(options)
   optionsRef.current = options
   const navSinceTypingRef = useRef(false)
+  useQuietFocusFallback(optionsRef, Boolean(options.focusFallback))
 
   const notifyTyping = useCallback(() => {
     navSinceTypingRef.current = false
@@ -146,6 +164,11 @@ export function useQuietListNav(options: QuietListNavOptions): QuietListNav {
       const el = target as ClosestCapable
       if (el.closest?.('[role="menu"]')) return false
       if (isQuietTypingTarget(target, searchInput) && !el.closest?.('button')) return false
+      // 行内展开区、待答块等宿主标记的交互区：方向键留给区内控件
+      if (target !== searchInput && el.closest?.('[data-quiet-interactive]')) return false
+      const list = opts.listRef?.current ?? null
+      // 给了列表容器时，只在焦点位于列表、搜索框或预览侧板里处理方向键；页签等列表外按钮保留原生行为
+      if (list && !isQuietNavScope(target, list, searchInput)) return false
       event.preventDefault()
       navSinceTypingRef.current = true
       if (opts.count <= 0) return true
@@ -154,7 +177,10 @@ export function useQuietListNav(options: QuietListNavOptions): QuietListNav {
         opts.setIndex(next)
         opts.onIndexChangeByKey?.(next)
       }
-      if (target === searchInput) opts.listRef?.current?.focus({ preventScroll: true })
+      // 从搜索框或列表内的行按钮（预览钮等）按方向键后焦点交给列表容器，紧接着的 Enter 激活新选中行
+      if (list && target !== list && (target === searchInput || (el.closest?.('button') && list.contains(target as Node)))) {
+        list.focus({ preventScroll: true })
+      }
       return true
     }
 
@@ -198,6 +224,36 @@ export function useQuietListNav(options: QuietListNavOptions): QuietListNav {
   }, [])
 
   return useMemo(() => ({ handleKeyDown, notifyTyping }), [handleKeyDown, notifyTyping])
+}
+
+/** 焦点兜底：焦点从宿主根落到 body 时，下一帧还给列表（无行时还给搜索框）。 */
+function useQuietFocusFallback(optionsRef: { current: QuietListNavOptions }, enabled: boolean) {
+  useEffect(() => {
+    if (!enabled) return undefined
+    let raf = 0
+    const restore = () => {
+      raf = 0
+      const opts = optionsRef.current
+      const fb = opts.focusFallback
+      if (!fb || opts.disabled) return
+      const ae = document.activeElement
+      if (ae && ae !== document.body && ae !== document.documentElement) return
+      if (fb.isBlocked?.()) return
+      const target = (opts.count > 0 ? opts.listRef?.current : opts.searchRef?.current) ?? opts.listRef?.current ?? opts.searchRef?.current
+      target?.focus({ preventScroll: true })
+    }
+    const onFocusOut = (event: FocusEvent) => {
+      const root = optionsRef.current.focusFallback?.rootRef.current
+      if (!root || !(event.target instanceof Node) || !root.contains(event.target)) return
+      if (raf) cancelAnimationFrame(raf)
+      raf = requestAnimationFrame(restore)
+    }
+    document.addEventListener('focusout', onFocusOut)
+    return () => {
+      document.removeEventListener('focusout', onFocusOut)
+      if (raf) cancelAnimationFrame(raf)
+    }
+  }, [enabled, optionsRef])
 }
 
 export default useQuietListNav

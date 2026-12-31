@@ -7,12 +7,27 @@
  * 因此主体里可以放可点击的缩略图等按钮而不嵌套 button。
  */
 import './quiet-row.css'
-import type { ButtonHTMLAttributes, CSSProperties, ReactNode } from 'react'
-import { forwardRef } from 'react'
+import type { ButtonHTMLAttributes, CSSProperties, PointerEvent as ReactPointerEvent, ReactNode } from 'react'
+import { forwardRef, useRef } from 'react'
 import { Icon } from '@/components/Icon'
 import type { IconName } from '@/components/icon-data'
 import { RbSpringCheck } from '@/components/rb'
+import { resolveQuietHitTitle, type QuietTitleCandidate } from './quietRowTitle'
 import type { QuietDataAttrs, QuietRowProps } from './types'
+
+export { resolveQuietHitTitle, type QuietTitleCandidate }
+
+const QUIET_TITLE_SELECTOR =
+  '.quiet-row-main [title], .quiet-row-lead [title], .quiet-row-time[title], .quiet-row-time [title]'
+const QUIET_INTERACTIVE_SELECTOR = 'button, a, input, select, textarea, [data-quiet-interactive]'
+
+function applyHitTitle(targetEl: HTMLElement, next: string | undefined): void {
+  const want = next ?? null
+  if (targetEl.getAttribute('title') !== want) {
+    if (want === null) targetEl.removeAttribute('title')
+    else targetEl.setAttribute('title', want)
+  }
+}
 
 function cx(...parts: Array<string | false | null | undefined>): string {
   return parts.filter(Boolean).join(' ')
@@ -38,24 +53,25 @@ export interface QuietRowTitleProps {
   mono?: boolean
   /** 标题后的小标记（收藏 / 置顶） */
   trailing?: ReactNode
+  title?: string
   className?: string
 }
 
 /** 原型 .t：14px 600，单行省略。 */
-export function QuietRowTitle({ children, mono = false, trailing, className }: QuietRowTitleProps) {
+export function QuietRowTitle({ children, mono = false, trailing, title, className }: QuietRowTitleProps) {
   const cls = cx('quiet-row-t', mono && 'is-mono', className)
-  if (!trailing) return <div className={cls}>{children}</div>
+  if (!trailing) return <div className={cls} title={title}>{children}</div>
   return (
     <div className="quiet-row-tline">
-      <div className={cls}>{children}</div>
+      <div className={cls} title={title}>{children}</div>
       {trailing}
     </div>
   )
 }
 
 /** 原型 .s：12px --text-3，单行省略，上间距 2px。 */
-export function QuietRowSub({ children, className }: { children: ReactNode; className?: string }) {
-  return <div className={cx('quiet-row-s', className)}>{children}</div>
+export function QuietRowSub({ children, title, className }: { children: ReactNode; title?: string; className?: string }) {
+  return <div className={cx('quiet-row-s', className)} title={title}>{children}</div>
 }
 
 /** 原型 .s .s2：次行里需要提亮的一段（--text-2）。 */
@@ -68,11 +84,12 @@ export interface QuietRowClampProps {
   /** 'text'：原型 .txt（13.5px/1.55）；'mono'：原型 .err（12.5px/1.55 mono --text-2） */
   variant?: 'text' | 'mono'
   trailing?: ReactNode
+  title?: string
 }
 
 /** 两行截断正文。 */
-export function QuietRowClamp({ children, variant = 'text', trailing }: QuietRowClampProps) {
-  const body = <div className={cx('quiet-row-clamp', variant === 'mono' && 'is-mono')}>{children}</div>
+export function QuietRowClamp({ children, variant = 'text', trailing, title }: QuietRowClampProps) {
+  const body = <div className={cx('quiet-row-clamp', variant === 'mono' && 'is-mono')} title={title}>{children}</div>
   if (!trailing) return body
   return (
     <div className="quiet-row-clampline">
@@ -117,9 +134,33 @@ export function QuietRowSwatch({ color }: { color: string }) {
   return <span className="quiet-row-swatch" style={{ '--quiet-sw': color } as CSSProperties} aria-hidden="true" />
 }
 
-/** 原型 .sec：分组小标题。 */
-export function QuietSectionLabel({ children, className }: { children: ReactNode; className?: string }) {
-  return <div className={cx('quiet-sec', className)}>{children}</div>
+/** 原型 .sec：分组小标题；trailing 为右侧插槽（合计、刷新 / 折叠按钮等），dataAttrs 透传到根节点。 */
+export function QuietSectionLabel({
+  children,
+  className,
+  trailing,
+  title,
+  dataAttrs,
+}: {
+  children: ReactNode
+  className?: string
+  trailing?: ReactNode
+  title?: string
+  dataAttrs?: QuietDataAttrs
+}) {
+  if (trailing === undefined || trailing === null || trailing === false) {
+    return (
+      <div {...dataAttrs} className={cx('quiet-sec', className)} title={title}>
+        {children}
+      </div>
+    )
+  }
+  return (
+    <div {...dataAttrs} className={cx('quiet-sec', 'has-trailing', className)} title={title}>
+      <span className="quiet-sec-label">{children}</span>
+      <span className="quiet-sec-trailing">{trailing}</span>
+    </div>
+  )
 }
 
 export interface QuietRowButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
@@ -129,6 +170,8 @@ export interface QuietRowButtonProps extends ButtonHTMLAttributes<HTMLButtonElem
   /** 只显示图标（28×28） */
   iconOnly?: boolean
   pressed?: boolean
+  /** 危险动作（删除 / 结束）：文字与图标用警示色，悬停叠层带警示色调 */
+  danger?: boolean
   dataAttrs?: QuietDataAttrs
 }
 
@@ -137,7 +180,7 @@ export interface QuietRowButtonProps extends ButtonHTMLAttributes<HTMLButtonElem
  * 行悬停 / 选中时 0.55、按钮自身悬停时 1（只切 opacity）。
  */
 export const QuietRowButton = forwardRef<HTMLButtonElement, QuietRowButtonProps>(function QuietRowButton(
-  { icon, done = false, iconOnly = false, pressed, dataAttrs, className, children, type = 'button', ...rest },
+  { icon, done = false, iconOnly = false, pressed, danger = false, dataAttrs, className, children, type = 'button', ...rest },
   ref
 ) {
   return (
@@ -147,6 +190,7 @@ export const QuietRowButton = forwardRef<HTMLButtonElement, QuietRowButtonProps>
       className={cx('quiet-qb', iconOnly && 'is-icon', className)}
       data-done={done ? 'true' : undefined}
       data-pressed={pressed ? 'true' : undefined}
+      data-danger={danger ? 'true' : undefined}
       aria-pressed={pressed === undefined ? undefined : pressed}
       {...dataAttrs}
       {...rest}
@@ -182,6 +226,7 @@ export function QuietRow({
   batchSelected = false,
   onToggleBatch,
   size = 'regular',
+  title,
   ariaLabel,
   className,
   dataAttrs,
@@ -195,12 +240,51 @@ export function QuietRow({
   primaryDisabled = false,
   disabled = false,
   busy = false,
-  dimmed = false
+  dimmed = false,
+  role = 'option',
+  expandSlot,
+  stackedTrail = false,
+  actionsPinned = false,
+  leadCheckOnHover = false,
+  progress
 }: QuietRowProps) {
+  const hitRef = useRef<HTMLButtonElement | null>(null)
+  const hasExpand = expandSlot !== undefined && expandSlot !== null && expandSlot !== false
+  const hasProgress = progress !== undefined && progress !== null
+  const progressValue = typeof progress === 'number' ? Math.max(0, Math.min(1, progress)) : null
+  const showLeadCheck = leadCheckOnHover && !selecting && Boolean(onToggleBatch)
   const hasLead = lead !== undefined && lead !== null && lead !== false
   const behavior = clickBehavior ?? (onSelect ? 'select' : 'activate')
+  const hasHitLayer = behavior !== 'none' || selecting
   const dblActivate = activateOnDoubleClick ?? behavior === 'select'
   const inert = disabled || busy
+
+  // 内容层默认 pointer-events: none，指针落到点击层或禁用行本体时按坐标同步内层带 title 的文本提示
+  const syncHitTitle = (event: ReactPointerEvent<HTMLDivElement>) => {
+    const hit = hitRef.current
+    let targetEl: HTMLElement | null = null
+    if (hit && !disabled) {
+      if (event.target !== hit && event.target !== event.currentTarget) return
+      targetEl = hit
+    } else if (disabled) {
+      targetEl = event.currentTarget
+    } else {
+      return
+    }
+    const nodes = event.currentTarget.querySelectorAll<HTMLElement>(QUIET_TITLE_SELECTOR)
+    if (nodes.length === 0) {
+      applyHitTitle(targetEl, title)
+      return
+    }
+    const candidates: QuietTitleCandidate[] = []
+    for (const el of nodes) {
+      const nodeTitle = el.getAttribute('title')
+      if (!nodeTitle || el.closest(QUIET_INTERACTIVE_SELECTOR)) continue
+      const rect = el.getBoundingClientRect()
+      candidates.push({ title: nodeTitle, rect })
+    }
+    applyHitTitle(targetEl, resolveQuietHitTitle(candidates, event.clientX, event.clientY, title))
+  }
   const activate = () => {
     if (inert) return
     onActivate()
@@ -274,8 +358,8 @@ export function QuietRow({
     <div
       {...dataAttrs}
       ref={rowRef}
-      role="option"
-      aria-selected={selected}
+      role={role === 'none' ? undefined : role}
+      aria-selected={role === 'option' ? selected : undefined}
       aria-label={ariaLabel}
       className={cx('quiet-row', className)}
       data-quiet-row=""
@@ -291,17 +375,33 @@ export function QuietRow({
       data-disabled={disabled ? 'true' : undefined}
       data-busy={busy ? 'true' : undefined}
       data-dimmed={dimmed ? 'true' : undefined}
+      data-expanded={hasExpand ? 'true' : undefined}
+      data-stacked-trail={stackedTrail ? 'true' : undefined}
+      data-actions-pinned={actionsPinned ? 'true' : undefined}
+      data-lead-check={showLeadCheck ? 'true' : undefined}
+      data-progress={hasProgress ? (progressValue === null ? 'indeterminate' : 'determinate') : undefined}
       aria-disabled={disabled || undefined}
       aria-busy={busy || undefined}
+      title={!hasHitLayer || disabled ? title : undefined}
       onContextMenu={onContextMenu}
-      onPointerEnter={onPointerEnter}
-      onPointerLeave={onPointerLeave}
+      onPointerEnter={(event) => {
+        syncHitTitle(event)
+        onPointerEnter?.()
+      }}
+      onPointerMove={syncHitTitle}
+      onPointerLeave={(event) => {
+        if (hitRef.current && !disabled) applyHitTitle(hitRef.current, title)
+        else if (disabled) applyHitTitle(event.currentTarget, title)
+        onPointerLeave?.()
+      }}
     >
-      {behavior === 'none' && !selecting ? null : (
+      {!hasHitLayer ? null : (
         <button
+          ref={hitRef}
           type="button"
           tabIndex={-1}
           aria-hidden="true"
+          title={title}
           className="quiet-row-hit"
           disabled={disabled}
           onMouseDown={(event) => {
@@ -325,13 +425,48 @@ export function QuietRow({
           />
         </span>
       ) : null}
-      {hasLead ? <div className="quiet-row-lead">{lead}</div> : null}
+      {hasLead ? (
+        <div className="quiet-row-lead">
+          {lead}
+          {showLeadCheck ? (
+            <span className="quiet-row-leadcheck">
+              <RbSpringCheck
+                boxOnly
+                size={15}
+                checked={false}
+                ariaLabel={`选择：${ariaLabel}`}
+                onChange={() => onToggleBatch?.()}
+              />
+            </span>
+          ) : null}
+        </div>
+      ) : null}
       <div className="quiet-row-main">{main}</div>
       {cluster || trail ? (
         <div className="quiet-row-end">
           {cluster}
           {trail}
         </div>
+      ) : null}
+      {hasExpand ? (
+        <div className="quiet-row-expand" data-quiet-interactive="">
+          {expandSlot}
+        </div>
+      ) : null}
+      {hasProgress ? (
+        <span
+          className="quiet-row-progress"
+          role="progressbar"
+          aria-label={`${ariaLabel} 进度`}
+          aria-valuemin={0}
+          aria-valuemax={100}
+          aria-valuenow={progressValue === null ? undefined : Math.round(progressValue * 100)}
+        >
+          <span
+            className="quiet-row-progress-bar"
+            style={progressValue === null ? undefined : { transform: `scaleX(${progressValue})` }}
+          />
+        </span>
       ) : null}
     </div>
   )

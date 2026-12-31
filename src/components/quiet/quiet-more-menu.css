@@ -1,5 +1,5 @@
 /*
- * 剪贴板「···」更多菜单（ClipMoreMenu）。
+ * 安静列表「···」更多菜单（QuietMoreMenu，原剪贴板 ClipMoreMenu 上收；类名沿用 clip-more-*）。
  * 表面：--pop-bg / --pop-border / --pop-shadow（自定义主题经 .dhl-island-popover 继续接管）；
  * 圆角：外 --r-menu，菜单项按 R内 = max(--r-inner, R外 - 4px) 同心；行高 28px。
  * 动效：仅 opacity + scale(0.96 → 1)，150ms，transform-origin 锚定触发侧；减少动画时直接出现。

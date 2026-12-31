@@ -147,48 +147,5 @@ export interface ClipEmptyStateProps {
   compact?: boolean
 }
 
-export type ClipMenuItem =
-  | {
-      type: 'action'
-      id: string
-      label: string
-      icon?: import('@/components/icon-data').IconName
-      danger?: boolean
-      disabled?: boolean
-      /** 需要二次确认：第一次点击把文案换成 confirmLabel，再点才执行；菜单关闭即复位 */
-      confirmLabel?: string
-      onSelect: () => void
-    }
-  | {
-      type: 'toggle'
-      id: string
-      label: string
-      icon?: import('@/components/icon-data').IconName
-      checked: boolean
-      disabled?: boolean
-      onToggle: (next: boolean) => void
-    }
-  | {
-      type: 'radio-group'
-      id: string
-      label: string
-      value: string
-      options: Array<{ value: string; label: string }>
-      onChange: (value: string) => void
-    }
-  | { type: 'separator'; id: string }
-
-export interface ClipMoreMenuProps {
-  items: ClipMenuItem[]
-  /** 'toolbar'：顶栏 28px 方钮；'row'：行内 24px 方钮 */
-  variant: 'toolbar' | 'row'
-  ariaLabel: string
-  /** 有非默认筛选时让触发钮呈激活态 */
-  active?: boolean
-  /** 受控打开（右键行时由宿主打开在指针处） */
-  open?: boolean
-  onOpenChange?: (open: boolean) => void
-  /** 受控打开时的锚点（clientX/Y）；不传则锚定触发钮 */
-  anchorPoint?: { x: number; y: number } | null
-  className?: string
-}
+/** 「···」菜单的项与属性：定义已上收到 quiet（QuietMenuItem / QuietMoreMenuProps），沿用旧名。 */
+export type { QuietMenuItem as ClipMenuItem, QuietMoreMenuProps as ClipMoreMenuProps } from '@/components/quiet/types'

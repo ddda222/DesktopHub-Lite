@@ -395,8 +395,8 @@
 }
 
 /*
- * 极简石墨浅色（原型浅色配色）预留：尚未接入浅色/深色/跟随系统开关，
- * 由后续功能在根元素写 data-tone='light' 启用。
+ * 极简石墨浅色（原型浅色配色）：由 src/lib/graphiteTone.ts 按「浅色 / 深色 / 跟随系统」
+ * 在根元素写 data-tone='light' 启用，只在 data-theme='dark' 下写入。
  */
 :root[data-theme='dark'][data-tone='light'] {
   color-scheme: light;
@@ -428,7 +428,6 @@
   --island-surface-grad: none;
   --bar-border: rgba(23, 23, 26, 0.08);
   --island-drop-shadow: 0 0 0 1px rgba(23, 23, 26, 0.06), 0 22px 48px -18px rgba(24, 28, 52, 0.3);
-  --subwin-outer-shadow: 0 0 0 1px rgba(23, 23, 26, 0.06), 0 18px 40px -16px rgba(24, 28, 52, 0.3);
 
   --accent: #0b62d6;
   --accent-hover: #0a56bd;
@@ -458,6 +457,133 @@
   --quiet-danger: #c0392b;
   --quiet-panel-shadow: inset 0 -1px 0 rgba(255, 255, 255, 0.6), 0 30px 60px -24px rgba(24, 28, 52, 0.34),
     0 10px 24px -12px rgba(24, 28, 52, 0.16);
+
+  /* 以下为深色基线里写死的白色系令牌在浅色下的对应值（原型浅色：墨 #17171a 系 + 白卡 + 柔阴影） */
+  --stage-2: #e4e4e8;
+  --bar-shadow: 0 0 0 1px rgba(23, 23, 26, 0.06), 0 22px 48px -18px rgba(24, 28, 52, 0.3),
+    0 8px 20px -10px rgba(24, 28, 52, 0.14);
+  --card-shadow: 0 1px 2px rgba(18, 18, 30, 0.05);
+  --tile-rest-bg: #ffffff;
+  --tile-rest-shadow: 0 1px 2px rgba(18, 18, 30, 0.06);
+  --tile-surface: #ffffff;
+  --tile-shadow: 0 1px 2px rgba(18, 18, 30, 0.06);
+  --tile-hover-shadow: 0 1px 2px rgba(18, 18, 30, 0.08), 0 4px 12px -4px rgba(18, 18, 30, 0.14);
+  --fill-1: rgba(23, 23, 26, 0.03);
+  --fill-2: rgba(23, 23, 26, 0.05);
+  --fill-3: rgba(23, 23, 26, 0.08);
+
+  --danger-weak: rgba(192, 57, 43, 0.1);
+  --danger-solid: #c0392b;
+  --danger-solid-text: #ffffff;
+  --warning: #b45309;
+  --warning-weak: rgba(180, 83, 9, 0.1);
+  --success: #047857;
+  --success-weak: rgba(4, 120, 87, 0.1);
+  --ok: #047857;
+  --wechat-brand: #07a35a;
+
+  --tint-sky: #0369a1;
+  --tint-sky-weak: rgba(3, 105, 161, 0.1);
+  --tint-sky-border: rgba(3, 105, 161, 0.28);
+  --tint-emerald: #047857;
+  --tint-emerald-weak: rgba(4, 120, 87, 0.1);
+  --tint-emerald-border: rgba(4, 120, 87, 0.28);
+  --tint-teal: #0f766e;
+  --tint-teal-weak: rgba(15, 118, 110, 0.1);
+  --tint-teal-border: rgba(15, 118, 110, 0.28);
+  --tint-coral: #e11d48;
+  --tint-coral-weak: rgba(225, 29, 72, 0.1);
+  --tint-coral-border: rgba(225, 29, 72, 0.28);
+  --tint-violet: #6d28d9;
+  --tint-violet-weak: rgba(109, 40, 217, 0.1);
+  --tint-violet-border: rgba(109, 40, 217, 0.28);
+  --tint-amber: #b45309;
+  --tint-amber-weak: rgba(180, 83, 9, 0.1);
+  --tint-amber-border: rgba(180, 83, 9, 0.28);
+  --tint-cyan: #0e7490;
+  --tint-cyan-weak: rgba(14, 116, 144, 0.1);
+  --tint-cyan-border: rgba(14, 116, 144, 0.28);
+
+  --thumb-bg: rgba(23, 23, 26, 0.2);
+  --island-rim: rgba(23, 23, 26, 0.08);
+  --island-top-sheen: rgba(255, 255, 255, 0.7);
+  --island-hem-a: rgba(23, 23, 26, 0.03);
+  --island-hem-b: rgba(23, 23, 26, 0.08);
+  --seg-thumb-shadow: 0 1px 2px rgba(20, 20, 40, 0.1), 0 2px 6px -2px rgba(20, 20, 40, 0.12);
+  --switch-knob-shadow: 0 1px 2px rgba(18, 18, 30, 0.24);
+  --slider-knob-bg: #ffffff;
+
+  --glass-ear-bridge-bg: #f7f7f9;
+  --glass-outer-tint: none;
+  --glass-outer-shadow: 0 0 0 1px rgba(23, 23, 26, 0.06), 0 20px 48px -16px rgba(24, 28, 52, 0.3),
+    0 4px 16px -6px rgba(24, 28, 52, 0.14);
+  /* 独立透明副窗有界安全阴影（|y|+blur <= 10px） */
+  --subwin-outer-shadow: 0 0 0 1px rgba(23, 23, 26, 0.08), 0 2px 8px rgba(24, 28, 52, 0.14),
+    0 1px 3px rgba(24, 28, 52, 0.08);
+  --glass-outer-highlight: rgba(255, 255, 255, 0.7);
+  --glass-surface-border: rgba(23, 23, 26, 0.08);
+  --glass-surface-shadow: 0 1px 2px rgba(18, 18, 30, 0.06);
+  --glass-chip-border: rgba(23, 23, 26, 0.08);
+  --glass-chip-hover-bg: #e4e4e9;
+  --glass-chip-hover-shadow: none;
+  --glass-selected-bg: #ffffff;
+  --glass-selected-border: rgba(23, 23, 26, 0.1);
+  --glass-selected-shadow: 0 1px 2px rgba(20, 20, 40, 0.1), 0 2px 6px -2px rgba(20, 20, 40, 0.12);
+  --glass-hover-bg: #e9e9ee;
+  --glass-focus-ring: 0 0 0 1.5px rgba(11, 98, 214, 0.3);
+
+  --capsule-track: rgba(23, 23, 26, 0.2);
+  --capsule-chip-bg: rgba(23, 23, 26, 0.05);
+  --capsule-chip-border: rgba(23, 23, 26, 0.08);
+  --capsule-chip-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.6);
+  --capsule-divider: rgba(23, 23, 26, 0.12);
+  --capsule-grip: rgba(23, 23, 26, 0.22);
+  --capsule-sheen: rgba(255, 255, 255, 0.6);
+  --capsule-drop-bg: rgba(23, 23, 26, 0.03);
+  --capsule-drop-bg-active: rgba(11, 98, 214, 0.08);
+  --capsule-drop-border: rgba(23, 23, 26, 0.18);
+
+  --chart-ramp-1: #3f3f46;
+  --chart-ramp-2: #63636b;
+  --chart-ramp-3: #8b8b93;
+  --chart-ramp-4: #b4b4bb;
+  --chart-ramp-5: #d4d4d8;
+  --scrollbar-thumb-hover: rgba(23, 23, 26, 0.3);
+}
+
+/* 极简石墨浅色：覆盖其它样式表里按深色写死的组件规则（选择器比 :root:is(dark, custom) 系列更具体） */
+:root[data-theme='dark'][data-tone='light'] :is(.island-hit-area, .pop-root) {
+  color-scheme: light;
+}
+/*
+ * 收起态胶囊：浅色胶囊落在浅色壁纸上容易糊成一片，加深 1px 轮廓并补一圈不超出 2px 安全内距的贴边柔影；
+ * 贴顶刘海形态走 LiquidSkin 描边，同样读取 --island-rim。
+ */
+:root[data-theme='dark'][data-tone='light'] .island-hit-area:not(.expanded) {
+  --island-rim: rgba(23, 23, 26, 0.16);
+  --glass-outer-border: rgba(23, 23, 26, 0.1);
+}
+:root[data-theme='dark'][data-tone='light'] .island-hit-area:not(.expanded) .island.shape-floating.variant-standard:not(.tucked) {
+  box-shadow: inset 0 0 0 1px var(--island-rim), inset 0 1px 0 rgba(255, 255, 255, 0.9),
+    0 0.5px 1.5px rgba(24, 28, 52, 0.2);
+}
+/* island-base.css 的 .island.shape-floating.variant-standard 特异性高于 .island.tucked，浅色下显式清掉细线态阴影 */
+:root[data-theme='dark'][data-tone='light'] .island-hit-area:not(.expanded) .island.tucked {
+  box-shadow: none;
+}
+/* 滑动确认控件默认 accent 态在浅色下手柄为白底，未拖动时图标改用强调色，避免与白色 --accent-text 重合 */
+:root[data-theme='dark'][data-tone='light'] .glass-slide-confirm:not(.tone-danger):not(.is-dragging) .glass-slide-thumb {
+  color: var(--accent);
+}
+:root[data-theme='dark'][data-tone='light'] .motion-switch:not(.is-on) .switch-knob {
+  background: #ffffff;
+  box-shadow: var(--switch-knob-shadow);
+}
+:root[data-theme='dark'][data-tone='light'] .settings-ui .main {
+  background-image: none;
+}
+:root[data-theme='dark'][data-tone='light'] .settings-ui .keycap {
+  box-shadow: 0 1px 0 rgba(23, 23, 26, 0.12), inset 0 1px 0 rgba(255, 255, 255, 0.7);
 }
 
 :root[data-reduced-motion='1'] *,

@@ -30,6 +30,16 @@
   min-height: 0;
 }
 
+/* 不定高宿主（如 PopWindow 随内容撑开）：容器用 flex: 1 1 auto，并给容器与列表区保底最小高度防止塌成 0 */
+.quiet-pv-layout[data-host='auto'] {
+  flex: 1 1 auto;
+  min-height: var(--quiet-pv-auto-min-h, 240px);
+}
+
+.quiet-pv-layout[data-host='auto'] > .quiet-pv-list {
+  min-height: var(--quiet-pv-auto-min-h, 240px);
+}
+
 .quiet-pv-layout[data-preview-mode='split'] {
   margin-inline: calc(-1 * var(--quiet-pv-bleed, 0px));
 }
@@ -367,12 +377,37 @@
   box-shadow: 0 0 0 2px var(--quiet-ring);
 }
 
+.quiet-pill:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+.quiet-pill:disabled:hover {
+  color: var(--text-2);
+}
+
+.quiet-pill:disabled:hover::before {
+  opacity: 0.8;
+}
+
+.quiet-pill:disabled:active {
+  transform: none;
+}
+
 .quiet-pill.is-accent {
+  color: var(--accent);
+}
+
+.quiet-pill.is-accent:disabled:hover {
   color: var(--accent);
 }
 
 .quiet-pill.is-accent::before {
   background: var(--quiet-glow);
+  opacity: 1;
+}
+
+.quiet-pill.is-accent:disabled:hover::before {
   opacity: 1;
 }
 
@@ -466,7 +501,7 @@
 
 .quiet-fl {
   flex: none;
-  width: 36px;
+  width: var(--quiet-fl-w, 36px);
   font-size: calc(11.5px * var(--font-scale, 1));
   font-weight: 600;
   letter-spacing: 0.02em;
@@ -526,4 +561,62 @@
   margin-top: 14px;
   font-size: calc(11.5px * var(--font-scale, 1));
   color: var(--text-3);
+}
+
+/* ---------------- 主动作状态：危险 / 不可用 / 进行中；底栏状态语气 ---------------- */
+
+.quiet-primary[data-danger='true'] {
+  color: var(--quiet-danger, var(--danger));
+}
+
+.quiet-primary[data-danger='true']::before {
+  background: color-mix(in srgb, var(--quiet-danger, var(--danger)) 14%, transparent);
+}
+
+.quiet-primary[data-danger='true'] svg {
+  color: currentColor;
+}
+
+.quiet-primary:disabled {
+  cursor: default;
+}
+
+.quiet-primary:disabled:not([data-loading='true']) {
+  opacity: 0.45;
+}
+
+.quiet-primary:disabled:hover::before {
+  opacity: 0.7;
+}
+
+.quiet-primary:disabled:active {
+  transform: none;
+}
+
+.quiet-primary[data-loading='true'] svg {
+  animation: quiet-primary-spin 900ms linear infinite;
+}
+
+@keyframes quiet-primary-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .quiet-primary[data-loading='true'] svg {
+    animation: none;
+  }
+}
+
+:root[data-reduced-motion='1'] .quiet-primary[data-loading='true'] svg {
+  animation: none;
+}
+
+.quiet-pv-time[data-status='true'][data-tone='ok'] {
+  color: var(--success, var(--text-2));
+}
+
+.quiet-pv-time[data-status='true'][data-tone='err'] {
+  color: var(--quiet-danger, var(--danger));
 }

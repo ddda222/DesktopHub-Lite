@@ -22,6 +22,7 @@ import { readUiState, resolveWindowLabel, windowLabel } from '@/lib/desktop/desk
 import { initThemeCustomVarsSync, syncThemeCustomVarsForTheme } from '@/lib/theme-custom/presetStore'
 import { resolveDhlWindowId } from '@/lib/theme-custom/windowId'
 import { initInnerLitConfigSync } from '@/lib/innerLitConfig'
+import { initGraphiteToneSync } from '@/lib/graphiteTone'
 import { normalizeThemeMode } from '@/lib/themes'
 import { installWebviewInputGuards } from '@/lib/webviewGuards'
 
@@ -156,6 +157,7 @@ async function mountApp(): Promise<void> {
   document.documentElement.dataset.shell = initialTarget.shell
   document.documentElement.dataset.dhlWindow = resolveDhlWindowId(initialTarget.shell)
   document.documentElement.dataset.theme = document.documentElement.dataset.theme || 'dark'
+  initGraphiteToneSync()
 
   let target = initialTarget
   try {

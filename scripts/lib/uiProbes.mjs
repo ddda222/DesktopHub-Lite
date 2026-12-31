@@ -14,6 +14,16 @@ import { buildTauriMockInitScript } from './tauriMockBridge.mjs'
 import { loadAllRepresentativeThemes } from './themeLoader.mjs'
 import { runProbeClipboard } from './uiProbeClipboard.mjs'
 import { runProbeNavFit } from './uiProbeNavFit.mjs'
+import { GRAPHITE_LIGHT_THEME, runGraphiteLightChecks } from './uiProbeGraphiteLight.mjs'
+import { runProbeNotifications } from './uiProbeNotifications.mjs'
+import { runProbeControlCenter } from './uiProbeControlCenter.mjs'
+import { runProbeTranslation } from './uiProbeTranslation.mjs'
+import { runProbeQuiet } from './uiProbeQuiet.mjs'
+import { runProbeExpenses } from './uiProbeExpenses.mjs'
+import { runProbeRouting } from './uiProbeRouting.mjs'
+import { runProbeSticky } from './uiProbeSticky.mjs'
+import { runProbeApps } from './uiProbeApps.mjs'
+import { runProbeConsole } from './uiProbeConsole.mjs'
 
 export const WINDOW_VIEWPORTS = {
   bar: { width: 1920, height: 900 },
@@ -21,7 +31,11 @@ export const WINDOW_VIEWPORTS = {
   'clipboard-popup': { width: 420, height: 520 },
   'sticky-note-1': { width: 400, height: 520 },
   'alt-tab-switcher': { width: 1040, height: 500 },
-  translation: { width: 520, height: 620 }
+  translation: { width: 520, height: 620 },
+  'quick-look': { width: 920, height: 640 },
+  'image-preview-1': { width: 720, height: 520 },
+  'pin-image-1': { width: 380, height: 280 },
+  pop: { width: 520, height: 520 }
 }
 
 export function makeIssue(probe, severity, id, title, detail, extra = {}) {
@@ -34,6 +48,8 @@ export async function openMockWindow(browser, baseUrl, fixtures, options = {}) {
   const context = await browser.newContext({
     viewport: vp,
     deviceScaleFactor: 1,
+    // 极简石墨默认「跟随系统」：未指定时按深色系统渲染，保持既有探针基线；浅色覆盖由调用方传 colorScheme: 'light'
+    colorScheme: options.colorScheme || 'dark',
     reducedMotion: options.reducedMotion ? 'reduce' : 'no-preference'
   })
   const page = await context.newPage()
@@ -54,6 +70,9 @@ export async function openMockWindow(browser, baseUrl, fixtures, options = {}) {
       uiOverrides: options.uiOverrides || null
     })
   )
+  if (options.afterInitScript) {
+    await page.addInitScript(options.afterInitScript)
+  }
 
   const targetUrl = `${baseUrl}/?window=${encodeURIComponent(label)}`
   await page.goto(targetUrl, { waitUntil: 'domcontentloaded' })
@@ -501,7 +520,7 @@ export async function runProbeScroll(browser, baseUrl, fixtures, ctx) {
         { key: 'audio', label: '调音台', sel: '.audio-mixer .scroll-y, .audio-mixer, .island-content' },
         { key: 'pack', label: '控制台', sel: '.pack-console .scroll-y, .pack-console, .island-content' },
         { key: 'routing', label: '分流面板', sel: '.routing-panel .scroll-y, .routing-panel, .island-content' },
-        { key: 'sticky', label: '便签当前', sel: '.sticky-workspace .scroll-y, .sticky-view .scroll-y, .island-content' }
+        { key: 'sticky', label: '便签当前', sel: '.sticky-workspace .items-card.scroll-y, .sticky-workspace .scroll-y, .island-content' }
       ]
 
       for (const p of pages) {
@@ -618,7 +637,7 @@ export async function runProbeScroll(browser, baseUrl, fixtures, ctx) {
   // 副窗并发滚轮检查（含 settings section.content.scroll-y）
   const subTargets = [
     { label: 'clipboard-popup', sel: '.clip-popup-list, .scroll-y' },
-    { label: 'sticky-note-1', sel: '.sticky-list, .scroll-y' },
+    { label: 'sticky-note-1', sel: '.sticky-workspace .items-card.scroll-y, .scroll-y' },
     { label: 'settings', sel: 'section.content.scroll-y, main .content, main .overflow-y-auto' }
   ]
   const subJobs = subTargets.map(async (sub) => {
@@ -952,13 +971,21 @@ export async function runProbeStagger(browser, baseUrl, fixtures, ctx) {
   }
 
   const runSubStagger = async (sub) => {
-    const context = await browser.newContext({ viewport: WINDOW_VIEWPORTS[sub.label], reducedMotion: 'no-preference' })
+    const context = await browser.newContext({ viewport: WINDOW_VIEWPORTS[sub.label], colorScheme: 'dark', reducedMotion: 'no-preference' })
     const page = await context.newPage()
     await page.addInitScript(buildTauriMockInitScript({ windowLabel: sub.label, fixtures, asyncDelayMs: 65 }))
     await page.goto(`${baseUrl}/?window=${encodeURIComponent(sub.label)}`, { waitUntil: 'domcontentloaded' })
     await page.waitForSelector('#app > *', { timeout: 10_000 })
     const res = await measureListStagger(page, sub.sel, async () => {
       await page.evaluate(() => window.__TAURI_MOCK__?.pushInitialLiveSignals())
+      // sticky 独立窗的首屏数据有时在 #app 挂载前已完成 65ms IPC，录制器会错过首播；
+      // 用真实分类切换触发同一 useDirectionalStagger 重播，仍要求实际观察到至少两行错峰动画。
+      if (sub.label === 'sticky-note-1') {
+        const tabs = page.locator('.sticky-workspace .cat-tab')
+        if (await tabs.count() >= 2) {
+          await tabs.nth(1).click()
+        }
+      }
     }, 440)
     rows.push({ mode: 'async65', list: sub.label, ...res })
     if (res && res.visibleRows >= 2 && res.ok === false) {
@@ -1177,7 +1204,7 @@ export async function runProbeMotion(browser, baseUrl, fixtures, ctx) {
 
 /* ==================== 探针 E：全页面 & 全副窗真实排版几何量尺 ==================== */
 
-async function runPageGeometryAudit(page, label, rootSel = 'body', opts = {}) {
+export async function runPageGeometryAudit(page, label, rootSel = 'body', opts = {}) {
   return page.evaluate(({ lbl, sel, options }) => {
     const root = document.querySelector(sel) || document.body
     const vw = window.innerWidth
@@ -1462,8 +1489,10 @@ export async function runProbeLayout(browser, baseUrl, fixtures, ctx) {
         if (scale === 125 && p === 'sticky') {
           const newBarOk = await page.evaluate(() => {
             const isl = document.querySelector('.island')
-            const input = document.querySelector('.sticky-workspace input, .sticky-workspace textarea, input[placeholder*="添加"], input[placeholder*="新建"]')
-            if (!isl || !input) return true
+            // 精确取新建栏（旧写法会取到首条条目的 textarea）；新建栏缺失本身也算失败
+            const input = document.querySelector('[data-dhl-part="sticky-quick-add"]')
+            if (!isl) return true
+            if (!input) return false
             const ir = isl.getBoundingClientRect()
             const r = input.getBoundingClientRect()
             return r.bottom <= ir.bottom + 1 && r.top >= ir.top - 1
@@ -1629,7 +1658,7 @@ export async function runProbeTheme(browser, baseUrl, fixtures, ctx) {
   const issues = []
   const summary = []
   const unhandledCommands = new Set()
-  const themes = loadAllRepresentativeThemes()
+  const themes = [...loadAllRepresentativeThemes(), GRAPHITE_LIGHT_THEME]
 
   const measureColorsScript = () => {
     const parseColor = (str) => {
@@ -1801,6 +1830,7 @@ export async function runProbeTheme(browser, baseUrl, fixtures, ctx) {
       const bar = await openMockWindow(browser, baseUrl, fixtures, {
         windowLabel: 'bar',
         initialThemeStorage: themeInit,
+        colorScheme: theme.colorScheme,
         uiOverrides: { islandExpanded: true, islandPage: 'applications', islandShape: 'notch', theme: theme.themeMode, islandReducedMotion: true }
       })
       try {
@@ -1840,6 +1870,7 @@ export async function runProbeTheme(browser, baseUrl, fixtures, ctx) {
       const settings = await openMockWindow(browser, baseUrl, fixtures, {
         windowLabel: 'settings',
         initialThemeStorage: themeInit,
+        colorScheme: theme.colorScheme,
         uiOverrides: { theme: theme.themeMode, islandReducedMotion: true }
       })
       try {
@@ -1920,6 +1951,7 @@ export async function runProbeTheme(browser, baseUrl, fixtures, ctx) {
       const sub = await openMockWindow(browser, baseUrl, fixtures, {
         windowLabel: subLabel,
         initialThemeStorage: themeInit,
+        colorScheme: theme.colorScheme,
         uiOverrides: { theme: theme.themeMode, islandReducedMotion: true },
         settleMs: 90,
         afterSignalMs: 60
@@ -1955,6 +1987,23 @@ export async function runProbeTheme(browser, baseUrl, fixtures, ctx) {
   // 分两批并发（3 + 2）平衡速度与 Edge 内存
   await Promise.all(themes.slice(0, 3).map(runSingleTheme))
   await Promise.all(themes.slice(3).map(runSingleTheme))
+
+  // 极简石墨浅色：全窗口逐字对比度、几何溢出、明暗开关与跟随系统
+  const graphiteLight = await runGraphiteLightChecks(browser, baseUrl, fixtures, ctx, {
+    openMockWindow,
+    clickIslandNav,
+    getIslandClip,
+    saveShot,
+    makeIssue,
+    runPageGeometryAudit
+  })
+  issues.push(...graphiteLight.issues)
+  summary.push({
+    theme: '极简石墨浅色·全窗口',
+    id: 'dark-light-deep',
+    totalChecks: graphiteLight.checks.length,
+    failed: graphiteLight.checks.filter((c) => !c.pass).length
+  })
 
   return {
     name: 'theme',
@@ -2222,5 +2271,14 @@ export const ALL_PROBES = [
   { key: 'theme', run: runProbeTheme },
   { key: 'guard', run: runProbeGuard },
   { key: 'clipboard', run: runProbeClipboard },
-  { key: 'navfit', title: '顶栏导航全缩放零溢出', run: runProbeNavFit }
+  { key: 'navfit', title: '顶栏导航全缩放零溢出', run: runProbeNavFit },
+  { key: 'notifications', title: '通知页安静列表与预览', run: runProbeNotifications },
+  { key: 'controlcenter', title: '控制中心安静列表与账实核对', run: runProbeControlCenter },
+  { key: 'translation', title: '翻译页改版', run: runProbeTranslation },
+  { key: 'quiet', title: '安静列表通用组件', run: runProbeQuiet },
+  { key: 'expenses', title: '消费页安静列表 + 预览侧板', run: runProbeExpenses },
+  { key: 'routing', title: '分流页安静列表与账实核对', run: runProbeRouting },
+  { key: 'sticky', title: '便签页改版', run: runProbeSticky },
+  { key: 'apps', title: '应用页改版', run: runProbeApps },
+  { key: 'console', title: '控制台页改版', run: runProbeConsole }
 ]

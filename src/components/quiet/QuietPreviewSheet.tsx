@@ -7,11 +7,11 @@
  * - QuietPill：30px 胶囊按钮（原型 .pill），accent 变体为强调色。
  */
 import './quiet-preview.css'
-import type { ReactNode } from 'react'
+import type { CSSProperties, ReactNode } from 'react'
 import { Icon } from '@/components/Icon'
 import type { IconName } from '@/components/icon-data'
 import { useQuietPreviewState } from './QuietPreviewLayout'
-import type { QuietDataAttrs, QuietPreviewSheetProps } from './types'
+import type { QuietDataAttrs, QuietFieldValueAttrs, QuietPreviewSheetProps } from './types'
 
 /* ------------------------------------------------------------------ */
 /* 小件                                                                */
@@ -19,8 +19,10 @@ import type { QuietDataAttrs, QuietPreviewSheetProps } from './types'
 
 export interface QuietIconButtonProps {
   icon: IconName
-  /** aria-label 与 title */
+  /** aria-label（未传 title 时同时用作 title） */
   label: string
+  /** 悬停提示（不传时沿用 label） */
+  title?: string
   onClick: () => void
   /** 刚完成：图标换对勾 */
   done?: boolean
@@ -33,6 +35,7 @@ export interface QuietIconButtonProps {
 export function QuietIconButton({
   icon,
   label,
+  title,
   onClick,
   done,
   pressed,
@@ -46,7 +49,7 @@ export function QuietIconButton({
       type="button"
       className={['quiet-ib', className].filter(Boolean).join(' ')}
       aria-label={label}
-      title={label}
+      title={title ?? label}
       aria-pressed={pressed}
       disabled={disabled}
       data-done={done ? 'true' : undefined}
@@ -65,12 +68,27 @@ export interface QuietPillProps {
   accent?: boolean
   /** 刚完成：图标换对勾 */
   done?: boolean
+  /** 禁用：置灰不可点 */
+  disabled?: boolean
+  /** 悬停提示 */
+  title?: string
   ariaLabel?: string
   className?: string
   dataAttrs?: QuietDataAttrs
 }
 
-export function QuietPill({ icon, children, onClick, accent, done, ariaLabel, className, dataAttrs }: QuietPillProps) {
+export function QuietPill({
+  icon,
+  children,
+  onClick,
+  accent,
+  done,
+  disabled,
+  title,
+  ariaLabel,
+  className,
+  dataAttrs,
+}: QuietPillProps) {
   const iconName = done ? 'check' : icon
   return (
     <button
@@ -78,6 +96,8 @@ export function QuietPill({ icon, children, onClick, accent, done, ariaLabel, cl
       type="button"
       className={['quiet-pill', accent ? 'is-accent' : null, className].filter(Boolean).join(' ')}
       aria-label={ariaLabel}
+      title={title}
+      disabled={disabled}
       data-done={done ? 'true' : undefined}
       onClick={onClick}
     >
@@ -104,16 +124,27 @@ export interface QuietFieldProps {
   plain?: boolean
   /** 行尾 QuietIconButton 组 */
   actions?: ReactNode
-  valueAttrs?: QuietDataAttrs
+  valueAttrs?: QuietFieldValueAttrs
+  /** 值的悬停提示（值被省略号截断时显示全文） */
+  valueTitle?: string
+  /** 标签列宽（px 数字或任意 CSS 长度），默认 36px；同一组字段应传同一值保持对齐 */
+  labelWidth?: number | string
 }
 
-export function QuietField({ label, value, variant, plain, actions, valueAttrs }: QuietFieldProps) {
+export function QuietField({ label, value, variant, plain, actions, valueAttrs, valueTitle, labelWidth }: QuietFieldProps) {
+  const { title: attrTitle, ...restValueAttrs } = valueAttrs ?? {}
+  const resolvedValueTitle = valueTitle ?? attrTitle
+  const labelStyle =
+    labelWidth === undefined
+      ? undefined
+      : ({ '--quiet-fl-w': typeof labelWidth === 'number' ? `${labelWidth}px` : labelWidth } as CSSProperties)
   return (
-    <div className="quiet-fld">
+    <div className="quiet-fld" style={labelStyle}>
       <span className="quiet-fl">{label}</span>
       <span
-        {...valueAttrs}
+        {...restValueAttrs}
         className="quiet-fv"
+        title={resolvedValueTitle}
         data-variant={variant}
         data-plain={variant === 'pw' && plain ? 'true' : undefined}
       >
@@ -137,10 +168,12 @@ export function QuietPreviewSheet({
   footMeta,
   primary,
   status,
+  statusTone,
   dataAttrs,
 }: QuietPreviewSheetProps) {
   const paneState = useQuietPreviewState()
   const hasStatus = typeof status === 'string' && status.length > 0
+  const primaryInert = Boolean(primary?.disabled || primary?.loading)
 
   return (
     <section
@@ -164,7 +197,11 @@ export function QuietPreviewSheet({
       </div>
 
       <footer className="quiet-pv-foot">
-        <span className="quiet-pv-time" data-status={hasStatus ? 'true' : undefined}>
+        <span
+          className="quiet-pv-time"
+          data-status={hasStatus ? 'true' : undefined}
+          data-tone={hasStatus ? statusTone : undefined}
+        >
           {hasStatus ? status : footMeta}
         </span>
         <span className="sr-only" aria-live="polite">
@@ -175,9 +212,20 @@ export function QuietPreviewSheet({
           <QuietIconButton className="quiet-pv-close" icon="close" label="收起预览" onClick={onClose} />
         ) : null}
         {primary ? (
-          <button type="button" className="quiet-primary" onClick={primary.onClick}>
+          <button
+            type="button"
+            className="quiet-primary"
+            data-danger={primary.danger ? 'true' : undefined}
+            data-loading={primary.loading ? 'true' : undefined}
+            disabled={primaryInert}
+            aria-busy={primary.loading || undefined}
+            title={primary.title}
+            onClick={() => {
+              if (!primaryInert) primary.onClick()
+            }}
+          >
             <span>{primary.label}</span>
-            <Icon name={primary.icon ?? 'enter'} size={14} />
+            <Icon name={primary.loading ? 'refresh' : primary.icon ?? 'enter'} size={14} />
           </button>
         ) : null}
         </span>

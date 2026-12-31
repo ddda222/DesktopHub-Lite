@@ -45,6 +45,14 @@ export function QuietCardStackArt({ cards, className }: QuietCardStackArtProps) 
   )
 }
 
+/**
+ * 说明文字按中文句读（，。；：！？及半角逗号、分号、叹号、问号）切成不可拆的短句：
+ * 换行只落在标点之后，避免「截图 / 后」这类词被拆到两行；单句超宽时仍在句内正常换行。
+ */
+function splitEmptyDescription(text: string): string[] {
+  return text.match(/[^，。；：！？,;!?]+[，。；：！？,;!?]*\s*|[，。；：！？,;!?]+\s*/g) ?? [text]
+}
+
 /** art 不传 = 默认三卡插画；传 null = 无插画（如搜索无匹配） */
 export function QuietEmptyState({ art, title, description, action, compact = false, dataAttrs }: QuietEmptyStateProps) {
   const artNode = art === undefined ? <QuietCardStackArt /> : art
@@ -52,9 +60,17 @@ export function QuietEmptyState({ art, title, description, action, compact = fal
     <div {...dataAttrs} className={compact ? 'quiet-empty is-compact' : 'quiet-empty'} role="status">
       {artNode}
       <h3 className="quiet-empty-title">{title}</h3>
-      {description && <p className="quiet-empty-desc">{description}</p>}
+      {description && (
+        <p className="quiet-empty-desc">
+          {splitEmptyDescription(description).map((seg, i) => (
+            <span key={i} className="quiet-empty-seg">
+              {seg}
+            </span>
+          ))}
+        </p>
+      )}
       {action && (
-        <button type="button" className="quiet-empty-action" onClick={action.onClick} {...action.dataAttrs}>
+        <button type="button" className="quiet-empty-action" title={action.title} onClick={action.onClick} {...action.dataAttrs}>
           {action.icon && <Icon name={action.icon} size={14} />}
           <span className="quiet-empty-action-label">{action.label}</span>
         </button>

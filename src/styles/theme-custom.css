@@ -590,8 +590,7 @@
 /* ---------- 表面层级：卡片（含线型/粗细，严禁泄露到窗口外壳）、磁贴阴影、内凹槽、芯片、选中态 ---------- */
 :root[data-theme='custom'][data-theme-custom='1'] .lg-glass-card:not([data-surface-variant='shell']),
 :root[data-theme='custom'][data-theme-custom='1'] .settings-ui .lg-glass-card:not([data-surface-variant='shell']),
-:root[data-theme='custom'][data-theme-custom='1'] .notifications-center .notif-card,
-:root[data-theme='custom'][data-theme-custom='1'] .audio-mixer .conn-tile {
+:root[data-theme='custom'][data-theme-custom='1'] .notifications-center .notif-card {
   background: var(--custom-card-bg) !important;
   border-width: var(--card-bw, 1px) !important;
   border-style: var(--card-bs, solid) !important;
@@ -599,14 +598,15 @@
   border-radius: var(--r-card) !important;
   box-shadow: var(--card-shadow) !important;
 }
-:root[data-theme='custom'][data-theme-custom='1'] :is(.notifications-center .notif-card, .audio-mixer .conn-tile):hover {
+:root[data-theme='custom'][data-theme-custom='1'] .notifications-center .notif-card:hover {
   background: var(--custom-card-hover-bg, var(--custom-card-bg)) !important;
   box-shadow: var(--card-hover-shadow, var(--card-shadow)) !important;
 }
-:root[data-theme='custom'][data-theme-custom='1'] .app-tile {
+/* 应用磁贴阴影：只在用户主题显式选择凸起 / 内凹行面时接管，flat 默认沿用应用页自身的无框磁贴 */
+:root[data-theme='custom'][data-theme-custom='1']:is([data-dhl-row-surface='concave'], [data-dhl-row-surface='convex']) .app-tile {
   box-shadow: var(--tile-shadow) !important;
 }
-:root[data-theme='custom'][data-theme-custom='1'] .app-tile:hover {
+:root[data-theme='custom'][data-theme-custom='1']:is([data-dhl-row-surface='concave'], [data-dhl-row-surface='convex']) .app-tile:hover {
   box-shadow: var(--tile-hover-shadow) !important;
 }
 :root[data-theme='custom'][data-theme-custom='1'] .lg-glass-input,
@@ -713,9 +713,7 @@
 :root[data-theme='custom'][data-theme-custom='1'] .routing-panel .routing-status-popover,
 :root[data-theme='custom'][data-theme-custom='1'] .routing-panel .routing-outlet-sheet,
 :root[data-theme='custom'][data-theme-custom='1'] .routing-panel .routing-script-drawer,
-:root[data-theme='custom'][data-theme-custom='1'] .routing-panel .routing-feedback,
-:root[data-theme='custom'][data-theme-custom='1'] .expenses-panel .expenses-cat-popover,
-:root[data-theme='custom'][data-theme-custom='1'] .expenses-panel .expenses-feedback {
+:root[data-theme='custom'][data-theme-custom='1'] .routing-panel .routing-feedback {
   background: var(--z-popover-grad, none), var(--select-menu-bg, var(--z-popover-bg, var(--pop-bg))) !important;
   border-width: var(--select-menu-bw, var(--menu-bw, 1px)) !important;
   border-style: var(--select-menu-bs, var(--menu-bs, solid)) !important;
@@ -1505,8 +1503,6 @@
 :root[data-theme='custom'][data-theme-custom='1']:is([data-dhl-row-surface='concave'], [data-dhl-row-surface='convex']) :is(
   .dhl-row-flat,
   .clip-popup-row,
-  .audio-mixer .conn-list-row,
-  .audio-mixer .audio-app-row,
   .notifications-center .notif-card,
   .settings-ui .list-box > .set-row
 ):not([data-theme-reset-safe='1']) {
@@ -1519,8 +1515,6 @@
 :root[data-theme='custom'][data-theme-custom='1']:is([data-dhl-row-surface='concave'], [data-dhl-row-surface='convex']) :is(
   .dhl-row-flat,
   .clip-popup-row,
-  .audio-mixer .conn-list-row,
-  .audio-mixer .audio-app-row,
   .notifications-center .notif-card,
   .settings-ui .list-box > .set-row
 ):not([data-theme-reset-safe='1']):hover {
@@ -1530,8 +1524,6 @@
 }
 :root[data-theme='custom'][data-theme-custom='1']:is([data-dhl-row-surface='concave'], [data-dhl-row-surface='convex']) :is(
   .dhl-row-flat,
-  .audio-mixer .conn-list-row,
-  .audio-mixer .audio-app-row,
   .notifications-center .notif-card
 ):not([data-dhl-part='clipboard-item']):is(.is-active, .is-connected, .is-running, .is-playing, .is-selected, .is-unread, [data-active='true'], [aria-selected='true']):not([data-theme-reset-safe='1']) {
   background: var(--row-active-bg, var(--row-bg)) !important;
@@ -1559,13 +1551,11 @@
 :root[data-theme='custom'][data-theme-custom='1']:is([data-dhl-row-accent-bar='solid'], [data-dhl-row-accent-bar='semantic']) :is(
   .dhl-row-flat:not(.quiet-row),
   .clip-popup-row:not(.quiet-row),
-  .audio-mixer .conn-list-row,
   .notifications-center .notif-card
 ),
 :root[data-theme='custom'][data-theme-custom='1'][data-dhl-row-accent-bar='active'] :is(
   .dhl-row-flat:not(.quiet-row),
   .clip-popup-row:not(.quiet-row),
-  .audio-mixer .conn-list-row,
   .notifications-center .notif-card
 ):is(.is-active, .is-connected, .is-running, .is-playing, .is-selected, .is-unread, [data-active='true'], [aria-selected='true']) {
   position: relative;
@@ -1574,13 +1564,11 @@
 :root[data-theme='custom'][data-theme-custom='1']:is([data-dhl-row-accent-bar='solid'], [data-dhl-row-accent-bar='semantic']) :is(
   .dhl-row-flat:not(.quiet-row),
   .clip-popup-row:not(.quiet-row),
-  .audio-mixer .conn-list-row,
   .notifications-center .notif-card
 )::before,
 :root[data-theme='custom'][data-theme-custom='1'][data-dhl-row-accent-bar='active'] :is(
   .dhl-row-flat:not(.quiet-row),
   .clip-popup-row:not(.quiet-row),
-  .audio-mixer .conn-list-row,
   .notifications-center .notif-card
 ):is(.is-active, .is-connected, .is-running, .is-playing, .is-selected, .is-unread, [data-active='true'], [aria-selected='true'])::before {
   content: '';
@@ -1594,24 +1582,23 @@
   background: var(--row-accent-color, var(--accent));
   pointer-events: none;
 }
-:root[data-theme='custom'][data-theme-custom='1'][data-dhl-row-accent-bar='semantic'] :is(.dhl-row-flat:not(.quiet-row), .clip-popup-row:not(.quiet-row), .audio-mixer .conn-list-row, .notifications-center .notif-card):nth-child(5n+1)::before {
+:root[data-theme='custom'][data-theme-custom='1'][data-dhl-row-accent-bar='semantic'] :is(.dhl-row-flat:not(.quiet-row), .clip-popup-row:not(.quiet-row), .notifications-center .notif-card):nth-child(5n+1)::before {
   background: var(--tint-sky, #5b9df9);
 }
-:root[data-theme='custom'][data-theme-custom='1'][data-dhl-row-accent-bar='semantic'] :is(.dhl-row-flat:not(.quiet-row), .clip-popup-row:not(.quiet-row), .audio-mixer .conn-list-row, .notifications-center .notif-card):nth-child(5n+2)::before {
+:root[data-theme='custom'][data-theme-custom='1'][data-dhl-row-accent-bar='semantic'] :is(.dhl-row-flat:not(.quiet-row), .clip-popup-row:not(.quiet-row), .notifications-center .notif-card):nth-child(5n+2)::before {
   background: var(--warning, #e89238);
 }
-:root[data-theme='custom'][data-theme-custom='1'][data-dhl-row-accent-bar='semantic'] :is(.dhl-row-flat:not(.quiet-row), .clip-popup-row:not(.quiet-row), .audio-mixer .conn-list-row, .notifications-center .notif-card):nth-child(5n+3)::before {
+:root[data-theme='custom'][data-theme-custom='1'][data-dhl-row-accent-bar='semantic'] :is(.dhl-row-flat:not(.quiet-row), .clip-popup-row:not(.quiet-row), .notifications-center .notif-card):nth-child(5n+3)::before {
   background: var(--success, #39b56a);
 }
-:root[data-theme='custom'][data-theme-custom='1'][data-dhl-row-accent-bar='semantic'] :is(.dhl-row-flat:not(.quiet-row), .clip-popup-row:not(.quiet-row), .audio-mixer .conn-list-row, .notifications-center .notif-card):nth-child(5n+4)::before {
+:root[data-theme='custom'][data-theme-custom='1'][data-dhl-row-accent-bar='semantic'] :is(.dhl-row-flat:not(.quiet-row), .clip-popup-row:not(.quiet-row), .notifications-center .notif-card):nth-child(5n+4)::before {
   background: var(--tint-violet, #9a5cf6);
 }
-:root[data-theme='custom'][data-theme-custom='1'][data-dhl-row-accent-bar='semantic'] :is(.dhl-row-flat:not(.quiet-row), .clip-popup-row:not(.quiet-row), .audio-mixer .conn-list-row, .notifications-center .notif-card):nth-child(5n+5)::before {
+:root[data-theme='custom'][data-theme-custom='1'][data-dhl-row-accent-bar='semantic'] :is(.dhl-row-flat:not(.quiet-row), .clip-popup-row:not(.quiet-row), .notifications-center .notif-card):nth-child(5n+5)::before {
   background: var(--tint-cyan, #4fa7f5);
 }
 :root[data-theme='custom'][data-theme-custom='1']:is([data-dhl-row-accent-bar='solid'], [data-dhl-row-accent-bar='active'], [data-dhl-row-accent-bar='semantic']) :is(
   .dhl-row-flat,
-  .audio-mixer .conn-list-row,
   .notifications-center .notif-card
 ):not([data-dhl-part='clipboard-item']):is(.is-active, .is-connected, .is-running, .is-playing, .is-selected, .is-unread, [data-active='true'], [aria-selected='true'])::before {
   background: var(--row-accent-active-color, var(--success, var(--accent))) !important;

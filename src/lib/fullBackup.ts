@@ -17,6 +17,7 @@ export const FRONTEND_STORAGE_ALLOWLIST = [
   'desktophub-lite-theme-custom-presets-v1',
   'desktophub-lite-theme-custom-migrated-v1',
   'desktophub.innerLitConfig.v1',
+  'desktophub.graphiteTone.v1',
   'dh-lite-ql-reader-theme',
   'dhl.desktopFiles.viewMode',
 ] as const
@@ -337,6 +338,15 @@ async function syncRestoredFrontendRuntime(appliedKeys: readonly FrontendStorage
       } else {
         innerMod.loadInnerLitConfig()
       }
+    } catch {
+      // 忽略同步异常，保留已写入 localStorage 的数据
+    }
+  }
+
+  if (keySet.has('desktophub.graphiteTone.v1')) {
+    try {
+      const toneMod = await import('@/lib/graphiteTone')
+      toneMod.reloadGraphiteTonePref({ broadcast: true })
     } catch {
       // 忽略同步异常，保留已写入 localStorage 的数据
     }

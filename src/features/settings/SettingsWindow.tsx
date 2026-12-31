@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import { useShallow } from 'zustand/react/shallow'
 import type { KeyboardEvent as ReactKeyboardEvent } from 'react'
 import GsapPresence from '@/components/GsapPresence'
@@ -19,6 +19,12 @@ import ThemeCustomPanel from './ThemeCustomPanel'
 import InnerLitLayer, { type InnerLitLayerHandle } from './InnerLitLayer'
 import InnerLitSettingsCard from './InnerLitSettingsCard'
 import { loadInnerLitConfig } from '@/lib/innerLitConfig'
+import {
+  loadGraphiteTonePref,
+  setGraphiteTonePref,
+  subscribeGraphiteTonePref,
+  type GraphiteTonePref,
+} from '@/lib/graphiteTone'
 import IslandInnerLitLayer from '@/features/island/components/IslandInnerLitLayer'
 import {
   loadThemeCustomV3,
@@ -101,6 +107,12 @@ const THEME_OPTIONS: SegmentedOption<ThemeMode>[] = [
   { value: 'custom', label: THEME_LABELS.custom },
 ]
 
+const GRAPHITE_TONE_OPTIONS: SegmentedOption<GraphiteTonePref>[] = [
+  { value: 'light', label: '浅色' },
+  { value: 'dark', label: '深色' },
+  { value: 'system', label: '跟随系统' },
+]
+
 export default function SettingsWindow({ standalone = false }: SettingsWindowProps) {
   const ui = useHubStore(
     useShallow((s) => ({
@@ -112,6 +124,7 @@ export default function SettingsWindow({ standalone = false }: SettingsWindowPro
     })),
   )
   const currentTheme = useHubStore((s) => s.settings.theme)
+  const graphiteTone = useSyncExternalStore(subscribeGraphiteTonePref, loadGraphiteTonePref, () => 'system' as const)
   const apps = useHubStore((s) => s.apps)
   const categories = useHubStore((s) => s.categories)
   const clips = useHubStore((s) => s.clips)
@@ -913,6 +926,23 @@ export default function SettingsWindow({ standalone = false }: SettingsWindowPro
                     onChange={(next) => setTheme(next)}
                   />
                 </div>
+                {currentTheme === 'dark' && (
+                  <div
+                    data-setting-anchor="graphite-tone"
+                    className="set-row relative min-h-[44px] py-2 px-3 flex items-center justify-between gap-3"
+                  >
+                    <span className="set-text flex-1 min-w-0 flex flex-col gap-px">
+                      <span className="set-label text-base font-medium text-ink whitespace-nowrap">明暗</span>
+                    </span>
+                    <SegmentedControl
+                      value={graphiteTone}
+                      options={GRAPHITE_TONE_OPTIONS}
+                      name="graphite-tone"
+                      label="极简石墨明暗"
+                      onChange={(next) => setGraphiteTonePref(next)}
+                    />
+                  </div>
+                )}
               </DesktopFeatures>
 
               {currentTheme === 'lumina' && (

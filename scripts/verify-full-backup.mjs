@@ -69,6 +69,7 @@ test('1. collectFrontendBackupPayload 仅采集白名单键、过滤超限值并
     'desktophub-lite-theme-custom-presets-v1': presetsJson,
     'dh-lite-ql-reader-theme': 'light',
     'dhl.desktopFiles.viewMode': 'grid',
+    'desktophub.graphiteTone.v1': 'light',
     // 超出长度上限的白名单键应被跳过
     'desktophub.innerLitConfig.v1': oversized,
     // 非白名单键与大图缓存绝不进入迁移包
@@ -81,6 +82,7 @@ test('1. collectFrontendBackupPayload 仅采集白名单键、过滤超限值并
   assert.equal(payload.customThemePresetCount, 2)
   assert.equal(payload.storage['dh-lite-ql-reader-theme'], 'light')
   assert.equal(payload.storage['dhl.desktopFiles.viewMode'], 'grid')
+  assert.equal(payload.storage['desktophub.graphiteTone.v1'], 'light')
   assert.equal('dh-theme-custom-bg-image-v1' in payload.storage, false)
   assert.equal('temp-runtime-cache' in payload.storage, false)
   assert.equal('desktophub.innerLitConfig.v1' in payload.storage, false)
@@ -126,6 +128,7 @@ test('3. applyFrontendBackupPayload 仅写回安全白名单键并保留未覆�
     schemaVersion: 1,
     storage: {
       'dh-lite-ql-reader-theme': 'light',
+      'desktophub.graphiteTone.v1': 'dark',
       'dh-theme-custom-vars-v1': JSON.stringify({ enabled: true, secret: 'should-be-stripped' }),
       'desktophub.innerLitConfig.v1': 'y'.repeat(mod.MAX_FRONTEND_STORAGE_VALUE_CHARS + 1),
       'evil-key': 'blocked',
@@ -133,11 +136,12 @@ test('3. applyFrontendBackupPayload 仅写回安全白名单键并保留未覆�
     },
   }
   const res = mod.applyFrontendBackupPayload(payload, target, { skipDomSync: true })
-  assert.deepEqual(res.appliedKeys.sort(), ['dh-lite-ql-reader-theme', 'dh-theme-custom-vars-v1'].sort())
+  assert.deepEqual(res.appliedKeys.sort(), ['desktophub.graphiteTone.v1', 'dh-lite-ql-reader-theme', 'dh-theme-custom-vars-v1'].sort())
   assert.ok(res.skippedKeys.includes('evil-key'))
   assert.ok(res.skippedKeys.includes('desktophub.innerLitConfig.v1'))
   assert.ok(res.skippedKeys.includes('dh-theme-custom-migrated-v1'))
   assert.equal(target.getItem('dh-lite-ql-reader-theme'), 'light')
+  assert.equal(target.getItem('desktophub.graphiteTone.v1'), 'dark')
   assert.equal(target.getItem('dhl.desktopFiles.viewMode'), 'list')
   assert.equal(target.getItem('local-only-key'), 'keep-untouched')
   assert.equal(target.getItem('evil-key'), null)
@@ -200,4 +204,15 @@ test('5. 前后端命令契约、安全红线与 ConfigBackup UI 规范守卫', 
   assert.ok(ui.includes('UiButton') && ui.includes('aria-live="polite"'), '必须使用 UiButton 与内嵌 aria-live 提示条')
   assert.ok(ui.includes('不含明文密钥'), '缺少安全提示短标签')
   assert.ok(ui.includes('tabular-nums'), '数量胶囊与统计值应启用 tabular-nums')
+})
+
+test('6. 极简石墨明暗偏好：迁移包还原跨窗口广播、非法值归一化、matchMedia 保活与 storage clear 处理', () => {
+  const backupSrc = read('src/lib/fullBackup.ts')
+  const toneSrc = read('src/lib/graphiteTone.ts')
+  assert.match(backupSrc, /toneMod\.reloadGraphiteTonePref\(\{\s*broadcast:\s*true\s*\}\)/)
+  assert.match(toneSrc, /let lightMediaQuery:\s*MediaQueryList \| null = null/)
+  assert.match(toneSrc, /getLightMediaQuery\(\)\?\.addEventListener\('change',\s*syncGraphiteToneAttribute\)/)
+  assert.match(toneSrc, /if \(e\.key === null \|\| e\.key === GRAPHITE_TONE_STORAGE_KEY\)/)
+  assert.match(toneSrc, /if \(raw !== null && raw !== pref\)[\s\S]{0,160}setItem\(GRAPHITE_TONE_STORAGE_KEY,\s*pref\)/)
+  assert.match(toneSrc, /if \(options\.broadcast\)[\s\S]{0,140}emitHost\(SYNC_EVENT/)
 })

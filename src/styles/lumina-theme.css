@@ -536,7 +536,7 @@
   box-shadow: none;
 }
 
-:root[data-theme='lumina'] .island :is(.clip-list > .row:not(.dhl-row-flat, .clip-row), .notif-card:not(.dhl-row-flat), .shelf-row:not(.dhl-row-flat), .app-tile, .sound-channel:not(.dhl-row-flat):not(.audio-embed-track)) {
+:root[data-theme='lumina'] .island :is(.clip-list > .row:not(.dhl-row-flat, .clip-row), .notif-card:not(.dhl-row-flat), .shelf-row:not(.dhl-row-flat), .sound-channel:not(.dhl-row-flat):not(.audio-embed-track)) {
   position: relative;
   overflow: hidden;
   border-radius: var(--r-card);
@@ -549,12 +549,12 @@
     transform 140ms var(--ease-out);
 }
 
-:root[data-theme='lumina'] .island :is(.clip-list > .row:not(.dhl-row-flat, .clip-row), .notif-card:not(.dhl-row-flat), .shelf-row:not(.dhl-row-flat), .app-tile, .sound-channel:not(.dhl-row-flat):not(.audio-embed-track)) > * {
+:root[data-theme='lumina'] .island :is(.clip-list > .row:not(.dhl-row-flat, .clip-row), .notif-card:not(.dhl-row-flat), .shelf-row:not(.dhl-row-flat), .sound-channel:not(.dhl-row-flat):not(.audio-embed-track)) > * {
   position: relative;
   z-index: 1;
 }
 
-:root[data-theme='lumina'] .island :is(.clip-list > .row:not(.dhl-row-flat, .clip-row), .notif-card:not(.dhl-row-flat), .shelf-row:not(.dhl-row-flat), .app-tile, .sound-channel:not(.dhl-row-flat):not(.audio-embed-track))::before {
+:root[data-theme='lumina'] .island :is(.clip-list > .row:not(.dhl-row-flat, .clip-row), .notif-card:not(.dhl-row-flat), .shelf-row:not(.dhl-row-flat), .sound-channel:not(.dhl-row-flat):not(.audio-embed-track))::before {
   content: '';
   position: absolute;
   inset: 0;
@@ -581,13 +581,13 @@
 }
 
 @media (hover: hover) and (pointer: fine) {
-  :root[data-theme='lumina'] .island :is(.clip-list > .row:not(.dhl-row-flat, .clip-row), .notif-card:not(.dhl-row-flat), .shelf-row:not(.dhl-row-flat), .app-tile, .sound-channel:not(.dhl-row-flat):not(.audio-embed-track)):hover {
+  :root[data-theme='lumina'] .island :is(.clip-list > .row:not(.dhl-row-flat, .clip-row), .notif-card:not(.dhl-row-flat), .shelf-row:not(.dhl-row-flat), .sound-channel:not(.dhl-row-flat):not(.audio-embed-track)):hover {
     background: var(--lumina-btn-glass-hover);
     border-color: var(--lumina-btn-glass-border);
     box-shadow: var(--lumina-btn-glass-shadow);
   }
 
-  :root[data-theme='lumina'] .island :is(.clip-list > .row:not(.dhl-row-flat, .clip-row), .notif-card:not(.dhl-row-flat), .shelf-row:not(.dhl-row-flat), .app-tile, .sound-channel:not(.dhl-row-flat):not(.audio-embed-track)):hover::before {
+  :root[data-theme='lumina'] .island :is(.clip-list > .row:not(.dhl-row-flat, .clip-row), .notif-card:not(.dhl-row-flat), .shelf-row:not(.dhl-row-flat), .sound-channel:not(.dhl-row-flat):not(.audio-embed-track)):hover::before {
     opacity: 0.75;
   }
 }
