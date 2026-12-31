@@ -1,31 +1,16 @@
-/* pack 模块辅助样式（布局/颜色/间距已迁入 TSX Tailwind 工具类） */
+/*
+ * 控制台（脚本任务 / 端口哨兵）页面样式。
+ * 列表行、预览侧板、空状态来自 src/components/quiet；这里只放本页特有块：
+ * 设备行、行内进度发丝线、页内反馈行、云打包流水线、进度条、日志块、编辑表单。
+ * 颜色一律读语义 token；动效只动 transform / opacity。
+ */
+
+.pack-console {
+  --pack-ease: cubic-bezier(0.22, 1, 0.36, 1);
+}
 
 .pack-console .pack-scroll {
   padding-top: 2px;
-}
-
-.pack-console .log {
-  scrollbar-gutter: stable;
-  overscroll-behavior: contain;
-}
-
-.pack-console .port-list {
-  scrollbar-gutter: stable;
-}
-
-@keyframes sentinel-spin {
-  to {
-    transform: rotate(360deg);
-  }
-}
-
-@keyframes pack-progress-slide {
-  0% {
-    transform: translateX(-100%);
-  }
-  100% {
-    transform: translateX(350%);
-  }
 }
 
 @keyframes pack-spin {
@@ -35,21 +20,649 @@
 }
 
 .pack-console .spin,
+.pack-console .is-spinning > svg,
 .port-sentinel .spin {
   animation: pack-spin 0.8s linear infinite;
 }
 
-.pack-console .rotated {
-  transform: rotate(180deg);
+:root[data-reduced-motion='1'] :is(.pack-console, .port-sentinel) :is(.spin, .is-spinning > svg) {
+  animation: none;
 }
 
-.pack-console .progress.is-indeterminate > span {
-  width: 32%;
-  animation: pack-progress-slide 1.25s ease-in-out infinite;
+@media (prefers-reduced-motion: reduce) {
+  :is(.pack-console, .port-sentinel) :is(.spin, .is-spinning > svg) {
+    animation: none;
+  }
 }
 
-.pack-console .port-box input[type='number']::-webkit-inner-spin-button,
-.pack-console .port-box input[type='number']::-webkit-outer-spin-button {
+/* ---------------- 标记：正式 / 系统 / 授权 ---------------- */
+
+.pack-console .pack-tag {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  height: 16px;
+  padding: 0 4px;
+  border-radius: var(--r-badge, 4px);
+  background: var(--glass-chip-bg);
+  color: var(--text-2);
+  font-size: calc(10.5px * var(--font-scale, 1));
+  font-weight: 600;
+  line-height: 1;
+  letter-spacing: 0.02em;
+}
+
+.pack-console .pack-tag[data-tone='warning'] {
+  background: var(--warning-weak);
+  color: color-mix(in srgb, var(--warning) 72%, var(--text));
+}
+
+/* ---------------- 设备行（ADB） ---------------- */
+
+.pack-console .pack-device {
+  display: grid;
+  grid-template-columns: 28px minmax(0, 1fr) auto;
+  column-gap: 10px;
+  align-items: center;
+  flex: none;
+  min-height: 36px;
+  padding: 4px 12px 4px 10px;
+  border-bottom: 1px solid var(--line);
+  color: var(--text);
+}
+
+.pack-console .pack-device-lead {
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+}
+
+.pack-console .pack-device-main {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.pack-console .pack-device-name {
+  min-width: 0;
+  overflow: hidden;
+  font-size: calc(13px * var(--font-scale, 1));
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.pack-console .pack-device-note {
+  min-width: 0;
+  overflow: hidden;
+  font-family: var(--font-mono);
+  font-size: calc(11.5px * var(--font-scale, 1));
+  color: var(--text-3);
+  font-variant-numeric: tabular-nums;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.pack-console .pack-device-note[data-tone='error'] {
+  font-family: inherit;
+  color: color-mix(in srgb, var(--danger) 70%, var(--text));
+}
+
+.pack-console .pack-device-end {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+}
+
+.pack-console .pack-port-box {
+  display: inline-flex;
+  align-items: center;
+  height: 24px;
+  margin-right: 2px;
+  padding: 0 6px;
+  border: 1px solid var(--input-bd, var(--line));
+  border-radius: var(--r-inner, 6px);
+  background: var(--well-bg);
+  font-family: var(--font-mono);
+  font-size: calc(12px * var(--font-scale, 1));
+  color: var(--text-2);
+  transition: border-color 150ms var(--pack-ease);
+}
+
+.pack-console .pack-port-box:focus-within {
+  border-color: var(--input-bd-focus, var(--accent));
+}
+
+.pack-console .pack-port-box > span {
+  color: var(--text-3);
+}
+
+.pack-console .pack-port-box input {
+  width: 6ch;
+  padding: 0;
+  border: 0;
+  outline: none;
+  box-shadow: none;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  font-variant-numeric: tabular-nums;
+  caret-color: var(--caret-color, var(--accent));
+}
+
+.pack-console input[type='number']::-webkit-inner-spin-button,
+.pack-console input[type='number']::-webkit-outer-spin-button {
   -webkit-appearance: none;
   margin: 0;
+}
+
+/* ---------------- 页内反馈行（替代独立提示） ---------------- */
+
+.pack-console .pack-inline-status {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: none;
+  min-height: 28px;
+  padding: 0 4px 0 12px;
+  color: var(--text-2);
+  font-size: calc(12px * var(--font-scale, 1));
+}
+
+.pack-console .pack-inline-status > .pack-status-dot {
+  flex: none;
+  width: 6px;
+  height: 6px;
+  border-radius: 999px;
+  background: var(--text-3);
+}
+
+.pack-console .pack-inline-status[data-tone='success'] > .pack-status-dot {
+  background: var(--success);
+}
+
+.pack-console .pack-inline-status[data-tone='error'] > .pack-status-dot {
+  background: var(--danger);
+}
+
+.pack-console .pack-inline-status[data-tone='error'] {
+  color: color-mix(in srgb, var(--danger) 55%, var(--text));
+}
+
+.pack-console .pack-inline-status > .pack-status-text {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* ---------------- 列表行补充 ---------------- */
+
+/* 行内长按按钮按住期间，动作簇保持可见（指针轻微移出也不隐藏） */
+.pack-console .quiet-row:has([data-phase='holding'], [data-phase='done']) .quiet-row-actions,
+.pack-console .quiet-row:has([data-phase='holding'], [data-phase='done']) .quiet-row-actions > * {
+  display: inline-flex;
+}
+
+.pack-console .quiet-row .rb-hold-btn.dhl-btn-verb {
+  height: 28px;
+  min-width: 28px;
+  justify-content: center;
+}
+
+.pack-console .quiet-row[data-size='mini'] .rb-hold-btn.dhl-btn-verb {
+  height: 24px;
+  min-width: 24px;
+}
+
+/* 运行中其它行的「运行」被禁用：未选中时与元信息一样隐去（quiet 的 :disabled 透明度会让它与时间戳叠在一起） */
+.pack-console .quiet-row:not([data-selected='true']) .quiet-row-go:disabled {
+  opacity: 0;
+}
+
+.pack-console .pack-row-sub-mono {
+  font-family: var(--font-mono);
+  font-size: calc(11px * var(--font-scale, 1));
+}
+
+/* 运行中行尾读数：固定宽度，数字滚动时不挤动 */
+.pack-console .pack-run-time {
+  display: inline-flex;
+  justify-content: flex-end;
+  font-family: var(--font-mono);
+  font-size: calc(11.5px * var(--font-scale, 1));
+  color: var(--text-2);
+  font-variant-numeric: tabular-nums;
+}
+
+.pack-console .pack-row-result[data-tone='success'] {
+  color: color-mix(in srgb, var(--success) 70%, var(--text));
+}
+
+.pack-console .pack-row-result[data-tone='error'] {
+  color: color-mix(in srgb, var(--danger) 70%, var(--text));
+}
+
+/* 行内进度发丝线：贴主体列底部 2px，只用 transform: scaleX */
+.pack-console .pack-run-line {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: -3px;
+  height: 2px;
+  overflow: hidden;
+  border-radius: 1px;
+  background: var(--capsule-track);
+  pointer-events: none;
+}
+
+.pack-console .pack-run-line > span,
+.pack-console .pack-progress > span {
+  display: block;
+  width: 100%;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--accent);
+  transform: scaleX(var(--pack-p, 0));
+  transform-origin: left center;
+  transition: transform 200ms var(--pack-ease);
+}
+
+.pack-console :is(.pack-run-line, .pack-progress)[data-tone='success'] > span {
+  background: var(--success);
+}
+
+.pack-console :is(.pack-run-line, .pack-progress)[data-tone='error'] > span {
+  background: var(--danger);
+}
+
+.pack-console :is(.pack-run-line, .pack-progress)[data-tone='muted'] > span {
+  background: var(--text-3);
+}
+
+.pack-console :is(.pack-run-line, .pack-progress)[data-indeterminate='true'] > span {
+  transform: scaleX(0.4);
+  animation: pack-breathe 1.6s ease-in-out infinite alternate;
+}
+
+@keyframes pack-breathe {
+  from {
+    opacity: 0.35;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+:root[data-reduced-motion='1'] .pack-console :is(.pack-run-line, .pack-progress) > span {
+  transition: none;
+  animation: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .pack-console :is(.pack-run-line, .pack-progress) > span {
+    transition: none;
+    animation: none;
+  }
+}
+
+/* ---------------- 侧板内容 ---------------- */
+
+.pack-console .pack-pv-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  padding-right: 28px;
+}
+
+.pack-console .pack-pv-name {
+  min-width: 0;
+  overflow: hidden;
+  font-size: calc(15px * var(--font-scale, 1));
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.pack-console .pack-pv-stage {
+  flex: none;
+  margin-left: auto;
+  font-size: calc(12px * var(--font-scale, 1));
+  font-weight: 600;
+  color: var(--text-2);
+}
+
+.pack-console .pack-pv-stage[data-tone='success'] {
+  color: color-mix(in srgb, var(--success) 70%, var(--text));
+}
+
+.pack-console .pack-pv-stage[data-tone='error'] {
+  color: color-mix(in srgb, var(--danger) 70%, var(--text));
+}
+
+.pack-console .pack-pv-port {
+  font: 600 calc(22px * var(--font-scale, 1)) / 1.2 var(--font-mono);
+  letter-spacing: -0.01em;
+}
+
+.pack-console .pack-pv-proc {
+  min-width: 0;
+  overflow: hidden;
+  font-size: calc(13px * var(--font-scale, 1));
+  color: var(--text-2);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.pack-console .pack-fields .quiet-fl {
+  width: 52px;
+}
+
+.pack-console .pack-fields .quiet-fld > :last-child:not(.quiet-fv) {
+  flex: none;
+}
+
+/* 云打包四步流水线：圆点 + 文字，1px 细线连接 */
+.pack-console .pack-steps {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  margin: 16px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.pack-console .pack-step {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  font-size: calc(12px * var(--font-scale, 1));
+  color: var(--text-3);
+  white-space: nowrap;
+}
+
+.pack-console .pack-step:not(:first-child) {
+  flex: 1 0 auto;
+}
+
+.pack-console .pack-step:not(:first-child)::before {
+  content: '';
+  flex: 1 1 6px;
+  min-width: 6px;
+  height: 1px;
+  background: var(--line);
+}
+
+.pack-console .pack-step-dot {
+  flex: none;
+  width: 6px;
+  height: 6px;
+  border-radius: 999px;
+  background: var(--line-strong);
+}
+
+.pack-console .pack-step[data-state='done'] {
+  color: var(--text-2);
+}
+
+.pack-console .pack-step[data-state='done'] > .pack-step-dot {
+  background: var(--success);
+}
+
+.pack-console .pack-step[data-state='current'] {
+  color: var(--text);
+  font-weight: 600;
+}
+
+.pack-console .pack-step[data-state='current'] > .pack-step-dot {
+  background: var(--accent);
+  box-shadow: 0 0 0 3px var(--accent-weak);
+}
+
+.pack-console .pack-step[data-state='error'] {
+  color: color-mix(in srgb, var(--danger) 70%, var(--text));
+  font-weight: 600;
+}
+
+.pack-console .pack-step[data-state='error'] > .pack-step-dot {
+  background: var(--danger);
+}
+
+/* 侧板进度条 */
+.pack-console .pack-progress-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 12px;
+}
+
+.pack-console .pack-progress {
+  flex: 1 1 auto;
+  min-width: 0;
+  height: 4px;
+  overflow: hidden;
+  border-radius: 2px;
+  background: var(--capsule-track);
+}
+
+.pack-console .pack-progress-pct {
+  flex: none;
+  min-width: 36px;
+  font-family: var(--font-mono);
+  font-size: calc(11.5px * var(--font-scale, 1));
+  font-weight: 600;
+  color: var(--text-2);
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+/* 关键日志一句 */
+.pack-console .pack-summary {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  min-width: 0;
+  margin-top: 12px;
+  font-size: calc(12.5px * var(--font-scale, 1));
+  color: var(--text-2);
+}
+
+.pack-console .pack-summary-tag {
+  flex: none;
+  font-family: var(--font-mono);
+  font-size: calc(10.5px * var(--font-scale, 1));
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  color: var(--text-3);
+}
+
+.pack-console .pack-summary-tag[data-tone='error'] {
+  color: color-mix(in srgb, var(--danger) 70%, var(--text));
+}
+
+.pack-console .pack-summary-tag[data-tone='success'] {
+  color: color-mix(in srgb, var(--success) 70%, var(--text));
+}
+
+.pack-console .pack-summary-text {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+/* 文本块（日志 / 命令行 / 忽略文件）：小标题 + 内凹底等宽正文 */
+.pack-console .pack-block {
+  margin-top: 16px;
+}
+
+.pack-console .pack-block-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 28px;
+}
+
+.pack-console .pack-block-label {
+  font-size: calc(11.5px * var(--font-scale, 1));
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  color: var(--text-3);
+}
+
+.pack-console .pack-block-count {
+  margin-left: auto;
+  font-family: var(--font-mono);
+  font-size: calc(11px * var(--font-scale, 1));
+  color: var(--text-3);
+  font-variant-numeric: tabular-nums;
+}
+
+.pack-console .pack-block-head > .pack-block-label + .quiet-ib {
+  margin-left: auto;
+}
+
+.pack-console .pack-mono-well {
+  margin: 4px 0 0;
+  padding: 8px 10px;
+  border-radius: 10px;
+  background: var(--well-bg);
+  color: var(--text-2);
+  font-family: var(--font-mono);
+  font-size: calc(11.5px * var(--font-scale, 1));
+  line-height: 1.6;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  user-select: text;
+  -webkit-user-select: text;
+}
+
+.pack-console .pack-log {
+  max-height: 168px;
+  overscroll-behavior: contain;
+}
+
+.pack-console .pack-ignore-list {
+  max-height: 120px;
+  overflow-y: auto;
+  list-style: none;
+}
+
+.pack-console .pack-confirm-note {
+  margin-top: 12px;
+  font-size: calc(12.5px * var(--font-scale, 1));
+  color: color-mix(in srgb, var(--warning) 60%, var(--text));
+}
+
+/* ---------------- 编辑表单（字段行式：标签左、输入右） ---------------- */
+
+.pack-console .pack-form {
+  display: flex;
+  flex-direction: column;
+}
+
+.pack-console .pack-form-title {
+  margin-bottom: 8px;
+  font-size: calc(15px * var(--font-scale, 1));
+  font-weight: 600;
+}
+
+.pack-console .pack-form-row {
+  display: grid;
+  grid-template-columns: 64px minmax(0, 1fr);
+  column-gap: 10px;
+  align-items: center;
+  min-height: 40px;
+  padding: 4px 0;
+}
+
+.pack-console .pack-form-row + .pack-form-row {
+  border-top: 1px solid var(--line);
+}
+
+.pack-console .pack-form-label {
+  font-size: calc(11.5px * var(--font-scale, 1));
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  color: var(--text-3);
+  white-space: nowrap;
+}
+
+.pack-console .pack-form-ctl {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+}
+
+.pack-console .pack-input {
+  flex: 1 1 auto;
+  min-width: 0;
+  height: 28px;
+  padding: 0 8px;
+  border: 1px solid var(--input-bd, var(--line));
+  border-radius: var(--r-control, 8px);
+  background: var(--input-bg, var(--well-bg));
+  color: var(--text);
+  font: inherit;
+  font-size: calc(13px * var(--font-scale, 1));
+  caret-color: var(--caret-color, var(--accent));
+  outline: none;
+  transition: border-color 150ms var(--pack-ease), box-shadow 150ms var(--pack-ease);
+}
+
+.pack-console .pack-input::placeholder {
+  color: var(--placeholder, var(--text-3));
+}
+
+.pack-console .pack-input:focus-visible {
+  border-color: var(--input-bd-focus, var(--accent));
+  box-shadow: inset 0 0 0 1px var(--input-bd-focus, var(--accent));
+}
+
+.pack-console .pack-input.is-mono {
+  font-family: var(--font-mono);
+  font-size: calc(12px * var(--font-scale, 1));
+}
+
+.pack-console .pack-input.is-num {
+  flex: 0 0 96px;
+  font-variant-numeric: tabular-nums;
+}
+
+.pack-console .pack-form-check {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  font-size: calc(12.5px * var(--font-scale, 1));
+  color: var(--text-2);
+  cursor: pointer;
+}
+
+.pack-console .pack-form-check input {
+  flex: none;
+  accent-color: var(--checkbox-accent, var(--accent));
+}
+
+.pack-console .pack-pv-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-top: 16px;
+}
+
+.pack-console .pack-pv-actions .rb-hold-btn {
+  height: 30px;
+}
+
+/* ---------------- 页脚 ---------------- */
+
+.pack-console .pack-footer {
+  min-height: 28px;
 }

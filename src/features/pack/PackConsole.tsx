@@ -1,29 +1,47 @@
 /**
- * 打包 / 联调台。
+ * 打包 / 联调台（脚本任务 + 端口哨兵）。
  *
  * 信息优先级：
- * P0 活动任务（仅在运行或刚完成未收起时置顶为唯一焦点）
- * P1 脚本清单（扁平高密度列表，每行唯一主按钮「运行」）
- * P2 ADB 环境条（轻量单行状态 + 端口映射）
- * P3 底部配置页脚（自动装机开关 + 摘要直达「设置 → 打包与联调」）
+ * P0 活动任务：运行中的那一行常驻读数 + 行内进度发丝线；完整流水线 / 进度 / 摘要 / 日志在任务侧板
+ * P1 脚本清单：安静列表，单击只选中，↵ / 行尾「运行」才执行；正式远程云打包先在侧板里确认
+ * P2 ADB 设备行：状态点 + 设备 + 端口映射
+ * P3 底部配置页脚：自动装机开关 + 摘要直达「设置 → 打包与联调」
+ * 所有反馈都写在面板内（侧板底栏或列表上方一行），不弹独立提示。
  */
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent as ReactKeyboardEvent } from 'react'
 import { useDirectionalStagger, useDirectionalTabDir } from '@/components/DirectionalPane'
-import GsapPresence from '@/components/GsapPresence'
 import Icon from '@/components/Icon'
 import { PagedStrip, useContainerPageSize, usePagedItems } from '@/components/PagedStrip'
 import SlidingTabs from '@/components/SlidingTabs'
-import { GlassSearch, LiquidSurface } from '@/components/liquid-glass'
+import { GlassSearch } from '@/components/liquid-glass'
 import MotionSwitch from '@/components/MotionSwitch'
 import ThemedSelect from '@/components/ThemedSelect'
-import { UiButton } from '@/components/UiButton'
-import { RbCounter, RbStatusMark } from '@/components/rb'
+import { QuietCardStackArt, QuietEmptyState } from '@/components/quiet/QuietEmptyState'
+import { QuietPreviewLayout } from '@/components/quiet/QuietPreviewLayout'
+import {
+  QuietField,
+  QuietFields,
+  QuietIconButton,
+  QuietPill,
+  QuietPreviewSheet
+} from '@/components/quiet/QuietPreviewSheet'
+import {
+  QuietRow,
+  QuietRowButton,
+  QuietRowGlyph,
+  QuietRowSub,
+  QuietRowSubEm,
+  QuietRowTitle,
+  QuietSwapLabel
+} from '@/components/quiet/QuietRow'
+import { useQuietListNav } from '@/components/quiet/useQuietListNav'
+import { RbCounter, RbHoldButton, RbStatusMark } from '@/components/rb'
+import type { RbStatusKind } from '@/components/rb/RbStatusMark'
 import { parseCountdownParts } from '@/components/rb/rollingFormat'
-import PortSentinel, { type PortSentinelHandle } from './PortSentinel'
-import { gsap } from '@/lib/gsapMotion'
-import { INSTANT_TRANSITION } from '@/lib/motionPresets'
+import PortSentinel, { usePanePreviewMode, type PortSentinelHandle } from './PortSentinel'
 import { invokeHost, listenHost, pickApplicationTarget } from '@/lib/desktop/desktop'
-import { openSettings, pushToast, useActiveMotionPreset, useHubStore } from '@/store'
+import { useEscapeLayer } from '@/lib/escapeLayers'
+import { openSettings, useHubStore } from '@/store'
 import { setIslandPageStatus } from '../island/pageStatus'
 import {
   PACK_PIPELINE_STEPS,
@@ -35,13 +53,16 @@ import {
   resolvePackPhase,
   resolvePackRemainText,
   resolveQueueCountdown,
-  useTaskRunner
+  useTaskRunner,
+  type TaskState
 } from './useTaskRunner'
 import {
   DEFAULT_PACK_SETTINGS,
   DEFAULT_REVERSE_PORT,
+  ENV_LABEL,
   EMPTY_SCRIPT,
   estimateSeconds,
+  kindLabel,
   type AdbStatus,
   type InstallApkResult,
   type PackScript,
@@ -61,6 +82,14 @@ const SCRIPT_KIND_OPTIONS = [
   { value: 'pack', label: '云打包长任务' }
 ] as const
 const PACK_SUBTAB_ORDER = ['scripts', 'ports'] as const
+/** dense 行 44px + 列表行距 2px */
+const SCRIPT_ROW_HEIGHT = 44
+const SCRIPT_ROW_GAP = 2
+/** 云打包停止的二次确认窗口 */
+const STOP_CONFIRM_MS = 3000
+
+type StatusTone = 'info' | 'success' | 'error'
+type SheetState = { kind: 'task' } | { kind: 'script'; id: string } | { kind: 'edit' } | null
 
 function estimateText(script: PackScript): string {
   const seconds = estimateSeconds(script)
@@ -79,13 +108,59 @@ function scriptMetaTitle(script: PackScript): string {
   return parts.join('\n') || script.name
 }
 
+function stageMark(stage: TaskState['stage']): RbStatusKind {
+  if (stage === 'running') return 'running'
+  if (stage === 'done') return 'success'
+  if (stage === 'error') return 'error'
+  if (stage === 'cancelled') return 'cancelled'
+  return 'idle'
+}
+
+function stageTone(stage: TaskState['stage']): 'accent' | 'success' | 'error' | 'muted' {
+  if (stage === 'done') return 'success'
+  if (stage === 'error') return 'error'
+  if (stage === 'cancelled') return 'muted'
+  return 'accent'
+}
+
+/** 「剩余 02:14」「已用 1:05:09」：数字段用 RbCounter 滚动，其余原样 */
+function ClockReadout({ text }: { text: string }) {
+  const match = text.match(/^(.*?)(\d+:\d{2}(?::\d{2})?)(.*)$/)
+  const parts = match ? parseCountdownParts(match[2]!) : null
+  if (!match || !parts) return <>{text}</>
+  return (
+    <span className="inline-flex items-center justify-end gap-0">
+      {match[1] ? <span className="whitespace-pre">{match[1]}</span> : null}
+      {parts.hours !== null ? (
+        <>
+          <RbCounter value={parts.hours} compact throttleMs={120} />
+          <span>:</span>
+        </>
+      ) : null}
+      <RbCounter value={parts.minutes} padTo={2} compact throttleMs={120} />
+      <span>:</span>
+      <RbCounter value={parts.seconds} padTo={2} compact throttleMs={120} />
+      {match[3] ? <span className="whitespace-pre">{match[3]}</span> : null}
+    </span>
+  )
+}
+
 export function PackConsole() {
   const reduced = useHubStore((s) => s.ui.islandReducedMotion)
-  const motionPreset = useActiveMotionPreset()
+
+  const [status, setStatusState] = useState<{ text: string; tone: StatusTone } | null>(null)
+  const statusTimerRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
+  const flash = useCallback((text: string, tone: StatusTone = 'info', ttlMs = 3600) => {
+    setStatusState({ text, tone })
+    clearTimeout(statusTimerRef.current)
+    if (ttlMs > 0) {
+      statusTimerRef.current = setTimeout(() => setStatusState(null), ttlMs)
+    }
+  }, [])
 
   const reportError = useCallback((message: string) => {
-    pushToast(message, 'error')
-  }, [])
+    flash(message, 'error', 6000)
+  }, [flash])
   const runner = useTaskRunner(reportError, { withLog: true })
   const { task, log, elapsedMs, nowMs } = runner
 
@@ -95,26 +170,33 @@ export function PackConsole() {
   const [adb, setAdb] = useState<AdbStatus | null>(null)
   const [adbBusy, setAdbBusy] = useState(false)
   const [loading, setLoading] = useState(false)
+  const [loadFailed, setLoadFailed] = useState(false)
   const [subTab, setSubTab] = useState<'scripts' | 'ports'>('scripts')
+  const [sheet, setSheet] = useState<SheetState>(null)
   const [editing, setEditing] = useState<PackScript | null>(null)
-  const [confirmRun, setConfirmRun] = useState<PackScript | null>(null)
-  const [confirmDelete, setConfirmDelete] = useState<string | null>(null)
+  const [editReturn, setEditReturn] = useState<SheetState>(null)
+  const [scriptSel, setScriptSel] = useState(0)
   const [savingSettings, setSavingSettings] = useState(false)
   const [savingScript, setSavingScript] = useState(false)
   const savingScriptRef = useRef(false)
   const [installingApk, setInstallingApk] = useState(false)
   const [dismissedRunKey, setDismissedRunKey] = useState('')
-  const [logExpanded, setLogExpanded] = useState(false)
+  const [stopArmed, setStopArmed] = useState(false)
+  const stopTimerRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
+  const [copiedKey, setCopiedKey] = useState<string | null>(null)
+  const copiedTimerRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
   const [portSummary, setPortSummary] = useState('')
   const [portDevOnly, setPortDevOnly] = useState(true)
   const [portQuery, setPortQuery] = useState('')
   const [portCounts, setPortCounts] = useState({ devCount: 0, totalCount: 0, loading: false })
 
-  const progressFillRef = useRef<HTMLSpanElement | null>(null)
   const bodyRef = useRef<HTMLDivElement | null>(null)
+  const scriptsAreaRef = useRef<HTMLDivElement | null>(null)
   const portSentinelRef = useRef<PortSentinelHandle | null>(null)
-  const scriptListRef = useRef<HTMLUListElement | null>(null)
+  const portSearchRef = useRef<HTMLInputElement | null>(null)
+  const scriptListRef = useRef<HTMLDivElement | null>(null)
   const subTabDir = useDirectionalTabDir(subTab, PACK_SUBTAB_ORDER)
+  const paneMode = usePanePreviewMode(scriptsAreaRef, subTab === 'scripts')
 
   useDirectionalStagger(bodyRef, {
     activeKey: subTab,
@@ -125,22 +207,41 @@ export function PackConsole() {
   const logFollowRef = useRef(true)
   const settingsRef = useRef<PackSettings | null>(null)
   settingsRef.current = settings
+  const editingIdRef = useRef('')
+  editingIdRef.current = editing?.id ?? ''
+  const editorNameRef = useRef<HTMLInputElement | null>(null)
+  const editorOpen = sheet?.kind === 'edit'
+  // 编辑侧板打开后把焦点交给名称框（侧板入场首帧处于 inert，需等进入过渡开始后再聚焦）
+  useEffect(() => {
+    if (!editorOpen) return
+    const timer = setTimeout(() => editorNameRef.current?.focus({ preventScroll: true }), 60)
+    return () => clearTimeout(timer)
+  }, [editorOpen])
 
   const running = task.stage === 'running'
   const logLines = useMemo(() => log.slice(-80), [log])
   const runKey = `${task.startedAt}:${task.stage}`
-  const showRunCard = task.stage !== 'idle' && (running || dismissedRunKey !== runKey)
+  const taskVisible = task.stage !== 'idle' && (running || dismissedRunKey !== runKey)
+  const previewMode = sheet?.kind === 'edit' ? 'overlay' : paneMode
+  const sheetScript = useMemo(
+    () => (sheet?.kind === 'script' ? scripts.find((s) => s.id === sheet.id) ?? null : null),
+    [sheet, scripts]
+  )
+  const sheetOpen =
+    sheet?.kind === 'task' ? task.stage !== 'idle' : sheet?.kind === 'edit' ? editing !== null : sheetScript !== null
+  const compactRows = previewMode === 'split' && sheetOpen
+
   const scriptPageSize = useContainerPageSize(
     scriptListRef,
-    50,
-    0,
-    showRunCard ? 3 : 6,
+    SCRIPT_ROW_HEIGHT,
+    SCRIPT_ROW_GAP,
+    5,
     2,
     10,
-    `${showRunCard}:${scripts.length > 0}:${Boolean(editing)}`,
+    `${scripts.length > 0}:${Boolean(status && !sheetOpen)}`,
     true
   )
-  const scriptPager = usePagedItems(scripts, scriptPageSize, showRunCard)
+  const scriptPager = usePagedItems(scripts, scriptPageSize, 'scripts')
   useDirectionalStagger(scriptListRef, {
     activeKey: scriptPager.pageTurnSeq,
     dir: scriptPager.pageTurnDir,
@@ -149,6 +250,7 @@ export function PackConsole() {
     animateOnMount: true,
     replayWhenReady: true
   })
+  const scriptSelSafe = scripts.length ? Math.min(scriptSel, scripts.length - 1) : 0
 
   const handlePortCountsChange = useCallback(
     (info: { devCount: number; totalCount: number; loading: boolean }) => {
@@ -163,9 +265,21 @@ export function PackConsole() {
     []
   )
 
+  // 新任务开始：自动打开任务侧板（编辑中不打断）；同一次任务只自动打开一次
+  const autoOpenedRef = useRef(0)
   useEffect(() => {
-    setLogExpanded(false)
-  }, [task.startedAt])
+    if (task.stage !== 'running' || !task.startedAt) return
+    if (autoOpenedRef.current === task.startedAt) return
+    autoOpenedRef.current = task.startedAt
+    logFollowRef.current = true
+    setSheet((prev) => (prev?.kind === 'edit' ? prev : { kind: 'task' }))
+  }, [task.stage, task.startedAt])
+
+  // 任务结束或换了一次任务：停止确认复位
+  useEffect(() => {
+    clearTimeout(stopTimerRef.current)
+    setStopArmed(false)
+  }, [task.startedAt, running])
 
   const elapsedText = useMemo(() => clock(elapsedMs), [elapsedMs])
   const phaseInfo = useMemo(() => resolvePackPhase(task), [task])
@@ -194,7 +308,7 @@ export function PackConsole() {
     [task, elapsedMs, nowMs, log]
   )
   const displayProgress =
-    progress ?? (task.stage === 'error' || task.stage === 'cancelled' ? 1 : null)
+    progress ?? (task.stage === 'error' || task.stage === 'cancelled' || task.stage === 'done' ? 1 : null)
   const heroStatusText = useMemo(() => {
     if (task.stage === 'running') {
       if (phaseInfo.key === 'queue' && queueCountdown?.position) {
@@ -207,6 +321,11 @@ export function PackConsole() {
     if (task.stage === 'error') return '出错'
     return ''
   }, [task.stage, phaseInfo.key, phaseInfo.label, queueCountdown?.position])
+  const runReadout = running ? remainText || `已用 ${elapsedText}` : `总耗时 ${doneDurationText}`
+  const rowReadout =
+    running && phaseInfo.key === 'queue' && queueCountdown?.position
+      ? `排队 #${queueCountdown.position}`
+      : runReadout
 
   const keySummary = useMemo(() => extractKeyLogSummary(task, log), [task, log])
   const summaryTag = useMemo<'INFO' | 'ERR' | 'DONE' | 'STOP'>(() => {
@@ -217,34 +336,9 @@ export function PackConsole() {
   }, [task.stage])
 
   useEffect(() => {
-    const el = progressFillRef.current
-    if (!el) return
-    if (displayProgress === null) {
-      gsap.set(el, { clearProps: 'transform' })
-      return
-    }
-    const scaleX = Math.max(0, Math.min(1, displayProgress))
-    if (reduced) {
-      gsap.set(el, { scaleX, transformOrigin: 'left center' })
-    } else {
-      gsap.to(el, {
-        scaleX,
-        transformOrigin: 'left center',
-        duration: 0.42,
-        ease: 'power2.out',
-        overwrite: 'auto'
-      })
-    }
-  }, [displayProgress, reduced])
-
-  useEffect(() => {
-    if (!logExpanded) {
-      logFollowRef.current = true
-      return
-    }
     const el = logRef.current
     if (el && logFollowRef.current) el.scrollTop = el.scrollHeight
-  }, [logExpanded, logLines])
+  }, [logLines, sheet])
 
   const adbReady = Boolean(adb?.serial)
   const adbDeviceOptions = useMemo(
@@ -270,8 +364,8 @@ export function PackConsole() {
   }, [adb?.devices, adb?.serial])
 
   const statusNote = useMemo(() => {
-    if (!adbReady) return ''
     if (adb?.error) return adb.error
+    if (!adbReady) return ''
     if (adb?.reverse.length) return `已映射：${adb.reverse.join(' · ')}`
     return ''
   }, [adbReady, adb?.error, adb?.reverse])
@@ -303,11 +397,6 @@ export function PackConsole() {
 
   const packConfigured = Boolean(settings?.project && settings?.packagename && settings?.outputDir)
   const remoteIgnoreFiles = useMemo(() => settings?.remoteIgnoreFiles ?? [], [settings?.remoteIgnoreFiles])
-  const remoteIgnorePreview = useMemo(() => {
-    if (!remoteIgnoreFiles.length) return ''
-    const head = remoteIgnoreFiles.slice(0, 4).join(' · ')
-    return remoteIgnoreFiles.length > 4 ? `${head} 等共 ${remoteIgnoreFiles.length} 项` : head
-  }, [remoteIgnoreFiles])
 
   const projectShortName = useMemo(() => {
     const raw = settings?.project?.trim() ?? ''
@@ -354,22 +443,24 @@ export function PackConsole() {
       const next = await invokeHost<AdbStatus>('adb_status')
       setAdb(next)
     } catch (error) {
-      pushToast(`ADB 状态读取失败：${String(error)}`, 'error')
+      flash(`ADB 状态读取失败：${String(error)}`, 'error', 6000)
     } finally {
       setAdbBusy(false)
     }
-  }, [])
+  }, [flash])
 
   const loadAll = useCallback(async () => {
     setLoading(true)
+    setLoadFailed(false)
     try {
       await Promise.all([loadScripts(), loadSettings(), loadAdb()])
     } catch (error) {
-      pushToast(`联调台读取失败：${String(error)}`, 'error')
+      setLoadFailed(true)
+      flash(`联调台读取失败：${String(error)}`, 'error', 6000)
     } finally {
       setLoading(false)
     }
-  }, [loadScripts, loadSettings, loadAdb])
+  }, [loadScripts, loadSettings, loadAdb, flash])
 
   useEffect(() => {
     let active = true
@@ -396,6 +487,14 @@ export function PackConsole() {
     }
   }, [loadAll, applyPackSettings])
 
+  useEffect(() => {
+    return () => {
+      clearTimeout(statusTimerRef.current)
+      clearTimeout(stopTimerRef.current)
+      clearTimeout(copiedTimerRef.current)
+    }
+  }, [])
+
   /* ---------- ADB ---------- */
 
   const persistReversePort = useCallback(
@@ -420,18 +519,18 @@ export function PackConsole() {
           ? settingsRef.current.reversePort
           : DEFAULT_REVERSE_PORT
       setReversePort(fallback)
-      pushToast('转发端口需在 1～65535 之间，已恢复原值', 'error')
+      flash('转发端口需在 1～65535 之间，已恢复原值', 'error')
       return
     }
     setReversePort(port)
     await persistReversePort(port)
-  }, [reversePort, persistReversePort])
+  }, [reversePort, persistReversePort, flash])
 
   const reversePortNow = useCallback(async () => {
     if (adbBusy) return
     const port = Math.trunc(Number(reversePort))
     if (!Number.isInteger(port) || port < 1 || port > 65535) {
-      pushToast('转发端口需在 1～65535 之间', 'error')
+      flash('转发端口需在 1～65535 之间', 'error')
       return
     }
     setAdbBusy(true)
@@ -439,28 +538,39 @@ export function PackConsole() {
       const next = await invokeHost<AdbStatus>('adb_reverse', { port })
       setAdb(next)
       await persistReversePort(port)
-      pushToast(`已建立 tcp:${port} 端口映射`, 'success')
+      flash(`已建立 tcp:${port} 端口映射`, 'success')
     } catch (error) {
-      pushToast(String(error), 'error')
+      flash(String(error), 'error', 6000)
     } finally {
       setAdbBusy(false)
     }
-  }, [adbBusy, reversePort, persistReversePort])
+  }, [adbBusy, reversePort, persistReversePort, flash])
 
   const chooseDevice = useCallback(async (serial: string) => {
     try {
       const next = await invokeHost<AdbStatus>('adb_set_device', { serial })
       setAdb(next)
     } catch (error) {
-      pushToast(String(error), 'error')
+      flash(String(error), 'error', 6000)
     }
-  }, [])
+  }, [flash])
 
   /* ---------- 脚本 ---------- */
 
+  const isTaskRow = useCallback(
+    (script: PackScript) => taskVisible && task.scriptId === script.id,
+    [taskVisible, task.scriptId]
+  )
+  const sheetFor = useCallback(
+    (script: PackScript): SheetState => (isTaskRow(script) ? { kind: 'task' } : { kind: 'script', id: script.id }),
+    [isTaskRow]
+  )
+  const isSheetOf = (script: PackScript) =>
+    sheetOpen &&
+    ((sheet?.kind === 'task' && isTaskRow(script)) || (sheet?.kind === 'script' && sheet.id === script.id))
+
   const doStart = useCallback(
     async (script: PackScript) => {
-      setConfirmRun(null)
       setDismissedRunKey('')
       await runner.start(script.id)
     },
@@ -470,38 +580,109 @@ export function PackConsole() {
   const startScript = useCallback(
     (script: PackScript) => {
       if (running) {
-        pushToast('已有任务在运行', 'info')
+        flash('已有任务在运行')
         return
       }
       if (runner.busy) return
       if (script.env === 'remote' && script.kind === 'pack') {
-        setConfirmRun(script)
+        // 正式远程云打包：先在侧板里看清忽略文件，再「确认运行」
+        setSheet({ kind: 'script', id: script.id })
         return
       }
       void doStart(script)
     },
-    [running, runner.busy, doStart]
+    [running, runner.busy, doStart, flash]
   )
 
-  const stopTask = useCallback(async () => {
-    await runner.cancel()
-  }, [runner])
+  const requestStop = useCallback(() => {
+    if (!running) return
+    if (task.kind !== 'pack' || stopArmed) {
+      clearTimeout(stopTimerRef.current)
+      setStopArmed(false)
+      void runner.cancel()
+      return
+    }
+    setStopArmed(true)
+    clearTimeout(stopTimerRef.current)
+    stopTimerRef.current = setTimeout(() => setStopArmed(false), STOP_CONFIRM_MS)
+  }, [running, task.kind, stopArmed, runner])
 
-  const dismissRunCard = useCallback(() => {
-    if (!running) setDismissedRunKey(runKey)
-  }, [running, runKey])
+  const restoreScriptFocus = useCallback((unmountingEl?: HTMLElement | null) => {
+    const restore = (allowFallback: boolean) => {
+      const ae = document.activeElement
+      const lost =
+        !ae || ae === document.body || ae === document.documentElement || !ae.isConnected
+      const inPane = Boolean(ae?.closest?.('.quiet-pv-pane'))
+      const inUnmounting = Boolean(unmountingEl && ae && unmountingEl.contains(ae))
+      if (!lost && !inPane && !inUnmounting) return
+      const listEl = scriptListRef.current
+      if (listEl && listEl.isConnected && !listEl.closest('[inert]')) {
+        listEl.focus({ preventScroll: true })
+        return
+      }
+      if (!allowFallback) return
+      const candidates: Array<HTMLElement | null | undefined> = [
+        scriptsAreaRef.current?.querySelector<HTMLElement>('button:not(:disabled)'),
+        bodyRef.current?.querySelector<HTMLElement>('button:not(:disabled)')
+      ]
+      const target = candidates.find(
+        (el): el is HTMLElement => Boolean(el && el.isConnected && !el.closest('[inert]'))
+      )
+      target?.focus({ preventScroll: true })
+    }
+    // 同步仅在列表未处于旧帧 inert 时直接聚焦；否则等提交去 inert 后在下一帧归还，避免误落到 ADB 端口输入框
+    restore(false)
+    requestAnimationFrame(() => restore(true))
+  }, [])
+
+  // 运行结束或分栏收起导致行尾「停止」按钮卸载时，补交还焦点防掉回 body
+  const prevRunningRef = useRef(running)
+  const prevCompactRef = useRef(compactRows)
+  useEffect(() => {
+    const stopped = prevRunningRef.current && !running
+    const collapsedTrail = !prevCompactRef.current && compactRows
+    prevRunningRef.current = running
+    prevCompactRef.current = compactRows
+    if (!stopped && !collapsedTrail) return
+    const ae = document.activeElement
+    if (!ae || ae === document.body || ae === document.documentElement || !ae.isConnected) {
+      restoreScriptFocus()
+    }
+  }, [running, compactRows, restoreScriptFocus])
+
+  const closeSheet = useCallback(() => {
+    if (sheet?.kind === 'task' && !running) setDismissedRunKey(runKey)
+    setSheet(null)
+    restoreScriptFocus()
+  }, [sheet, running, runKey, restoreScriptFocus])
+
+  const openEditor = useCallback((draft: PackScript) => {
+    setEditReturn(sheet?.kind === 'edit' ? null : sheet)
+    setEditing(draft)
+    setSheet({ kind: 'edit' })
+  }, [sheet])
 
   const newScript = useCallback(() => {
-    setEditing({ ...EMPTY_SCRIPT, name: '', estimateSec: 60 })
-  }, [])
+    openEditor({ ...EMPTY_SCRIPT, name: '', estimateSec: 60 })
+  }, [openEditor])
 
   const editScript = useCallback((script: PackScript) => {
-    setEditing({ ...script })
-  }, [])
+    openEditor({ ...script })
+  }, [openEditor])
 
   const cancelEdit = useCallback(() => {
     setEditing(null)
-  }, [])
+    setSheet(editReturn)
+    setEditReturn(null)
+    restoreScriptFocus()
+  }, [editReturn, restoreScriptFocus])
+
+  const closeTopSheet = useCallback(() => {
+    if (sheet?.kind === 'edit') cancelEdit()
+    else closeSheet()
+  }, [sheet?.kind, cancelEdit, closeSheet])
+
+  useEscapeLayer(subTab === 'scripts' && sheetOpen, closeTopSheet)
 
   const saveScript = useCallback(async () => {
     if (!editing || savingScriptRef.current) return
@@ -526,25 +707,37 @@ export function PackConsole() {
       })
       setScripts(updated)
       setEditing(null)
-      pushToast('脚本已保存', 'success')
+      setSheet(editReturn)
+      setEditReturn(null)
+      restoreScriptFocus()
+      flash('脚本已保存', 'success')
     } catch (error) {
-      pushToast(String(error), 'error')
+      flash(String(error), 'error', 6000)
     } finally {
       savingScriptRef.current = false
       setSavingScript(false)
     }
-  }, [editing])
+  }, [editing, editReturn, flash, restoreScriptFocus])
 
   const removeScript = useCallback(async (id: string) => {
-    setConfirmDelete(null)
+    const ae = document.activeElement instanceof HTMLElement ? document.activeElement : null
+    const unmountingEl = ae?.closest<HTMLElement>('.script-row, .quiet-pv-pane') ?? null
     try {
       const updated = await invokeHost<PackScript[]>('delete_pack_script', { id })
       setScripts(updated)
-      pushToast('已删除脚本', 'success')
+      if (editingIdRef.current === id) {
+        setEditing(null)
+        setEditReturn(null)
+        setSheet(null)
+      } else {
+        setSheet((prev) => (prev?.kind === 'script' && prev.id === id ? null : prev))
+      }
+      restoreScriptFocus(unmountingEl)
+      flash('已删除脚本', 'success')
     } catch (error) {
-      pushToast(String(error), 'error')
+      flash(String(error), 'error', 6000)
     }
-  }, [])
+  }, [flash, restoreScriptFocus])
 
   const resetScriptHistory = useCallback(async (id: string) => {
     if (!id) return
@@ -552,11 +745,11 @@ export function PackConsole() {
       const updated = await invokeHost<PackScript[]>('reset_pack_script_history', { id })
       setScripts(updated)
       setEditing((prev) => (prev && prev.id === id ? { ...prev, history: [], estimateSec: 0 } : prev))
-      pushToast('已清空历史耗时样本，后续将重新统计中位数', 'success')
+      flash('已清空历史耗时样本，后续将重新统计中位数', 'success')
     } catch (error) {
-      pushToast(String(error), 'error')
+      flash(String(error), 'error', 6000)
     }
-  }, [])
+  }, [flash])
 
   const pickScriptFile = useCallback(async () => {
     const picked = await pickApplicationTarget('file')
@@ -572,6 +765,18 @@ export function PackConsole() {
     }
   }, [])
 
+  const copyText = useCallback(async (key: string, text: string) => {
+    try {
+      await invokeHost('copy_island_text', { text })
+      setCopiedKey(key)
+      clearTimeout(copiedTimerRef.current)
+      copiedTimerRef.current = setTimeout(() => setCopiedKey(null), 1400)
+      flash('已复制', 'success', 1400)
+    } catch (error) {
+      flash(String(error), 'error', 6000)
+    }
+  }, [flash])
+
   /* ---------- 打包设置 ---------- */
 
   const toggleAutoInstall = useCallback(async () => {
@@ -584,24 +789,20 @@ export function PackConsole() {
         settings: { ...cur, autoInstall: nextAuto }
       })
       applyPackSettings(saved)
-      pushToast(
-        saved.autoInstall ? '打包完成后会自动装机' : '打包完成后只保存 APK，不装手机',
-        'info'
-      )
     } catch (error) {
-      pushToast(String(error), 'error')
+      flash(String(error), 'error', 6000)
     } finally {
       setSavingSettings(false)
     }
-  }, [savingSettings, applyPackSettings])
+  }, [savingSettings, applyPackSettings, flash])
 
   const openApkDir = useCallback(async () => {
     try {
       await invokeHost('open_pack_dir', { apkPath: task.apkPath || null })
     } catch (error) {
-      pushToast(String(error), 'error')
+      flash(String(error), 'error', 6000)
     }
-  }, [task.apkPath])
+  }, [task.apkPath, flash])
 
   const installCurrentApk = useCallback(async () => {
     if (!task.apkPath || installingApk) return
@@ -612,34 +813,670 @@ export function PackConsole() {
         env: task.env
       })
       setAdb(result.adb)
-      pushToast(
+      flash(
         result.reversedPort
           ? `已安装到 ${result.device} 并建立 :${result.reversedPort} 端口映射`
           : `已安装到 ${result.device}`,
         'success'
       )
     } catch (error) {
-      pushToast(String(error), 'error')
+      flash(String(error), 'error', 6000)
     } finally {
       setInstallingApk(false)
     }
-  }, [task.apkPath, task.env, installingApk])
+  }, [task.apkPath, task.env, installingApk, flash])
 
   const openPackSettings = useCallback(() => {
     openSettings('pack')
   }, [])
 
-  const stagePillClass =
-    task.stage === 'done'
-      ? 'bg-success-weak text-success'
-      : task.stage === 'error'
-        ? 'bg-danger-weak text-danger'
-        : task.stage === 'cancelled'
-          ? 'bg-[var(--glass-chip-bg)] text-ink-2'
-          : 'bg-accent-weak text-accent-ink'
+  /* ---------- 键盘 ---------- */
 
-  const fieldInput =
-    'lg-glass-input w-full h-7 px-2 rounded-control text-ink text-body placeholder:text-ink-3'
+  const setScriptPreviewOpen = useCallback(
+    (open: boolean) => {
+      if (!open) {
+        closeSheet()
+        return
+      }
+      const script = scripts[scriptSelSafe]
+      if (script) setSheet(sheetFor(script))
+    },
+    [closeSheet, scripts, scriptSelSafe, sheetFor]
+  )
+
+  const scriptNav = useQuietListNav({
+    count: scripts.length,
+    index: scriptSelSafe,
+    setIndex: (next) => {
+      setScriptSel(next)
+      const script = scripts[next]
+      if (script && sheetOpen && sheet?.kind !== 'edit') setSheet(sheetFor(script))
+    },
+    onActivate: (index) => {
+      const script = scripts[index]
+      if (script) startScript(script)
+    },
+    canActivate: () => !running && !runner.busy,
+    previewOpen: sheetOpen,
+    setPreviewOpen: setScriptPreviewOpen,
+    listRef: scriptListRef,
+    onIndexChangeByKey: (next) => scriptPager.ensureIndexVisible(next),
+    disabled: subTab !== 'scripts' || sheet?.kind === 'edit'
+  })
+
+  const onScriptsKeyDown = (event: ReactKeyboardEvent<HTMLElement>) => {
+    const target = event.target as HTMLElement | null
+    // 长按蓄力中按 Esc 只取消蓄力，不冒泡关闭侧板或折叠灵动岛
+    if (
+      event.key === 'Escape' &&
+      !event.nativeEvent.isComposing &&
+      target?.closest?.('.rb-hold-btn[data-phase="holding"]')
+    ) {
+      event.preventDefault()
+      event.stopPropagation()
+      return
+    }
+    if (sheet?.kind === 'edit') return
+    // 列表外按钮与侧板文本/日志区按键不进入列表导航
+    const listEl = scriptListRef.current
+    if (!listEl || !target || !listEl.contains(target)) return
+    if (scriptNav.handleKeyDown(event)) event.stopPropagation()
+  }
+
+  /* ---------- 渲染：脚本行 ---------- */
+
+  const renderScriptRow = (script: PackScript, offset: number) => {
+    const index = scriptPager.pageStartIndex + offset
+    const taskRow = isTaskRow(script)
+    const runningRow = taskRow && running
+    const remotePack = script.env === 'remote' && script.kind === 'pack'
+    const tone = stageTone(task.stage)
+    const lineStyle =
+      displayProgress !== null
+        ? ({ '--pack-p': Math.max(0, Math.min(1, displayProgress)).toFixed(4) } as CSSProperties)
+        : undefined
+    const sub =
+      script.kind === 'pack' ? (
+        <QuietRowSub>
+          云打包 ·{' '}
+          {script.env === 'local'
+            ? '按当前工作区'
+            : script.skipRemoteIgnore
+              ? '不忽略任何更改'
+              : remoteIgnoreFiles.length
+                ? `忽略 ${remoteIgnoreFiles.length} 项更改`
+                : '未配忽略文件'}
+        </QuietRowSub>
+      ) : (
+        <QuietRowSub>
+          {script.command || script.scriptPath ? (
+            <span className="pack-row-sub-mono">{script.command || script.scriptPath}</span>
+          ) : (
+            '短命令'
+          )}
+          {script.preCommand ? <QuietRowSubEm> · 含前置</QuietRowSubEm> : null}
+        </QuietRowSub>
+      )
+
+    return (
+      <QuietRow
+        key={script.id}
+        index={index}
+        selected={index === scriptSelSafe}
+        size="dense"
+        compact={compactRows}
+        className={`script-row${script.env === 'remote' ? ' is-remote' : ''}`}
+        lead={
+          taskRow ? (
+            <RbStatusMark status={stageMark(task.stage)} size={14} />
+          ) : (
+            <QuietRowGlyph icon={script.kind === 'pack' ? 'download' : 'terminal'} />
+          )
+        }
+        main={
+          <>
+            <div title={scriptMetaTitle(script)}>
+              <QuietRowTitle
+                trailing={
+                  script.env === 'remote' ? (
+                    <span className="pack-tag risk-tag" data-tone="warning">正式</span>
+                  ) : undefined
+                }
+              >
+                {script.name}
+              </QuietRowTitle>
+              {sub}
+            </div>
+            {taskRow ? (
+              <span
+                className="pack-run-line"
+                data-tone={tone === 'accent' ? undefined : tone}
+                data-indeterminate={runningRow && displayProgress === null ? 'true' : undefined}
+                style={lineStyle}
+                aria-hidden="true"
+              >
+                <span />
+              </span>
+            ) : null}
+          </>
+        }
+        meta={
+          runningRow ? undefined : taskRow && !running ? (
+            <span className="pack-row-result" data-tone={tone}>
+              {task.stage === 'done' ? `完成 · ${doneDurationText}` : heroStatusText}
+            </span>
+          ) : (
+            <span className="font-mono tabular-nums">{estimateText(script)}</span>
+          )
+        }
+        fixedTrail={
+          runningRow && !compactRows ? (
+            <>
+              <span className="pack-run-time tnum min-w-[92px] text-right whitespace-nowrap" aria-live="off">
+                <ClockReadout text={rowReadout} />
+              </span>
+              <QuietRowButton
+                  icon="stop"
+                  pressed={stopArmed}
+                  className="pack-row-stop"
+                  aria-label={stopArmed ? '再点一次停止' : `停止 ${script.name}`}
+                  onClick={(event) => {
+                    event.stopPropagation()
+                    requestStop()
+                  }}
+                >
+                  {task.kind === 'pack' ? <QuietSwapLabel on={stopArmed} rest="停止" done="再点一次停止" /> : '停止'}
+                </QuietRowButton>
+            </>
+          ) : undefined
+        }
+        primaryLabel={remotePack ? '运行…' : '运行'}
+        primaryDisabled={running || runner.busy}
+        onActivate={() => startScript(script)}
+        onSelect={() => {
+          setScriptSel(index)
+          if (sheetOpen && sheet?.kind !== 'edit') setSheet(sheetFor(script))
+        }}
+        activateOnDoubleClick={false}
+        onTogglePreview={() => {
+          setScriptSel(index)
+          if (isSheetOf(script)) closeSheet()
+          else setSheet(sheetFor(script))
+        }}
+        previewOpen={isSheetOf(script)}
+        actions={
+          runningRow ? undefined : (
+            <>
+              <QuietRowButton
+                icon="edit"
+                iconOnly
+                title="编辑"
+                aria-label={`编辑 ${script.name}`}
+                onClick={(event) => {
+                  event.stopPropagation()
+                  editScript(script)
+                }}
+              />
+              <RbHoldButton
+                iconOnly
+                stopPropagation
+                variant="verb-danger"
+                doneLabel="已删除"
+                className="script-delete"
+                title={`按住删除「${script.name}」`}
+                ariaLabel={`删除 ${script.name}`}
+                onHold={() => void removeScript(script.id)}
+              >
+                <Icon name="trash" size={13} />
+              </RbHoldButton>
+            </>
+          )
+        }
+        ariaLabel={`${ENV_LABEL[script.env]}${kindLabel(script.kind)}：${script.name}`}
+        dataAttrs={{
+          'data-fx-row': 'item',
+          'data-script-id': script.id,
+          'data-env': script.env,
+          'data-kind': script.kind,
+          'data-run-stage': taskRow ? task.stage : undefined
+        }}
+      />
+    )
+  }
+
+  /* ---------- 渲染：侧板 ---------- */
+
+  const sheetStatus = status?.text ?? null
+
+  const taskSheet =
+    sheet?.kind === 'task' && task.stage !== 'idle' ? (
+      <QuietPreviewSheet
+        mode={previewMode}
+        title={kindLabel(task.kind)}
+        onClose={closeSheet}
+        contentKey={`task:${task.startedAt}`}
+        footMeta={<span className="font-mono tabular-nums">{runReadout}</span>}
+        status={sheetStatus}
+        primary={
+          running
+            ? { label: stopArmed ? '再点一次停止' : '停止', icon: 'stop', onClick: requestStop }
+            : task.apkPath
+              ? {
+                  label: installingApk ? '安装中…' : '装到手机',
+                  icon: 'download',
+                  onClick: () => void installCurrentApk()
+                }
+              : task.kind === 'pack'
+                ? { label: '打开目录', icon: 'folder', onClick: () => void openApkDir() }
+                : undefined
+        }
+        dataAttrs={{
+          'data-dhl-part': 'console-task-preview',
+          'data-run-stage': task.stage,
+          'data-stop-armed': stopArmed ? 'true' : undefined
+        }}
+      >
+        <div className="pack-pv-head run-focus" aria-label="当前任务状态">
+          <RbStatusMark status={stageMark(task.stage)} size={14} />
+          <span className="pack-pv-name" title={task.name}>{task.name || '任务'}</span>
+          {task.env === 'remote' ? <span className="pack-tag" data-tone="warning">正式</span> : null}
+          <span className="pack-pv-stage" data-tone={stageTone(task.stage)}>{heroStatusText}</span>
+        </div>
+
+        {task.kind === 'pack' ? (
+          <ol className="pack-steps" aria-label="云打包流水线">
+            {PACK_PIPELINE_STEPS.map((step, idx) => {
+              const isError = task.stage === 'error' && idx === failedStepIndex
+              const isDone =
+                task.stage === 'done' ||
+                (task.stage === 'error' ? idx < failedStepIndex : phaseInfo.stepIndex > idx)
+              const isCurrent = running && phaseInfo.stepIndex === idx
+              const state = isError ? 'error' : isCurrent ? 'current' : isDone ? 'done' : 'todo'
+              return (
+                <li key={step.key} className="pack-step" data-state={state}>
+                  <span className="pack-step-dot" aria-hidden="true" />
+                  <span>{step.label}</span>
+                </li>
+              )
+            })}
+          </ol>
+        ) : null}
+
+        <div className="pack-progress-row">
+          <div
+            className="pack-progress"
+            role="progressbar"
+            aria-label="任务进度"
+            aria-valuemin={0}
+            aria-valuemax={100}
+            aria-valuenow={displayProgress !== null ? Math.round(displayProgress * 100) : undefined}
+            data-tone={stageTone(task.stage) === 'accent' ? undefined : stageTone(task.stage)}
+            data-indeterminate={running && displayProgress === null ? 'true' : undefined}
+            style={
+              displayProgress !== null
+                ? ({ '--pack-p': Math.max(0, Math.min(1, displayProgress)).toFixed(4) } as CSSProperties)
+                : undefined
+            }
+          >
+            <span />
+          </div>
+          {displayProgress !== null ? (
+            <span className="pack-progress-pct">
+              <RbCounter value={Math.round(displayProgress * 100)} decimals={0} suffix="%" compact throttleMs={140} />
+            </span>
+          ) : null}
+        </div>
+
+        <div className="pack-summary">
+          <span className="pack-summary-tag" data-tone={stageTone(task.stage)}>{summaryTag}</span>
+          <span className="pack-summary-text">{keySummary}</span>
+        </div>
+
+        <QuietFields className="pack-fields">
+          <QuietField label="环境" value={ENV_LABEL[task.env]} variant="dim" />
+          {running && remainText ? (
+            <QuietField label="已用" value={<ClockReadout text={elapsedText} />} variant="num" />
+          ) : null}
+          {task.apkPath ? (
+            <QuietField
+              label="APK"
+              value={<span title={task.apkPath}>{task.apkPath}</span>}
+              variant="num"
+              actions={
+                <>
+                  <QuietIconButton
+                    icon="copy"
+                    label="复制 APK 路径"
+                    done={copiedKey === 'apk'}
+                    onClick={() => void copyText('apk', task.apkPath)}
+                  />
+                  <QuietIconButton icon="folder" label="打开目录" onClick={() => void openApkDir()} />
+                </>
+              }
+            />
+          ) : null}
+        </QuietFields>
+
+        {logLines.length ? (
+          <div className="pack-block">
+            <div className="pack-block-head">
+              <span className="pack-block-label">{task.kind === 'pack' ? '构建日志' : '运行日志'}</span>
+              <span className="pack-block-count">{log.length}</span>
+              <QuietIconButton
+                icon="copy"
+                label="复制日志"
+                done={copiedKey === 'log'}
+                onClick={() => void copyText('log', log.join('\n'))}
+              />
+            </div>
+            <pre
+              ref={logRef}
+              role="log"
+              aria-live="polite"
+              onScroll={(e) => {
+                const el = e.currentTarget
+                logFollowRef.current = el.scrollHeight - el.scrollTop - el.clientHeight < 24
+              }}
+              className="log pack-log pack-mono-well overflow-x-hidden overflow-y-auto scroll-y [scrollbar-gutter:stable]"
+            >
+              {logLines.join('\n')}
+            </pre>
+          </div>
+        ) : null}
+      </QuietPreviewSheet>
+    ) : null
+
+  const scriptSheet = sheetScript ? (
+    <QuietPreviewSheet
+      mode={previewMode}
+      title={kindLabel(sheetScript.kind)}
+      onClose={closeSheet}
+      contentKey={`script:${sheetScript.id}`}
+      footMeta={<span className="font-mono tabular-nums">{estimateText(sheetScript)}</span>}
+      status={sheetStatus}
+      primary={
+        running || runner.busy
+          ? undefined
+          : {
+              label: sheetScript.env === 'remote' && sheetScript.kind === 'pack' ? '确认运行' : '运行',
+              icon: 'play',
+              onClick: () => void doStart(sheetScript)
+            }
+      }
+      dataAttrs={{
+        'data-dhl-part': 'console-script-preview',
+        'data-script-id': sheetScript.id,
+        'data-env': sheetScript.env,
+        'data-kind': sheetScript.kind
+      }}
+    >
+      <div className="pack-pv-head">
+        <QuietRowGlyph icon={sheetScript.kind === 'pack' ? 'download' : 'terminal'} />
+        <span className="pack-pv-name" title={sheetScript.name}>{sheetScript.name}</span>
+        {sheetScript.env === 'remote' ? <span className="pack-tag" data-tone="warning">正式</span> : null}
+      </div>
+      <QuietFields className="pack-fields">
+        <QuietField label="环境" value={ENV_LABEL[sheetScript.env]} variant="dim" />
+        {sheetScript.kind === 'pack' ? (
+          <QuietField
+            label="工作区"
+            value={
+              sheetScript.env === 'local'
+                ? '按当前工作区'
+                : sheetScript.skipRemoteIgnore
+                  ? '不忽略任何更改'
+                  : remoteIgnoreFiles.length
+                    ? `忽略 ${remoteIgnoreFiles.length} 个文件`
+                    : '未配置远程忽略文件'
+            }
+            variant="dim"
+            actions={
+              sheetScript.env === 'remote' && !sheetScript.skipRemoteIgnore && !remoteIgnoreFiles.length ? (
+                <QuietIconButton icon="settings" label="去配置" onClick={openPackSettings} />
+              ) : undefined
+            }
+          />
+        ) : (
+          <>
+            {sheetScript.command ? (
+              <QuietField
+                label="命令"
+                value={<span title={sheetScript.command}>{sheetScript.command}</span>}
+                variant="num"
+                actions={
+                  <QuietIconButton
+                    icon="copy"
+                    label="复制命令"
+                    done={copiedKey === 'cmd'}
+                    onClick={() => void copyText('cmd', sheetScript.command)}
+                  />
+                }
+              />
+            ) : null}
+            {sheetScript.scriptPath ? (
+              <QuietField
+                label="脚本文件"
+                value={<span title={sheetScript.scriptPath}>{sheetScript.scriptPath}</span>}
+                variant="num"
+              />
+            ) : null}
+            {sheetScript.workDir ? (
+              <QuietField
+                label="工作目录"
+                value={<span title={sheetScript.workDir}>{sheetScript.workDir}</span>}
+                variant="num"
+              />
+            ) : null}
+            {sheetScript.preCommand ? (
+              <QuietField
+                label="前置命令"
+                value={<span title={sheetScript.preCommand}>{sheetScript.preCommand}</span>}
+                variant="num"
+              />
+            ) : null}
+          </>
+        )}
+      </QuietFields>
+      {sheetScript.env === 'remote' &&
+      sheetScript.kind === 'pack' &&
+      !sheetScript.skipRemoteIgnore &&
+      remoteIgnoreFiles.length ? (
+        <div className="pack-block">
+          <div className="pack-block-head">
+            <span className="pack-block-label">忽略文件</span>
+            <span className="pack-block-count">{remoteIgnoreFiles.length}</span>
+          </div>
+          <ul className="pack-mono-well pack-ignore-list confirm-files">
+            {remoteIgnoreFiles.map((file) => (
+              <li key={file}>{file}</li>
+            ))}
+          </ul>
+        </div>
+      ) : null}
+      <div className="pack-pv-actions">
+        <QuietPill icon="edit" onClick={() => editScript(sheetScript)}>编辑</QuietPill>
+      </div>
+    </QuietPreviewSheet>
+  ) : null
+
+  const editorSheet =
+    sheet?.kind === 'edit' && editing ? (
+      <QuietPreviewSheet
+        mode="overlay"
+        title={editing.id ? '编辑脚本' : '新增脚本'}
+        onClose={cancelEdit}
+        contentKey={`edit:${editing.id || 'new'}`}
+        status={sheetStatus}
+        primary={{
+          label: savingScript ? '保存中…' : '保存',
+          icon: 'save',
+          onClick: () => void saveScript()
+        }}
+        dataAttrs={{ 'data-dhl-part': 'console-script-editor' }}
+      >
+        <div className="pack-form editor" role="group" aria-label="编辑脚本">
+          <div className="pack-form-title">{editing.id ? '编辑脚本' : '新增脚本'}</div>
+          <label className="pack-form-row">
+            <span className="pack-form-label">名称</span>
+            <span className="pack-form-ctl">
+              <input
+                value={editing.name}
+                onChange={(e) => setEditing((prev) => (prev ? { ...prev, name: e.target.value } : prev))}
+                type="text"
+                maxLength={40}
+                placeholder="名称"
+                ref={editorNameRef}
+                className="pack-input"
+              />
+            </span>
+          </label>
+          <div className="pack-form-row">
+            <span className="pack-form-label">环境</span>
+            <span className="pack-form-ctl">
+              <ThemedSelect
+                value={editing.env}
+                size="sm"
+                options={SCRIPT_ENV_OPTIONS}
+                ariaLabel="脚本运行环境"
+                onChange={(val) =>
+                  setEditing((prev) =>
+                    prev ? { ...prev, env: (String(val) === 'remote' ? 'remote' : 'local') as ScriptEnv } : prev
+                  )
+                }
+              />
+            </span>
+          </div>
+          <div className="pack-form-row">
+            <span className="pack-form-label">类型</span>
+            <span className="pack-form-ctl">
+              <ThemedSelect
+                value={editing.kind}
+                size="sm"
+                options={SCRIPT_KIND_OPTIONS}
+                ariaLabel="脚本类型"
+                onChange={(val) =>
+                  setEditing((prev) =>
+                    prev ? { ...prev, kind: (String(val) === 'pack' ? 'pack' : 'command') as ScriptKind } : prev
+                  )
+                }
+              />
+            </span>
+          </div>
+          <label className="pack-form-row">
+            <span className="pack-form-label">预估（秒）</span>
+            <span className="pack-form-ctl">
+              <input
+                value={editing.estimateSec}
+                onChange={(e) =>
+                  setEditing((prev) => (prev ? { ...prev, estimateSec: Number(e.target.value) } : prev))
+                }
+                type="number"
+                inputMode="numeric"
+                min={0}
+                max={7200}
+                className="pack-input is-num"
+              />
+            </span>
+          </label>
+
+          {editing.kind === 'pack' && editing.env === 'remote' ? (
+            <div className="pack-form-row">
+              <span className="pack-form-label">工作区</span>
+              <label className="pack-form-check">
+                <input
+                  type="checkbox"
+                  checked={Boolean(editing.skipRemoteIgnore)}
+                  onChange={(e) =>
+                    setEditing((prev) => (prev ? { ...prev, skipRemoteIgnore: e.target.checked } : prev))
+                  }
+                />
+                <span>不忽略本地更改文件（按当前工作区打包）</span>
+              </label>
+            </div>
+          ) : null}
+
+          {editing.kind === 'command' ? (
+            <>
+              <label className="pack-form-row">
+                <span className="pack-form-label">命令</span>
+                <span className="pack-form-ctl">
+                  <input
+                    value={editing.command}
+                    onChange={(e) => setEditing((prev) => (prev ? { ...prev, command: e.target.value } : prev))}
+                    type="text"
+                    placeholder="命令"
+                    className="pack-input is-mono"
+                  />
+                </span>
+              </label>
+              <div className="pack-form-row">
+                <span className="pack-form-label">脚本文件</span>
+                <span className="pack-form-ctl">
+                  <input
+                    value={editing.scriptPath}
+                    onChange={(e) => setEditing((prev) => (prev ? { ...prev, scriptPath: e.target.value } : prev))}
+                    type="text"
+                    placeholder="脚本路径"
+                    aria-label="脚本文件"
+                    className="pack-input is-mono"
+                  />
+                  <QuietRowButton onClick={() => void pickScriptFile()}>选择</QuietRowButton>
+                </span>
+              </div>
+              <div className="pack-form-row">
+                <span className="pack-form-label">工作目录</span>
+                <span className="pack-form-ctl">
+                  <input
+                    value={editing.workDir}
+                    onChange={(e) => setEditing((prev) => (prev ? { ...prev, workDir: e.target.value } : prev))}
+                    type="text"
+                    placeholder="工作目录"
+                    aria-label="工作目录"
+                    className="pack-input is-mono"
+                  />
+                  <QuietRowButton onClick={() => void pickWorkDir()}>选择</QuietRowButton>
+                </span>
+              </div>
+              <label className="pack-form-row">
+                <span className="pack-form-label">前置命令</span>
+                <span className="pack-form-ctl">
+                  <input
+                    value={editing.preCommand}
+                    onChange={(e) => setEditing((prev) => (prev ? { ...prev, preCommand: e.target.value } : prev))}
+                    type="text"
+                    placeholder="前置命令"
+                    className="pack-input is-mono"
+                  />
+                </span>
+              </label>
+            </>
+          ) : null}
+        </div>
+
+        {editing.id ? (
+          <div className="pack-pv-actions">
+            {editing.history.length ? (
+              <QuietPill icon="refresh" onClick={() => void resetScriptHistory(editing.id)}>
+                清空历史耗时 ({editing.history.length}次)
+              </QuietPill>
+            ) : null}
+            <RbHoldButton
+              size="md"
+              variant="verb-danger"
+              doneLabel="已删除"
+              className="script-delete-sheet"
+              title={`按住删除「${editing.name}」`}
+              onHold={() => void removeScript(editing.id)}
+            >
+              删除
+            </RbHoldButton>
+          </div>
+        ) : null}
+      </QuietPreviewSheet>
+    ) : null
+
+  const preview = editorSheet ?? taskSheet ?? scriptSheet
+  const listStatus = sheetOpen ? null : status
 
   return (
     <div data-dhl-part="console-panel" className="pack-console flex flex-1 h-full min-h-0 flex-col gap-2 min-w-0 overflow-hidden text-ink">
@@ -720,7 +1557,14 @@ export function PackConsole() {
               placeholder="端口 / 进程…"
               ariaLabel="筛选端口或进程"
               clearAriaLabel="清空端口搜索"
-              onChange={setPortQuery}
+              inputRef={portSearchRef}
+              onChange={(value) => {
+                portSentinelRef.current?.notifyTyping()
+                setPortQuery(value)
+              }}
+              onKeyDown={(event) => {
+                if (portSentinelRef.current?.handleKeyDown(event)) event.stopPropagation()
+              }}
             />
 
             <button
@@ -737,13 +1581,14 @@ export function PackConsole() {
         )}
       </div>
 
-      <div ref={bodyRef} className="flex flex-1 min-h-0 flex-col gap-2 overflow-hidden">
+      <div ref={bodyRef} className="flex flex-1 min-h-0 flex-col gap-1 overflow-hidden">
       {subTab === 'ports' ? (
         <div className="pack-scroll flex flex-1 min-h-0 flex-col overflow-hidden">
           <PortSentinel
             ref={portSentinelRef}
             devOnly={portDevOnly}
             query={portQuery}
+            searchRef={portSearchRef}
             onDevOnlyChange={setPortDevOnly}
             onQueryChange={setPortQuery}
             onCountsChange={handlePortCountsChange}
@@ -753,270 +1598,12 @@ export function PackConsole() {
       ) : (
         <>
           <div
-            className={`pack-scroll flex-1 min-h-0 flex flex-col gap-2 ${
-              editing || logExpanded ? 'overflow-x-hidden overflow-y-auto scroll-y [scrollbar-gutter:stable]' : 'overflow-hidden'
-            }`}
-            onWheel={scriptPager.onWheel}
-          >
-          {showRunCard ? (
-            <LiquidSurface
-              flat
-              variant="card"
-              data-fx-row="item"
-              className={`run-focus is-${task.stage} flex flex-col gap-2 p-2.5 rounded-card`}
-              aria-label="当前任务状态"
-            >
-              <div className="run-top flex items-center justify-between gap-2 min-w-0">
-                <div className="run-title flex items-center gap-1.5 min-w-0">
-                  <RbStatusMark
-                    status={
-                      task.stage === 'running'
-                        ? 'running'
-                        : task.stage === 'done'
-                          ? 'success'
-                          : task.stage === 'error'
-                            ? 'error'
-                            : 'cancelled'
-                    }
-                    size={14}
-                    className={`run-dot is-${task.stage} flex-none`}
-                  />
-                  <span
-                    className={`phase-pill is-${task.stage} flex-none px-1.5 py-0.5 rounded-pill text-meta font-medium ${stagePillClass}`}
-                  >
-                    {heroStatusText}
-                  </span>
-                  <strong className="text-body font-semibold text-ink truncate">
-                    {task.name || '任务'}
-                  </strong>
-                  {task.env === 'remote' ? (
-                    <span className="risk-tag flex-none px-1.5 py-0.5 rounded-badge bg-warning-weak text-warning text-meta font-medium">
-                      正式
-                    </span>
-                  ) : null}
-                </div>
-                <div className="run-right flex-none inline-flex items-center gap-1.5">
-                  <span className="run-time tnum min-w-[92px] text-right whitespace-nowrap text-ctrl font-mono text-ink-2 tabular-nums">
-                    {(() => {
-                      const raw = running
-                        ? remainText || `已用 ${elapsedText}`
-                        : `总耗时 ${doneDurationText}`
-                      const match = raw.match(/^(.*?)(\d+:\d{2}(?::\d{2})?)(.*)$/)
-                      const parts = match ? parseCountdownParts(match[2]!) : null
-                      if (!match || !parts) return raw
-                      return (
-                        <span className="inline-flex items-center justify-end gap-0">
-                          {match[1] ? <span>{match[1]}</span> : null}
-                          {parts.hours !== null ? (
-                            <>
-                              <RbCounter value={parts.hours} compact throttleMs={120} />
-                              <span>:</span>
-                            </>
-                          ) : null}
-                          <RbCounter value={parts.minutes} padTo={2} compact throttleMs={120} />
-                          <span>:</span>
-                          <RbCounter value={parts.seconds} padTo={2} compact throttleMs={120} />
-                          {match[3] ? <span>{match[3]}</span> : null}
-                        </span>
-                      )
-                    })()}
-                  </span>
-                  {running ? (
-                    <UiButton
-                      variant="danger"
-                      size="sm"
-                      leadingIcon={<Icon name="stop" size={11} />}
-                      onClick={() => void stopTask()}
-                    >
-                      取消
-                    </UiButton>
-                  ) : (
-                    <>
-                      {task.apkPath ? (
-                        <UiButton
-                          variant="secondary"
-                          size="sm"
-                          disabled={installingApk}
-                          leadingIcon={<Icon name="download" size={11} />}
-                          title={
-                            task.env === 'local'
-                              ? '覆盖安装到手机并自动转发端口'
-                              : '覆盖安装到手机（不转发端口）'
-                          }
-                          onClick={() => void installCurrentApk()}
-                        >
-                          {installingApk ? '安装中…' : '装到手机'}
-                        </UiButton>
-                      ) : null}
-                      {task.kind === 'pack' || task.apkPath ? (
-                        <UiButton
-                          variant="secondary"
-                          size="sm"
-                          leadingIcon={<Icon name="folder" size={11} />}
-                          onClick={() => void openApkDir()}
-                        >
-                          打开目录
-                        </UiButton>
-                      ) : null}
-                      <UiButton
-                        variant="ghost"
-                        size="sm"
-                        iconOnly
-                        title="收起任务状态"
-                        aria-label="收起任务状态"
-                        onClick={dismissRunCard}
-                      >
-                        <Icon name="close" size={12} />
-                      </UiButton>
-                    </>
-                  )}
-                </div>
-              </div>
-
-              {task.kind === 'pack' ? (
-                <ol
-                  className="pack-stepper list-none m-0 p-0 flex items-center justify-between gap-1.5"
-                  aria-label="云打包流水线"
-                >
-                  {PACK_PIPELINE_STEPS.map((step, idx) => {
-                    const isError = task.stage === 'error' && idx === failedStepIndex
-                    const isDone =
-                      task.stage === 'done' ||
-                      (task.stage === 'error'
-                        ? idx < failedStepIndex
-                        : phaseInfo.stepIndex > idx)
-                    const isCurrent = running && phaseInfo.stepIndex === idx
-                    return (
-                      <li
-                        key={step.key}
-                        className={`step-item flex-1 min-w-0 inline-flex items-center gap-1 text-meta ${
-                          isError
-                            ? 'is-error text-danger font-semibold'
-                            : isCurrent
-                              ? 'is-current text-accent-ink font-semibold'
-                              : isDone
-                                ? 'is-done text-success font-medium'
-                                : 'text-ink-2'
-                        }`}
-                      >
-                        <span
-                          className={`step-dot flex-none w-1.5 h-1.5 rounded-full ${
-                            isError
-                              ? 'bg-danger'
-                              : isCurrent
-                                ? 'bg-accent ring-2 ring-accent/25'
-                                : isDone
-                                  ? 'bg-success'
-                                  : 'bg-line-strong'
-                          }`}
-                          aria-hidden="true"
-                        />
-                        <span className="step-label truncate">{step.label}</span>
-                      </li>
-                    )
-                  })}
-                </ol>
-              ) : null}
-
-              <div className="flex items-center gap-2">
-                <div
-                  className={`progress relative h-1.5 flex-1 min-w-0 rounded-full bg-[var(--capsule-track)] overflow-hidden${
-                    running && progress === null ? ' is-indeterminate' : ''
-                  }${task.stage === 'done' ? ' is-done' : ''}${
-                    task.stage === 'error' ? ' is-error' : ''
-                  }${task.stage === 'cancelled' ? ' is-cancelled' : ''}`}
-                  role="progressbar"
-                  aria-valuemin={0}
-                  aria-valuemax={100}
-                  aria-valuenow={
-                    displayProgress !== null ? Math.round(displayProgress * 100) : undefined
-                  }
-                >
-                  <span
-                    ref={progressFillRef}
-                    className={`block h-full rounded-full ${
-                      displayProgress !== null ? 'w-full origin-left ' : ''
-                    }${
-                      task.stage === 'done'
-                        ? 'bg-success'
-                        : task.stage === 'error'
-                          ? 'bg-danger'
-                          : task.stage === 'cancelled'
-                            ? 'bg-ink-3'
-                            : 'bg-accent'
-                    }`}
-                    style={
-                      displayProgress !== null
-                        ? { transformOrigin: 'left center' }
-                        : undefined
-                    }
-                  />
-                </div>
-                {displayProgress !== null ? (
-                  <span className="w-[34px] flex-none text-right font-mono text-meta font-semibold text-ink-2 tabular-nums">
-                    <RbCounter value={Math.round(displayProgress * 100)} decimals={0} suffix="%" compact throttleMs={140} />
-                  </span>
-                ) : null}
-              </div>
-
-              <div
-                className={`run-summary-card lg-glass-card is-${summaryTag.toLowerCase()} flex items-center gap-2 px-3 py-1.5 rounded-control text-ctrl`}
-              >
-                <span className="summary-badge flex-none px-1.5 py-0.5 rounded-badge bg-[var(--glass-chip-bg)] border border-[var(--glass-chip-border)] text-meta font-mono font-medium text-ink-2">
-                  {summaryTag}
-                </span>
-                <span className="summary-text flex-1 min-w-0 text-ink-2 truncate" title={keySummary}>
-                  {keySummary}
-                </span>
-              </div>
-
-              {logLines.length ? (
-                <div className="log-box flex flex-col gap-1.5">
-                  <UiButton
-                    variant="ghost"
-                    size="sm"
-                    className="log-toggle justify-between w-full"
-                    aria-expanded={logExpanded}
-                    onClick={() => setLogExpanded((v) => !v)}
-                  >
-                    <span className="log-preview truncate">
-                      {task.kind === 'pack' ? '构建日志' : '运行日志'}
-                    </span>
-                    <span className="log-count flex-none inline-flex items-center gap-1 font-medium text-ink-2 tabular-nums">
-                      {logExpanded ? '收起' : `展开 (${log.length})`}
-                      <Icon
-                        name="chevron-down"
-                        size={11}
-                        className={logExpanded ? 'rotated' : undefined}
-                      />
-                    </span>
-                  </UiButton>
-                  {logExpanded ? (
-                    <pre
-                      ref={logRef}
-                      role="log"
-                      aria-live="polite"
-                      onScroll={(e) => {
-                        const el = e.currentTarget
-                        logFollowRef.current =
-                          el.scrollHeight - el.scrollTop - el.clientHeight < 24
-                      }}
-                      className="log scroll-y m-0 p-2.5 pr-3 max-h-[160px] overflow-auto rounded-control lg-glass-chip font-mono text-xs leading-relaxed text-ink-2 whitespace-pre-wrap break-all select-text"
-                    >
-                      {logLines.join('\n')}
-                    </pre>
-                  ) : null}
-                </div>
-              ) : null}
-            </LiquidSurface>
-          ) : null}
-
-          <div
             data-fx-row="item"
-            className={`adb-strip dhl-live-strip${adbReady ? ' is-ok' : ''}`}
+            className={`adb-strip pack-device${adbReady ? ' is-ok' : ''}`}
+            role="group"
             aria-label="设备连接状态"
           >
-            <div className="status-bar flex flex-1 items-center gap-2 min-w-0">
+            <span className="pack-device-lead">
               <RbStatusMark
                 status={
                   adbBusy
@@ -1027,40 +1614,41 @@ export function PackConsole() {
                         ? 'error'
                         : 'idle'
                 }
-                size={12}
+                size={14}
                 className={`status-dot flex-none${adbStateTone ? ` ${adbStateTone}` : ''}`}
               />
-              <div className="status-copy flex-1 min-w-0 flex items-center gap-2">
-                {adbReady && (adb?.devices.length ?? 0) > 1 ? (
-                  <ThemedSelect
-                    className="device-select"
-                    variant="ghost"
-                    size="sm"
-                    value={adb?.serial ?? ''}
-                    options={adbDeviceOptions}
-                    ariaLabel="选择调试设备"
-                    onChange={(val) => void chooseDevice(String(val))}
-                  />
-                ) : (
-                  <span
-                    className="status-title text-ctrl font-medium text-ink truncate"
-                    title={adbReady ? adb?.serial : undefined}
-                  >
-                    {adbReady ? connectedDeviceLabel : '未连接设备'}
-                  </span>
-                )}
-                {statusNote ? (
-                  <small className="status-note text-meta font-mono text-ink-2 truncate tabular-nums">{statusNote}</small>
-                ) : null}
-              </div>
-
+            </span>
+            <div className="pack-device-main">
+              {adbReady && (adb?.devices.length ?? 0) > 1 ? (
+                <ThemedSelect
+                  className="device-select"
+                  variant="ghost"
+                  size="sm"
+                  value={adb?.serial ?? ''}
+                  options={adbDeviceOptions}
+                  ariaLabel="选择调试设备"
+                  onChange={(val) => void chooseDevice(String(val))}
+                />
+              ) : (
+                <span className="pack-device-name" title={adbReady ? adb?.serial : undefined}>
+                  {adbReady ? connectedDeviceLabel : '未连接设备'}
+                </span>
+              )}
+              {statusNote ? (
+                <span
+                  className="pack-device-note status-note"
+                  data-tone={adb?.error ? 'error' : undefined}
+                  title={statusNote}
+                >
+                  {statusNote}
+                </span>
+              ) : null}
+            </div>
+            <div className="pack-device-end">
               {adbReady ? (
-                <div className="adb-port flex-none inline-flex items-center gap-1">
-                  <label
-                    className="port-box inline-flex items-center h-6 px-1.5 rounded-inner bg-[var(--well-bg)] border border-[var(--line)] font-mono text-ctrl text-ink-2"
-                    title="本地反向转发端口（1～65535）"
-                  >
-                    <span className="port-prefix text-ink-3">:</span>
+                <>
+                  <label className="pack-port-box port-box" title="本地反向转发端口（1～65535）">
+                    <span>:</span>
                     <input
                       value={reversePort}
                       onChange={(e) => setReversePort(Number(e.target.value))}
@@ -1069,7 +1657,6 @@ export function PackConsole() {
                       min={1}
                       max={65535}
                       aria-label="ADB 转发端口"
-                      className="w-12 bg-transparent border-0 text-ctrl font-mono text-ink tabular-nums outline-none"
                       onBlur={() => void onPortCommit()}
                       onKeyDown={(e) => {
                         if (e.key === 'Enter') {
@@ -1079,454 +1666,109 @@ export function PackConsole() {
                       }}
                     />
                   </label>
-                  <button
-                    type="button"
-                    className="dhl-btn-verb px-1.5"
-                    disabled={adbBusy}
-                    onClick={() => void reversePortNow()}
-                  >
+                  <QuietRowButton disabled={adbBusy} onClick={() => void reversePortNow()}>
                     转发
-                  </button>
-                </div>
+                  </QuietRowButton>
+                </>
               ) : null}
-
-              <button
-                type="button"
-                className="status-refresh dhl-btn-verb w-6 px-0"
+              <QuietRowButton
+                icon="refresh"
+                iconOnly
+                className={`status-refresh${adbBusy ? ' is-spinning' : ''}`}
                 disabled={adbBusy}
                 title="重新检测设备"
                 aria-label="重新检测设备"
                 onClick={() => void loadAdb()}
-              >
-                <Icon name="refresh" size={13} className={adbBusy ? 'spin' : undefined} />
-              </button>
+              />
             </div>
           </div>
 
-          <section className="scripts-section flex flex-1 min-h-0 flex-col gap-1.5 min-w-0" aria-label="脚本">
+          {listStatus ? (
+            <div
+              className="pack-inline-status"
+              data-tone={listStatus.tone}
+              role={listStatus.tone === 'error' ? 'alert' : 'status'}
+            >
+              <span className="pack-status-dot" aria-hidden="true" />
+              <span className="pack-status-text" title={listStatus.text}>{listStatus.text}</span>
+              <QuietIconButton
+                icon="close"
+                label="关闭提示"
+                onClick={() => {
+                  const ae = document.activeElement instanceof HTMLElement ? document.activeElement : null
+                  setStatusState(null)
+                  restoreScriptFocus(ae)
+                }}
+              />
+            </div>
+          ) : null}
 
-            {editing ? (
-              <div
-                className="editor lg-glass-panel flex flex-col gap-2 p-3 rounded-card"
-                role="region"
-                aria-label="编辑脚本"
-              >
-                <div className="editor-head flex items-center justify-between">
-                  <strong className="text-sm font-semibold text-ink">
-                    {editing.id ? '编辑脚本' : '新增脚本'}
-                  </strong>
-                  <UiButton
-                    variant="ghost"
-                    size="sm"
-                    iconOnly
-                    aria-label="关闭编辑"
-                    onClick={cancelEdit}
-                  >
-                    <Icon name="close" size={12} />
-                  </UiButton>
-                </div>
-
-                <label className="field flex flex-col gap-1 text-xs text-ink-2">
-                  <span>名称</span>
-                  <input
-                    value={editing.name}
-                    onChange={(e) =>
-                      setEditing((prev) => (prev ? { ...prev, name: e.target.value } : prev))
-                    }
-                    type="text"
-                    maxLength={40}
-                    placeholder="名称"
-                    className={fieldInput}
-                  />
-                </label>
-
-                <div className="field-row grid grid-cols-3 gap-2">
-                  <div className="field flex flex-col gap-1 text-xs text-ink-2">
-                    <span>环境</span>
-                    <ThemedSelect
-                      value={editing.env}
-                      size="sm"
-                      options={SCRIPT_ENV_OPTIONS}
-                      ariaLabel="脚本运行环境"
-                      onChange={(val) =>
-                        setEditing((prev) =>
-                          prev
-                            ? {
-                                ...prev,
-                                env: (String(val) === 'remote' ? 'remote' : 'local') as ScriptEnv
-                              }
-                            : prev
-                        )
-                      }
+          <div
+            ref={scriptsAreaRef}
+            className="pack-scroll scripts-section flex flex-1 min-h-0 flex-col overflow-hidden min-w-0"
+            aria-label="脚本"
+            onKeyDown={onScriptsKeyDown}
+          >
+            <QuietPreviewLayout
+              mode={previewMode}
+              open={sheetOpen}
+              reducedMotion={reduced}
+              returnFocusRef={scriptListRef}
+              className="pack-pv-layout"
+              dataAttrs={{ 'data-dhl-part': 'console-preview-layout' }}
+              list={
+                <div
+                  className="flex flex-1 min-h-0 flex-col overflow-hidden"
+                  inert={previewMode === 'overlay' && sheetOpen ? true : undefined}
+                  aria-hidden={previewMode === 'overlay' && sheetOpen ? true : undefined}
+                >
+                  {loading && !scripts.length ? (
+                    <p data-fx-row="item" className="empty-hint m-0 py-5 text-center text-xs text-ink-2">读取中…</p>
+                  ) : !scripts.length && loadFailed ? (
+                    <QuietEmptyState
+                      compact
+                      art={null}
+                      title="脚本读取失败"
+                      action={{ label: '重试', icon: 'refresh', onClick: () => void loadAll() }}
+                      dataAttrs={{ 'data-fx-row': 'item', 'data-dhl-part': 'console-load-error' }}
                     />
-                  </div>
-                  <div className="field flex flex-col gap-1 text-xs text-ink-2">
-                    <span>类型</span>
-                    <ThemedSelect
-                      value={editing.kind}
-                      size="sm"
-                      options={SCRIPT_KIND_OPTIONS}
-                      ariaLabel="脚本类型"
-                      onChange={(val) =>
-                        setEditing((prev) =>
-                          prev
-                            ? {
-                                ...prev,
-                                kind: (String(val) === 'pack' ? 'pack' : 'command') as ScriptKind
-                              }
-                            : prev
-                        )
-                      }
+                  ) : !scripts.length ? (
+                    <QuietEmptyState
+                      art={<QuietCardStackArt cards={['js', 'sh', 'py']} />}
+                      title="暂无脚本"
+                      action={{ label: '新增脚本', icon: 'plus', onClick: newScript }}
+                      dataAttrs={{ 'data-fx-row': 'item', 'data-dhl-part': 'console-empty' }}
                     />
-                  </div>
-                  <label className="field flex flex-col gap-1 text-xs text-ink-2">
-                    <span>预估（秒）</span>
-                    <input
-                      value={editing.estimateSec}
-                      onChange={(e) =>
-                        setEditing((prev) =>
-                          prev ? { ...prev, estimateSec: Number(e.target.value) } : prev
-                        )
-                      }
-                      type="number"
-                      inputMode="numeric"
-                      min={0}
-                      max={7200}
-                      className={`${fieldInput} tabular-nums`}
-                    />
-                  </label>
-                </div>
-
-                {editing.kind === 'pack' && editing.env === 'remote' ? (
-                  <label className="inline-flex items-center gap-2 text-xs text-ink-2 cursor-pointer select-none">
-                    <input
-                      type="checkbox"
-                      checked={Boolean(editing.skipRemoteIgnore)}
-                      onChange={(e) =>
-                        setEditing((prev) =>
-                          prev ? { ...prev, skipRemoteIgnore: e.target.checked } : prev
-                        )
-                      }
-                    />
-                    <span>不忽略本地更改文件（按当前工作区打包）</span>
-                  </label>
-                ) : null}
-
-                {editing.kind === 'command' ? (
-                  <>
-                    <label className="field flex flex-col gap-1 text-xs text-ink-2">
-                      <span>命令</span>
-                      <input
-                        value={editing.command}
-                        onChange={(e) =>
-                          setEditing((prev) => (prev ? { ...prev, command: e.target.value } : prev))
-                        }
-                        type="text"
-                        placeholder="命令"
-                        className={`${fieldInput} font-mono`}
-                      />
-                    </label>
-                    <label className="field flex flex-col gap-1 text-xs text-ink-2">
-                      <span>脚本文件</span>
-                      <span className="with-button flex items-center gap-1.5">
-                        <input
-                          value={editing.scriptPath}
-                          onChange={(e) =>
-                            setEditing((prev) =>
-                              prev ? { ...prev, scriptPath: e.target.value } : prev
-                            )
-                          }
-                          type="text"
-                          placeholder="脚本路径"
-                          className={`${fieldInput} flex-1 font-mono`}
-                        />
-                        <UiButton
-                          variant="secondary"
-                          size="md"
-                          onClick={() => void pickScriptFile()}
-                        >
-                          选择
-                        </UiButton>
-                      </span>
-                    </label>
-                    <label className="field flex flex-col gap-1 text-xs text-ink-2">
-                      <span>工作目录</span>
-                      <span className="with-button flex items-center gap-1.5">
-                        <input
-                          value={editing.workDir}
-                          onChange={(e) =>
-                            setEditing((prev) =>
-                              prev ? { ...prev, workDir: e.target.value } : prev
-                            )
-                          }
-                          type="text"
-                          placeholder="工作目录"
-                          className={`${fieldInput} flex-1 font-mono`}
-                        />
-                        <UiButton
-                          variant="secondary"
-                          size="md"
-                          onClick={() => void pickWorkDir()}
-                        >
-                          选择
-                        </UiButton>
-                      </span>
-                    </label>
-                    <label className="field flex flex-col gap-1 text-xs text-ink-2">
-                      <span>前置命令</span>
-                      <input
-                        value={editing.preCommand}
-                        onChange={(e) =>
-                          setEditing((prev) =>
-                            prev ? { ...prev, preCommand: e.target.value } : prev
-                          )
-                        }
-                        type="text"
-                        placeholder="前置命令"
-                        className={`${fieldInput} font-mono`}
-                      />
-                    </label>
-                  </>
-                ) : null}
-
-                <div className="editor-actions flex items-center gap-2 pt-1">
-                  <UiButton
-                    variant="primary"
-                    size="md"
-                    loading={savingScript}
-                    onClick={() => void saveScript()}
-                  >
-                    {savingScript ? '保存中…' : '保存'}
-                  </UiButton>
-                  {editing.id && editing.history.length ? (
-                    <UiButton
-                      variant="secondary"
-                      size="md"
-                      title="清空已记录的历史耗时样本，消除偶发卡顿导致的预估偏差"
-                      onClick={() => void resetScriptHistory(editing.id)}
-                    >
-                      清空历史耗时 ({editing.history.length}次)
-                    </UiButton>
-                  ) : null}
-                  <UiButton variant="secondary" size="md" onClick={cancelEdit}>
-                    取消
-                  </UiButton>
-                </div>
-              </div>
-            ) : null}
-
-            {loading && !scripts.length ? (
-              <p data-fx-row="item" className="empty-hint m-0 py-5 text-center text-xs text-ink-2">读取中…</p>
-            ) : !scripts.length ? (
-              <p data-fx-row="item" className="empty-hint m-0 py-5 text-center text-xs text-ink-2">暂无脚本</p>
-            ) : (
-              <div className="flex flex-1 min-h-0 flex-col gap-1 overflow-hidden">
-                <ul ref={scriptListRef} className="script-list list-none m-0 p-0 flex flex-1 min-h-0 flex-col overflow-hidden">
-                  {scriptPager.pageItems.map((script) => {
-                    const isPromptOpen = confirmDelete === script.id || confirmRun?.id === script.id
-                    return (
-                  <li
-                    key={script.id}
-                    data-fx-row="item"
-                    className={`script-row dhl-row-flat group flex flex-col flex-none${
-                      script.env === 'remote' ? ' is-remote' : ''
-                    }${isPromptOpen ? ' is-menu-open' : ''}`}
-                  >
-                    <div className="script-line flex items-center justify-between gap-2 px-1.5 py-2">
-                      <div className="script-info flex-1 min-w-0 flex flex-col gap-0.5" title={scriptMetaTitle(script)}>
-                        <div className="script-name-row flex items-center gap-1.5 min-w-0">
-                          <strong className="text-body font-medium text-ink truncate">
-                            {script.name}
-                          </strong>
-                          {script.env === 'remote' ? (
-                            <span className="risk-tag flex-none px-1.5 py-0.5 rounded-badge bg-warning-weak text-warning text-meta font-medium">
-                              正式
-                            </span>
-                          ) : null}
-                          {script.kind === 'pack' ? (
-                            <span className="kind-tag flex-none px-1.5 py-0.5 rounded-badge bg-[var(--glass-chip-bg)] text-ink-2 text-meta font-medium">
-                              云打包
-                            </span>
-                          ) : null}
-                        </div>
-                        <p className="script-sub m-0 flex items-center gap-1 text-meta text-ink-3 truncate">
-                          <span className="tnum flex-none font-mono tabular-nums">
-                            {estimateText(script)}
-                          </span>
-                          {script.kind === 'pack' ? (
-                            script.env === 'local' ? (
-                              <span className="pre-frag truncate">· 按当前工作区</span>
-                            ) : script.skipRemoteIgnore ? (
-                              <span className="pre-frag truncate">· 不忽略任何更改</span>
-                            ) : (
-                              <span className="pre-frag truncate">
-                                ·{' '}
-                                {remoteIgnoreFiles.length
-                                  ? `忽略 ${remoteIgnoreFiles.length} 项更改`
-                                  : '未配忽略文件'}
-                              </span>
-                            )
-                          ) : (
-                            <>
-                              {script.command || script.scriptPath ? (
-                                <span className="cmd-frag font-mono truncate">
-                                  · {script.command || script.scriptPath}
-                                </span>
-                              ) : null}
-                              {script.preCommand ? (
-                                <span className="pre-frag flex-none">· 含前置</span>
-                              ) : null}
-                            </>
-                          )}
-                        </p>
+                  ) : (
+                    <div className="flex flex-1 min-h-0 flex-col gap-1 overflow-hidden" onWheel={scriptPager.onWheel}>
+                      <div
+                        ref={scriptListRef}
+                        className="script-list quiet-list flex-1 min-h-0 overflow-hidden"
+                        role="listbox"
+                        aria-label="脚本列表"
+                        tabIndex={0}
+                        data-quiet-focus-root=""
+                      >
+                        {scriptPager.pageItems.map(renderScriptRow)}
                       </div>
-
-                      <div className="script-ops flex-none inline-flex items-center gap-1">
-                        <div className="script-secondary dhl-row-hover-actions inline-flex items-center gap-0.5">
-                          <UiButton
-                            variant="ghost"
-                            size="sm"
-                            iconOnly
-                            title="编辑"
-                            aria-label={`编辑 ${script.name}`}
-                            onClick={() => editScript(script)}
-                          >
-                            <Icon name="edit" size={12} />
-                          </UiButton>
-                          <UiButton
-                            variant="ghost"
-                            size="sm"
-                            iconOnly
-                            className="hover:!bg-danger-weak hover:!text-danger"
-                            title="删除"
-                            aria-label={`删除 ${script.name}`}
-                            onClick={() => setConfirmDelete(script.id)}
-                          >
-                            <Icon name="trash" size={12} />
-                          </UiButton>
-                        </div>
-                        <UiButton
-                          variant="secondary"
-                          size="sm"
-                          className="btn-run"
-                          disabled={running || runner.busy}
-                          onClick={() => startScript(script)}
-                        >
-                          运行
-                        </UiButton>
-                      </div>
+                      <PagedStrip
+                        page={scriptPager.page}
+                        totalPages={scriptPager.totalPages}
+                        totalItems={scripts.length}
+                        onPageChange={scriptPager.setPage}
+                        ariaLabel="脚本分页导航"
+                      />
                     </div>
-
-                    <GsapPresence
-                      mode="out-in"
-                      initial={reduced ? false : { opacity: 0, y: -4 }}
-                      animate={{ opacity: 1, y: 0 }}
-                      exit={reduced ? { opacity: 0 } : { opacity: 0, y: -4 }}
-                      transition={reduced ? INSTANT_TRANSITION : motionPreset.popTransition}
-                    >
-                      {confirmDelete === script.id ? (
-                        <div
-                          key={`del-${script.id}`}
-                          className="confirm-bar flex items-center justify-between gap-2 px-3 py-2 lg-glass-chip rounded-control text-xs text-ink-2"
-                        >
-                          <span>删除「{script.name}」？</span>
-                          <div className="confirm-actions flex-none inline-flex items-center gap-1.5">
-                            <UiButton
-                              variant="danger"
-                              size="sm"
-                              onClick={() => void removeScript(script.id)}
-                            >
-                              删除
-                            </UiButton>
-                            <UiButton
-                              variant="secondary"
-                              size="sm"
-                              onClick={() => setConfirmDelete(null)}
-                            >
-                              取消
-                            </UiButton>
-                          </div>
-                        </div>
-                      ) : confirmRun?.id === script.id ? (
-                        <div
-                          key={`run-${script.id}`}
-                          className="confirm-bar is-remote flex items-center justify-between gap-2 px-3 py-2 bg-warning-weak/60 border-t border-warning/25 text-xs text-ink"
-                        >
-                          <div className="confirm-text flex-1 min-w-0 flex flex-col gap-0.5">
-                            {confirmRun.skipRemoteIgnore ? (
-                              <span>
-                                <b className="font-semibold">正式远程</b> · 不忽略文件更改（按当前工作区打包）
-                              </span>
-                            ) : remoteIgnoreFiles.length ? (
-                              <>
-                                <span>
-                                  忽略 <b className="font-semibold tabular-nums">{remoteIgnoreFiles.length}</b> 个文件
-                                </span>
-                                <span
-                                  className="confirm-files font-mono text-meta text-ink-2 truncate"
-                                  title={remoteIgnoreFiles.join('\n')}
-                                >
-                                  {remoteIgnorePreview}
-                                </span>
-                              </>
-                            ) : (
-                              <span>
-                                未配置远程忽略文件 · <b className="font-semibold">正式远程</b>
-                              </span>
-                            )}
-                          </div>
-                          <div className="confirm-actions flex-none inline-flex items-center gap-1.5">
-                            {!confirmRun.skipRemoteIgnore && !remoteIgnoreFiles.length ? (
-                              <UiButton
-                                variant="secondary"
-                                size="sm"
-                                onClick={() => {
-                                  setConfirmRun(null)
-                                  openPackSettings()
-                                }}
-                              >
-                                去配置
-                              </UiButton>
-                            ) : null}
-                            <UiButton
-                              variant="primary"
-                              size="sm"
-                              className="btn-run is-remote"
-                              disabled={running || runner.busy}
-                              onClick={() => void doStart(script)}
-                            >
-                              继续
-                            </UiButton>
-                            <UiButton
-                              variant="secondary"
-                              size="sm"
-                              onClick={() => setConfirmRun(null)}
-                            >
-                              取消
-                            </UiButton>
-                          </div>
-                        </div>
-                      ) : null}
-                    </GsapPresence>
-                  </li>
-                    )
-                  })}
-                </ul>
-                <PagedStrip
-                  page={scriptPager.page}
-                  totalPages={scriptPager.totalPages}
-                  totalItems={scripts.length}
-                  onPageChange={scriptPager.setPage}
-                  ariaLabel="脚本分页导航"
-                />
-              </div>
-            )}
-          </section>
+                  )}
+                </div>
+              }
+              preview={sheetOpen ? preview : null}
+            />
           </div>
 
           <footer
             data-fx-row="item"
-            className="pack-footer shrink-0 flex items-center justify-between gap-2 pr-2 pt-1.5 pb-1 border-t border-line text-ctrl text-ink-2"
+            className="pack-footer shrink-0 flex items-center justify-between gap-2 px-3 pt-1 text-ctrl text-ink-2"
             aria-label="打包配置摘要"
           >
             <button
