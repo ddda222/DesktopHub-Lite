@@ -1668,8 +1668,7 @@ export function useIslandInteraction(options: UseIslandInteractionOptions) {
           maxY > 1 &&
           (dy > 0 ? target.scrollTop < maxY - 0.5 : dy < 0 && target.scrollTop > 0.5)
         if (canX || canY) {
-          event.preventDefault()
-          target.scrollBy({ left: canX ? dx : 0, top: canY ? dy : 0, behavior: 'instant' })
+          // 交给浏览器原生滚动，React 的 onWheel 委托监听可能是 passive，避免重复滚动和警告。
           return
         }
       }

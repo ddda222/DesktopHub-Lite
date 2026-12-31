@@ -107,7 +107,11 @@ import {
   isSameCachedExpenseSnapshot,
   setCachedExpenseSnapshot
 } from './expenseCache'
-import { stepExpenseChartCollapse } from './expenseChartCollapse'
+import {
+  EXPENSE_CHART_COLLAPSE_SCROLL_TOP,
+  EXPENSE_CHART_EXPAND_SCROLL_TOP,
+  stepExpenseChartCollapse
+} from './expenseChartCollapse'
 import {
   EXPENSE_CATEGORIES,
   UNCATEGORIZED_LABEL,
@@ -132,8 +136,8 @@ const VIEW_TABS: ReadonlyArray<readonly [ExpenseViewMode, string]> = [
 const EXPENSE_VIEW_ORDER = ['day', 'week', 'month', 'subscriptions'] as const
 
 const AUTO_SYNC_COOLDOWN_MS = 30 * 60 * 1000
-const INITIAL_EXPENSE_GROUPS = 4
-const EXPENSE_GROUPS_STEP = 5
+const INITIAL_EXPENSE_GROUPS = 10
+const EXPENSE_GROUPS_STEP = 4
 
 const EMPTY_SNAPSHOT: ExpenseSnapshot = {
   records: [],
@@ -231,9 +235,13 @@ export default function ExpensesPanel({ active = true }: ExpensesPanelProps) {
   const listStageRef = useRef<HTMLDivElement | null>(null)
   const listRegionRef = useRef<HTMLDivElement | null>(null)
   const expensesScrollRef = useRef<HTMLDivElement | null>(null)
+  const loadMoreSentinelRef = useRef<HTMLDivElement | null>(null)
+  const groupExpandPendingRef = useRef(false)
+  const groupExpandDeferTimerRef = useRef<number | null>(null)
   const chartCollapsedRef = useRef(false)
   const chartLockUntilRef = useRef(0)
   const chartMotionSkipRef = useRef(false)
+  const chartReconcileTimerRef = useRef<number | null>(null)
   const previewShownRef = useRef(false)
   const [chartCollapsed, setChartCollapsed] = useState(false)
   const feedbackTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
@@ -721,6 +729,13 @@ export default function ExpensesPanel({ active = true }: ExpensesPanelProps) {
   }))
   const visibleGroupLimit =
     groupRenderState.key === dayGroupKey ? groupRenderState.limit : INITIAL_EXPENSE_GROUPS
+  const visibleGroupLimitRef = useRef(visibleGroupLimit)
+  const dayGroupKeyRef = useRef(dayGroupKey)
+  const dayGroupTotalRef = useRef(dayGroups.length)
+  visibleGroupLimitRef.current = visibleGroupLimit
+  dayGroupKeyRef.current = dayGroupKey
+  dayGroupTotalRef.current = dayGroups.length
+
   const visibleDayGroups = useMemo(
     () =>
       dayGroups.length > visibleGroupLimit
@@ -728,44 +743,91 @@ export default function ExpensesPanel({ active = true }: ExpensesPanelProps) {
         : dayGroups,
     [dayGroups, visibleGroupLimit]
   )
+  const hasMoreGroups = viewMode !== 'subscriptions' && visibleGroupLimit < dayGroups.length
+
+  // 提交完成后释放同步扩展门闩，防止单次滚动在 React 提交前重复排入扩组
+  useEffect(() => {
+    groupExpandPendingRef.current = false
+  }, [dayGroupKey, visibleGroupLimit])
 
   useEffect(() => {
-    if (visibleGroupLimit >= dayGroups.length) return
-    const delayMs = visibleGroupLimit === INITIAL_EXPENSE_GROUPS ? 170 : 32
-    const timer = window.setTimeout(() => {
-      startTransition(() => {
-        setGroupRenderState((prev) => {
-          const curLimit = prev.key === dayGroupKey ? prev.limit : INITIAL_EXPENSE_GROUPS
-          if (curLimit >= dayGroups.length) return prev
-          return {
-            key: dayGroupKey,
-            limit: Math.min(dayGroups.length, curLimit + EXPENSE_GROUPS_STEP)
-          }
-        })
-      })
-    }, delayMs)
-    return () => window.clearTimeout(timer)
-  }, [dayGroupKey, dayGroups.length, visibleGroupLimit])
+    groupExpandPendingRef.current = false
+    return () => {
+      if (groupExpandDeferTimerRef.current !== null) {
+        window.clearTimeout(groupExpandDeferTimerRef.current)
+        groupExpandDeferTimerRef.current = null
+      }
+      if (chartReconcileTimerRef.current !== null) {
+        window.clearTimeout(chartReconcileTimerRef.current)
+        chartReconcileTimerRef.current = null
+      }
+    }
+  }, [dayGroupKey])
 
-  const handleScrollExpandGroups = useCallback(() => {
-    if (visibleGroupLimit >= dayGroups.length) return
+  const commitExpandGroups = useCallback(() => {
+    if (groupExpandPendingRef.current) return
+    const total = dayGroupTotalRef.current
+    if (visibleGroupLimitRef.current >= total) return
+    const key = dayGroupKeyRef.current
+    // React may run the updater after this callback returns. Keep the latch set
+    // until the commit effect observes the new limit, otherwise one scroll burst
+    // can enqueue several transitions before the first batch is rendered.
+    groupExpandPendingRef.current = true
     startTransition(() => {
       setGroupRenderState((prev) => {
-        const curLimit = prev.key === dayGroupKey ? prev.limit : INITIAL_EXPENSE_GROUPS
-        if (curLimit >= dayGroups.length) return prev
+        const curLimit = prev.key === key ? prev.limit : INITIAL_EXPENSE_GROUPS
+        if (curLimit >= total) return prev
         return {
-          key: dayGroupKey,
-          limit: Math.min(dayGroups.length, curLimit + EXPENSE_GROUPS_STEP)
+          key,
+          limit: Math.min(total, curLimit + EXPENSE_GROUPS_STEP)
         }
       })
     })
-  }, [dayGroupKey, dayGroups.length, visibleGroupLimit])
+  }, [])
+
+  const handleScrollExpandGroups = useCallback(() => {
+    if (groupExpandPendingRef.current) return
+    if (visibleGroupLimitRef.current >= dayGroupTotalRef.current) return
+    // 图表折叠动画锁内先延后扩组，避免新增大批流水 DOM 与图表布局变更同帧碰撞
+    const remainingLockMs = chartLockUntilRef.current - performance.now()
+    if (remainingLockMs > 0) {
+      if (groupExpandDeferTimerRef.current !== null) return
+      groupExpandDeferTimerRef.current = window.setTimeout(() => {
+        groupExpandDeferTimerRef.current = null
+        commitExpandGroups()
+      }, Math.ceil(remainingLockMs) + 16)
+      return
+    }
+    commitExpandGroups()
+  }, [commitExpandGroups])
+
+  // 底部哨兵接近可见区域时仅扩展一批分组，取代每个 scroll 事件触发扩组
+  useEffect(() => {
+    if (!hasMoreGroups) return
+    const sentinel = loadMoreSentinelRef.current
+    const root = expensesScrollRef.current
+    if (!sentinel || !root || typeof IntersectionObserver === 'undefined') return
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((entry) => entry.isIntersecting)) {
+          handleScrollExpandGroups()
+        }
+      },
+      { root, rootMargin: '0px 0px 100px 0px' }
+    )
+    observer.observe(sentinel)
+    return () => observer.disconnect()
+  }, [hasMoreGroups, visibleGroupLimit, dayGroupKey, handleScrollExpandGroups])
 
   const resetChartCollapse = useCallback(() => {
     // 预览打开时图表本就隐藏，归零不会改变可见态，不能留下跳过标记给之后关闭预览时误用
     if (chartCollapsedRef.current && !previewShownRef.current) chartMotionSkipRef.current = true
     chartCollapsedRef.current = false
     chartLockUntilRef.current = 0
+    if (chartReconcileTimerRef.current !== null) {
+      window.clearTimeout(chartReconcileTimerRef.current)
+      chartReconcileTimerRef.current = null
+    }
     setChartCollapsed((prev) => (prev ? false : prev))
     if (expensesScrollRef.current) {
       expensesScrollRef.current.scrollTop = 0
@@ -776,17 +838,17 @@ export default function ExpensesPanel({ active = true }: ExpensesPanelProps) {
     resetChartCollapse()
   }, [viewMode, anchorDate, filterCategory, filterDate, resetChartCollapse])
 
-  const handleExpenseScroll = useCallback(() => {
-    handleScrollExpandGroups()
-    if (viewMode === 'subscriptions') return
+  const evaluateChartCollapse = useCallback(() => {
     const el = expensesScrollRef.current
-    if (!el) return
+    if (!el || viewMode === 'subscriptions') return
+    const nowMs = performance.now()
+    if (nowMs < chartLockUntilRef.current) return
     const next = stepExpenseChartCollapse({
       collapsed: chartCollapsedRef.current,
       scrollTop: el.scrollTop,
       scrollHeight: el.scrollHeight,
       clientHeight: el.clientHeight,
-      nowMs: performance.now(),
+      nowMs,
       lockUntilMs: chartLockUntilRef.current,
       reducedMotion
     })
@@ -795,7 +857,41 @@ export default function ExpensesPanel({ active = true }: ExpensesPanelProps) {
       chartCollapsedRef.current = next.collapsed
       setChartCollapsed(next.collapsed)
     }
-  }, [handleScrollExpandGroups, viewMode, reducedMotion])
+  }, [reducedMotion, viewMode])
+
+  const queueChartReconcile = useCallback(() => {
+    if (chartReconcileTimerRef.current !== null) return
+    const delayMs = Math.max(1, Math.ceil(chartLockUntilRef.current - performance.now()) + 1)
+    chartReconcileTimerRef.current = window.setTimeout(() => {
+      chartReconcileTimerRef.current = null
+      evaluateChartCollapse()
+    }, delayMs)
+  }, [evaluateChartCollapse])
+
+  const handleExpenseScroll = useCallback(() => {
+    const el = expensesScrollRef.current
+    if (!el) return
+    // 仅在不支持 IntersectionObserver 的环境兜底触发底部扩组
+    if (
+      typeof IntersectionObserver === 'undefined' &&
+      viewMode !== 'subscriptions' &&
+      visibleGroupLimitRef.current < dayGroupTotalRef.current
+    ) {
+      const remaining = el.scrollHeight - el.clientHeight - el.scrollTop
+      if (remaining <= 180) handleScrollExpandGroups()
+    }
+    if (viewMode === 'subscriptions') return
+    if (performance.now() < chartLockUntilRef.current) {
+      // 快速回顶可能发生在过渡锁内，锁到期后按最终 scrollTop 复核一次。
+      queueChartReconcile()
+      return
+    }
+    const scrollTop = el.scrollTop
+    // 仅在可能越过双阈值时才读取 scrollHeight/clientHeight 并计算折叠状态
+    if (!chartCollapsedRef.current && scrollTop <= EXPENSE_CHART_COLLAPSE_SCROLL_TOP) return
+    if (chartCollapsedRef.current && scrollTop > EXPENSE_CHART_EXPAND_SCROLL_TOP) return
+    evaluateChartCollapse()
+  }, [evaluateChartCollapse, handleScrollExpandGroups, queueChartReconcile, viewMode])
 
   const subStats = useMemo(
     () => computeSubscriptionStats(snapshot.subscriptions.items),
@@ -835,6 +931,56 @@ export default function ExpensesPanel({ active = true }: ExpensesPanelProps) {
   const previewShown =
     previewOpen && (sheetMode === 'manual' || previewRecord !== null || previewSub !== null)
   previewShownRef.current = previewShown
+
+  // 预览覆盖列表时只在预览内部没有可消费的滚动空间后转发到外层。
+  useEffect(() => {
+    const root = listRegionRef.current
+    if (!root) return
+    const onWheel = (event: WheelEvent) => {
+      if (!previewShownRef.current || event.defaultPrevented) return
+      const target = event.target
+      if (!(target instanceof Element)) return
+      const preview = target.closest<HTMLElement>('[data-dhl-part="expenses-preview"]')
+      if (!preview) return
+      const toPixels = (node: HTMLElement) => {
+        if (event.deltaMode === WheelEvent.DOM_DELTA_LINE) {
+          const lineHeight = Number.parseFloat(getComputedStyle(node).lineHeight)
+          return event.deltaY * (Number.isFinite(lineHeight) ? lineHeight : 16)
+        }
+        if (event.deltaMode === WheelEvent.DOM_DELTA_PAGE) return event.deltaY * node.clientHeight
+        return event.deltaY
+      }
+      const delta = event.deltaY === 0 ? 0 : toPixels(preview)
+      if (delta === 0) return
+      let node: HTMLElement | null = target instanceof HTMLElement ? target : target.parentElement
+      while (node && node !== preview) {
+        const style = getComputedStyle(node)
+        const scrollable =
+          (style.overflowY === 'auto' || style.overflowY === 'scroll') &&
+          node.scrollHeight > node.clientHeight
+        if (scrollable) {
+          const before = node.scrollTop
+          const maxTop = Math.max(0, node.scrollHeight - node.clientHeight)
+          const available = delta > 0 ? maxTop - before : before
+          if (available > 0.5) {
+            // 让浏览器把当前 delta 交给最近的预览内滚动控件，避免手动滚动导致双倍位移。
+            return
+          }
+        }
+        node = node.parentElement
+      }
+      const outer = expensesScrollRef.current
+      if (!outer) return
+      const before = outer.scrollTop
+      const maxTop = Math.max(0, outer.scrollHeight - outer.clientHeight)
+      const available = delta > 0 ? maxTop - before : before
+      if (available > 0.5) {
+        outer.scrollTop = Math.max(0, Math.min(maxTop, before + delta))
+      }
+    }
+    root.addEventListener('wheel', onWheel, { capture: true, passive: false })
+    return () => root.removeEventListener('wheel', onWheel, true)
+  }, [])
 
   /** 当前周期 / 筛选下的全部记录 id（含尚未渐进渲染的分组） */
   const periodRecordIds = useMemo(() => {
@@ -1528,6 +1674,9 @@ export default function ExpensesPanel({ active = true }: ExpensesPanelProps) {
             <div ref={listStageRef} className="flex shrink-0 flex-col [overflow-x:clip]" role="listbox" aria-label="消费记录">
               {recordsList}
             </div>
+            {hasMoreGroups && (
+              <div ref={loadMoreSentinelRef} className="h-px w-full shrink-0" aria-hidden="true" />
+            )}
             {recordsEmpty}
           </>
         )}
