@@ -1,0 +1,416 @@
+/*
+ * 剪贴板改版预览内容（各类型长相），外壳见 src/components/quiet/quiet-preview.css。
+ * 逐项复刻原型 b-split-preview 的 b.css「preview sheet」段；Win+V 覆盖式对应原型 .winv 变体。
+ * 颜色一律读 token；色值卡片 / 色阶 / 徽标底色属内容色及其推导。
+ */
+
+/* 灵动岛展开页内容区左右各 16px 壳层留白：分栏时撑回面板边缘，列表列 206px 与预览面板 x 坐标同原型 */
+.clip-pv-layout {
+  --quiet-pv-bleed: var(--clip-pv-bleed, 16px);
+}
+
+/* ---------------- 徽标（原型 .mono.lg） ---------------- */
+
+.clip-pv-mono {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  border-radius: 12px;
+  background: linear-gradient(
+    160deg,
+    var(--clip-pv-hue, var(--text-3)),
+    color-mix(in oklab, var(--clip-pv-hue, var(--text-3)), black 30%)
+  );
+  box-shadow:
+    inset 0 0 0 1px color-mix(in srgb, white 12%, transparent),
+    inset 0 1px 0 color-mix(in srgb, white 22%, transparent),
+    0 6px 14px -6px color-mix(in srgb, black 45%, transparent);
+  font-size: calc(17px * var(--font-scale, 1));
+  font-weight: 600;
+  line-height: 1;
+  color: color-mix(in oklab, var(--clip-pv-hue, var(--text-3)), white 90%);
+}
+
+/* ---------------- color ---------------- */
+
+.clip-pv-cc {
+  position: relative;
+  height: 146px;
+  border-radius: 12px;
+  background:
+    linear-gradient(170deg, color-mix(in srgb, white 26%, transparent), transparent 45%),
+    linear-gradient(0deg, color-mix(in srgb, black 8%, transparent), transparent 40%),
+    var(--clip-pv-c);
+  box-shadow:
+    inset 0 0 0 0.5px color-mix(in srgb, black 10%, transparent),
+    0 12px 24px -14px var(--clip-pv-c);
+}
+
+.quiet-pv[data-preview-mode='overlay'] .clip-pv-cc {
+  height: 186px;
+}
+
+.clip-pv-cc-hex {
+  position: absolute;
+  left: 14px;
+  bottom: 12px;
+  font-family: var(--font-mono);
+  font-size: calc(22px * var(--font-scale, 1));
+  font-weight: 600;
+  line-height: 1;
+  letter-spacing: 0.01em;
+}
+
+.clip-pv-tints {
+  display: flex;
+  gap: 4px;
+  margin-top: 8px;
+}
+
+.clip-pv-tint {
+  flex: 1 1 0;
+  min-width: 0;
+  height: 18px;
+  padding: 0;
+  border: 0;
+  border-radius: 5px;
+  box-shadow: inset 0 0 0 0.5px color-mix(in srgb, black 8%, transparent);
+  cursor: pointer;
+  outline: none;
+  transition: transform 160ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.clip-pv-tint:active {
+  transform: scale(0.94);
+}
+
+.clip-pv-tint:focus-visible {
+  box-shadow:
+    inset 0 0 0 0.5px color-mix(in srgb, black 8%, transparent),
+    0 0 0 2px var(--quiet-ring);
+}
+
+/* 右上角「收起预览」压在整块色卡 / 截图上时补一层面板底，保证可辨 */
+.quiet-pv[data-preview-kind='color'] .quiet-pv-close::before,
+.quiet-pv[data-preview-kind='image'] .quiet-pv-close::before {
+  background: var(--quiet-sheet);
+  opacity: 1;
+}
+
+/* ---------------- otp ---------------- */
+
+.clip-pv-otp-from {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  font-size: calc(12px * var(--font-scale, 1));
+  font-weight: 600;
+  color: var(--text-2);
+}
+
+.clip-pv-otp-from span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.clip-pv-otp-from svg {
+  flex: none;
+  color: var(--text-3);
+}
+
+.clip-pv-otp-big {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 14px;
+  margin-top: 22px;
+  font-size: calc(46px * var(--font-scale, 1));
+  font-weight: 600;
+  line-height: 1;
+  letter-spacing: 0.04em;
+  font-variant-numeric: tabular-nums;
+}
+
+.quiet-pv[data-preview-mode='overlay'] .clip-pv-otp-big {
+  gap: 10px;
+  font-size: calc(38px * var(--font-scale, 1));
+}
+
+.clip-pv-otp-exp {
+  margin-top: 10px;
+  font-size: calc(12.5px * var(--font-scale, 1));
+  color: var(--text-2);
+}
+
+.clip-pv-otp-exp[data-expired='true'] {
+  color: color-mix(in srgb, var(--quiet-danger, var(--danger)) 40%, var(--text));
+}
+
+.clip-pv-otp-msg {
+  margin: 28px 0 0;
+  font-size: calc(12.5px * var(--font-scale, 1));
+  line-height: 1.65;
+  color: var(--text-3);
+  overflow-wrap: anywhere;
+}
+
+.clip-pv-otp-msg b {
+  font-weight: 600;
+  color: var(--text);
+}
+
+/* ---------------- link ---------------- */
+
+.clip-pv-lk-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.clip-pv-lk-proto {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: calc(11.5px * var(--font-scale, 1));
+  color: var(--text-3);
+}
+
+.clip-pv-lk-proto svg {
+  flex: none;
+}
+
+.clip-pv-lk-domain {
+  margin-top: 18px;
+  font-size: calc(20px * var(--font-scale, 1));
+  font-weight: 600;
+  line-height: 1.25;
+  letter-spacing: -0.01em;
+  overflow-wrap: anywhere;
+}
+
+.clip-pv-lk-path {
+  margin-top: 8px;
+  font-size: calc(12.5px * var(--font-scale, 1));
+  line-height: 1.6;
+  color: var(--text-3);
+  overflow-wrap: anywhere;
+}
+
+.clip-pv-lk-path i {
+  margin: 0 0.35em;
+  font-style: normal;
+  opacity: 0.7;
+}
+
+.clip-pv-lk-path b {
+  font-weight: 600;
+  color: var(--text);
+}
+
+/* ---------------- path ---------------- */
+
+.clip-pv-fi {
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  border-radius: 12px;
+  background: var(--quiet-chip);
+  color: var(--text-2);
+}
+
+.clip-pv-fn {
+  margin-top: 12px;
+  font-size: calc(18px * var(--font-scale, 1));
+  font-weight: 600;
+  line-height: 1.25;
+  letter-spacing: -0.005em;
+  overflow-wrap: anywhere;
+}
+
+.clip-pv-ladder {
+  margin: 10px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.clip-pv-ladder li {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+  height: 21px;
+  padding-left: calc(var(--clip-pv-d, 0) * 9px);
+  font-size: calc(12px * var(--font-scale, 1));
+  color: var(--text-3);
+  white-space: nowrap;
+}
+
+.quiet-pv[data-preview-mode='overlay'] .clip-pv-ladder li {
+  padding-left: calc(var(--clip-pv-d, 0) * 6px);
+}
+
+.clip-pv-ladder li svg {
+  flex: none;
+  opacity: 0.8;
+}
+
+.clip-pv-ladder li span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.clip-pv-ladder li:last-child {
+  font-weight: 600;
+  color: var(--text);
+}
+
+/* ---------------- image ---------------- */
+
+.clip-pv-shot {
+  position: relative;
+  aspect-ratio: 16 / 9;
+  border-radius: 10px;
+  box-shadow:
+    0 0 0 0.5px var(--quiet-shot-ring),
+    0 12px 24px -12px color-mix(in srgb, black 55%, transparent);
+}
+
+.clip-pv-shot[data-missing='true'] {
+  background: var(--quiet-chip);
+  box-shadow: 0 0 0 0.5px var(--quiet-shot-ring);
+}
+
+.clip-pv-shot-btn {
+  position: absolute;
+  inset: 0;
+  display: block;
+  padding: 0;
+  overflow: hidden;
+  border: 0;
+  border-radius: inherit;
+  background: var(--quiet-chip);
+  cursor: zoom-in;
+  outline: none;
+}
+
+.clip-pv-shot-btn img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.clip-pv-shot-btn:focus-visible {
+  box-shadow: 0 0 0 2px var(--quiet-ring);
+}
+
+.clip-pv-shot-missing {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  font-size: calc(12px * var(--font-scale, 1));
+  color: var(--text-2);
+}
+
+.clip-pv-shot-missing svg {
+  color: var(--text-3);
+}
+
+.clip-pv-im-dim {
+  margin-top: 14px;
+  font-size: calc(16px * var(--font-scale, 1));
+  font-weight: 600;
+}
+
+.clip-pv-im-sub {
+  margin-top: 2px;
+  font-size: calc(12px * var(--font-scale, 1));
+  color: var(--text-3);
+}
+
+.clip-pv-shot + .clip-pv-im-sub {
+  margin-top: 14px;
+}
+
+/* ---------------- error ---------------- */
+
+.clip-pv-err b {
+  margin-right: 0.5ch;
+  font-weight: 600;
+  color: color-mix(in srgb, var(--quiet-danger, var(--danger)) 40%, var(--text));
+}
+
+/* ---------------- snippet ---------------- */
+
+.clip-pv-ph-title {
+  margin-bottom: 10px;
+  font-size: calc(16px * var(--font-scale, 1));
+  font-weight: 600;
+  line-height: 1.3;
+  overflow-wrap: anywhere;
+}
+
+/* ---------------- account ---------------- */
+
+.clip-pv-ac-head {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+}
+
+.clip-pv-ac-id {
+  min-width: 0;
+}
+
+.clip-pv-ac-name {
+  font-size: calc(15px * var(--font-scale, 1));
+  font-weight: 600;
+  line-height: 1.3;
+  overflow-wrap: anywhere;
+}
+
+.clip-pv-ac-host {
+  margin-top: 1px;
+  overflow: hidden;
+  font-size: calc(12px * var(--font-scale, 1));
+  color: var(--text-3);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.clip-pv-ac-fields {
+  margin-top: 18px;
+}
+
+.quiet-fv[data-password='loading'] {
+  color: var(--text-3);
+  letter-spacing: 0;
+}
+
+.clip-pv-error-note {
+  margin: 8px 0 0;
+  font-size: calc(11.5px * var(--font-scale, 1));
+  color: color-mix(in srgb, var(--quiet-danger, var(--danger)) 40%, var(--text));
+}
+
+/* 极简石墨按原型用纯警示色 */
+:root[data-theme='dark'] .clip-pv-err b,
+:root[data-theme='dark'] .clip-pv-otp-exp[data-expired='true'] {
+  color: var(--quiet-danger, var(--danger));
+}
+
+/* 灵动岛分栏预览高度有限：色卡按可用高度收缩，HEX/RGB/HSL 三行完整显示 */
+.quiet-pv[data-preview-mode='split'] .clip-pv-cc {
+  height: 104px;
+}

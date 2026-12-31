@@ -1476,12 +1476,13 @@
   box-shadow: var(--topbar-slot-shadow, none);
 }
 :root[data-theme='custom'][data-theme-custom='1'] .island .drow .d-item:not(.selected):not(.is-open):hover {
-  background: var(--topbar-slot-hover-bg, var(--hover));
+  background: var(--topbar-slot-hover-bg, var(--quiet-hover, var(--hover)));
 }
 :root[data-theme='custom'][data-theme-custom='1'] .island .drow:not(:has(> .glass-lens-host)) .d-item:is(.selected, .is-open),
 :root[data-theme='custom'][data-theme-custom='1'] .island .drow > .glass-lens-host {
-  background: var(--topbar-slot-active-bg, var(--custom-selected-bg));
-  box-shadow: var(--topbar-slot-active-shadow, var(--glass-selected-shadow));
+  /* 新导航当前项不画胶囊：仅在用户主题显式设置 --topbar-slot-active-* 时生效 */
+  background: var(--topbar-slot-active-bg, transparent);
+  box-shadow: var(--topbar-slot-active-shadow, none);
 }
 
 /* 列表行物理形态：仅 concave / convex 模式接管，flat 保持现有极简基线零回归 */
@@ -1541,7 +1542,7 @@
 :root[data-theme='custom'][data-theme-custom='1']:is([data-dhl-row-surface='concave'], [data-dhl-row-surface='convex']) :is(
   [data-dhl-part='clipboard-item'],
   .clip-popup-row
-).is-kbd-focus:not([data-theme-reset-safe='1']) {
+):is(.is-kbd-focus, [data-selected='true']):not([data-theme-reset-safe='1']) {
   background: var(--row-hover-bg, var(--row-bg)) !important;
   border-color: color-mix(in srgb, var(--focus-ring, var(--line-strong)) 55%, var(--row-bd, var(--line))) !important;
   box-shadow: var(--row-hover-shadow, var(--row-shadow, none)) !important;
@@ -1556,14 +1557,14 @@
 
 /* 列表行左侧圆角状态细竖条（solid / active / semantic） */
 :root[data-theme='custom'][data-theme-custom='1']:is([data-dhl-row-accent-bar='solid'], [data-dhl-row-accent-bar='semantic']) :is(
-  .dhl-row-flat,
-  .clip-popup-row,
+  .dhl-row-flat:not(.quiet-row),
+  .clip-popup-row:not(.quiet-row),
   .audio-mixer .conn-list-row,
   .notifications-center .notif-card
 ),
 :root[data-theme='custom'][data-theme-custom='1'][data-dhl-row-accent-bar='active'] :is(
-  .dhl-row-flat,
-  .clip-popup-row,
+  .dhl-row-flat:not(.quiet-row),
+  .clip-popup-row:not(.quiet-row),
   .audio-mixer .conn-list-row,
   .notifications-center .notif-card
 ):is(.is-active, .is-connected, .is-running, .is-playing, .is-selected, .is-unread, [data-active='true'], [aria-selected='true']) {
@@ -1571,14 +1572,14 @@
   padding-left: calc(var(--layout-row-px, 12px) + var(--row-accent-w, 3px) + var(--row-accent-x, 6px)) !important;
 }
 :root[data-theme='custom'][data-theme-custom='1']:is([data-dhl-row-accent-bar='solid'], [data-dhl-row-accent-bar='semantic']) :is(
-  .dhl-row-flat,
-  .clip-popup-row,
+  .dhl-row-flat:not(.quiet-row),
+  .clip-popup-row:not(.quiet-row),
   .audio-mixer .conn-list-row,
   .notifications-center .notif-card
 )::before,
 :root[data-theme='custom'][data-theme-custom='1'][data-dhl-row-accent-bar='active'] :is(
-  .dhl-row-flat,
-  .clip-popup-row,
+  .dhl-row-flat:not(.quiet-row),
+  .clip-popup-row:not(.quiet-row),
   .audio-mixer .conn-list-row,
   .notifications-center .notif-card
 ):is(.is-active, .is-connected, .is-running, .is-playing, .is-selected, .is-unread, [data-active='true'], [aria-selected='true'])::before {
@@ -1593,19 +1594,19 @@
   background: var(--row-accent-color, var(--accent));
   pointer-events: none;
 }
-:root[data-theme='custom'][data-theme-custom='1'][data-dhl-row-accent-bar='semantic'] :is(.dhl-row-flat, .clip-popup-row, .audio-mixer .conn-list-row, .notifications-center .notif-card):nth-child(5n+1)::before {
+:root[data-theme='custom'][data-theme-custom='1'][data-dhl-row-accent-bar='semantic'] :is(.dhl-row-flat:not(.quiet-row), .clip-popup-row:not(.quiet-row), .audio-mixer .conn-list-row, .notifications-center .notif-card):nth-child(5n+1)::before {
   background: var(--tint-sky, #5b9df9);
 }
-:root[data-theme='custom'][data-theme-custom='1'][data-dhl-row-accent-bar='semantic'] :is(.dhl-row-flat, .clip-popup-row, .audio-mixer .conn-list-row, .notifications-center .notif-card):nth-child(5n+2)::before {
+:root[data-theme='custom'][data-theme-custom='1'][data-dhl-row-accent-bar='semantic'] :is(.dhl-row-flat:not(.quiet-row), .clip-popup-row:not(.quiet-row), .audio-mixer .conn-list-row, .notifications-center .notif-card):nth-child(5n+2)::before {
   background: var(--warning, #e89238);
 }
-:root[data-theme='custom'][data-theme-custom='1'][data-dhl-row-accent-bar='semantic'] :is(.dhl-row-flat, .clip-popup-row, .audio-mixer .conn-list-row, .notifications-center .notif-card):nth-child(5n+3)::before {
+:root[data-theme='custom'][data-theme-custom='1'][data-dhl-row-accent-bar='semantic'] :is(.dhl-row-flat:not(.quiet-row), .clip-popup-row:not(.quiet-row), .audio-mixer .conn-list-row, .notifications-center .notif-card):nth-child(5n+3)::before {
   background: var(--success, #39b56a);
 }
-:root[data-theme='custom'][data-theme-custom='1'][data-dhl-row-accent-bar='semantic'] :is(.dhl-row-flat, .clip-popup-row, .audio-mixer .conn-list-row, .notifications-center .notif-card):nth-child(5n+4)::before {
+:root[data-theme='custom'][data-theme-custom='1'][data-dhl-row-accent-bar='semantic'] :is(.dhl-row-flat:not(.quiet-row), .clip-popup-row:not(.quiet-row), .audio-mixer .conn-list-row, .notifications-center .notif-card):nth-child(5n+4)::before {
   background: var(--tint-violet, #9a5cf6);
 }
-:root[data-theme='custom'][data-theme-custom='1'][data-dhl-row-accent-bar='semantic'] :is(.dhl-row-flat, .clip-popup-row, .audio-mixer .conn-list-row, .notifications-center .notif-card):nth-child(5n+5)::before {
+:root[data-theme='custom'][data-theme-custom='1'][data-dhl-row-accent-bar='semantic'] :is(.dhl-row-flat:not(.quiet-row), .clip-popup-row:not(.quiet-row), .audio-mixer .conn-list-row, .notifications-center .notif-card):nth-child(5n+5)::before {
   background: var(--tint-cyan, #4fa7f5);
 }
 :root[data-theme='custom'][data-theme-custom='1']:is([data-dhl-row-accent-bar='solid'], [data-dhl-row-accent-bar='active'], [data-dhl-row-accent-bar='semantic']) :is(
@@ -1798,7 +1799,7 @@
 ) {
   gap: var(--layout-row-gap, 4px);
 }
-:root[data-theme='custom'][data-theme-custom='1'][data-layout-custom='1'] :is(.dhl-row-flat, .clip-popup-row) {
+:root[data-theme='custom'][data-theme-custom='1'][data-layout-custom='1'] :is(.dhl-row-flat, .clip-popup-row):not(.clip-row, .quiet-row) {
   min-height: var(--layout-row-min-h, auto);
   height: auto;
   padding-inline: var(--layout-row-px, 10px);
@@ -1942,4 +1943,55 @@
   background: transparent !important;
   background-image: none !important;
   box-shadow: none !important;
+}
+
+/* =====================================================================
+ * 安静列表组件族（src/components/quiet）的自定义主题 v3 映射：
+ * 行面（concave / convex）、强调竖条（solid / active / semantic）、发丝线与排版覆盖层，
+ * 与 .dhl-row-flat 等价；竖条画在 box-shadow 上，不占用 QuietRow 的 ::before 悬停层 / ::after 选中层。
+ * ===================================================================== */
+:root[data-theme='custom'][data-theme-custom='1'] {
+  --quiet-hover: var(--hover);
+  --quiet-sel-bg: var(--custom-selected-bg, var(--glass-surface-bg));
+  --quiet-sel-shadow: var(--glass-selected-shadow, var(--glass-card-shadow));
+  --quiet-ring: var(--focus-ring);
+  --quiet-glow: var(--accent-weak);
+  --quiet-chip: var(--glass-chip-bg);
+  --quiet-sheet: var(--custom-card-bg, var(--glass-surface-bg));
+  --quiet-sheet-shadow: var(--card-shadow, var(--glass-card-shadow));
+  --quiet-card: var(--custom-card-bg, var(--surface-2));
+  --quiet-danger: var(--danger-text);
+}
+:root[data-theme='custom'][data-theme-custom='1']:is([data-dhl-row-surface='concave'], [data-dhl-row-surface='convex']) .quiet-list {
+  gap: var(--layout-row-gap, 8px);
+}
+:root[data-theme='custom'][data-theme-custom='1']:is([data-dhl-row-surface='concave'], [data-dhl-row-surface='convex']) .quiet-row:not([data-theme-reset-safe='1']) {
+  --quiet-hover: var(--row-hover-bg, var(--hover));
+  --quiet-sel-bg: var(--row-active-bg, var(--row-hover-bg, var(--row-bg)));
+  --quiet-sel-shadow: var(--row-active-shadow, var(--row-shadow, none));
+  background: var(--row-bg) !important;
+  border: var(--row-bw, 1px) solid var(--row-bd, var(--line)) !important;
+  border-radius: var(--row-radius, var(--r-card, 12px)) !important;
+  box-shadow: var(--row-shadow, none) !important;
+}
+:root[data-theme='custom'][data-theme-custom='1']:is([data-dhl-row-surface='concave'], [data-dhl-row-surface='convex']) .quiet-row[data-selected='true']:not([data-theme-reset-safe='1']) {
+  border-color: var(--row-active-bd, var(--row-bd, var(--line))) !important;
+}
+:root[data-theme='custom'][data-theme-custom='1']:is([data-dhl-row-accent-bar='solid'], [data-dhl-row-accent-bar='semantic']) .quiet-row,
+:root[data-theme='custom'][data-theme-custom='1'][data-dhl-row-accent-bar='active'] .quiet-row[data-selected='true'] {
+  box-shadow: inset var(--row-accent-w, 3px) 0 0 0 var(--row-accent-color, var(--accent)), var(--row-shadow, 0 0 transparent) !important;
+}
+:root[data-theme='custom'][data-theme-custom='1'][data-dhl-row-accent-bar='semantic'] .quiet-row:nth-child(5n+1) { --row-accent-color: var(--tint-sky); }
+:root[data-theme='custom'][data-theme-custom='1'][data-dhl-row-accent-bar='semantic'] .quiet-row:nth-child(5n+2) { --row-accent-color: var(--warning); }
+:root[data-theme='custom'][data-theme-custom='1'][data-dhl-row-accent-bar='semantic'] .quiet-row:nth-child(5n+3) { --row-accent-color: var(--success); }
+:root[data-theme='custom'][data-theme-custom='1'][data-dhl-row-accent-bar='semantic'] .quiet-row:nth-child(5n+4) { --row-accent-color: var(--tint-violet); }
+:root[data-theme='custom'][data-theme-custom='1'][data-dhl-row-accent-bar='semantic'] .quiet-row:nth-child(5n+5) { --row-accent-color: var(--danger); }
+/* 发丝线：flat 行面下按 v3 卡片线型画底部分隔（与 .dhl-row-flat 一致），选中行不画 */
+:root[data-theme='custom'][data-theme-custom='1'] .quiet-row.dhl-row-flat {
+  border-color: transparent;
+}
+/* 排版覆盖层：只调左右内边距与列间距，不动固定行高（QuietRow 各档行高与键盘滚动对齐依赖它） */
+:root[data-theme='custom'][data-theme-custom='1'][data-layout-custom='1'] .quiet-row {
+  padding-inline: var(--layout-row-px, 12px) var(--layout-row-px, 12px);
+  column-gap: var(--layout-row-col-gap, 12px);
 }

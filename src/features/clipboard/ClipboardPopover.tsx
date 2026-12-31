@@ -1,4 +1,5 @@
 import {
+  Fragment,
   useCallback,
   useEffect,
   useLayoutEffect,
@@ -19,16 +20,8 @@ import {
 import type { DirectionalNavDir } from '@/lib/directionalDeepList'
 import GsapPresence from '@/components/GsapPresence'
 import Icon from '@/components/Icon'
-import { OverflowTooltip } from '@/components/OverflowTooltip'
-import OverflowChipBar from '@/components/OverflowChipBar'
-import {
-  PagedStrip,
-  useContainerPageSize,
-  usePagedItems,
-  useVariableHeightPagedItems
-} from '@/components/PagedStrip'
-import { formatScrollDateGroup, ScrollGroupBubble } from '@/components/ScrollGroupBubble'
-import { isFilePathLike, smartTruncatePath } from '@/lib/smartTruncate'
+import OverlayScrollbarRail from '@/components/OverlayScrollbar'
+import { ScrollGroupBubble } from '@/components/ScrollGroupBubble'
 import { useElasticDelete } from '@/lib/useElasticDelete'
 import SlidingTabs from '@/components/SlidingTabs'
 import ThemedSelect from '@/components/ThemedSelect'
@@ -39,14 +32,10 @@ import {
   RbSpecularButton,
   RbSpringCheck
 } from '@/components/rb'
-import {
-  captureFlipSnapshot,
-  gsap,
-  playFlipSnapshot
-} from '@/lib/gsapMotion'
+import { captureFlipSnapshot, playFlipSnapshot } from '@/lib/gsapMotion'
 import { INSTANT_TRANSITION } from '@/lib/motionPresets'
 import { invokeHost } from '@/lib/desktop/desktop'
-import { clipSummary, relativeTime } from '@/lib/format'
+import { relativeTime } from '@/lib/format'
 import type {
   ClipItem,
   SnippetCopyField,
@@ -56,11 +45,20 @@ import type {
 } from '@/lib/desktop/types'
 import { formatJson } from './format-json'
 import { useErrorExplanation } from './error-explanation'
+import { isSafeHttpUrl } from './clipSmartDetect'
+import { buildClipView, extractAccountUrl, isCredentialLike } from './premium/clipModel'
+import { AccountRow, ClipHistoryRow, ClipSectionLabel, SnippetRow } from './premium/ClipRows'
+import { QuietRowButton } from '@/components/quiet/QuietRow'
 import {
-  detectClipSmartKind,
-  isSafeHttpUrl,
-  type ClipSmartMatch
-} from './clipSmartDetect'
+  isQuietListFocus,
+  isQuietPrintableKey,
+  isQuietTypingTarget,
+  shouldToggleQuietPreview
+} from '@/components/quiet/useQuietListNav'
+import { ClipPreviewLayout, ClipPreviewPanel } from './premium/ClipPreview'
+import { ClipEmptyState } from './premium/ClipEmptyState'
+import { ClipMoreMenu } from './premium/ClipMoreMenu'
+import type { ClipMenuItem, ClipPreviewActions, PreviewSubject } from './premium/types'
 import { emitIslandSoundEvent } from '@/lib/islandSoundEvents'
 import {
   assignClipGroup,
@@ -114,50 +112,75 @@ const variablePresets = [
   { token: '{{clipboard}}', label: '剪贴板', title: '复制时嵌入当前系统剪贴板文本' }
 ] as const
 
-/** 智能识别剪贴板内容类型：色值、验证码、网址、本地路径、JSON 或代码片段（委托共享纯逻辑）。 */
-const clipKindCache = new WeakMap<
-  ClipItem,
-  { text: string | undefined; info: ClipSmartMatch | null }
->()
-
-function inspectClipKind(clip: ClipItem): ClipSmartMatch | null {
-  if (clip.kind !== 'text' || !clip.text) return null
-  const cached = clipKindCache.get(clip)
-  if (cached && cached.text === clip.text) return cached.info
-  const info = detectClipSmartKind(clip.text)
-  clipKindCache.set(clip, { text: clip.text, info })
-  return info
-}
-
-function clipBadgeStyle(clip: ClipItem): { tag: string; background: string; color: string; borderColor: string } {
-  const neutral = { background: 'var(--glass-chip-bg)', color: 'var(--text-2)', borderColor: 'var(--line)' }
-  if (clip.kind === 'image') return { tag: 'PNG', ...neutral }
-  const info = inspectClipKind(clip)
-  if (info) return { tag: info.tag, ...neutral }
-  return { tag: 'TXT', ...neutral }
-}
-
 /** 文件缺失或没有可用地址时都不渲染 <img>，避免出现破图 */
 function isImageBroken(clip: ClipItem | null): boolean {
   if (!clip || clip.kind !== 'image') return false
   return clip.imageMissing === true || !clip.imageUrl
 }
 
-function snippetSummary(content: string): string {
-  const flat = content.replace(/\s+/g, ' ').trim()
-  if (!flat) return '（空内容）'
-  const chars = [...flat]
-  return chars.length > 56 ? `${chars.slice(0, 56).join('')}…` : flat
+/** 短语页列表：按筛选条件过滤，再排成 [普通短语…, 账号…] 两段（各自保持原相对顺序）。 */
+function filterSnippetSections(
+  snippets: readonly SnippetItem[],
+  query: string,
+  group: string,
+  pinnedOnly: boolean
+): SnippetItem[] {
+  const q = query.trim().toLowerCase()
+  const phrases: SnippetItem[] = []
+  const accounts: SnippetItem[] = []
+  for (const item of snippets) {
+    if (pinnedOnly && !item.pinned) continue
+    if (group !== '全部' && item.group !== group) continue
+    if (
+      q &&
+      !(
+        item.title.toLowerCase().includes(q) ||
+        item.content.toLowerCase().includes(q) ||
+        (item.account ?? '').toLowerCase().includes(q) ||
+        item.group.toLowerCase().includes(q)
+      )
+    ) {
+      continue
+    }
+    if (isCredentialLike(item)) accounts.push(item)
+    else phrases.push(item)
+  }
+  return phrases.concat(accounts)
 }
 
-function stripTrailingEllipsis(text: string): string {
-  return text.replace(/(?:…|\.{3,})+$/g, '').trim()
+/** 行根节点打上错峰入场标记（共享行组件不透传任意 data-* 属性，这里经 ref 补上）。 */
+function markFxRow(el: HTMLDivElement | null) {
+  if (el && !el.hasAttribute('data-fx-row')) el.setAttribute('data-fx-row', 'item')
 }
 
-function normalizeSnippetText(text: string): string {
-  return text.replace(/\s+/g, ' ').trim().toLowerCase()
+/** 滚动列表：把第 index 行滚进可视区（block: 'nearest'，已可见则不动；scroll-padding 让开底部渐隐）。 */
+function scrollListRowIntoView(list: HTMLElement | null, index: number) {
+  const row = list?.querySelector<HTMLElement>(`[data-quiet-row][data-index="${index}"]`)
+  row?.scrollIntoView({ block: 'nearest' })
 }
 
+/** 滚动列表当前可视区内的行（按 data-index 升序；行底超出渐隐区一半以上的不算）。 */
+function visibleListRowIndexes(list: HTMLElement | null): number[] {
+  if (!list) return []
+  const box = list.getBoundingClientRect()
+  const out: number[] = []
+  for (const row of Array.from(list.querySelectorAll<HTMLElement>('[data-quiet-row][data-index]'))) {
+    const r = row.getBoundingClientRect()
+    if (r.height <= 0) continue
+    const mid = r.top + r.height / 2
+    if (mid < box.top || mid > box.bottom - 8) continue
+    const idx = Number(row.dataset.index)
+    if (Number.isFinite(idx)) out.push(idx)
+  }
+  return out.sort((a, b) => a - b)
+}
+
+/** 缩略图懒加载窗口：首屏起读前 40 条，滚到距底 1 屏内再追加 40 条。 */
+const CLIP_THUMB_WINDOW_STEP = 40
+
+type RowMenuState = { kind: 'clip' | 'snippet'; id: string; anchor: { x: number; y: number } | null }
+
+const OTP_REFRESH_MS = 30_000
 /** 短语草稿的变量实时预览：自持 1 秒时钟，只刷新本节点，不再每秒重渲染整个弹窗。 */
 function SnippetDraftLivePreview({ content }: { content: string }) {
   const [previewTick, setPreviewTick] = useState(() => Date.now())
@@ -178,23 +201,6 @@ function SnippetDraftLivePreview({ content }: { content: string }) {
       {previewText}
     </div>
   )
-}
-
-function isSnippetSummaryRedundant(title: string, content: string): boolean {
-  const normTitle = stripTrailingEllipsis(normalizeSnippetText(title))
-  const normContent = stripTrailingEllipsis(normalizeSnippetText(content))
-  if (!normTitle || !normContent) return false
-  if (normTitle === normContent) return true
-  const normSummary = stripTrailingEllipsis(normalizeSnippetText(snippetSummary(content)))
-  if (normTitle === normSummary) return true
-  // 只要一方是另一方前缀且前缀长度 ≥ 6（即标题本身就是正文开头或截断），副行不再重复正文
-  if (normTitle.length >= 6 && (normSummary.startsWith(normTitle) || normContent.startsWith(normTitle))) {
-    return true
-  }
-  if (normSummary.length >= 6 && normTitle.startsWith(normSummary)) {
-    return true
-  }
-  return false
 }
 
 export function ClipboardPopover({ embedded = false, onReadingExplanation }: ClipboardPopoverProps) {
@@ -248,6 +254,11 @@ export function ClipboardPopover({ embedded = false, onReadingExplanation }: Cli
   const [copiedClipId, setCopiedClipId] = useState<string | null>(null)
   const [ocrBusyClipId, setOcrBusyClipId] = useState<string | null>(null)
   const [kbdNavActive, setKbdNavActive] = useState(false)
+  const [previewOpen, setPreviewOpen] = useState(false)
+  /** 自上次在搜索框输入后是否按过方向键：按过才把空格当作预览开关，否则让用户正常输入空格 */
+  const navSinceTypingRef = useRef(false)
+  const [rowMenu, setRowMenu] = useState<RowMenuState | null>(null)
+  const [now, setNow] = useState(() => Date.now())
   const revealPasswordSeqRef = useRef(0)
 
   const groupFilters = useMemo(() => ['全部', ...groups], [groups])
@@ -267,20 +278,20 @@ export function ClipboardPopover({ embedded = false, onReadingExplanation }: Cli
     })
   }, [clips, query, group, favoritesOnly])
 
-  const filteredSnippets = useMemo(() => {
-    const q = snippetQuery.trim().toLowerCase()
-    return snippets.filter((item) => {
-      if (snippetPinnedOnly && !item.pinned) return false
-      if (snippetGroup !== '全部' && item.group !== snippetGroup) return false
-      if (!q) return true
-      return (
-        item.title.toLowerCase().includes(q) ||
-        item.content.toLowerCase().includes(q) ||
-        (item.account ?? '').toLowerCase().includes(q) ||
-        item.group.toLowerCase().includes(q)
-      )
-    })
-  }, [snippets, snippetQuery, snippetGroup, snippetPinnedOnly])
+  const filteredSnippets = useMemo(
+    () => filterSnippetSections(snippets, snippetQuery, snippetGroup, snippetPinnedOnly),
+    [snippets, snippetQuery, snippetGroup, snippetPinnedOnly]
+  )
+
+  /** 每段首项（「短语」「账号」分组标题插在它前面） */
+  const snippetSectionStarts = useMemo(() => {
+    const starts = new Set<string>()
+    const firstPhrase = filteredSnippets.find((item) => !isCredentialLike(item))
+    const firstAccount = filteredSnippets.find((item) => isCredentialLike(item))
+    if (firstPhrase) starts.add(firstPhrase.id)
+    if (firstAccount) starts.add(firstAccount.id)
+    return starts
+  }, [filteredSnippets])
 
   const activeClip = useMemo(
     () => (detailId ? clips.find((c) => c.id === detailId) ?? null : null),
@@ -288,58 +299,17 @@ export function ClipboardPopover({ embedded = false, onReadingExplanation }: Cli
   )
 
   const detailClip = isHistoryView ? activeClip : null
-
+  const [editingSnippet, setEditingSnippet] = useState<SnippetDraft | null>(null)
+  const clipListLive = isHistoryView && !detailClip
+  const snippetListLive = !isHistoryView && !editingSnippet
   const clipGroupOptions = useMemo(() => groups.map((g) => ({ value: g, label: g })), [groups])
   const snippetGroupOptions = useMemo(
     () => snippetGroups.map((g) => ({ value: g, label: g })),
     [snippetGroups]
   )
 
-  // 固定高度自适应分页（适配 456px 高度无死白，支持滚轮翻页与 PageDown，缩放变更自动重算）
-  const clipPageSize = useContainerPageSize(
-    listRef,
-    42,
-    0,
-    7,
-    2,
-    10,
-    `${isHistoryView ? (filteredClips.length > 0 ? '1' : '0') : 'off'}:${islandScale}`,
-    true
-  )
-  const estimateSnippetRowHeight = useCallback(
-    (snippet: SnippetItem) => (snippet.kind === 'credential' ? 62 : 42),
-    []
-  )
-  const getSnippetKey = useCallback((snippet: SnippetItem) => snippet.id, [])
-  const clipPager = usePagedItems(
-    filteredClips,
-    clipPageSize,
-    `${query}::${group}::${favoritesOnly}`
-  )
-  const pagedClips = clipPager.pageItems
-  const clipElasticDelete = useElasticDelete(
-    listRef,
-    '.row',
-    reducedMotion,
-    `${clipPager.page}:${pagedClips.length}`
-  )
-  const clipScrollGroupLabel = useMemo(
-    () => (pagedClips[0] ? formatScrollDateGroup(pagedClips[0].copiedAt) : ''),
-    [pagedClips]
-  )
-  const clipScrollProgress =
-    clipPager.totalPages > 1 ? clipPager.page / (clipPager.totalPages - 1) : 0
-
-  const snippetPager = useVariableHeightPagedItems({
-    items: filteredSnippets,
-    containerRef: snippetListRef,
-    estimateHeight: estimateSnippetRowHeight,
-    getKey: getSnippetKey,
-    gapPx: 0,
-    pagerReservePx: 24,
-    fallbackHeightPx: Math.round(280 * islandScale),
-    resetKey: `${snippetQuery}::${snippetGroup}::${snippetPinnedOnly}::${islandScale}`
-  })
+  // 滚动列表（原型 a-quiet-list .list：overflow-y:auto，一屏约 6 行，底部 16px 渐隐）；全部行在 DOM 中，选中项变化时 scrollIntoView
+  const clipElasticDelete = useElasticDelete(listRef, '.row', reducedMotion, `${filteredClips.length}`)
 
   const clipStageRef = useRef<HTMLDivElement | null>(null)
   const snippetStageRef = useRef<HTMLDivElement | null>(null)
@@ -358,17 +328,12 @@ export function ClipboardPopover({ embedded = false, onReadingExplanation }: Cli
       dir: favoritesOnly ? 1 : -1
     }
   }
+  // 错峰入场只绑筛选变化（分组 / 收藏）；滚动与搜索输入都不重播
   const clipScopeSignal = useListDirectionalSignal(
     group,
     clipGroupDir,
     prevClipFavRef.current.seq,
     prevClipFavRef.current.dir
-  )
-  const clipMotion = useListDirectionalSignal(
-    clipScopeSignal.activeKey,
-    clipScopeSignal.dir,
-    clipPager.pageTurnSeq,
-    clipPager.pageTurnDir
   )
 
   const prevSnippetPinRef = useRef<{ value: boolean; seq: number; dir: DirectionalNavDir }>({
@@ -389,25 +354,27 @@ export function ClipboardPopover({ embedded = false, onReadingExplanation }: Cli
     prevSnippetPinRef.current.seq,
     prevSnippetPinRef.current.dir
   )
-  const snippetMotion = useListDirectionalSignal(
-    snippetScopeSignal.activeKey,
-    snippetScopeSignal.dir,
-    snippetPager.pageTurnSeq,
-    snippetPager.pageTurnDir
-  )
 
   useDirectionalStagger(clipStageRef, {
-    activeKey: clipMotion.activeKey,
-    dir: clipMotion.dir,
+    activeKey: clipScopeSignal.activeKey,
+    dir: clipScopeSignal.dir,
     reducedMotion,
-    enabled: isHistoryView && !detailClip,
+    enabled: clipListLive,
     replayWhenReady: true
   })
 
+  // 筛选变化后列表回到顶部（与原型一致：换一组内容从第 1 行看起）
+  useLayoutEffect(() => {
+    if (listRef.current) listRef.current.scrollTop = 0
+  }, [query, group, favoritesOnly])
+  useLayoutEffect(() => {
+    if (snippetListRef.current) snippetListRef.current.scrollTop = 0
+  }, [snippetQuery, snippetGroup, snippetPinnedOnly])
+
   const prevActiveIndexRef = useRef(activeIndex)
 
-  // activeIndex 统一表示全局 filteredClips 下标；仅在 activeIndex 真正变化时联动翻页，
-  // 避免用户点击分页按钮或滚轮翻页后被旧 activeIndex 强行拉回第一页。
+  // activeIndex 统一表示 filteredClips 下标；仅在 activeIndex 真正变化时把选中行滚进可视区，
+  // 用户自己滚动列表时不会被拉回选中行。
   useEffect(() => {
     if (!isHistoryView) return
     if (!filteredClips.length) {
@@ -425,17 +392,77 @@ export function ClipboardPopover({ embedded = false, onReadingExplanation }: Cli
     }
     if (prevActiveIndexRef.current !== activeIndex) {
       prevActiveIndexRef.current = activeIndex
-      clipPager.ensureIndexVisible(activeIndex)
+      scrollListRowIntoView(listRef.current, activeIndex)
     }
-  }, [activeIndex, clipPager.ensureIndexVisible, filteredClips.length, isHistoryView])
+  }, [activeIndex, filteredClips.length, isHistoryView])
+
+  // 短语选中项同样跟随滚动
+  const prevSnippetActiveIndexRef = useRef(snippetActiveIndex)
+  useEffect(() => {
+    if (isHistoryView) return
+    if (!filteredSnippets.length) {
+      prevSnippetActiveIndexRef.current = 0
+      if (snippetActiveIndex !== 0) {
+        useHubStore.setState((prev) => ({ ui: { ...prev.ui, snippetActiveIndex: 0 } }))
+      }
+      return
+    }
+    if (snippetActiveIndex >= filteredSnippets.length) {
+      const clamped = filteredSnippets.length - 1
+      prevSnippetActiveIndexRef.current = clamped
+      useHubStore.setState((prev) => ({ ui: { ...prev.ui, snippetActiveIndex: clamped } }))
+      return
+    }
+    if (prevSnippetActiveIndexRef.current !== snippetActiveIndex) {
+      prevSnippetActiveIndexRef.current = snippetActiveIndex
+      scrollListRowIntoView(snippetListRef.current, snippetActiveIndex)
+    }
+  }, [snippetActiveIndex, filteredSnippets.length, isHistoryView])
+
+  // 打开面板默认选中第 1 条
+  useEffect(() => {
+    useHubStore.setState((prev) =>
+      prev.ui.activeIndex === 0 && prev.ui.snippetActiveIndex === 0
+        ? prev
+        : { ui: { ...prev.ui, activeIndex: 0, snippetActiveIndex: 0 } }
+    )
+  }, [])
+
+  // 列表重新挂载（从详情 / 编辑 / 另一页签回来）时，选中行滚回可视区
+  useEffect(() => {
+    if (clipListLive) scrollListRowIntoView(listRef.current, useHubStore.getState().ui.activeIndex)
+  }, [clipListLive])
+  useEffect(() => {
+    if (snippetListLive) {
+      scrollListRowIntoView(snippetListRef.current, useHubStore.getState().ui.snippetActiveIndex)
+    }
+  }, [snippetListLive])
+
+  // 缩略图懒加载：按前 N 条加载，滚到距底一屏内追加下一批（N 随筛选重置）
+  const [clipThumbWindow, setClipThumbWindow] = useState(CLIP_THUMB_WINDOW_STEP)
+  useEffect(() => {
+    setClipThumbWindow(CLIP_THUMB_WINDOW_STEP)
+  }, [query, group, favoritesOnly])
+  const thumbWindowClips = useMemo(
+    () => filteredClips.slice(0, clipThumbWindow),
+    [filteredClips, clipThumbWindow]
+  )
+  const onClipListScroll = useCallback(() => {
+    const el = listRef.current
+    if (!el) return
+    if (el.scrollHeight - el.scrollTop - el.clientHeight > el.clientHeight) return
+    setClipThumbWindow((prev) =>
+      prev < filteredClips.length ? prev + CLIP_THUMB_WINDOW_STEP : prev
+    )
+  }, [filteredClips.length])
 
   useEffect(() => {
     if (!isHistoryView || (panel && panel !== 'clipboard')) return
-    void ensureClipThumbnails(pagedClips)
-  }, [pagedClips, isHistoryView, panel])
+    void ensureClipThumbnails(thumbWindowClips)
+  }, [thumbWindowClips, isHistoryView, panel])
 
   // 列表顺序/筛选变化 Flip 动画
-  const pagedClipKey = useMemo(() => pagedClips.map((item) => item.id).join('|'), [pagedClips])
+  const clipOrderKey = useMemo(() => filteredClips.map((item) => item.id).join('|'), [filteredClips])
   useLayoutEffect(() => {
     const snap = clipFlipStateRef.current
     clipFlipStateRef.current = null
@@ -444,7 +471,7 @@ export function ClipboardPopover({ embedded = false, onReadingExplanation }: Cli
       stagger: 0.01,
       maxItems: 24
     })
-  }, [pagedClipKey, reducedMotion, motionPreset.pill])
+  }, [clipOrderKey, reducedMotion, motionPreset.pill])
 
   const snippetOrderKey = useMemo(
     () => filteredSnippets.map((item) => `${item.id}:${item.pinned ? 1 : 0}`).join('|'),
@@ -595,15 +622,22 @@ export function ClipboardPopover({ embedded = false, onReadingExplanation }: Cli
     setDeletePrompt(null)
   }, [])
 
-  const selectCurrentPage = useCallback(() => {
-    setSelectedIds((prev) => new Set([...prev, ...pagedClips.map((clip) => clip.id)]))
-    setDeletePrompt(null)
-  }, [pagedClips])
-
-  const selectVisible = useCallback(() => {
-    setSelectedIds((prev) => new Set([...prev, ...filteredClips.map((clip) => clip.id)]))
-    setDeletePrompt(null)
-  }, [filteredClips])
+  const allFilteredSelected =
+    filteredClips.length > 0 && filteredClips.every((clip) => selectedIds.has(clip.id))
+  const toggleAllFilteredSelected = useCallback(
+    (next: boolean) => {
+      setSelectedIds((prev) => {
+        const out = new Set(prev)
+        for (const clip of filteredClips) {
+          if (next) out.add(clip.id)
+          else out.delete(clip.id)
+        }
+        return out
+      })
+      setDeletePrompt(null)
+    },
+    [filteredClips]
+  )
 
   const prepareDeletion = useCallback((ids: string[]) => {
     const wanted = new Set(ids)
@@ -687,6 +721,7 @@ export function ClipboardPopover({ embedded = false, onReadingExplanation }: Cli
 
   const onInput = useCallback(
     (event: ChangeEvent<HTMLInputElement>) => {
+      navSinceTypingRef.current = false
       if (isHistoryView) setQuery(event.target.value)
       else setSnippetQuery(event.target.value)
     },
@@ -698,6 +733,27 @@ export function ClipboardPopover({ embedded = false, onReadingExplanation }: Cli
     else setSnippetQuery('')
     searchRef.current?.focus()
   }, [isHistoryView])
+
+  // 搜索 / 筛选无结果时「清除搜索」：搜索词、分组与收藏/置顶筛选一并复位
+  const clearHistoryFilters = useCallback(() => {
+    useHubStore.setState((prev) => ({
+      ui: { ...prev.ui, query: '', group: '全部', favoritesOnly: false, activeIndex: 0 }
+    }))
+    searchRef.current?.focus()
+  }, [])
+
+  const clearSnippetFilters = useCallback(() => {
+    useHubStore.setState((prev) => ({
+      ui: {
+        ...prev.ui,
+        snippetQuery: '',
+        snippetGroup: '全部',
+        snippetPinnedOnly: false,
+        snippetActiveIndex: 0
+      }
+    }))
+    searchRef.current?.focus()
+  }, [])
 
   const onTogglePause = useCallback(() => {
     void setPaused(!useHubStore.getState().ui.paused)
@@ -766,10 +822,9 @@ export function ClipboardPopover({ embedded = false, onReadingExplanation }: Cli
   }, [])
 
   /* ---------- 常用短语列表、动态变量与内联编辑 ---------- */
-  const [editingSnippet, setEditingSnippet] = useState<SnippetDraft | null>(null)
   useDirectionalStagger(snippetStageRef, {
-    activeKey: snippetMotion.activeKey,
-    dir: snippetMotion.dir,
+    activeKey: snippetScopeSignal.activeKey,
+    dir: snippetScopeSignal.dir,
     reducedMotion,
     enabled: !isHistoryView && !editingSnippet,
     replayWhenReady: true
@@ -865,6 +920,8 @@ export function ClipboardPopover({ embedded = false, onReadingExplanation }: Cli
     (view: 'history' | 'snippets') => {
       if (useHubStore.getState().ui.clipboardView === view) return
       stopSelecting()
+      setPreviewOpen(false)
+      setRowMenu(null)
       setSnippetDeletePrompt(null)
       setEditingSnippet(null)
       clearCredentialEditorSecrets()
@@ -912,17 +969,18 @@ export function ClipboardPopover({ embedded = false, onReadingExplanation }: Cli
     })
   }, [])
 
-  const openCreateSnippet = useCallback(() => {
+  const openCreateSnippet = useCallback((kind?: SnippetKind) => {
     setSnippetDeletePrompt(null)
     setCustomGroupMode(false)
     setCustomGroupName('')
     clearCredentialEditorSecrets()
     const s = useHubStore.getState()
     const activeGroup = s.ui.snippetGroup
-    const startCredential = activeGroup === '账密'
+    const startCredential = kind ? kind === 'credential' : activeGroup === '账密'
     const fallbackTextGroup = s.snippetGroups.find((g) => g !== '账密') ?? '未分组'
-    const defaultGroup =
-      activeGroup !== '全部' && s.snippetGroups.includes(activeGroup)
+    const defaultGroup = startCredential
+      ? '账密'
+      : activeGroup !== '全部' && activeGroup !== '账密' && s.snippetGroups.includes(activeGroup)
         ? activeGroup
         : fallbackTextGroup
     lastTextGroupRef.current = defaultGroup !== '账密' ? defaultGroup : fallbackTextGroup
@@ -1083,7 +1141,7 @@ export function ClipboardPopover({ embedded = false, onReadingExplanation }: Cli
     async (snippet: SnippetItem | null, raw = false, field?: SnippetCopyField) => {
       if (!snippet) return
       const targetField: SnippetCopyField | undefined =
-        snippet.kind === 'credential' ? (field ?? 'account') : undefined
+        isCredentialLike(snippet) ? (field ?? 'account') : undefined
       const ok = await copySnippet(snippet, raw, targetField)
       if (ok && targetField) {
         markCopiedBadge(snippet.id, targetField)
@@ -1114,30 +1172,6 @@ export function ClipboardPopover({ embedded = false, onReadingExplanation }: Cli
       clampSnippetActive()
     },
     [reducedMotion, clampSnippetActive]
-  )
-
-  const pulseSnippetPin = useCallback(
-    (snippet: SnippetItem, event: ReactMouseEvent<HTMLButtonElement>) => {
-      if (!snippet.pinned && !reducedMotion) {
-        const icon = event.currentTarget.querySelector<HTMLElement>('.pin-icon-wrap')
-        if (icon) {
-          gsap.fromTo(
-            icon,
-            { scale: 1 },
-            {
-              scale: 1.26,
-              duration: 0.14,
-              yoyo: true,
-              repeat: 1,
-              ease: 'power2.out',
-              clearProps: 'transform'
-            }
-          )
-        }
-      }
-      void onTogglePin(snippet)
-    },
-    [reducedMotion, onTogglePin]
   )
 
   const performDeleteSnippet = useCallback(
@@ -1174,10 +1208,12 @@ export function ClipboardPopover({ embedded = false, onReadingExplanation }: Cli
     [performDeleteSnippet]
   )
 
+  // 同段（普通短语 / 账号）且同置顶状态内才可互换顺序，与列表上下相邻关系一致
   const samePartitionList = useCallback(
     (snippet: SnippetItem): SnippetItem[] => {
-      const source = editingSnippet ? snippets : filteredSnippets
-      return source.filter((item) => item.pinned === snippet.pinned)
+      const source = editingSnippet ? filterSnippetSections(snippets, '', '全部', false) : filteredSnippets
+      const cred = isCredentialLike(snippet)
+      return source.filter((item) => item.pinned === snippet.pinned && isCredentialLike(item) === cred)
     },
     [editingSnippet, snippets, filteredSnippets]
   )
@@ -1209,28 +1245,17 @@ export function ClipboardPopover({ embedded = false, onReadingExplanation }: Cli
       if (await reorderVisibleSnippets(visibleIds, snippet.id, target.id)) {
         if (!editingSnippet) {
           const s = useHubStore.getState()
-          const q = s.ui.snippetQuery.trim().toLowerCase()
-          const nextList = s.snippets.filter((item) => {
-            if (s.ui.snippetPinnedOnly && !item.pinned) return false
-            if (s.ui.snippetGroup !== '全部' && item.group !== s.ui.snippetGroup) return false
-            if (!q) return true
-            return (
-              item.title.toLowerCase().includes(q) ||
-              item.content.toLowerCase().includes(q) ||
-              (item.account ?? '').toLowerCase().includes(q) ||
-              item.group.toLowerCase().includes(q)
-            )
-          })
+          const nextList = filterSnippetSections(
+            s.snippets,
+            s.ui.snippetQuery,
+            s.ui.snippetGroup,
+            s.ui.snippetPinnedOnly
+          )
           const nextIdx = nextList.findIndex((item) => item.id === snippet.id)
           if (nextIdx >= 0) {
             useHubStore.setState((prev) => ({
               ui: { ...prev.ui, snippetActiveIndex: nextIdx }
             }))
-            requestAnimationFrame(() => {
-              snippetListRef.current
-                ?.querySelector<HTMLElement>(`[data-index="${nextIdx}"]`)
-                ?.scrollIntoView({ block: 'nearest' })
-            })
           }
         }
       }
@@ -1238,26 +1263,113 @@ export function ClipboardPopover({ embedded = false, onReadingExplanation }: Cli
     [samePartitionList, editingSnippet, snippets, filteredSnippets, reducedMotion]
   )
 
+  /* ---------- 预览（分栏） ---------- */
+  const selectedClip = isHistoryView ? filteredClips[activeIndex] ?? null : null
+  const selectedSnippet = !isHistoryView ? filteredSnippets[snippetActiveIndex] ?? null : null
+
+  const previewSubject = useMemo<PreviewSubject | null>(() => {
+    if (selectedClip) {
+      return {
+        type: 'clip',
+        id: selectedClip.id,
+        view: buildClipView(selectedClip),
+        copiedAt: selectedClip.copiedAt,
+        group: selectedClip.group,
+        note: selectedClip.note,
+        favorite: selectedClip.favorite
+      }
+    }
+    if (selectedSnippet) {
+      if (isCredentialLike(selectedSnippet)) {
+        return {
+          type: 'account',
+          id: selectedSnippet.id,
+          snippet: selectedSnippet,
+          url: extractAccountUrl(selectedSnippet)
+        }
+      }
+      return { type: 'snippet', id: selectedSnippet.id, snippet: selectedSnippet }
+    }
+    return null
+  }, [selectedClip, selectedSnippet])
+
+  // 进入详情 / 编辑 / 批量 / AI 解读，或列表为空（含搜索结果变空）时收起预览
+  const previewBlocked =
+    Boolean(detailClip) || Boolean(editingSnippet) || selecting || Boolean(explanation) || !previewSubject
+  useEffect(() => {
+    if (previewOpen && previewBlocked) setPreviewOpen(false)
+  }, [previewOpen, previewBlocked])
+  const previewShown = previewOpen && !previewBlocked
+
+  // 进出分栏预览或批量模式时清掉行菜单状态（这两种模式不挂行菜单，残留的 rowMenu 会在退出后凭空弹出）
+  useEffect(() => {
+    setRowMenu(null)
+  }, [previewShown, selecting])
+
+  // 兜底：面板内焦点元素被卸载 / inert（预览收起、视图切换）后焦点会掉到 body，下一帧把它还给当前列表
+  const panelRootRef = useRef<HTMLDivElement | null>(null)
+  useEffect(() => {
+    const root = panelRootRef.current
+    if (!root) return
+    const onFocusOut = () =>
+      requestAnimationFrame(() => {
+        const ae = document.activeElement
+        if (ae && ae !== document.body && ae !== document.documentElement) return
+        if (document.querySelector('[data-dhl-part="clip-more-menu"]')) return
+        if (!root.isConnected) return
+        const list = useHubStore.getState().ui.clipboardView === 'history' ? listRef.current : snippetListRef.current
+        ;(list ?? searchRef.current)?.focus({ preventScroll: true })
+      })
+    root.addEventListener('focusout', onFocusOut)
+    return () => root.removeEventListener('focusout', onFocusOut)
+  }, [])
+
+  /** 关预览（任何路径）后把焦点还给当前列表：预览内按钮随面板 inert / 卸载，焦点否则会掉到 body，键盘与 Esc 失联 */
+  const focusActiveList = useCallback(() => {
+    requestAnimationFrame(() => {
+      const list = useHubStore.getState().ui.clipboardView === 'history' ? listRef.current : snippetListRef.current
+      ;(list ?? searchRef.current)?.focus({ preventScroll: true })
+    })
+  }, [])
+  const closePreviewToList = useCallback(() => {
+    setPreviewOpen(false)
+    focusActiveList()
+  }, [focusActiveList])
+
+  const toggleClipPreview = useCallback(
+    (index: number) => {
+      if (previewOpen && index === activeIndex) {
+        closePreviewToList()
+        return
+      }
+      setActive(index)
+      setPreviewOpen(true)
+    },
+    [previewOpen, activeIndex, setActive, closePreviewToList]
+  )
+
+  const setSnippetActive = useCallback((index: number) => {
+    useHubStore.setState((prev) => ({ ui: { ...prev.ui, snippetActiveIndex: index } }))
+  }, [])
+
+  const toggleSnippetPreview = useCallback(
+    (index: number) => {
+      if (previewOpen && index === snippetActiveIndex) {
+        closePreviewToList()
+        return
+      }
+      setSnippetActive(index)
+      setPreviewOpen(true)
+    },
+    [previewOpen, snippetActiveIndex, setSnippetActive, closePreviewToList]
+  )
+
   /* ---------- 键盘导航 ---------- */
   const moveAndReveal = useCallback(
     (delta: number) => {
-      if (isHistoryView) {
-        moveActive(delta)
-        requestAnimationFrame(() => {
-          const idx = useHubStore.getState().ui.activeIndex
-          listRef.current
-            ?.querySelector<HTMLElement>(`[data-index="${idx}"]`)
-            ?.scrollIntoView({ block: 'nearest' })
-        })
-      } else {
-        moveSnippetActive(delta)
-        requestAnimationFrame(() => {
-          const idx = useHubStore.getState().ui.snippetActiveIndex
-          snippetListRef.current
-            ?.querySelector<HTMLElement>(`[data-index="${idx}"]`)
-            ?.scrollIntoView({ block: 'nearest' })
-        })
-      }
+      // 选中项变化后由上方 activeIndex / snippetActiveIndex 跟随效果 scrollIntoView，预览内容随选中项变化
+      if (isHistoryView) moveActive(delta)
+      else moveSnippetActive(delta)
     },
     [isHistoryView]
   )
@@ -1281,6 +1393,10 @@ export function ClipboardPopover({ embedded = false, onReadingExplanation }: Cli
           setSnippetDeletePrompt(null)
           return
         }
+        if (previewShown) {
+          closePreviewToList()
+          return
+        }
         if (editingSnippet) {
           cancelEditSnippet()
           return
@@ -1300,6 +1416,48 @@ export function ClipboardPopover({ embedded = false, onReadingExplanation }: Cli
       // 详情视图或短语编辑视图内由表单自身处理按键
       if (detailId || editingSnippet || selecting) return
 
+      const activeListEl = isHistoryView ? listRef.current : snippetListRef.current
+      const focusInList = isQuietListFocus(event.target, activeListEl)
+
+      // Tab 只在焦点位于列表且预览未开时切历史 / 短语；其余保留原生 Tab（顶栏按钮、预览内按钮可达）
+      if (event.key === 'Tab' && !event.ctrlKey && !event.altKey && !event.metaKey) {
+        if (!focusInList || previewShown) return
+        event.preventDefault()
+        switchView(isHistoryView ? 'snippets' : 'history')
+        // 焦点留在（新页签的）列表里，连按 Tab 可来回切
+        requestAnimationFrame(() =>
+          requestAnimationFrame(() =>
+            (isHistoryView ? snippetListRef.current : listRef.current)?.focus({ preventScroll: true })
+          )
+        )
+        return
+      }
+
+      // 焦点在列表时直接打字：焦点交回搜索框，字符落进去；必须拦住冒泡，否则数字 1–9 会被灵动岛当成切页快捷键
+      if (focusInList && (isQuietPrintableKey(event) || event.key === '/')) {
+        event.stopPropagation()
+        searchRef.current?.focus()
+        // 「/」只用来聚焦搜索框，不输入字符
+        if (event.key === '/') event.preventDefault()
+        return
+      }
+
+      if (
+        shouldToggleQuietPreview(event, {
+          searchInput: searchRef.current,
+          query: isHistoryView ? query : snippetQuery,
+          navSinceTyping: navSinceTypingRef.current,
+          previewOpen: previewShown
+        })
+      ) {
+        if (!previewSubject) return
+        event.preventDefault()
+        if (previewShown) closePreviewToList()
+        else setPreviewOpen(true)
+        return
+      }
+      if (event.key === ' ' || event.code === 'Space') return
+
       if (
         !isHistoryView &&
         event.altKey &&
@@ -1315,31 +1473,31 @@ export function ClipboardPopover({ embedded = false, onReadingExplanation }: Cli
 
       if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
         event.preventDefault()
+        navSinceTypingRef.current = true
         setKbdNavActive(true)
         moveAndReveal(event.key === 'ArrowDown' ? 1 : -1)
+        // 从搜索框按方向键：焦点移进列表，之后空格开合预览、Tab 切页
+        if (event.target === searchRef.current) activeListEl?.focus({ preventScroll: true })
         return
       }
 
-      if (isHistoryView && (event.key === 'PageDown' || event.key === 'PageUp')) {
+      if (event.key === 'PageDown' || event.key === 'PageUp') {
+        // 滚动列表：按「一屏可见行数」移动选中，选中跟随效果负责 scrollIntoView
+        const list = isHistoryView ? listRef.current : snippetListRef.current
+        const total = isHistoryView ? filteredClips.length : filteredSnippets.length
+        if (!list || total === 0) return
         event.preventDefault()
+        navSinceTypingRef.current = true
         setKbdNavActive(true)
-        if (event.key === 'PageDown') {
-          const nextPage = Math.min(clipPager.totalPages - 1, clipPager.page + 1)
-          if (nextPage !== clipPager.page) {
-            clipPager.setPage(nextPage)
-            setActive(nextPage * clipPageSize)
-          }
-        } else {
-          const prevPage = Math.max(0, clipPager.page - 1)
-          if (prevPage !== clipPager.page) {
-            clipPager.setPage(prevPage)
-            setActive(prevPage * clipPageSize)
-          }
-        }
+        const step = Math.max(1, visibleListRowIndexes(list).length - 1)
+        const cur = isHistoryView ? activeIndex : snippetActiveIndex
+        const next = Math.min(total - 1, Math.max(0, cur + (event.key === 'PageDown' ? step : -step)))
+        if (isHistoryView) setActive(next)
+        else setSnippetActive(next)
         return
       }
 
-      // Alt+1~9 序号快拷（历史记录与常用短语均按当前页内序号快拷）
+      // Alt+1~9 序号快拷：按「当前可视区内的前 9 行」（滚动后 Alt+1 = 可视区最上面一行）
       if (
         event.altKey &&
         !event.ctrlKey &&
@@ -1347,16 +1505,19 @@ export function ClipboardPopover({ embedded = false, onReadingExplanation }: Cli
         event.key >= '1' &&
         event.key <= '9'
       ) {
-        const idx = Number(event.key) - 1
+        const slot = Number(event.key) - 1
+        const visible = visibleListRowIndexes(isHistoryView ? listRef.current : snippetListRef.current)
+        const idx = visible[slot]
+        if (idx === undefined) return
         if (isHistoryView) {
-          const clip = pagedClips[idx]
+          const clip = filteredClips[idx]
           if (clip) {
             event.preventDefault()
             event.stopPropagation()
             onCopy(clip)
           }
         } else {
-          const snippet = snippetPager.pageItems[idx]
+          const snippet = filteredSnippets[idx]
           if (snippet) {
             event.preventDefault()
             event.stopPropagation()
@@ -1367,8 +1528,7 @@ export function ClipboardPopover({ embedded = false, onReadingExplanation }: Cli
       }
 
       if (event.key === 'Enter') {
-        const target = event.target as HTMLElement | null
-        if (target?.closest('button')) return
+        if (isQuietTypingTarget(event.target, searchRef.current)) return
         if (isHistoryView) {
           const clip = filteredClips[activeIndex]
           if (!clip) return
@@ -1378,7 +1538,7 @@ export function ClipboardPopover({ embedded = false, onReadingExplanation }: Cli
           const snippet = filteredSnippets[snippetActiveIndex]
           if (!snippet) return
           event.preventDefault()
-          if (snippet.kind === 'credential' && event.shiftKey) {
+          if (isCredentialLike(snippet) && event.shiftKey) {
             void onCopySnippet(snippet, false, 'password')
           } else {
             void onCopySnippet(snippet)
@@ -1391,6 +1551,7 @@ export function ClipboardPopover({ embedded = false, onReadingExplanation }: Cli
       returnToOriginal,
       deletePrompt,
       snippetDeletePrompt,
+      previewShown,
       editingSnippet,
       cancelEditSnippet,
       selecting,
@@ -1398,15 +1559,17 @@ export function ClipboardPopover({ embedded = false, onReadingExplanation }: Cli
       detailClip,
       leaveDetail,
       detailId,
+      switchView,
       isHistoryView,
+      query,
+      snippetQuery,
+      previewSubject,
       filteredSnippets,
       snippetActiveIndex,
       moveSnippetOrder,
       moveAndReveal,
-      clipPager,
-      snippetPager.pageItems,
       setActive,
-      pagedClips,
+      setSnippetActive,
       onCopy,
       onCopySnippet,
       filteredClips,
@@ -1493,6 +1656,314 @@ export function ClipboardPopover({ embedded = false, onReadingExplanation }: Cli
     [ocrBusyClipId]
   )
 
+  /* ---------- 预览面板动作 ---------- */
+  const copyPreviewText = useCallback(async (text: string) => {
+    try {
+      await invokeHost('copy_island_text', { text })
+      emitIslandSoundEvent('copy-success', { summary: '已复制', source: 'clip-preview' })
+      return true
+    } catch (error) {
+      pushToast(String(error), 'error')
+      return false
+    }
+  }, [])
+
+  const previewActions = useMemo<ClipPreviewActions>(
+    () => ({
+      copyText: copyPreviewText,
+      copyAccountField: async (snippetId, field) => {
+        const snippet = useHubStore.getState().snippets.find((item) => item.id === snippetId)
+        if (!snippet) return false
+        const ok = await copySnippet(snippet, false, field)
+        if (ok) markCopiedBadge(snippet.id, field)
+        return ok
+      },
+      revealPassword: (snippetId) => revealSnippetPassword(snippetId),
+      openUrl: openDetectedUrl,
+      revealPath: revealDetectedPath,
+      openImage: (clipId) => void previewImage(clipId),
+      activate: () => {
+        if (selectedClip) onCopy(selectedClip)
+        else if (selectedSnippet) void onCopySnippet(selectedSnippet)
+      }
+    }),
+    [
+      copyPreviewText,
+      markCopiedBadge,
+      openDetectedUrl,
+      revealDetectedPath,
+      previewImage,
+      selectedClip,
+      selectedSnippet,
+      onCopy,
+      onCopySnippet
+    ]
+  )
+
+  const closePreview = closePreviewToList
+
+  // 验证码剩余时间：仅历史页且当前页有验证码行时每 30s 刷新
+  const pageHasOtp = useMemo(
+    () => clipListLive && filteredClips.some((clip) => buildClipView(clip).kind === 'otp'),
+    [clipListLive, filteredClips]
+  )
+  useEffect(() => {
+    if (!pageHasOtp) return
+    setNow(Date.now())
+    const timer = window.setInterval(() => setNow(Date.now()), OTP_REFRESH_MS)
+    return () => window.clearInterval(timer)
+  }, [pageHasOtp])
+
+  /* ---------- 「···」菜单 ---------- */
+  const toggleFavorite = useCallback(async (clip: ClipItem) => {
+    // 列表内切换收藏保留原备注（详情页草稿只在详情里提交）
+    await editClip(clip, !clip.favorite, clip.note ?? '')
+  }, [])
+
+  const openClipDetail = useCallback((clip: ClipItem) => {
+    setPreviewOpen(false)
+    openDetail(clip.id)
+  }, [])
+
+  const historyFilterActive = group !== '全部' || favoritesOnly
+  const historyMenuItems = useMemo<ClipMenuItem[]>(() => {
+    const pauseItem: ClipMenuItem = {
+      type: 'toggle',
+      id: 'pause',
+      label: '暂停记录',
+      icon: 'pause',
+      checked: paused,
+      onToggle: (next) => void setPaused(next)
+    }
+    // 历史为空：不出筛选 / 批量 / 清空，只保留「暂停记录」（清空后或初次使用也能先暂停再复制敏感内容）
+    if (clips.length === 0) return [pauseItem]
+    const items: ClipMenuItem[] = []
+    if (groups.length > 0) {
+      items.push({
+        type: 'radio-group',
+        id: 'group',
+        label: '分组',
+        value: group,
+        options: groupFilters.map((g) => ({ value: g, label: g })),
+        onChange: setGroup
+      })
+    }
+    items.push(
+      {
+        type: 'toggle',
+        id: 'favorites-only',
+        label: '只看收藏',
+        icon: 'bookmark',
+        checked: favoritesOnly,
+        onToggle: (next) =>
+          useHubStore.setState((prev) => ({
+            ui: { ...prev.ui, favoritesOnly: next, activeIndex: 0 }
+          }))
+      },
+      pauseItem,
+      { type: 'separator', id: 'sep-actions' },
+      {
+        type: 'action',
+        id: 'batch',
+        label: selecting ? '退出批量管理' : '批量管理',
+        icon: 'check',
+        onSelect: () => (selecting ? stopSelecting() : setSelecting(true))
+      },
+      {
+        type: 'action',
+        id: 'clear',
+        label: '清空历史',
+        icon: 'trash',
+        danger: true,
+        confirmLabel: '再点一次确认清空',
+        onSelect: () => {
+          stopSelecting()
+          void clearClips()
+        }
+      }
+    )
+    return items
+  }, [clips.length, groups.length, group, groupFilters, favoritesOnly, paused, selecting, stopSelecting])
+
+  const snippetFilterActive = snippetGroup !== '全部' || snippetPinnedOnly
+  const snippetMenuItems = useMemo<ClipMenuItem[]>(() => {
+    const items: ClipMenuItem[] = [
+      {
+        type: 'action',
+        id: 'new-phrase',
+        label: '新建短语',
+        icon: 'plus',
+        onSelect: () => openCreateSnippet('text')
+      },
+      {
+        type: 'action',
+        id: 'new-account',
+        label: '新建账号',
+        icon: 'key',
+        onSelect: () => openCreateSnippet('credential')
+      },
+      { type: 'separator', id: 'sep-filter' }
+    ]
+    if (snippetGroups.length > 0) {
+      items.push({
+        type: 'radio-group',
+        id: 'group',
+        label: '分组',
+        value: snippetGroup,
+        options: snippetGroupFilters.map((g) => ({ value: g, label: g })),
+        onChange: setSnippetGroup
+      })
+    }
+    items.push({
+      type: 'toggle',
+      id: 'pinned-only',
+      label: '只看置顶',
+      icon: 'pin',
+      checked: snippetPinnedOnly,
+      onToggle: (next) =>
+        useHubStore.setState((prev) => ({
+          ui: { ...prev.ui, snippetPinnedOnly: next, snippetActiveIndex: 0 }
+        }))
+    })
+    return items
+  }, [openCreateSnippet, snippetGroups.length, snippetGroup, snippetGroupFilters, snippetPinnedOnly])
+
+  const buildClipRowMenu = (clip: ClipItem): ClipMenuItem[] => {
+    const isText = clip.kind === 'text'
+    const items: ClipMenuItem[] = [
+      { type: 'action', id: 'detail', label: '详情', icon: 'eye', onSelect: () => openClipDetail(clip) },
+      {
+        type: 'action',
+        id: 'favorite',
+        label: clip.favorite ? '取消收藏' : '收藏',
+        icon: 'bookmark',
+        onSelect: () => void toggleFavorite(clip)
+      }
+    ]
+    if (isText) {
+      items.push(
+        {
+          type: 'action',
+          id: 'explain',
+          label: 'AI 解读',
+          icon: 'sparkles',
+          disabled: !clip.text?.trim(),
+          onSelect: () => explainClip(clip)
+        },
+        {
+          type: 'action',
+          id: 'translate',
+          label: '翻译这条',
+          icon: 'translate',
+          onSelect: () => onTranslate(clip)
+        },
+        {
+          type: 'action',
+          id: 'save-snippet',
+          label: '存为短语',
+          icon: 'save',
+          disabled: savingClipSnippetId === clip.id,
+          onSelect: () => void onSaveAsSnippet(clip)
+        }
+      )
+    }
+    if (clip.kind === 'image') {
+      items.push({
+        type: 'action',
+        id: 'preview-image',
+        label: '查看大图',
+        icon: 'image',
+        disabled: isImageBroken(clip),
+        onSelect: () => void previewImage(clip.id)
+      })
+    }
+    items.push(
+      { type: 'separator', id: 'sep-danger' },
+      { type: 'action', id: 'delete', label: '删除', icon: 'trash', danger: true, onSelect: () => onDelete(clip) }
+    )
+    return items
+  }
+
+  const buildSnippetRowMenu = (snippet: SnippetItem): ClipMenuItem[] => {
+    const items: ClipMenuItem[] = [
+      {
+        type: 'action',
+        id: 'pin',
+        label: snippet.pinned ? '取消置顶' : '置顶',
+        icon: 'pin',
+        onSelect: () => void onTogglePin(snippet)
+      },
+      { type: 'action', id: 'edit', label: '编辑', icon: 'edit', onSelect: () => openEditSnippet(snippet) }
+    ]
+    if (canMoveSnippet(snippet, -1)) {
+      items.push({
+        type: 'action',
+        id: 'move-up',
+        label: '上移',
+        icon: 'chevron-up',
+        onSelect: () => void moveSnippetOrder(snippet, -1)
+      })
+    }
+    if (canMoveSnippet(snippet, 1)) {
+      items.push({
+        type: 'action',
+        id: 'move-down',
+        label: '下移',
+        icon: 'chevron-down',
+        onSelect: () => void moveSnippetOrder(snippet, 1)
+      })
+    }
+    if (!isCredentialLike(snippet) && hasSnippetVariables(snippet.content)) {
+      items.push({
+        type: 'action',
+        id: 'copy-raw',
+        label: '原样复制',
+        icon: 'copy',
+        onSelect: () => void onCopySnippet(snippet, true)
+      })
+    }
+    items.push(
+      { type: 'separator', id: 'sep-danger' },
+      {
+        type: 'action',
+        id: 'delete',
+        label: '删除',
+        icon: 'trash',
+        danger: true,
+        onSelect: () => onRequestDeleteSnippet(snippet)
+      }
+    )
+    return items
+  }
+
+  const renderRowMenu = (kind: RowMenuState['kind'], id: string, buildItems: () => ClipMenuItem[]) => {
+    const open = rowMenu?.kind === kind && rowMenu.id === id
+    return (
+      <ClipMoreMenu
+        variant="row"
+        ariaLabel="更多操作"
+        items={open ? buildItems() : []}
+        open={open}
+        anchorPoint={open ? rowMenu?.anchor ?? null : null}
+        onOpenChange={(next) => setRowMenu(next ? { kind, id, anchor: null } : null)}
+      />
+    )
+  }
+
+  const openRowContextMenu = (
+    event: ReactMouseEvent<HTMLElement>,
+    kind: RowMenuState['kind'],
+    id: string,
+    select: () => void
+  ) => {
+    event.preventDefault()
+    event.stopPropagation()
+    // 分栏预览（行变窄、不挂行菜单）或批量模式下不写 rowMenu，避免退出后凭空弹出旧菜单
+    if (previewShown || selecting) return
+    select()
+    setRowMenu({ kind, id, anchor: { x: event.clientX, y: event.clientY } })
+  }
+
   // 灵动岛左上角实时状态：正在记录 / 已暂停
   useEffect(() => {
     setIslandPageStatus(
@@ -1513,20 +1984,45 @@ export function ClipboardPopover({ embedded = false, onReadingExplanation }: Cli
 
   return (
     <div
+      ref={panelRootRef}
       data-dhl-part="clipboard-panel"
       className="pop clipboard-pop relative flex flex-1 h-full min-h-0 w-full min-w-0 flex-col gap-2 overflow-hidden p-0 text-ink"
       role={embedded ? 'region' : 'dialog'}
       aria-label={isHistoryView ? '剪贴板历史' : '常用短语'}
       onKeyDown={onKeydown}
     >
-      {/* 顶部纯字页签 + 轻单层焦点环搜索框 + 主动作单行工具栏（统一 28px 高） */}
+      {/* 顶栏（原型 .head）：52px 横贯分隔线；无框大搜索 + 纯文字页签（16×2 下划线）+ 轻按钮「新建」/「···」 */}
       {showingList && (
-        <div data-fx-fixed="true" className="dhl-page-toolbar flex flex-none items-center gap-2 min-w-0">
+        <div data-fx-fixed="true" className="dhl-page-toolbar clip-toolbar clip-head">
+          <div className="clip-search-box" data-dhl-part="search">
+            <Icon className="clip-head-search-icon" name="search" size={18} />
+            <input
+              ref={searchRef}
+              className="dhl-bare-input clip-head-input"
+              type="text"
+              spellCheck={false}
+              autoComplete="off"
+              placeholder={isHistoryView ? '搜索剪贴记录' : '搜索短语和账号'}
+              aria-label={isHistoryView ? '搜索剪贴板历史' : '搜索常用短语'}
+              value={isHistoryView ? query : snippetQuery}
+              onChange={onInput}
+            />
+            {(isHistoryView ? query : snippetQuery) && (
+              <QuietRowButton
+                icon="close"
+                iconOnly
+                className="clip-head-clear"
+                aria-label="清除搜索"
+                onClick={onClear}
+              />
+            )}
+          </div>
+
           <SlidingTabs
             activeKey={clipboardView}
             ariaLabel="剪贴板功能切换"
-            className="gap-2.5"
-            measureKey={`${clips.length}:${snippets.length}`}
+            className="clip-tabs quiet-tabs"
+            measureKey={islandScale}
           >
             <button
               className={`mode-tab dhl-tab-text${isHistoryView ? ' is-active is-on' : ''}`}
@@ -1537,8 +2033,7 @@ export function ClipboardPopover({ embedded = false, onReadingExplanation }: Cli
               aria-selected={isHistoryView}
               onClick={() => switchView('history')}
             >
-              <span>历史</span>
-              <span className="dhl-tab-count">{clips.length}</span>
+              历史
             </button>
             <button
               className={`mode-tab dhl-tab-text${!isHistoryView ? ' is-active is-on' : ''}`}
@@ -1549,118 +2044,47 @@ export function ClipboardPopover({ embedded = false, onReadingExplanation }: Cli
               aria-selected={!isHistoryView}
               onClick={() => switchView('snippets')}
             >
-              <span>短语</span>
-              <span className="dhl-tab-count">{snippets.length}</span>
+              短语
             </button>
           </SlidingTabs>
-          <div className="clip-search-box min-w-0 flex-1 min-h-[28px] shrink-0 lg-glass-input flex items-center gap-1.5 h-7 pl-2.5 pr-1 rounded-control">
-            <Icon className="shrink-0 text-ink-3" name="search" size={13} />
-            <input
-              ref={searchRef}
-              className="dhl-bare-input min-w-0 flex-1 bg-transparent border-0 text-body text-ink placeholder:text-ink-3 outline-none"
-              type="text"
-              spellCheck={false}
-              autoComplete="off"
-              placeholder={
-                isHistoryView ? '搜索正文、备注、分组…' : '搜索短语标题、账号、正文、分组…'
-              }
-              aria-label={isHistoryView ? '搜索剪贴板历史' : '搜索常用短语'}
-              value={isHistoryView ? query : snippetQuery}
-              onChange={onInput}
-            />
-            {(isHistoryView ? query : snippetQuery) && (
-              <button
-                className="inline-flex items-center justify-center shrink-0 w-5 h-5 rounded-inner bg-transparent border-0 text-ink-3 hover:bg-[var(--hover)] hover:text-ink cursor-pointer"
-                type="button"
-                aria-label="清除搜索"
-                onClick={onClear}
-              >
-                <Icon name="close" size={12} />
-              </button>
-            )}
-            {isHistoryView && (
-              <button
-                className={[
-                  'inline-flex items-center justify-center shrink-0 w-5 h-5 rounded-inner border-0 transition-colors duration-[var(--dur-fast)] cursor-pointer',
-                  paused
-                    ? 'bg-warning-weak text-warning'
-                    : 'bg-transparent text-ink-3 hover:bg-[var(--hover)] hover:text-ink'
-                ].join(' ')}
-                type="button"
-                aria-pressed={paused}
-                aria-label={paused ? '已暂停记录，点击恢复' : '暂停记录剪贴板'}
-                onClick={onTogglePause}
-              >
-                <Icon name={paused ? 'play' : 'pause'} size={13} />
-              </button>
-            )}
-          </div>
 
           {!isHistoryView && (
             <RbSpecularButton
-              variant="primary"
+              variant="ghost"
               size="md"
+              className="clip-head-qb quiet-head-btn"
               aria-label="新建常用短语"
               leadingIcon={<Icon name="plus" size={14} />}
-              onClick={openCreateSnippet}
+              onClick={() => openCreateSnippet()}
             >
               <span>新建</span>
             </RbSpecularButton>
+          )}
+
+          {isHistoryView ? (
+            <ClipMoreMenu
+              variant="toolbar"
+              ariaLabel="历史记录更多操作"
+              className="quiet-head-btn"
+              items={historyMenuItems}
+              active={historyFilterActive || paused}
+            />
+          ) : (
+            <ClipMoreMenu
+              variant="toolbar"
+              ariaLabel="常用短语更多操作"
+              className="quiet-head-btn"
+              items={snippetMenuItems}
+              active={snippetFilterActive}
+            />
           )}
         </div>
       )}
 
       {/* ==================== 分支一/二：历史记录与常用短语（翻页视角逐行错峰） ==================== */}
-      <div ref={viewBodyRef} className="flex flex-1 min-h-0 flex-col gap-2 overflow-hidden">
+      <div ref={viewBodyRef} className="clip-view-body flex flex-1 min-h-0 flex-col gap-2 overflow-hidden">
       {isHistoryView ? (
         <>
-          {!detailClip && (
-            <div data-fx-row="item" className="flex flex-none min-w-0 items-center gap-1.5">
-              <OverflowChipBar
-                ariaLabel="筛选记录"
-                activeId={group}
-                onSelect={setGroup}
-                items={groupFilters.map((g) => ({ id: g, label: g }))}
-                trailing={
-                  <div className="flex shrink-0 items-center gap-0.5">
-                    <button
-                      type="button"
-                      className={`dhl-btn-verb px-1.5${favoritesOnly ? ' is-active' : ''}`}
-                      aria-pressed={favoritesOnly}
-                      onClick={() =>
-                        useHubStore.setState((prev) => ({
-                          ui: { ...prev.ui, favoritesOnly: !prev.ui.favoritesOnly, activeIndex: 0 }
-                        }))
-                      }
-                    >
-                      收藏
-                    </button>
-                    <button
-                      type="button"
-                      className={`dhl-btn-verb px-1.5${selecting ? ' is-active' : ''}`}
-                      aria-pressed={selecting}
-                      aria-label={selecting ? '退出批量管理' : '批量管理'}
-                      onClick={() => (selecting ? stopSelecting() : setSelecting(true))}
-                    >
-                      批量
-                    </button>
-                    {clips.length > 0 && (
-                      <RbHoldButton
-                        holdDurationMs={700}
-                        variant="verb-danger"
-                        size="sm"
-                        ariaLabel="长按清空全部剪贴板历史"
-                        onHold={() => void clearClips()}
-                      >
-                        清空
-                      </RbHoldButton>
-                    )}
-                  </div>
-                }
-              />
-            </div>
-          )}
-
           <GsapPresence
             initial={presenceInitial}
             animate={presenceAnimate}
@@ -1674,15 +2098,29 @@ export function ClipboardPopover({ embedded = false, onReadingExplanation }: Cli
                 role="group"
                 aria-label="批量选择操作"
               >
-                <UiButton variant="secondary" size="sm" onClick={selectCurrentPage}>
-                  <span className="tabular-nums">全选已加载（{pagedClips.length}）</span>
-                </UiButton>
-                <UiButton variant="secondary" size="sm" onClick={selectVisible}>
-                  <span className="tabular-nums">全选筛选（{filteredClips.length}）</span>
-                </UiButton>
+                <RbSpringCheck
+                  size={15}
+                  label={`全选（${filteredClips.length}）`}
+                  checked={allFilteredSelected}
+                  disabled={filteredClips.length === 0}
+                  onChange={(next) => toggleAllFilteredSelected(next)}
+                />
                 <UiButton variant="secondary" size="sm" onClick={stopSelecting}>
-                  取消选择
+                  取消
                 </UiButton>
+                <span className="flex-1" />
+                <RbHoldButton
+                  holdDurationMs={700}
+                  variant="verb-danger"
+                  size="sm"
+                  ariaLabel="长按清空全部剪贴板历史"
+                  onHold={() => {
+                    stopSelecting()
+                    void clearClips()
+                  }}
+                >
+                  长按清空
+                </RbHoldButton>
                 <UiButton
                   variant="danger"
                   size="sm"
@@ -2117,325 +2555,179 @@ export function ClipboardPopover({ embedded = false, onReadingExplanation }: Cli
                 </div>
               )}
 
-              <div ref={clipStageRef} className="relative flex min-h-0 flex-1 flex-col overflow-hidden">
-              {filteredClips.length > 0 ? (
-                <div
-                  className="flex min-h-0 flex-1 flex-col gap-1 overflow-hidden"
-                  onWheel={clipPager.onWheel}
-                >
-                  <div
-                    ref={listRef}
-                    className="clip-list flex w-full min-h-0 flex-1 flex-col gap-0 overflow-hidden"
-                    role="group"
-                    aria-label="剪贴板记录"
-                    onPointerMove={() => {
-                      if (kbdNavActive) setKbdNavActive(false)
-                    }}
-                  >
-                    {pagedClips.map((clip, localIdx) => {
-                      const globalIdx = clipPager.pageStartIndex + localIdx
-                      const badge = clipBadgeStyle(clip)
-                      const smart = inspectClipKind(clip)
-                      const summary = clipSummary(clip)
-                      const displaySummary =
-                        clip.kind === 'text' && isFilePathLike(summary)
-                          ? smartTruncatePath(summary, 42)
-                          : summary
-                      const isKbdFocus = kbdNavActive && globalIdx === activeIndex
-                      const isBatchSelected = selecting && selectedIds.has(clip.id)
-                      const isRowDeleting = clipElasticDelete.isDeleting(clip.id)
-                      const metaText =
-                        clip.kind === 'image'
-                          ? `${clip.width ?? 0}×${clip.height ?? 0}`
-                          : smart?.kind === 'otp'
-                            ? `码 ${smart.code}`
-                            : `${(clip.text ?? '').length} 字`
-                      return (
-                        <div
-                          key={clip.id}
-                          data-fx-row="item"
-                          data-delete-id={clip.id}
-                          data-dhl-part="clipboard-item"
-                          data-kbd-focus={isKbdFocus ? 'true' : 'false'}
-                          className={[
-                            'row dhl-row-flat shrink-0 group relative flex w-full items-center gap-2 h-[42px] py-1 pl-2 pr-2.5 overflow-hidden',
-                            !selecting ? 'dhl-row-swap-on-hover' : '',
-                            isKbdFocus ? 'is-kbd-focus' : '',
-                            isBatchSelected ? 'is-batch-selected' : '',
-                            isRowDeleting ? 'dhl-row-deleting' : ''
-                          ]
-                            .filter(Boolean)
-                            .join(' ')}
-                          data-index={globalIdx}
-                        >
-                          {selecting && (
-                            <RbSpringCheck
-                              boxOnly
-                              size={15}
-                              checked={selectedIds.has(clip.id)}
-                              ariaLabel={`选择：${summary}`}
-                              className="shrink-0"
-                              onChange={() => toggleSelected(clip.id)}
-                            />
-                          )}
-                          {clip.kind === 'image' && !selecting && (
-                            <button
-                              type="button"
-                              className="relative inline-flex w-[44px] h-[28px] flex-none items-center justify-center overflow-hidden rounded-badge border border-line bg-[var(--well-bg)] p-0 cursor-zoom-in transition-transform duration-[var(--dur-fast)] ease-[var(--ease-out)] hover:scale-[1.04] active:scale-[0.96] disabled:cursor-not-allowed disabled:opacity-55"
-                              disabled={isImageBroken(clip)}
-                              title={isImageBroken(clip) ? '图片文件已缺失' : undefined}
-                              aria-label={isImageBroken(clip) ? '图片文件已缺失' : '查看大图预览'}
-                              onClick={(e) => {
-                                e.stopPropagation()
-                                void previewImage(clip.id)
-                              }}
-                            >
-                              {clip.imageUrl ? (
-                                <img
-                                  src={clip.imageUrl}
-                                  alt="剪贴板图片缩略图"
-                                  decoding="async"
-                                  draggable={false}
-                                  className="h-full w-full object-cover block"
-                                />
-                              ) : (
-                                <span className="font-mono text-meta font-medium uppercase leading-none text-ink-2">
-                                  {badge.tag}
-                                </span>
-                              )}
-                            </button>
-                          )}
-                          <button
-                            className="flex min-w-0 flex-1 items-center gap-2 overflow-hidden bg-transparent border-0 p-0 text-left cursor-pointer transition-transform duration-[var(--dur-fast)] ease-[var(--ease-out)] active:scale-[0.99]"
-                            type="button"
-                            tabIndex={-1}
-                            title={selecting ? undefined : '点击复制'}
-                            aria-label={`${summary}，${clip.group}，${relativeTime(clip.copiedAt)}`}
-                            onClick={() => {
-                              if (selecting) {
-                                toggleSelected(clip.id)
-                              } else if (!isImageBroken(clip)) {
-                                onCopy(clip)
-                              }
-                            }}
-                          >
-                            {(clip.kind !== 'image' || selecting) && (
-                              <span
-                                data-dhl-part="badge"
-                                className="clip-badge inline-flex w-[44px] flex-none items-center justify-center rounded-badge border px-1 py-[2px] font-mono text-meta font-medium uppercase leading-none"
-                                style={{ background: badge.background, color: badge.color, borderColor: badge.borderColor }}
-                              >
-                                {badge.tag}
-                              </span>
-                            )}
-                            {smart?.kind === 'color' && (
-                              <span
-                                className="clip-color-swatch"
-                                style={{ backgroundColor: smart.color }}
-                                title={smart.color}
-                                aria-hidden="true"
-                              />
-                            )}
-                            <div className="flex min-w-0 flex-1 flex-col gap-0.5">
-                              <div className="flex min-w-0 items-center gap-1.5">
-                                {clip.favorite && (
-                                  <span className="flex-none text-meta leading-none text-warning" aria-label="已收藏">
-                                    ★
-                                  </span>
-                                )}
-                                <OverflowTooltip
-                                  text={clip.kind === 'text' ? (clip.text ?? summary) : summary}
-                                  displayText={displaySummary}
-                                  group="clipboard-list"
-                                  className="truncate text-body font-medium leading-tight text-ink"
-                                />
-                                {copiedClipId === clip.id && (
-                                  <span
-                                    className="inline-flex h-4 w-4 flex-none items-center justify-center rounded-full text-success"
-                                    aria-hidden="true"
-                                  >
-                                    <Icon name="check" size={12} />
-                                  </span>
-                                )}
-                              </div>
-                              <div className="flex min-w-0 items-center gap-1.5 font-mono text-meta leading-tight text-ink-3 tabular-nums">
-                                <span className="truncate">{clip.group}</span>
-                                <span aria-hidden="true">·</span>
-                                <span className="flex-none">{metaText}</span>
-                              </div>
-                            </div>
-                          </button>
-                          {!selecting && (
-                            <>
-                              <span className="dhl-row-rest-meta shrink-0 whitespace-nowrap pr-0.5 font-mono text-meta text-ink-3 tabular-nums transition-opacity duration-[var(--dur-fast)]">
-                                {relativeTime(clip.copiedAt)}
-                              </span>
-                              <div className="clip-row-actions dhl-row-hover-actions absolute right-1 top-1/2 -translate-y-1/2 flex-none items-center gap-0.5">
-                                {smart?.kind === 'otp' && (
-                                  <UiButton
-                                    variant="secondary"
-                                    size="sm"
-                                    className="px-1.5 font-mono"
-                                    title={`复制验证码 ${smart.code}`}
-                                    aria-label={`复制验证码 ${smart.code}`}
-                                    onClick={(e) => {
-                                      e.stopPropagation()
-                                      copyOtpCode(clip.id, smart.code)
-                                    }}
-                                  >
-                                    复制码
-                                  </UiButton>
-                                )}
-                                {smart?.kind === 'url' && (
-                                  <UiButton
-                                    variant="secondary"
-                                    size="sm"
-                                    className="px-1.5"
-                                    title="在默认浏览器打开"
-                                    aria-label={`打开链接 ${smart.url}`}
-                                    onClick={(e) => {
-                                      e.stopPropagation()
-                                      openDetectedUrl(smart.url)
-                                    }}
-                                  >
-                                    打开
-                                  </UiButton>
-                                )}
-                                {smart?.kind === 'path' && (
-                                  <UiButton
-                                    variant="secondary"
-                                    size="sm"
-                                    className="px-1.5"
-                                    title="在资源管理器中定位"
-                                    aria-label={`定位路径 ${smart.path}`}
-                                    onClick={(e) => {
-                                      e.stopPropagation()
-                                      revealDetectedPath(smart.path)
-                                    }}
-                                  >
-                                    定位
-                                  </UiButton>
-                                )}
-                                <UiButton
-                                  variant="ghost"
-                                  size="sm"
-                                  iconOnly
-                                  title="详情"
-                                  aria-label="查看详情"
-                                  onClick={(e) => {
-                                    e.stopPropagation()
-                                    openDetail(clip.id)
-                                  }}
-                                >
-                                  <Icon name="eye" size={13} />
-                                </UiButton>
-                                <UiButton
-                                  variant="ghost"
-                                  size="sm"
-                                  iconOnly
-                                  active={Boolean(clip.favorite)}
-                                  title={clip.favorite ? '取消收藏' : '收藏'}
-                                  aria-label={clip.favorite ? '取消收藏' : '收藏记录'}
-                                  onClick={(e) => {
-                                    e.stopPropagation()
-                                    void saveNote(clip, !clip.favorite)
-                                  }}
-                                >
-                                  <Icon name="bookmark" size={13} />
-                                </UiButton>
-                                {clip.kind === 'text' && (
-                                  <UiButton
-                                    variant="ghost"
-                                    size="sm"
-                                    iconOnly
-                                    title="AI 解读"
-                                    aria-label="AI 解读"
-                                    disabled={!clip.text?.trim()}
-                                    onClick={(e) => {
-                                      e.stopPropagation()
-                                      explainClip(clip)
-                                    }}
-                                  >
-                                    <Icon name="sparkles" size={13} />
-                                  </UiButton>
-                                )}
-                                {clip.kind === 'image' && (
-                                  <>
-                                    <UiButton
-                                      variant="secondary"
-                                      size="sm"
-                                      className="px-1.5"
-                                      title="识别文字并复制"
-                                      aria-label="识别图片文字并复制"
-                                      disabled={isImageBroken(clip) || ocrBusyClipId === clip.id}
-                                      onClick={(e) => {
-                                        e.stopPropagation()
-                                        void quickOcrClipImage(clip.id)
-                                      }}
-                                    >
-                                      {ocrBusyClipId === clip.id ? '识别中…' : 'OCR'}
-                                    </UiButton>
-                                    <UiButton
-                                      variant="secondary"
-                                      size="sm"
-                                      className="px-1.5"
-                                      title="贴图到屏幕最前"
-                                      aria-label="贴图到屏幕最前"
-                                      disabled={isImageBroken(clip)}
-                                      onClick={(e) => {
-                                        e.stopPropagation()
-                                        void pinImage(clip.id)
-                                      }}
-                                    >
-                                      贴图
-                                    </UiButton>
-                                  </>
-                                )}
-                                <UiButton
-                                  variant="ghost"
-                                  size="sm"
-                                  iconOnly
-                                  className="hover:!bg-danger-weak hover:!text-danger"
-                                  title="删除记录"
-                                  aria-label="删除记录"
-                                  onClick={(e) => {
-                                    e.stopPropagation()
-                                    onDelete(clip)
-                                  }}
-                                >
-                                  <Icon name="trash" size={13} />
-                                </UiButton>
-                              </div>
-                            </>
-                          )}
-                        </div>
-                      )
-                    })}
-                  </div>
-                  <PagedStrip
-                    page={clipPager.page}
-                    totalPages={clipPager.totalPages}
-                    totalItems={filteredClips.length}
-                    onPageChange={clipPager.setPage}
-                    ariaLabel="剪贴板分页导航"
-                  />
-                  {clipPager.totalPages > 1 && (
-                    <ScrollGroupBubble
-                      activeLabel={clipScrollGroupLabel}
-                      progress={clipScrollProgress}
-                      activitySeq={clipPager.pageTurnSeq}
-                      hideDelayMs={550}
-                      reducedMotion={reducedMotion}
+              <div ref={clipStageRef} className="clip-stage relative flex min-h-0 flex-1 flex-col overflow-hidden">
+              {clips.length === 0 ? (
+                <div data-fx-row="item" className="flex min-h-0 flex-1 flex-col">
+                  <ClipEmptyState
+                      variant={paused ? 'paused' : 'history'}
+                      onGoSnippets={() => switchView('snippets')}
                     />
-                  )}
+                </div>
+              ) : filteredClips.length === 0 ? (
+                <div data-fx-row="item" className="flex min-h-0 flex-1 flex-col">
+                  <ClipEmptyState variant="search" onClearSearch={clearHistoryFilters} />
                 </div>
               ) : (
-                <div data-fx-row="item" className="col-span-full flex flex-col items-center justify-center gap-1.5 py-10 px-4 text-center text-ink-3">
-                  <Icon name={clips.length ? 'search' : 'clipboard'} size={26} />
-                  <p className="m-0 text-sm font-medium text-ink-2">
-                    {clips.length ? '没有匹配的记录' : '还没有剪贴板记录'}
-                  </p>
-                </div>
+                <ClipPreviewLayout
+                  mode="split"
+                  open={previewShown}
+                  reducedMotion={reducedMotion}
+                  list={
+                    <div className="clip-list-wrap flex min-h-0 flex-1 flex-col overflow-hidden">
+                      <div
+                        ref={listRef}
+                        data-dhl-part="clipboard-list"
+                        className="clip-list quiet-list dhl-overlay-scroll-hide w-full min-h-0 flex-1"
+                        role="listbox"
+                        tabIndex={0}
+                        data-quiet-focus-root=""
+                        aria-label="剪贴板记录"
+                        aria-multiselectable={selecting || undefined}
+                        onScroll={onClipListScroll}
+                        onPointerMove={() => {
+                          if (kbdNavActive) setKbdNavActive(false)
+                        }}
+                      >
+                        {filteredClips.map((clip, globalIdx) => {
+                          const view = buildClipView(clip)
+                          const selected = globalIdx === activeIndex
+                          const isKbdFocus = kbdNavActive && selected
+                          const broken = isImageBroken(clip)
+                          const otpCode = view.kind === 'otp' ? view.code : null
+                          const linkUrl = view.kind === 'link' ? view.url : null
+                          const fullPath = view.kind === 'path' ? view.fullPath : null
+                          const quickActions = (
+                            <>
+                              {otpCode !== null && (
+                                <QuietRowButton
+                                  icon="copy"
+                                  title={`复制验证码 ${otpCode}`}
+                                  aria-label={`复制验证码 ${otpCode}`}
+                                  onClick={(e) => {
+                                    e.stopPropagation()
+                                    copyOtpCode(clip.id, otpCode)
+                                  }}
+                                >
+                                  复制码
+                                </QuietRowButton>
+                              )}
+                              {linkUrl !== null && (
+                                <QuietRowButton
+                                  icon="external"
+                                  title="在默认浏览器打开"
+                                  aria-label={`打开链接 ${linkUrl}`}
+                                  onClick={(e) => {
+                                    e.stopPropagation()
+                                    openDetectedUrl(linkUrl)
+                                  }}
+                                >
+                                  打开
+                                </QuietRowButton>
+                              )}
+                              {fullPath !== null && (
+                                <QuietRowButton
+                                  icon="folder"
+                                  title="在资源管理器中定位"
+                                  aria-label={`定位路径 ${fullPath}`}
+                                  onClick={(e) => {
+                                    e.stopPropagation()
+                                    revealDetectedPath(fullPath)
+                                  }}
+                                >
+                                  定位
+                                </QuietRowButton>
+                              )}
+                              {clip.kind === 'image' && (
+                                <>
+                                  <QuietRowButton
+                                    icon="scan-text"
+                                    title="识别文字并复制"
+                                    aria-label="识别图片文字并复制"
+                                    disabled={broken || ocrBusyClipId === clip.id}
+                                    onClick={(e) => {
+                                      e.stopPropagation()
+                                      void quickOcrClipImage(clip.id)
+                                    }}
+                                  >
+                                    {ocrBusyClipId === clip.id ? '识别中…' : 'OCR'}
+                                  </QuietRowButton>
+                                  <QuietRowButton
+                                    icon="pin"
+                                    title="贴图到屏幕最前"
+                                    aria-label="贴图到屏幕最前"
+                                    disabled={broken}
+                                    onClick={(e) => {
+                                      e.stopPropagation()
+                                      void pinImage(clip.id)
+                                    }}
+                                  >
+                                    贴图
+                                  </QuietRowButton>
+                                </>
+                              )}
+                            </>
+                          )
+                          return (
+                            <ClipHistoryRow
+                              key={clip.id}
+                              clipId={clip.id}
+                              view={view}
+                              copiedAt={clip.copiedAt}
+                              favorite={Boolean(clip.favorite)}
+                              now={now}
+                              index={globalIdx}
+                              selected={selected}
+                              previewOpen={previewShown && selected}
+                              compact={previewShown}
+                              primaryLabel="复制"
+                              className={[
+                                'row',
+                                isKbdFocus ? 'is-kbd-focus' : '',
+                                clipElasticDelete.isDeleting(clip.id) ? 'dhl-row-deleting' : ''
+                              ]
+                                .filter(Boolean)
+                                .join(' ')}
+                              rowRef={markFxRow}
+                              onActivate={() => {
+                                setActive(globalIdx)
+                                if (!broken) onCopy(clip)
+                              }}
+                              onTogglePreview={() => toggleClipPreview(globalIdx)}
+                              onContextMenu={(e) =>
+                                openRowContextMenu(e, 'clip', clip.id, () => setActive(globalIdx))
+                              }
+                              onOpenImage={clip.imageUrl ? () => void previewImage(clip.id) : undefined}
+                              quickActions={quickActions}
+                              menuSlot={renderRowMenu('clip', clip.id, () => buildClipRowMenu(clip))}
+                              selecting={selecting}
+                              batchSelected={selectedIds.has(clip.id)}
+                              onToggleBatch={() => toggleSelected(clip.id)}
+                              justCopied={copiedClipId === clip.id}
+                            />
+                          )
+                        })}
+                      </div>
+                      <OverlayScrollbarRail scrollRef={listRef} compact />
+                      <ScrollGroupBubble
+                        scrollRef={listRef}
+                        hideDelayMs={550}
+                        reducedMotion={reducedMotion}
+                      />
+                    </div>
+                  }
+                  preview={
+                    previewShown && previewSubject ? (
+                      <ClipPreviewPanel
+                        subject={previewSubject}
+                        mode="split"
+                        primaryLabel="复制"
+                        actions={previewActions}
+                        onClose={closePreview}
+                        now={now}
+                      />
+                    ) : null
+                  }
+                />
               )}
               </div>
             </>
@@ -2803,36 +3095,6 @@ export function ClipboardPopover({ embedded = false, onReadingExplanation }: Cli
       ) : (
         /* ==================== 分支二：常用短语列表视图 ==================== */
         <>
-          <div data-fx-row="item" className="flex flex-none min-w-0 items-center gap-1.5">
-            <OverflowChipBar
-              ariaLabel="按短语分组筛选"
-              activeId={snippetGroup}
-              onSelect={setSnippetGroup}
-              items={snippetGroupFilters.map((g) => ({ id: g, label: g }))}
-              trailing={
-                <div className="shrink-0 flex items-center" role="group" aria-label="置顶筛选">
-                  <button
-                    type="button"
-                    className={`dhl-btn-verb px-1.5${snippetPinnedOnly ? ' is-active' : ''}`}
-                    aria-label="只看置顶"
-                    aria-pressed={snippetPinnedOnly}
-                    onClick={() =>
-                      useHubStore.setState((prev) => ({
-                        ui: {
-                          ...prev.ui,
-                          snippetPinnedOnly: !prev.ui.snippetPinnedOnly,
-                          snippetActiveIndex: 0
-                        }
-                      }))
-                    }
-                  >
-                    置顶
-                  </button>
-                </div>
-              }
-            />
-          </div>
-
           {snippetDeletePrompt && (
             <div
               className="col-span-full flex flex-none flex-wrap items-center gap-2 px-3 py-2 rounded-card bg-danger-weak border border-danger/25 text-xs text-ink"
@@ -2860,240 +3122,102 @@ export function ClipboardPopover({ embedded = false, onReadingExplanation }: Cli
             </div>
           )}
 
-          <div ref={snippetStageRef} className="flex min-h-0 flex-1 flex-col overflow-hidden">
-          {filteredSnippets.length > 0 ? (
-            <div
-              className="flex min-h-0 flex-1 flex-col gap-1 overflow-hidden"
-              onWheel={snippetPager.onWheel}
-            >
-                <div
-                  ref={snippetListRef}
-                  className="clip-list min-h-0 flex-1 overflow-hidden flex flex-col gap-0"
-                  role="group"
-                  aria-label="常用短语列表"
-                  onPointerMove={() => {
-                    if (kbdNavActive) setKbdNavActive(false)
-                  }}
-                >
-                  {snippetPager.pageItems.map((snippet, localIdx) => {
-                  const index = snippetPager.pageStartIndex + localIdx
-                  const isCred = snippet.kind === 'credential'
-                  const isKbdFocus = kbdNavActive && index === snippetActiveIndex
-                  const accountCopied = copiedBadgeKey === `${snippet.id}:account`
-                  const passwordCopied = copiedBadgeKey === `${snippet.id}:password`
-                  const summaryRedundant = isSnippetSummaryRedundant(snippet.title, snippet.content)
-                  const contentLen = snippet.content.trim().length
-                  const credSummaryExtra =
-                    isCred &&
-                    contentLen > 0 &&
-                    !summaryRedundant &&
-                    normalizeSnippetText(snippet.content) !==
-                      normalizeSnippetText(snippet.account ?? '')
-                      ? ` · ${snippetSummary(snippet.content)}`
-                      : ''
-                  return (
-                    <div
-                      key={snippet.id}
-                      data-fx-row="item"
-                      data-dhl-part="clipboard-item"
-                      data-kbd-focus={isKbdFocus ? 'true' : 'false'}
-                      className={[
-                        'snippet-row dhl-row-flat group relative shrink-0 flex items-center gap-2 min-h-[42px] py-1 px-2',
-                        isKbdFocus ? 'is-kbd-focus' : ''
-                      ]
-                        .filter(Boolean)
-                        .join(' ')}
-                      data-index={index}
-                    >
-                    <div className="min-w-0 flex-1 flex flex-col gap-1">
-                      <button
-                        className="flex min-w-0 w-full items-center gap-2 bg-transparent border-0 p-0 text-left cursor-pointer"
-                        type="button"
-                        tabIndex={-1}
-                        aria-label={
-                          isCred
-                            ? `${snippet.title}，账密，账号 ${snippet.account ?? ''}`
-                            : `${snippet.title}，${snippet.group}`
-                        }
-                        onClick={() => void onCopySnippet(snippet)}
-                      >
-                        <div
-                          className={[
-                            'lg-glass-chip inline-flex items-center justify-center shrink-0 w-6 h-6 rounded-inner',
-                            isCred || snippet.pinned ? 'text-ink' : 'text-ink-2'
-                          ].join(' ')}
-                        >
-                          <Icon
-                            name={isCred ? 'key' : snippet.pinned ? 'pin' : 'bookmark'}
-                            size={14}
-                          />
-                        </div>
-
-                        <div className="min-w-0 flex-1 flex flex-col gap-0.5">
-                          <div className="flex items-center gap-1.5 min-w-0 text-body font-medium leading-[1.2] text-ink">
-                            <span className="truncate">{snippet.title}</span>
-                            {isCred ? (
-                              <span className="shrink-0 px-1.5 py-[1px] rounded-badge bg-accent-weak text-accent-ink text-meta font-medium">
-                                账密
-                              </span>
-                            ) : hasSnippetVariables(snippet.content) ? (
-                              <span className="shrink-0 px-1.5 py-[1px] rounded-badge lg-glass-chip text-ink-2 text-meta font-medium">
-                                动态
-                              </span>
-                            ) : null}
-                          </div>
-                          {isCred ? (
-                            <div className="flex items-center gap-1.5 min-w-0 text-meta leading-[1.2] text-ink-3">
-                              <span
-                                className="truncate"
-                                title={`账号：${snippet.account || ''}`}
-                              >
-                                账号：{snippet.account || '未填写'}
-                                {credSummaryExtra}
-                              </span>
-                            </div>
-                          ) : (
-                            <div className="flex items-center gap-1.5 min-w-0 text-meta leading-[1.2] text-ink-3">
-                              <span className="truncate tabular-nums">
-                                {summaryRedundant
-                                  ? contentLen > 0
-                                    ? `${snippet.group} · ${contentLen} 字`
-                                    : snippet.group
-                                  : `${snippet.group} · ${snippetSummary(snippet.content)}`}
-                              </span>
-                            </div>
-                          )}
-                        </div>
-                      </button>
-
-                      {isCred && (
-                        <div className="flex flex-wrap items-center gap-1 pl-8">
-                          <UiButton
-                            variant="secondary"
-                            size="sm"
-                            className={`!h-[22px] !min-h-[22px]${accountCopied ? ' !border-success/35 !bg-success-weak !text-success' : ''}`}
-                            aria-label={accountCopied ? `已复制账号：${snippet.title}` : `复制账号：${snippet.title}`}
-                            onClick={() => void onCopySnippet(snippet, false, 'account')}
-                          >
-                            <span className="relative inline-flex h-[11px] w-[11px] flex-none items-center justify-center" aria-hidden="true">
-                              <Icon
-                                name="copy"
-                                size={11}
-                                className={`absolute inset-0 transition-[opacity,transform] duration-[140ms] ease-[var(--ease-out)] ${accountCopied ? 'opacity-0 scale-75' : 'opacity-100 scale-100'}`}
-                              />
-                              <Icon
-                                name="check"
-                                size={11}
-                                className={`absolute inset-0 transition-[opacity,transform] duration-[140ms] ease-[var(--ease-out)] ${accountCopied ? 'opacity-100 scale-100' : 'opacity-0 scale-75'}`}
-                              />
-                            </span>
-                            <span>复制账号</span>
-                          </UiButton>
-                          <UiButton
-                            variant="secondary"
-                            size="sm"
-                            className={`!h-[22px] !min-h-[22px]${passwordCopied ? ' !border-success/35 !bg-success-weak !text-success' : ''}`}
-                            title="复制密码（不记入剪贴板历史）"
-                            aria-label={passwordCopied ? `已复制密码：${snippet.title}` : `复制密码：${snippet.title}`}
-                            onClick={() => void onCopySnippet(snippet, false, 'password')}
-                          >
-                            <span className="relative inline-flex h-[11px] w-[11px] flex-none items-center justify-center" aria-hidden="true">
-                              <Icon
-                                name="key"
-                                size={11}
-                                className={`absolute inset-0 transition-[opacity,transform] duration-[140ms] ease-[var(--ease-out)] ${passwordCopied ? 'opacity-0 scale-75' : 'opacity-100 scale-100'}`}
-                              />
-                              <Icon
-                                name="check"
-                                size={11}
-                                className={`absolute inset-0 transition-[opacity,transform] duration-[140ms] ease-[var(--ease-out)] ${passwordCopied ? 'opacity-100 scale-100' : 'opacity-0 scale-75'}`}
-                              />
-                            </span>
-                            <span>复制密码</span>
-                          </UiButton>
-                        </div>
-                      )}
-                    </div>
-
-                    <div
-                      className={`dhl-row-hover-actions absolute right-1 ${isCred ? 'top-2' : 'top-1/2 -translate-y-1/2'} flex shrink-0 items-center gap-0.5`}
-                    >
-                      <UiButton
-                        variant="ghost"
-                        size="sm"
-                        iconOnly
-                        active={snippet.pinned}
-                        title={snippet.pinned ? '取消置顶' : '置顶短语'}
-                        aria-label={`${snippet.pinned ? '取消置顶' : '置顶'}：${snippet.title}`}
-                        onClick={(e) => {
-                          e.stopPropagation()
-                          pulseSnippetPin(snippet, e)
-                        }}
-                      >
-                        <span className="pin-icon-wrap inline-flex items-center justify-center">
-                          <Icon name="pin" size={13} />
-                        </span>
-                      </UiButton>
-                      <UiButton
-                        variant="ghost"
-                        size="sm"
-                        iconOnly
-                        title="编辑短语"
-                        aria-label={`编辑短语：${snippet.title}`}
-                        onClick={(e) => {
-                          e.stopPropagation()
-                          openEditSnippet(snippet)
-                        }}
-                      >
-                        <Icon name="edit" size={13} />
-                      </UiButton>
-                      <UiButton
-                        variant="ghost"
-                        size="sm"
-                        iconOnly
-                        className="hover:!bg-danger-weak hover:!text-danger"
-                        title="删除短语"
-                        aria-label={`删除短语：${snippet.title}`}
-                        onClick={(e) => {
-                          e.stopPropagation()
-                          onRequestDeleteSnippet(snippet)
-                        }}
-                      >
-                        <Icon name="trash" size={13} />
-                      </UiButton>
-                    </div>
-                  </div>
-                )
-              })}
-              </div>
-              <PagedStrip
-                page={snippetPager.page}
-                totalPages={snippetPager.totalPages}
-                totalItems={filteredSnippets.length}
-                onPageChange={snippetPager.setPage}
-                ariaLabel="常用短语分页导航"
-              />
+          <div ref={snippetStageRef} className="clip-stage flex min-h-0 flex-1 flex-col overflow-hidden">
+          {snippets.length === 0 ? (
+            <div data-fx-row="item" className="flex min-h-0 flex-1 flex-col">
+              <ClipEmptyState variant="snippets" onCreateSnippet={() => openCreateSnippet()} />
+            </div>
+          ) : filteredSnippets.length === 0 ? (
+            <div data-fx-row="item" className="flex min-h-0 flex-1 flex-col">
+              <ClipEmptyState variant="search" onClearSearch={clearSnippetFilters} />
             </div>
           ) : (
-            <div data-fx-row="item" className="col-span-full flex flex-col items-center justify-center gap-1.5 py-10 px-4 text-center text-ink-3">
-              <Icon
-                name={
-                  snippets.length
-                    ? snippetGroup === '账密'
-                      ? 'key'
-                      : 'search'
-                    : 'bookmark'
-                }
-                size={26}
-              />
-              <p className="m-0 text-sm font-medium text-ink-2">
-                {snippets.length
-                  ? snippetGroup === '账密'
-                    ? '暂无账密记录，点击右上角「新建」添加'
-                    : '没有匹配的常用短语'
-                  : '还没有常用短语，点击右上角「新建」添加'}
-              </p>
-            </div>
+            <ClipPreviewLayout
+              mode="split"
+              open={previewShown}
+              reducedMotion={reducedMotion}
+              list={
+                <div className="clip-list-wrap flex min-h-0 flex-1 flex-col overflow-hidden">
+                  <div
+                    ref={snippetListRef}
+                    data-dhl-part="clipboard-snippet-list"
+                    className="clip-list quiet-list dhl-overlay-scroll-hide min-h-0 flex-1"
+                    role="listbox"
+                    tabIndex={0}
+                    data-quiet-focus-root=""
+                    aria-label="常用短语列表"
+                    onPointerMove={() => {
+                      if (kbdNavActive) setKbdNavActive(false)
+                    }}
+                  >
+                    {filteredSnippets.map((snippet, index) => {
+                      const isKbdFocus = kbdNavActive && index === snippetActiveIndex
+                      const rowClass = ['snippet-row dhl-row-flat', isKbdFocus ? 'is-kbd-focus' : '']
+                        .filter(Boolean)
+                        .join(' ')
+                      const selected = index === snippetActiveIndex
+                      const isCred = isCredentialLike(snippet)
+                      const common = {
+                        index,
+                        selected,
+                        previewOpen: previewShown && selected,
+                        compact: previewShown,
+                        primaryLabel: '复制',
+                        className: rowClass,
+                        rowRef: markFxRow,
+                        onActivate: () => {
+                          setSnippetActive(index)
+                          void onCopySnippet(snippet)
+                        },
+                        onTogglePreview: () => toggleSnippetPreview(index),
+                        onContextMenu: (e: ReactMouseEvent<HTMLElement>) =>
+                          openRowContextMenu(e, 'snippet', snippet.id, () => setSnippetActive(index)),
+                        menuSlot: renderRowMenu('snippet', snippet.id, () => buildSnippetRowMenu(snippet))
+                      }
+                      const row = isCred ? (
+                        <AccountRow
+                          key={snippet.id}
+                          {...common}
+                          snippet={snippet}
+                          url={extractAccountUrl(snippet)}
+                          onCopyAccount={() => void onCopySnippet(snippet, false, 'account')}
+                          onCopyPassword={() => void onCopySnippet(snippet, false, 'password')}
+                          copiedField={
+                            copiedBadgeKey === `${snippet.id}:account`
+                              ? 'account'
+                              : copiedBadgeKey === `${snippet.id}:password`
+                                ? 'password'
+                                : null
+                          }
+                        />
+                      ) : (
+                        <SnippetRow key={snippet.id} {...common} snippet={snippet} />
+                      )
+                      if (!snippetSectionStarts.has(snippet.id)) return row
+                      // 段首：按原型在首行前插一行普通的 .sec 分组标题（每组一次）
+                      return (
+                        <Fragment key={`${snippet.id}:section`}>
+                          <ClipSectionLabel>{isCred ? '账号' : '短语'}</ClipSectionLabel>
+                          {row}
+                        </Fragment>
+                      )
+                    })}
+                  </div>
+                  <OverlayScrollbarRail scrollRef={snippetListRef} compact />
+                </div>
+              }
+              preview={
+                previewShown && previewSubject ? (
+                  <ClipPreviewPanel
+                    subject={previewSubject}
+                    mode="split"
+                    primaryLabel="复制"
+                    actions={previewActions}
+                    onClose={closePreview}
+                  />
+                ) : null
+              }
+            />
           )}
           </div>
         </>

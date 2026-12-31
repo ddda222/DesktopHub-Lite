@@ -12,6 +12,7 @@
  */
 import { buildTauriMockInitScript } from './tauriMockBridge.mjs'
 import { loadAllRepresentativeThemes } from './themeLoader.mjs'
+import { runProbeClipboard } from './uiProbeClipboard.mjs'
 
 export const WINDOW_VIEWPORTS = {
   bar: { width: 1920, height: 900 },
@@ -22,11 +23,11 @@ export const WINDOW_VIEWPORTS = {
   translation: { width: 520, height: 620 }
 }
 
-function makeIssue(probe, severity, id, title, detail, extra = {}) {
+export function makeIssue(probe, severity, id, title, detail, extra = {}) {
   return { probe, severity, id, title, detail, ...extra }
 }
 
-async function openMockWindow(browser, baseUrl, fixtures, options = {}) {
+export async function openMockWindow(browser, baseUrl, fixtures, options = {}) {
   const label = options.windowLabel || 'bar'
   const vp = options.viewport || WINDOW_VIEWPORTS[label] || { width: 900, height: 640 }
   const context = await browser.newContext({
@@ -68,7 +69,7 @@ async function openMockWindow(browser, baseUrl, fixtures, options = {}) {
   return { context, page, errors, readUnhandled }
 }
 
-async function waitRafs(page, count = 4) {
+export async function waitRafs(page, count = 4) {
   await page.evaluate(
     (n) =>
       new Promise((resolve) => {
@@ -83,7 +84,7 @@ async function waitRafs(page, count = 4) {
   )
 }
 
-async function waitIslandWidthStable(page, maxMs = 600) {
+export async function waitIslandWidthStable(page, maxMs = 600) {
   await page.evaluate(
     (limit) =>
       new Promise((resolve) => {
@@ -111,7 +112,7 @@ async function waitIslandWidthStable(page, maxMs = 600) {
   )
 }
 
-async function saveShot(page, ctx, name, clip) {
+export async function saveShot(page, ctx, name, clip) {
   if (!ctx.shotDir) return null
   const safeName = name.replace(/[^a-zA-Z0-9._-]/g, '_') + '.png'
   const fullPath = `${ctx.shotDir}/${safeName}`
@@ -123,7 +124,7 @@ async function saveShot(page, ctx, name, clip) {
   }
 }
 
-async function getIslandClip(page, pad = 24) {
+export async function getIslandClip(page, pad = 24) {
   return page.evaluate((p) => {
     const el = document.querySelector('.island') || document.querySelector('.island-hit-area')
     if (!el) return null
@@ -137,7 +138,7 @@ async function getIslandClip(page, pad = 24) {
   }, pad)
 }
 
-async function clickIslandNav(page, pageKey) {
+export async function clickIslandNav(page, pageKey) {
   await page.evaluate((key) => {
     const btn = document.querySelector(`nav[aria-label="灵动岛功能"] button[data-page="${key}"]`)
     if (btn) {
@@ -656,6 +657,64 @@ export async function runProbeScroll(browser, baseUrl, fixtures, ctx) {
 
 /* ==================== 探针 C：全软件 20+ 组列表「同步 + 异步到达」错峰入场动画实测 ==================== */
 
+/**
+ * 轮询等待一组行的入场动画真正结束（替代固定时长等待）：
+ * 每帧检查可见行的 opacity ≥ 0.99、translate ≤ 0.5px、getAnimations() 无进行中，
+ * 连续稳定 stableMs 且已过 minMs 即返回 { settled: true }；到 maxMs 仍未稳定返回 { settled: false }，由调用方照常报告卡住的元素。
+ */
+export async function waitRowsSettled(page, selector, { minMs = 300, stableMs = 200, maxMs = 1500 } = {}) {
+  return page.evaluate(
+    ({ selector, minMs, stableMs, maxMs }) =>
+      new Promise((resolve) => {
+        const start = performance.now()
+        let stableSince = null
+        const isSettled = () => {
+          const rows = Array.from(document.querySelectorAll(selector)).slice(0, 48)
+          for (const el of rows) {
+            const st = getComputedStyle(el)
+            if (st.display === 'none' || st.visibility === 'hidden') continue
+            const r = el.getBoundingClientRect()
+            if (r.width < 8 || r.height < 8) continue
+            const anims = typeof el.getAnimations === 'function' ? el.getAnimations() : []
+            if (anims.some((a) => a.playState === 'running' || a.playState === 'pending')) return false
+            const op = parseFloat(st.opacity)
+            if (Number.isFinite(op) && op < 0.99) return false
+            if (st.transform && st.transform !== 'none') {
+              const m = st.transform.match(/matrix(?:3d)?\(([^)]+)\)/)
+              if (m) {
+                const nums = m[1].split(',').map((v) => parseFloat(v.trim()))
+                const tx = nums.length === 16 ? nums[12] : nums.length >= 6 ? nums[4] : 0
+                const ty = nums.length === 16 ? nums[13] : nums.length >= 6 ? nums[5] : 0
+                if (Math.abs(tx) > 0.5 || Math.abs(ty) > 0.5) return false
+              }
+            }
+          }
+          return rows.length > 0
+        }
+        const tick = () => {
+          const now = performance.now()
+          const elapsed = now - start
+          if (isSettled()) {
+            if (stableSince === null) stableSince = now
+            if (elapsed >= minMs && now - stableSince >= stableMs) {
+              resolve({ settled: true, elapsedMs: Math.round(elapsed) })
+              return
+            }
+          } else {
+            stableSince = null
+          }
+          if (elapsed >= maxMs) {
+            resolve({ settled: false, elapsedMs: Math.round(elapsed) })
+            return
+          }
+          requestAnimationFrame(tick)
+        }
+        requestAnimationFrame(tick)
+      }),
+    { selector, minMs, stableMs, maxMs }
+  )
+}
+
 async function installStaggerRecorder(page) {
   await page.evaluate(() => {
     window.__UI_STAGGER__ = {
@@ -685,7 +744,7 @@ async function installStaggerRecorder(page) {
             const rows = collect(root)
             for (const el of rows) {
               let rec = st.rowMap.get(el)
-              if (!rec) { rec = { animated: false, minOpacity: 1, sawTranslate: false, delays: [] }; st.rowMap.set(el, rec) }
+              if (!rec) { rec = { animated: false, minOpacity: 1, sawTranslate: false, delays: [] }; st.rowMap.set(el, rec); st.lastNewRowAt = performance.now() }
               const cs = getComputedStyle(el)
               const op = parseFloat(cs.opacity)
               if (Number.isFinite(op) && op < rec.minOpacity) rec.minOpacity = op
@@ -704,7 +763,29 @@ async function installStaggerRecorder(page) {
               }
             }
           }
-          if (performance.now() - st.startAt < 460 && st.frames < 65) {
+          // 等动画真正结束再停：已过 460ms 观察窗、已看到入场动画且所有行连续 6 帧稳定归位即停；
+          // 一直没看到动画或动画未结束时最多观察 1500ms（4 并发跑满 CPU 时异步到达的数据会晚于固定窗口才渲染）。
+          const elapsed = performance.now() - st.startAt
+          const recs = Array.from(st.rowMap.entries()).filter(([el]) => el && el.isConnected)
+          const anyAnimated = recs.some(([, r]) => r.animated)
+          const allSettled =
+            recs.length > 0 &&
+            recs.every(([el]) => {
+              const cs = getComputedStyle(el)
+              const anims = typeof el.getAnimations === 'function' ? el.getAnimations() : []
+              return parseFloat(cs.opacity) >= 0.99 && !anims.some((a) => a.playState === 'running') && (cs.transform === 'none' || /^matrix\(1, 0, 0, 1, 0(?:\.\d+)?, 0(?:\.\d+)?\)$/.test(cs.transform))
+            })
+          const nowT = performance.now()
+          if (!allSettled) st.settledSince = null
+          else if (st.settledSince == null) st.settledSince = nowT
+          // 稳定 240ms 且最近 240ms 没有新行出现（异步到达的行可能稍后才重播错峰）才算结束
+          const done =
+            elapsed >= 460 &&
+            anyAnimated &&
+            st.settledSince != null &&
+            nowT - st.settledSince >= 240 &&
+            nowT - (st.lastNewRowAt || st.startAt) >= 240
+          if (!done && elapsed < 1500) {
             this._raf = requestAnimationFrame(tick)
           } else {
             st.running = false
@@ -740,7 +821,11 @@ async function measureListStagger(page, containerSel, triggerFn, waitMs = 360) {
   await installStaggerRecorder(page)
   await page.evaluate((sel) => window.__UI_STAGGER__.start(sel), containerSel)
   await triggerFn()
+  // 至少等原固定窗口，再等录制器自己判定「动画已结束」或到 1500ms 上限
   await page.waitForTimeout(waitMs)
+  await page
+    .waitForFunction(() => !window.__UI_STAGGER__?._st?.running, null, { timeout: 2000, polling: 50 })
+    .catch(() => {})
   return page.evaluate(() => window.__UI_STAGGER__.stop())
 }
 
@@ -954,9 +1039,10 @@ export async function runProbeMotion(browser, baseUrl, fixtures, ctx) {
           window.__UI_MOTION_RAF__ = requestAnimationFrame(tick)
         })
 
-        // 等待 880ms 完整越过 450ms 最大错峰延迟 + 190ms 时长 + 140ms 清理宽限
+        // 等待错峰动画真正走完：轮询直到所有可见行稳定归位（不透明、无位移、无进行中的动画）持续 240ms，
+        // 最少等 450ms（越过最大错峰延迟起点），最多 1500ms；超时后仍由下方检查把卡住的元素报出来。
         await page.evaluate(() => window.__TAURI_MOCK__.setUiState({ islandExpanded: true }))
-        await page.waitForTimeout(880)
+        await waitRowsSettled(page, '.island-content [data-fx-row], .island-content > *', { minMs: 450, stableMs: 240, maxMs: 1500 })
         const settledCheck = await page.evaluate(() => {
           const stuckNodes = []
           const isScrolledOut = (el, r) => {
@@ -2133,5 +2219,6 @@ export const ALL_PROBES = [
   { key: 'motion', run: runProbeMotion },
   { key: 'layout', run: runProbeLayout },
   { key: 'theme', run: runProbeTheme },
-  { key: 'guard', run: runProbeGuard }
+  { key: 'guard', run: runProbeGuard },
+  { key: 'clipboard', run: runProbeClipboard }
 ]

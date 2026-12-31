@@ -1211,7 +1211,7 @@ export function TranslationPanel({ standalone = false }: TranslationPanelProps) 
                       <div className="pointer-events-none absolute inset-x-0 bottom-1.5 flex items-center justify-start">
                         <button
                           type="button"
-                          className="dhl-btn-verb pointer-events-auto h-6 min-h-6 -ml-1.5 px-1.5 text-ink-2 hover:text-ink"
+                          className="dhl-btn-verb pointer-events-auto h-6 min-h-6 pl-0 pr-1.5 text-ink-2 hover:text-ink"
                           onClick={fillFromLatestClip}
                         >
                           <Icon name="clipboard" size={12} />

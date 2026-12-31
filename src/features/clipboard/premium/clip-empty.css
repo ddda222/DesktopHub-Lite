@@ -1,0 +1,7 @@
+/*
+ * 剪贴板空状态（ClipEmptyState）：视觉全部来自全站 QuietEmptyState（src/components/quiet/quiet-empty.css），
+ * 原型 C 空状态 1:1 复刻。此处仅保留剪贴板宿主内的尺寸约束。
+ */
+[data-dhl-part='clip-empty'] {
+  align-self: stretch;
+}

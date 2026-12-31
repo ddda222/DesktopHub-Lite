@@ -1,4 +1,9 @@
-/* Win+V 独立剪贴板副窗样式（严格遵循 4px 网格、同心圆角、纯合成层动效与全主题 Token 绑定） */
+/*
+ * Win+V 独立剪贴板副窗（420×520）。逐项复刻 prototypes/clipboard-premium/a.css 的 .winv：
+ * 面板 padding 4px 10px 8px；.head 54px，横贯面板的 1px --line 分隔线，左 24 / 右 22；
+ * 列表 padding 8px 0 18px（左右 10px 由面板提供），底部 16px 渐隐（RbGradualBlur），细滚动条（OverlayScrollbarRail）。
+ * 列表行样式见 src/components/quiet/quiet-row.css。
+ */
 
 .clip-popup-root {
   position: relative;
@@ -16,23 +21,26 @@
 .clip-popup-shell {
   position: relative;
   z-index: 10;
+  box-sizing: border-box;
   display: flex;
   flex-direction: column;
   flex: 1 1 0;
   min-height: 0;
   width: 100%;
+  padding: 4px 10px 8px;
   border-radius: var(--r-shell, 18px);
   overflow: hidden;
   box-shadow: var(--subwin-outer-shadow);
 }
 
-/* 顶部极简拖动把手条：留足抓取热区且视觉零干扰 */
+/* 顶部透明拖动区：叠在面板上沿 10px（不占位、不可见），与可拖动的顶栏连成一片抓取热区 */
 .clip-popup-drag-strip {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  height: 16px;
-  flex: none;
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  z-index: 3;
+  height: 10px;
   cursor: grab;
   touch-action: none;
 }
@@ -41,27 +49,19 @@
   cursor: grabbing;
 }
 
-.clip-popup-drag-pill {
-  width: 32px;
-  height: 3.5px;
-  border-radius: var(--r-pill, 9999px);
-  background: color-mix(in srgb, var(--text) 20%, transparent);
-  pointer-events: none;
-  transition: background-color var(--dur-fast, 120ms) var(--ease-enter),
-    transform var(--dur-fast, 120ms) var(--ease-enter);
-}
-
-.clip-popup-drag-strip:hover .clip-popup-drag-pill {
-  background: color-mix(in srgb, var(--text) 38%, transparent);
-  transform: scaleX(1.12);
-}
+/* ---------------- 顶栏 .head ---------------- */
 
 .clip-popup-header {
+  position: relative;
+  box-sizing: border-box;
   display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 0 12px 8px;
   flex: none;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+  height: 54px;
+  margin: 0 -10px;
+  padding: 0 22px 0 24px;
   cursor: grab;
 }
 
@@ -69,25 +69,40 @@
   cursor: grabbing;
 }
 
+/* 原型 .head 的 border-bottom 1px --hair */
+.clip-popup-header::after {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 1px;
+  background: var(--line);
+  pointer-events: none;
+}
+
+/* 无框大搜索：18px 图标 --text-3 + 17px 输入，高 40 */
 .clip-popup-search {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 12px;
   flex: 1 1 0;
   min-width: 0;
-  height: 28px;
-  min-height: 28px;
-  padding: 0 8px;
-  border-radius: var(--r-control, 8px);
-  border: 1px solid var(--input-bd, var(--line));
-  background: var(--input-bg, var(--well-bg));
-  transition: border-color var(--dur-fast, 120ms) var(--ease-enter),
-    box-shadow var(--dur-fast, 120ms) var(--ease-enter);
+  height: 40px;
+  min-height: 40px;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+  cursor: text;
 }
 
-.clip-popup-search:focus-within {
-  border-color: var(--input-bd-focus, var(--accent));
-  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--input-bd-focus, var(--accent)) 32%, transparent);
+.clip-popup-search-icon {
+  flex: none;
+  width: 18px;
+  height: 18px;
+  color: var(--text-3);
 }
 
 .clip-popup-search input,
@@ -97,7 +112,8 @@
 .clip-popup-search input:active {
   flex: 1 1 0;
   min-width: 0;
-  height: 100%;
+  height: 40px;
+  padding: 0;
   appearance: none !important;
   -webkit-appearance: none !important;
   border: 0 !important;
@@ -110,34 +126,32 @@
   box-shadow: none !important;
   border-radius: 0 !important;
   color: var(--text);
-  font-size: var(--fs-sm, 12px);
+  caret-color: var(--accent);
+  font-family: inherit;
+  font-size: 17px;
+  letter-spacing: -0.005em;
   line-height: 1.25;
 }
 
 .clip-popup-search input::placeholder {
-  color: var(--placeholder, var(--text-3));
-}
-
-.clip-popup-tabs-bar {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  padding: 0 12px 4px;
-  border-bottom: 1px solid var(--line);
-  flex: none;
-}
-
-.clip-popup-count {
-  font-size: var(--fs-2xs, 10px);
   color: var(--text-3);
-  font-variant-numeric: tabular-nums;
-  white-space: nowrap;
-  flex: none;
+  opacity: 1;
+}
+
+/* ---------------- 列表 ---------------- */
+
+/* 预览容器占据原列表区；左右撑到面板边，覆盖式预览盖满列表区宽度 */
+.clip-popup-pv-layout {
+  flex: 1 1 0;
+  min-height: 0;
+  margin: 0 -10px;
+  overflow: hidden;
 }
 
 .clip-popup-list-wrap {
   position: relative;
+  /* 收拢滚动条轨道 / 渐隐的 z-index，让覆盖式预览（z-index: 2）始终盖在其上 */
+  isolation: isolate;
   flex: 1 1 0;
   min-height: 0;
   display: flex;
@@ -145,219 +159,20 @@
   overflow: hidden;
 }
 
+/* 原型 .list：padding 8px 0 18px（左右 10px 即面板内边距），行距 2px */
 .clip-popup-list {
   flex: 1 1 0;
   min-height: 0;
   overflow-y: auto;
   overflow-x: hidden;
-  padding: 8px 8px 24px;
-  scroll-padding-bottom: 24px;
+  padding: 8px 10px 18px;
+  scroll-padding-top: 8px;
+  scroll-padding-bottom: 18px;
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  gap: 2px;
   outline: none;
   transition: opacity 150ms var(--ease-enter), transform 150ms var(--ease-enter);
-}
-
-.clip-popup-row {
-  position: relative;
-  display: flex;
-  align-items: stretch;
-  border-radius: var(--r-card, 12px);
-  border: 1px solid transparent;
-  background: transparent;
-  flex: none;
-  transition: background-color 130ms var(--ease-enter),
-    border-color 130ms var(--ease-enter),
-    opacity 150ms var(--ease-exit),
-    transform 150ms var(--ease-exit);
-}
-
-.clip-popup-row:hover {
-  background: var(--hover);
-  border-color: var(--line);
-}
-
-.clip-popup-row.is-kbd-focus {
-  background: var(--hover);
-  border-color: color-mix(in srgb, var(--focus-ring, var(--line-strong)) 55%, var(--line));
-}
-
-.clip-popup-row-main {
-  flex: 1 1 0;
-  min-width: 0;
-  display: flex;
-  align-items: flex-start;
-  gap: 8px;
-  padding: 8px 12px;
-  border: 0;
-  border-radius: inherit;
-  background: transparent;
-  color: inherit;
-  text-align: left;
-  cursor: pointer;
-}
-
-.clip-popup-row-main.has-thumb-sibling {
-  padding-left: 8px;
-}
-
-.clip-popup-row-main:focus-visible {
-  outline: 2px solid var(--focus-ring, var(--accent));
-  outline-offset: -2px;
-}
-
-.clip-popup-row-main:active {
-  transform: scale(0.99);
-}
-
-.clip-popup-thumb-btn {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  flex: none;
-  padding: 8px 0 8px 12px;
-  border: 0;
-  border-radius: var(--r-card, 12px) 0 0 var(--r-card, 12px);
-  background: transparent;
-  cursor: zoom-in;
-}
-
-.clip-popup-thumb-btn:disabled {
-  cursor: not-allowed;
-  opacity: 0.55;
-}
-
-.clip-popup-thumb-btn:focus-visible {
-  outline: 2px solid var(--focus-ring, var(--accent));
-  outline-offset: -2px;
-}
-
-.clip-popup-thumb-frame {
-  position: relative;
-  width: 68px;
-  height: 44px;
-  flex: none;
-  border-radius: var(--r-control, 8px);
-  overflow: hidden;
-  background: var(--well-bg);
-  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--text) 10%, transparent);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  transition: transform var(--dur-fast, 120ms) var(--ease-enter);
-}
-
-.clip-popup-thumb-btn:hover:not(:disabled) .clip-popup-thumb-frame {
-  transform: scale(1.03);
-}
-
-.clip-popup-thumb-btn:active:not(:disabled) .clip-popup-thumb-frame {
-  transform: scale(0.97);
-}
-
-.clip-popup-thumb-hint {
-  position: absolute;
-  inset: 0;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  background: color-mix(in srgb, var(--page-bg) 52%, transparent);
-  color: var(--text);
-  opacity: 0;
-  pointer-events: none;
-  transition: opacity var(--dur-fast, 120ms) var(--ease-enter);
-}
-
-.clip-popup-thumb-btn:hover:not(:disabled) .clip-popup-thumb-hint,
-.clip-popup-thumb-btn:focus-visible .clip-popup-thumb-hint {
-  opacity: 1;
-}
-
-.clip-popup-thumb-frame img {
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
-  display: block;
-}
-
-.clip-popup-color-swatch {
-  width: 14px;
-  height: 14px;
-  border-radius: var(--r-badge, 4px);
-  flex: none;
-  margin-top: 2px;
-  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--text) 18%, transparent);
-}
-
-.clip-popup-row-body {
-  flex: 1 1 0;
-  min-width: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-}
-
-.clip-popup-row-text {
-  font-size: var(--fs-sm, 12px);
-  line-height: 1.4;
-  color: var(--text);
-  display: -webkit-box;
-  -webkit-line-clamp: 2;
-  -webkit-box-orient: vertical;
-  overflow: hidden;
-  overflow-wrap: break-word;
-  text-wrap: pretty;
-}
-
-.clip-popup-row-meta {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  min-width: 0;
-  font-size: var(--fs-2xs, 10px);
-  color: var(--text-3);
-  font-variant-numeric: tabular-nums;
-}
-
-.clip-popup-badge {
-  display: inline-flex;
-  align-items: center;
-  height: 16px;
-  padding: 0 4px;
-  border-radius: var(--r-badge, 4px);
-  background: var(--glass-chip-bg, var(--fill-2));
-  color: var(--text-2);
-  font-size: var(--fs-2xs, 10px);
-  line-height: 1;
-  white-space: nowrap;
-  flex: none;
-}
-
-/* 悬停或激活态浮现右侧操作区（绝对定位 + opacity 过渡，零横向抖动） */
-.clip-popup-row-actions {
-  position: absolute;
-  top: 50%;
-  right: 8px;
-  transform: translateY(-50%);
-  display: flex;
-  align-items: center;
-  gap: 4px;
-  padding: 2px;
-  border-radius: var(--btn-radius, var(--r-control, 8px));
-  background: var(--custom-card-bg, color-mix(in srgb, var(--surface-2) 92%, transparent));
-  border: var(--card-bw, 1px) var(--card-bs, solid) var(--card-bd, var(--line));
-  box-shadow: var(--card-shadow, none);
-  opacity: 0;
-  pointer-events: none;
-  transition: opacity 120ms var(--ease-enter);
-}
-
-.clip-popup-row:hover .clip-popup-row-actions,
-.clip-popup-row.is-kbd-focus .clip-popup-row-actions,
-.clip-popup-row:focus-within .clip-popup-row-actions {
-  opacity: 1;
-  pointer-events: auto;
 }
 
 .clip-popup-empty {
@@ -374,42 +189,40 @@
   text-align: center;
 }
 
-.clip-popup-footer {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  padding: 8px 12px;
-  border-top: 1px solid var(--line);
-  font-size: var(--fs-2xs, 10px);
-  color: var(--text-3);
-  flex: none;
-}
-
 .clip-popup-error {
-  margin: 0 12px 8px;
+  flex: none;
+  margin: 6px 0 0;
   padding: 4px 8px;
   border-radius: var(--r-control, 8px);
   background: color-mix(in srgb, var(--danger) 14%, transparent);
   color: var(--danger);
   font-size: var(--fs-2xs, 10px);
-  flex: none;
 }
 
-.clip-popup-row.dhl-row-deleting {
-  opacity: 0;
-  transform: scale(0.96);
-  pointer-events: none;
+/* 操作反馈只给读屏（原型无页脚）：视觉隐藏的 live 区域 */
+.clip-popup-live {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+  border: 0;
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .clip-popup-list,
-  .clip-popup-row,
-  .clip-popup-row-actions,
-  .clip-popup-search,
-  .clip-popup-drag-pill,
-  .clip-popup-thumb-frame,
-  .clip-popup-thumb-hint {
+  .clip-popup-list {
     transition-duration: 0.01ms;
   }
+}
+
+:root[data-reduced-motion='1'] .clip-popup-list {
+  transition-duration: 0.01ms;
+}
+
+/* 原型字体栈（极简石墨下为 Segoe UI Variable，其它主题回落 --font-sans） */
+.clip-popup-root {
+  font-family: var(--quiet-font, var(--font-sans));
 }

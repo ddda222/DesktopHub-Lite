@@ -354,13 +354,7 @@
 
 :root[data-theme='lumina'] .island .drow .d-item:not(.selected):hover {
   color: var(--text);
-  background: var(--lumina-btn-glass-bg);
-}
-
-:root[data-theme='lumina'] .island .drow .glass-lens-host,
-:root[data-theme='lumina'] .island .drow .d-item.selected.lg-glass-selected {
-  background: var(--lumina-btn-glass-hover);
-  box-shadow: var(--lumina-btn-glass-shadow), 0 0 0 1px var(--lumina-btn-glass-border);
+  background: var(--quiet-hover, var(--hover));
 }
 
 /* 灵动岛展开态双层同心结构：内嵌烟熏玻璃片（零实时 backdrop-filter 回读，由单遍着色器直接柔化底层流光） */
@@ -542,7 +536,7 @@
   box-shadow: none;
 }
 
-:root[data-theme='lumina'] .island :is(.clip-list > .row:not(.dhl-row-flat), .notif-card:not(.dhl-row-flat), .shelf-row:not(.dhl-row-flat), .app-tile, .sound-channel:not(.dhl-row-flat):not(.audio-embed-track)) {
+:root[data-theme='lumina'] .island :is(.clip-list > .row:not(.dhl-row-flat, .clip-row), .notif-card:not(.dhl-row-flat), .shelf-row:not(.dhl-row-flat), .app-tile, .sound-channel:not(.dhl-row-flat):not(.audio-embed-track)) {
   position: relative;
   overflow: hidden;
   border-radius: var(--r-card);
@@ -555,12 +549,12 @@
     transform 140ms var(--ease-out);
 }
 
-:root[data-theme='lumina'] .island :is(.clip-list > .row:not(.dhl-row-flat), .notif-card:not(.dhl-row-flat), .shelf-row:not(.dhl-row-flat), .app-tile, .sound-channel:not(.dhl-row-flat):not(.audio-embed-track)) > * {
+:root[data-theme='lumina'] .island :is(.clip-list > .row:not(.dhl-row-flat, .clip-row), .notif-card:not(.dhl-row-flat), .shelf-row:not(.dhl-row-flat), .app-tile, .sound-channel:not(.dhl-row-flat):not(.audio-embed-track)) > * {
   position: relative;
   z-index: 1;
 }
 
-:root[data-theme='lumina'] .island :is(.clip-list > .row:not(.dhl-row-flat), .notif-card:not(.dhl-row-flat), .shelf-row:not(.dhl-row-flat), .app-tile, .sound-channel:not(.dhl-row-flat):not(.audio-embed-track))::before {
+:root[data-theme='lumina'] .island :is(.clip-list > .row:not(.dhl-row-flat, .clip-row), .notif-card:not(.dhl-row-flat), .shelf-row:not(.dhl-row-flat), .app-tile, .sound-channel:not(.dhl-row-flat):not(.audio-embed-track))::before {
   content: '';
   position: absolute;
   inset: 0;
@@ -575,25 +569,25 @@
   transition: opacity 180ms var(--ease-out);
 }
 
-:root[data-theme='lumina'] .island .clip-list > .row.is-active:not(.dhl-row-flat):not(:hover) {
+:root[data-theme='lumina'] .island .clip-list > .row.is-active:not(.dhl-row-flat, .clip-row):not(:hover) {
   background: rgba(255, 255, 255, 0.055);
   border-color: rgba(255, 255, 255, 0.08);
   box-shadow: none;
 }
 
-:root[data-theme='lumina'][data-lumina-tone='light'] .island .clip-list > .row.is-active:not(.dhl-row-flat):not(:hover) {
+:root[data-theme='lumina'][data-lumina-tone='light'] .island .clip-list > .row.is-active:not(.dhl-row-flat, .clip-row):not(:hover) {
   background: rgba(20, 20, 40, 0.055);
   border-color: rgba(20, 20, 40, 0.08);
 }
 
 @media (hover: hover) and (pointer: fine) {
-  :root[data-theme='lumina'] .island :is(.clip-list > .row:not(.dhl-row-flat), .notif-card:not(.dhl-row-flat), .shelf-row:not(.dhl-row-flat), .app-tile, .sound-channel:not(.dhl-row-flat):not(.audio-embed-track)):hover {
+  :root[data-theme='lumina'] .island :is(.clip-list > .row:not(.dhl-row-flat, .clip-row), .notif-card:not(.dhl-row-flat), .shelf-row:not(.dhl-row-flat), .app-tile, .sound-channel:not(.dhl-row-flat):not(.audio-embed-track)):hover {
     background: var(--lumina-btn-glass-hover);
     border-color: var(--lumina-btn-glass-border);
     box-shadow: var(--lumina-btn-glass-shadow);
   }
 
-  :root[data-theme='lumina'] .island :is(.clip-list > .row:not(.dhl-row-flat), .notif-card:not(.dhl-row-flat), .shelf-row:not(.dhl-row-flat), .app-tile, .sound-channel:not(.dhl-row-flat):not(.audio-embed-track)):hover::before {
+  :root[data-theme='lumina'] .island :is(.clip-list > .row:not(.dhl-row-flat, .clip-row), .notif-card:not(.dhl-row-flat), .shelf-row:not(.dhl-row-flat), .app-tile, .sound-channel:not(.dhl-row-flat):not(.audio-embed-track)):hover::before {
     opacity: 0.75;
   }
 }
@@ -687,4 +681,22 @@
   background: var(--lumina-card-bg);
   border-color: var(--lumina-card-border);
   box-shadow: var(--lumina-card-shadow);
+}
+
+/* 安静列表组件族（src/components/quiet）的流光映射：悬停 / 选中 / 轻按钮读流光玻璃材质，行本身保持无框 */
+:root[data-theme='lumina'] {
+  --quiet-hover: var(--hover);
+  --quiet-sel-bg: var(--lumina-btn-glass-hover, var(--glass-surface-bg));
+  --quiet-sel-shadow: var(--lumina-btn-glass-shadow, none), 0 0 0 1px var(--lumina-btn-glass-border, transparent);
+  --quiet-chip: var(--lumina-btn-glass-bg, var(--glass-chip-bg));
+  --quiet-sheet: var(--lumina-row-bg, var(--glass-surface-bg));
+  --quiet-sheet-shadow: 0 0 0 1px var(--lumina-row-border, transparent);
+  --quiet-card: var(--lumina-row-bg, var(--surface-2));
+  --quiet-danger: var(--danger-text);
+}
+:root[data-theme='lumina'] .island .quiet-row.dhl-row-flat,
+:root[data-theme='lumina'] .island .quiet-row.dhl-row-flat:is(:hover, :focus-within, .is-active, .is-menu-open) {
+  background: transparent;
+  border-color: transparent;
+  box-shadow: none;
 }

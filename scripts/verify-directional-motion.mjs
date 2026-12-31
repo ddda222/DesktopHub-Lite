@@ -394,15 +394,27 @@ test('OverflowChipBar 无框选中态统一与全仓九大页逐行错峰查缺�
     assert.match(read(rel), pattern, `${rel} 的 OverflowChipBar 选中态必须为无框透明底`)
   }
 
-  // 剪贴板：历史分组/收藏 + 短语分组/置顶 + 翻页错峰，且不含搜索词 query / snippetQuery
+  // 剪贴板：历史分组/收藏 + 短语分组/置顶错峰（滚动列表无翻页信号），且不含搜索词 query / snippetQuery
   const clipSrc = read('src/features/clipboard/ClipboardPopover.tsx')
   assert.ok(
     clipSrc.includes('clipStageRef') &&
       clipSrc.includes('snippetStageRef') &&
-      clipSrc.includes('clipPager.pageTurnSeq') &&
-      clipSrc.includes('snippetPager.pageTurnSeq') &&
       clipSrc.includes('prevClipFavRef') &&
       clipSrc.includes('prevSnippetPinRef')
+  )
+  assert.match(
+    clipSrc,
+    /useDirectionalStagger\(clipStageRef,\s*\{\s*activeKey:\s*clipScopeSignal\.activeKey,\s*dir:\s*clipScopeSignal\.dir/,
+    '历史列表错峰入场必须绑定 clipScopeSignal（分组 / 收藏筛选）'
+  )
+  assert.match(
+    clipSrc,
+    /useDirectionalStagger\(snippetStageRef,\s*\{\s*activeKey:\s*snippetScopeSignal\.activeKey,\s*dir:\s*snippetScopeSignal\.dir/,
+    '短语列表错峰入场必须绑定 snippetScopeSignal（分组 / 置顶筛选）'
+  )
+  assert.ok(
+    !/(clipPager|snippetPager)\.pageTurnSeq/.test(clipSrc),
+    '剪贴板改为滚动列表后不得再接翻页信号 pageTurnSeq'
   )
   assert.ok(!/useDirectionalStagger\([^)]*(query|snippetQuery)/s.test(clipSrc))
 

@@ -1,7 +1,8 @@
 /**
- * Win+V 独立剪贴板副窗业务视图：
+ * Win+V 独立剪贴板副窗业务视图（安静列表 + 覆盖式预览）：
  * - 与灵动岛剪贴板共享同一份后端数据与事件通道（clipboard-changed / snippets-changed）；
- * - 支持 全部 / 文本 / 图片 / 短语 四分类 SlidingTabs、键盘全闭环、色块预览、图片缩略图与弹性删除补位。
+ * - 顶栏一行：搜索 + 「历史 / 短语」SlidingTabs + ···（类型筛选 / 固定窗口 / 关闭）；
+ * - 列表行复用 premium 共享组件，选中项始终可见；空格开合覆盖式预览，Esc 先收预览再关窗。
  */
 import {
   useCallback,
@@ -10,22 +11,33 @@ import {
   useRef,
   useState,
   type KeyboardEvent as ReactKeyboardEvent,
-  type PointerEvent as ReactPointerEvent
+  type MouseEvent as ReactMouseEvent,
+  type PointerEvent as ReactPointerEvent,
+  type ReactNode
 } from 'react'
 import { getCurrentWindow } from '@tauri-apps/api/window'
 import { useDirectionalStagger } from '@/components/DirectionalPane'
 import Icon from '@/components/Icon'
 import OverlayScrollbarRail from '@/components/OverlayScrollbar'
 import SlidingTabs from '@/components/SlidingTabs'
-import UiButton from '@/components/UiButton'
 import { LiquidAmbientBackdrop, LiquidSurface } from '@/components/liquid-glass'
 import { RbGradualBlur } from '@/components/rb'
 import { runClipThumbnailBatch } from './thumbnailBatch'
+import { isSafeHttpUrl } from './clipSmartDetect'
+import { AccountRow, ClipHistoryRow, ClipSectionLabel, SnippetRow } from './premium/ClipRows'
+import { QuietRowButton } from '@/components/quiet/QuietRow'
+import { useQuietListNav } from '@/components/quiet/useQuietListNav'
+import { ClipPreviewLayout, ClipPreviewPanel } from './premium/ClipPreview'
+import { ClipEmptyState } from './premium/ClipEmptyState'
+import { ClipMoreMenu } from './premium/ClipMoreMenu'
 import {
-  detectClipSmartKind,
-  isSafeHttpUrl,
-  type ClipSmartMatch
-} from './clipSmartDetect'
+  buildClipView,
+  extractAccountUrl,
+  isCredentialLike,
+  type ClipLike,
+  type ClipView
+} from './premium/clipModel'
+import type { ClipMenuItem, ClipPreviewActions, PreviewSubject } from './premium/types'
 import {
   normalizeSoundPreferences,
   playSoundForEvent,
@@ -44,64 +56,110 @@ import {
   setClipboardPopupPinned
 } from '@/lib/desktop/desktop'
 import type { ClipboardRecord, SnippetItem, SnippetPayload } from '@/lib/desktop/types'
-import { relativeTime } from '@/lib/format'
 import { syncThemeCustomVarsForTheme } from '@/lib/theme-custom/presetStore'
 import { normalizeThemeMode } from '@/lib/themes'
 import { useElasticDelete } from '@/lib/useElasticDelete'
 import { useHubStore } from '@/store'
 import './clipboard-popup.css'
 
-type PopupTab = 'all' | 'text' | 'image' | 'snippets'
+type PopupTab = 'history' | 'snippets'
+type HistoryFilter = 'all' | 'text' | 'image'
 
-const TAB_ORDER: readonly PopupTab[] = ['all', 'text', 'image', 'snippets']
+const TAB_ORDER: readonly PopupTab[] = ['history', 'snippets']
 const TAB_LABELS: Record<PopupTab, string> = {
-  all: '全部',
-  text: '文本',
-  image: '图片',
+  history: '历史',
   snippets: '短语'
 }
+const FILTER_OPTIONS: Array<{ value: HistoryFilter; label: string }> = [
+  { value: 'all', label: '全部' },
+  { value: 'text', label: '文本' },
+  { value: 'image', label: '图片' }
+]
+const PRIMARY_LABEL = '粘贴'
+const COPIED_FLASH_MS = 1200
 
-function normalizeSummary(text: string): string {
-  return text.replace(/\s+/g, ' ').trim()
+interface ThumbInfo {
+  url?: string
+  missing?: boolean
 }
 
-function shouldHideSnippetSummary(title: string, content: string): boolean {
-  const nt = normalizeSummary(title).toLowerCase()
-  const nc = normalizeSummary(content).toLowerCase()
-  if (!nt || !nc) return !nc
-  return nt === nc || (nt.length >= 6 && nc.startsWith(nt))
+type PopupRow =
+  | {
+      rowKey: string
+      entryKind: 'clip'
+      id: string
+      clip: ClipboardRecord
+      like: ClipLike
+      view: ClipView
+    }
+  | {
+      rowKey: string
+      entryKind: 'snippet'
+      id: string
+      snippet: SnippetItem
+      isAccount: boolean
+      url: string | null
+    }
+
+/**
+ * ClipboardRecord + 缩略图 → ClipLike，按记录对象缓存：同一条记录且缩略图未变时返回同一对象，
+ * 让 buildClipView 的 WeakMap 缓存持续命中。loadData 每次换新记录对象，缓存随之自然失效。
+ */
+const clipLikeCache = new WeakMap<ClipboardRecord, { thumb: ThumbInfo | undefined; like: ClipLike }>()
+
+function toClipLike(clip: ClipboardRecord, thumb: ThumbInfo | undefined): ClipLike {
+  const hit = clipLikeCache.get(clip)
+  if (hit && hit.thumb === thumb) return hit.like
+  const like: ClipLike = {
+    id: clip.id,
+    kind: clip.kind === 'image' ? 'image' : 'text',
+    text: clip.text,
+    imageUrl: thumb?.url,
+    imageMissing: thumb?.missing,
+    width: clip.width,
+    height: clip.height,
+    copiedAt: clip.copiedAt,
+    favorite: clip.favorite,
+    group: clip.group,
+    note: clip.note
+  }
+  clipLikeCache.set(clip, { thumb, like })
+  return like
 }
 
-interface UnifiedRow {
-  rowKey: string
-  entryKind: 'clip' | 'snippet'
-  id: string
-  clip?: ClipboardRecord
-  snippet?: SnippetItem
-  smart: ClipSmartMatch | null
-}
 
 export function ClipboardPopupView() {
   const reducedMotion = useHubStore((s) => s.ui.islandReducedMotion)
   const [clips, setClips] = useState<ClipboardRecord[]>([])
   const [snippets, setSnippets] = useState<SnippetItem[]>([])
-  const [thumbs, setThumbs] = useState<Record<string, { url?: string; missing?: boolean }>>({})
-  const [tab, setTab] = useState<PopupTab>('all')
+  const [thumbs, setThumbs] = useState<Record<string, ThumbInfo>>({})
+  const [tab, setTab] = useState<PopupTab>('history')
+  const [historyFilter, setHistoryFilter] = useState<HistoryFilter>('all')
   const [tabDir, setTabDir] = useState<1 | -1>(1)
   const [openSeq, setOpenSeq] = useState(0)
   const [query, setQuery] = useState('')
   const [activeIndex, setActiveIndex] = useState(0)
-  const [kbdNavActive, setKbdNavActive] = useState(false)
-  const hoveredIndexRef = useRef<number | null>(null)
+  const [previewOpen, setPreviewOpen] = useState(false)
+  const [rowMenu, setRowMenu] = useState<{ key: string; point: { x: number; y: number } | null } | null>(null)
   const [pinned, setPinned] = useState(false)
   const [loading, setLoading] = useState(true)
   const [errorMsg, setErrorMsg] = useState<string | null>(null)
   const [statusMsg, setStatusMsg] = useState<string | null>(null)
   const [ocrBusyId, setOcrBusyId] = useState<string | null>(null)
+  const [copiedRowKey, setCopiedRowKey] = useState<string | null>(null)
+  const [copiedField, setCopiedField] = useState<{ id: string; field: 'account' | 'password' } | null>(null)
+  const [now, setNow] = useState(() => Date.now())
   const statusTimerRef = useRef<number | null>(null)
+  const copiedTimerRef = useRef<number | null>(null)
+  const fieldTimerRef = useRef<number | null>(null)
+  /** 键盘导航中：选中行加键盘焦点环（原型 .kbd），指针按下即退出 */
+  const [kbdNav, setKbdNav] = useState(false)
+  const tabRef = useRef<PopupTab>(tab)
+  tabRef.current = tab
 
   const searchRef = useRef<HTMLInputElement | null>(null)
   const listRef = useRef<HTMLDivElement | null>(null)
+  const rootRef = useRef<HTMLElement | null>(null)
   const loadingThumbsRef = useRef<Set<string>>(new Set())
   const rowRefs = useRef<Array<HTMLDivElement | null>>([])
   const loadSeqRef = useRef(0)
@@ -172,6 +230,24 @@ export function ClipboardPopupView() {
     }
   }, [])
 
+  const flashCopiedRow = useCallback((rowKey: string) => {
+    setCopiedRowKey(rowKey)
+    if (copiedTimerRef.current !== null) window.clearTimeout(copiedTimerRef.current)
+    copiedTimerRef.current = window.setTimeout(() => {
+      setCopiedRowKey(null)
+      copiedTimerRef.current = null
+    }, COPIED_FLASH_MS)
+  }, [])
+
+  const flashCopiedField = useCallback((id: string, field: 'account' | 'password') => {
+    setCopiedField({ id, field })
+    if (fieldTimerRef.current !== null) window.clearTimeout(fieldTimerRef.current)
+    fieldTimerRef.current = window.setTimeout(() => {
+      setCopiedField(null)
+      fieldTimerRef.current = null
+    }, COPIED_FLASH_MS)
+  }, [])
+
   useEffect(() => {
     let active = true
     const offs: Array<() => void> = []
@@ -221,10 +297,17 @@ export function ClipboardPopupView() {
     )
     register(
       onClipboardPopupOpened((payload) => {
+        // 每次唤起都回到「历史」第 1 条；类型筛选是用户在 ··· 里选的模式，保留（··· 呈激活态提示）
         setPinned(Boolean(payload.pinned))
+        if (tabRef.current !== 'history') setTabDir(-1)
+        setTab('history')
         setQuery('')
         setActiveIndex(0)
+        setPreviewOpen(false)
+        setRowMenu(null)
         setErrorMsg(null)
+        setKbdNav(false)
+        setNow(Date.now())
         setOpenSeq((v) => v + 1)
         void loadData()
         window.requestAnimationFrame(() => {
@@ -237,56 +320,71 @@ export function ClipboardPopupView() {
     return () => {
       active = false
       if (statusTimerRef.current !== null) window.clearTimeout(statusTimerRef.current)
+      if (copiedTimerRef.current !== null) window.clearTimeout(copiedTimerRef.current)
+      if (fieldTimerRef.current !== null) window.clearTimeout(fieldTimerRef.current)
       offs.forEach((off) => off())
     }
   }, [applyThemeFromUi, loadData])
 
-  const rows = useMemo<UnifiedRow[]>(() => {
-    const q = query.trim().toLowerCase()
-    const list: UnifiedRow[] = []
+  // 验证码剩余时间每 30s 刷新一次
+  useEffect(() => {
+    const timer = window.setInterval(() => setNow(Date.now()), 30000)
+    return () => window.clearInterval(timer)
+  }, [])
 
-    if (tab === 'all' || tab === 'text' || tab === 'image') {
+  const rows = useMemo<PopupRow[]>(() => {
+    const q = query.trim().toLowerCase()
+    const list: PopupRow[] = []
+
+    if (tab === 'history') {
       for (const clip of clips) {
-        if (tab === 'text' && clip.kind !== 'text') continue
-        if (tab === 'image' && clip.kind !== 'image') continue
+        if (historyFilter === 'text' && clip.kind !== 'text') continue
+        if (historyFilter === 'image' && clip.kind !== 'image') continue
         if (q) {
           const hay = `${clip.text ?? ''} ${clip.note ?? ''} ${clip.group}`.toLowerCase()
           if (!hay.includes(q)) continue
         }
+        const like = toClipLike(clip, thumbs[clip.id])
         list.push({
           rowKey: `clip:${clip.id}`,
           entryKind: 'clip',
           id: clip.id,
           clip,
-          smart: clip.kind === 'text' ? detectClipSmartKind(clip.text) : null
+          like,
+          view: buildClipView(like)
         })
       }
+      return list
     }
 
-    if (tab === 'all' || tab === 'snippets') {
-      for (const snippet of snippets) {
-        if (q) {
-          const hay = `${snippet.title} ${snippet.content} ${snippet.account ?? ''} ${snippet.group}`.toLowerCase()
-          if (!hay.includes(q)) continue
-        }
-        list.push({
-          rowKey: `snippet:${snippet.id}`,
-          entryKind: 'snippet',
-          id: snippet.id,
-          snippet,
-          smart: null
-        })
+    const phrases: PopupRow[] = []
+    const accounts: PopupRow[] = []
+    for (const snippet of snippets) {
+      if (q) {
+        const hay = `${snippet.title} ${snippet.content} ${snippet.account ?? ''} ${snippet.group}`.toLowerCase()
+        if (!hay.includes(q)) continue
       }
+      const isAccount = isCredentialLike(snippet)
+      const row: PopupRow = {
+        rowKey: `snippet:${snippet.id}`,
+        entryKind: 'snippet',
+        id: snippet.id,
+        snippet,
+        isAccount,
+        url: isAccount ? extractAccountUrl(snippet) : null
+      }
+      if (isAccount) accounts.push(row)
+      else phrases.push(row)
     }
-
-    return list
-  }, [clips, snippets, tab, query])
+    return [...phrases, ...accounts]
+  }, [clips, snippets, thumbs, tab, historyFilter, query])
+  const rowsCountRef = useRef(0)
+  rowsCountRef.current = rows.length
 
   // 并发加载可见图片缩略图（仅针对尚未缓存的图片条目）。
   useEffect(() => {
     const candidates = rows
-      .map((r) => r.clip)
-      .filter((c): c is ClipboardRecord => Boolean(c && c.kind === 'image'))
+      .flatMap((r) => (r.entryKind === 'clip' && r.clip.kind === 'image' ? [r.clip] : []))
       .slice(0, 24)
       .map((c) => ({
         id: c.id,
@@ -317,6 +415,7 @@ export function ClipboardPopupView() {
       if (rows.length === 0) return 0
       return Math.min(prev, rows.length - 1)
     })
+    if (rows.length === 0) setPreviewOpen(false)
   }, [rows.length])
 
   useEffect(() => {
@@ -343,17 +442,19 @@ export function ClipboardPopupView() {
       setTabDir(nextIdx >= curIdx ? 1 : -1)
       setTab(next)
       setActiveIndex(0)
+      setPreviewOpen(false)
+      setRowMenu(null)
     },
     [tab]
   )
 
-  const handlePaste = useCallback(async (row: UnifiedRow) => {
+  const handlePaste = useCallback(async (row: PopupRow) => {
     try {
       setErrorMsg(null)
       if (row.entryKind === 'clip') {
         await pasteClipboardPopupItem({ kind: 'clip', id: row.id })
-      } else if (row.snippet) {
-        const snippetField = row.snippet.kind === 'credential' ? 'account' : undefined
+      } else {
+        const snippetField = isCredentialLike(row.snippet) ? 'account' : undefined
         await pasteClipboardPopupItem({ kind: 'snippet', id: row.id, snippetField })
       }
       emitPopupCopySound()
@@ -362,20 +463,52 @@ export function ClipboardPopupView() {
     }
   }, [emitPopupCopySound])
 
-  const handleCopyOnly = useCallback(async (row: UnifiedRow) => {
+  const handleCopyOnly = useCallback(async (row: PopupRow) => {
     try {
       setErrorMsg(null)
       if (row.entryKind === 'clip') {
         await copyClipboardPopupItem({ kind: 'clip', id: row.id })
-      } else if (row.snippet) {
-        const snippetField = row.snippet.kind === 'credential' ? 'account' : undefined
+      } else {
+        const snippetField = isCredentialLike(row.snippet) ? 'account' : undefined
         await copyClipboardPopupItem({ kind: 'snippet', id: row.id, snippetField })
       }
       emitPopupCopySound('已复制')
+      flashCopiedRow(row.rowKey)
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : '复制失败')
     }
-  }, [emitPopupCopySound])
+  }, [emitPopupCopySound, flashCopiedRow])
+
+  const handleCopyAccountField = useCallback(
+    async (id: string, field: 'account' | 'password'): Promise<boolean> => {
+      try {
+        setErrorMsg(null)
+        await copyClipboardPopupItem({ kind: 'snippet', id, snippetField: field })
+        emitPopupCopySound(field === 'account' ? '已复制账号' : '已复制密码')
+        flashCopiedField(id, field)
+        return true
+      } catch (err) {
+        setErrorMsg(err instanceof Error ? err.message : field === 'account' ? '复制账号失败' : '复制密码失败')
+        return false
+      }
+    },
+    [emitPopupCopySound, flashCopiedField]
+  )
+
+  const handleCopyText = useCallback(
+    async (text: string): Promise<boolean> => {
+      try {
+        setErrorMsg(null)
+        await copyClipboardPopupItem({ kind: 'text', text })
+        emitPopupCopySound('已复制')
+        return true
+      } catch (err) {
+        setErrorMsg(err instanceof Error ? err.message : '复制失败')
+        return false
+      }
+    },
+    [emitPopupCopySound]
+  )
 
   const handleCopyOtp = useCallback(
     async (code: string) => {
@@ -438,16 +571,16 @@ export function ClipboardPopupView() {
     [ocrBusyId, emitPopupCopySound]
   )
 
-  const handleTogglePinEntry = useCallback(async (row: UnifiedRow) => {
+  const handleTogglePinEntry = useCallback(async (row: PopupRow) => {
     try {
       setErrorMsg(null)
-      if (row.entryKind === 'clip' && row.clip) {
+      if (row.entryKind === 'clip') {
         await invokeHost('edit_clipboard_entry', {
           id: row.id,
           favorite: !row.clip.favorite,
           note: row.clip.note ?? ''
         })
-      } else if (row.snippet) {
+      } else {
         await invokeHost('save_snippet', {
           snippet: {
             id: row.snippet.id,
@@ -466,11 +599,11 @@ export function ClipboardPopupView() {
   }, [])
 
   const handleDeleteEntry = useCallback(
-    async (row: UnifiedRow) => {
+    async (row: PopupRow) => {
       await elastic.runElasticDelete(row.rowKey, async () => {
         try {
           setErrorMsg(null)
-          if (row.entryKind === 'clip' && row.clip) {
+          if (row.entryKind === 'clip') {
             await invokeHost('delete_clipboard_entries', {
               ids: [row.id],
               expectedFavorites: row.clip.favorite ? 1 : 0
@@ -516,147 +649,481 @@ export function ClipboardPopupView() {
     void getCurrentWindow().startDragging()
   }, [])
 
-  const handleKeyDown = useCallback(
-    (e: ReactKeyboardEvent<HTMLElement>) => {
-      if (e.key === 'Escape') {
-        e.preventDefault()
-        handleClose()
-        return
+  const clearSearchAndFilter = useCallback(() => {
+    setQuery('')
+    setHistoryFilter('all')
+    setActiveIndex(0)
+    searchRef.current?.focus()
+  }, [])
+
+  const currentRow: PopupRow | undefined = rows[activeIndex]
+
+  const subject = useMemo<PreviewSubject | null>(() => {
+    if (!currentRow) return null
+    if (currentRow.entryKind === 'clip') {
+      return {
+        type: 'clip',
+        id: currentRow.id,
+        view: currentRow.view,
+        copiedAt: currentRow.clip.copiedAt,
+        group: currentRow.clip.group,
+        note: currentRow.clip.note,
+        favorite: currentRow.clip.favorite
       }
-      if (e.key === 'Tab') {
-        e.preventDefault()
-        const idx = TAB_ORDER.indexOf(tab)
-        const nextIdx = (idx + (e.shiftKey ? TAB_ORDER.length - 1 : 1)) % TAB_ORDER.length
-        switchTab(TAB_ORDER[nextIdx])
-        return
+    }
+    if (currentRow.isAccount) {
+      return { type: 'account', id: currentRow.id, snippet: currentRow.snippet, url: currentRow.url }
+    }
+    return { type: 'snippet', id: currentRow.id, snippet: currentRow.snippet }
+  }, [currentRow])
+
+  const previewActions = useMemo<ClipPreviewActions>(
+    () => ({
+      copyText: handleCopyText,
+      copyAccountField: handleCopyAccountField,
+      revealPassword: (id: string) => invokeHost<string>('reveal_snippet_password', { id }),
+      openUrl: (url: string) => void handleOpenUrl(url),
+      revealPath: (target: string) => void handleRevealPath(target),
+      openImage: (id: string) => void handlePreviewImage(id),
+      activate: () => {
+        if (currentRow) void handlePaste(currentRow)
       }
-      if (e.key === 'ArrowDown') {
-        e.preventDefault()
-        setKbdNavActive(true)
-        if (rows.length > 0) setActiveIndex((i) => (i + 1) % rows.length)
-        return
-      }
-      if (e.key === 'ArrowUp') {
-        e.preventDefault()
-        setKbdNavActive(true)
-        if (rows.length > 0) setActiveIndex((i) => (i - 1 + rows.length) % rows.length)
-        return
-      }
-      const targetIndex = kbdNavActive ? activeIndex : hoveredIndexRef.current ?? activeIndex
-      const current = rows[targetIndex]
-      if (!current) return
-      if (e.key === 'Enter') {
-        e.preventDefault()
-        if (e.ctrlKey || e.metaKey) {
-          void handleCopyOnly(current)
-        } else {
-          void handlePaste(current)
-        }
-        return
-      }
-      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'p') {
-        e.preventDefault()
-        void handleTogglePinEntry(current)
-        return
-      }
-      if (e.key === 'Delete') {
-        const isTyping =
-          document.activeElement === searchRef.current && query.length > 0
-        if (!isTyping) {
-          e.preventDefault()
-          void handleDeleteEntry(current)
-        }
-      }
-    },
+    }),
     [
-      activeIndex,
-      kbdNavActive,
-      handleClose,
-      handleCopyOnly,
-      handleDeleteEntry,
+      currentRow,
+      handleCopyAccountField,
+      handleCopyText,
+      handleOpenUrl,
       handlePaste,
-      handleTogglePinEntry,
-      query.length,
-      rows,
-      switchTab,
-      tab
+      handlePreviewImage,
+      handleRevealPath
     ]
   )
 
+  const toggleRowPreview = useCallback(
+    (idx: number) => {
+      if (idx === activeIndex && previewOpen) {
+        setPreviewOpen(false)
+        return
+      }
+      setActiveIndex(idx)
+      setPreviewOpen(true)
+    },
+    [activeIndex, previewOpen]
+  )
+
+  const listNav = useQuietListNav({
+    count: rows.length,
+    index: activeIndex,
+    setIndex: setActiveIndex,
+    onActivate: (idx, e) => {
+      const row = rows[idx]
+      if (!row) return
+      if (e.ctrlKey || e.metaKey) void handleCopyOnly(row)
+      else void handlePaste(row)
+    },
+    previewOpen,
+    setPreviewOpen,
+    onTab: () => switchTab(tab === 'history' ? 'snippets' : 'history'),
+    onEscape: () => {
+      handleClose()
+      return true
+    },
+    searchRef,
+    listRef,
+    query,
+    onIndexChangeByKey: () => setKbdNav(true)
+  })
+
+  const handleKeyDown = useCallback(
+    (e: ReactKeyboardEvent<HTMLElement>) => {
+      if (listNav.handleKeyDown(e)) return
+      if (!currentRow) return
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'p') {
+        e.preventDefault()
+        void handleTogglePinEntry(currentRow)
+        return
+      }
+      if (e.key === 'Delete') {
+        const isTyping = e.target === searchRef.current && query.length > 0
+        if (!isTyping) {
+          e.preventDefault()
+          void handleDeleteEntry(currentRow)
+        }
+      }
+    },
+    [currentRow, handleDeleteEntry, handleTogglePinEntry, listNav, query.length]
+  )
+
+  /*
+   * 键盘兜底：预览「返回」卸载、行菜单删除条目、空状态按钮、点外部关菜单之后，焦点可能落到 body，
+   * main 上的 onKeyDown 就收不到按键。这里在 window 捕获这类按键：Esc 照常关预览 / 关窗，
+   * 其它键先把焦点交回列表（无行时交回搜索框）再转给同一个处理器；焦点离开 main 落空时也自动归位。
+   */
+  const handleKeyDownRef = useRef(handleKeyDown)
+  handleKeyDownRef.current = handleKeyDown
+  useEffect(() => {
+    const restoreFocus = () => {
+      const ae = document.activeElement
+      if (ae && ae !== document.body && ae !== document.documentElement) return
+      if (document.querySelector('[data-dhl-part="clip-more-menu"]')) return
+      const target = rowsCountRef.current > 0 ? listRef.current : searchRef.current
+      target?.focus({ preventScroll: true })
+    }
+    const onWindowKey = (event: KeyboardEvent) => {
+      const root = rootRef.current
+      if (!root) return
+      if (event.target instanceof Node && root.contains(event.target)) return
+      if (document.querySelector('[data-dhl-part="clip-more-menu"]')) return
+      restoreFocus()
+      const focused = document.activeElement
+      const shim = {
+        key: event.key,
+        code: event.code,
+        keyCode: event.keyCode,
+        ctrlKey: event.ctrlKey,
+        altKey: event.altKey,
+        metaKey: event.metaKey,
+        shiftKey: event.shiftKey,
+        target: focused && root.contains(focused) ? focused : listRef.current,
+        nativeEvent: event,
+        preventDefault: () => event.preventDefault(),
+        stopPropagation: () => event.stopPropagation()
+      } as unknown as ReactKeyboardEvent<HTMLElement>
+      handleKeyDownRef.current(shim)
+    }
+    const onFocusOut = () => window.requestAnimationFrame(restoreFocus)
+    const root = rootRef.current
+    window.addEventListener('keydown', onWindowKey)
+    root?.addEventListener('focusout', onFocusOut)
+    return () => {
+      window.removeEventListener('keydown', onWindowKey)
+      root?.removeEventListener('focusout', onFocusOut)
+    }
+  }, [])
+  const toolbarItems = useMemo<ClipMenuItem[]>(() => {
+    const items: ClipMenuItem[] = []
+    if (tab === 'history' && clips.length > 0) {
+      items.push({
+        type: 'radio-group',
+        id: 'filter',
+        label: '类型',
+        value: historyFilter,
+        options: FILTER_OPTIONS,
+        onChange: (value) => {
+          setHistoryFilter(value as HistoryFilter)
+          setActiveIndex(0)
+        }
+      })
+      items.push({ type: 'separator', id: 'sep-filter' })
+    }
+    items.push({
+      type: 'toggle',
+      id: 'pin-window',
+      label: '固定窗口',
+      icon: 'pin',
+      checked: pinned,
+      onToggle: () => void handleToggleWindowPin()
+    })
+    items.push({ type: 'separator', id: 'sep-close' })
+    items.push({ type: 'action', id: 'close', label: '关闭窗口', icon: 'close', onSelect: handleClose })
+    return items
+  }, [clips.length, handleClose, handleToggleWindowPin, historyFilter, pinned, tab])
+
+  const rowMenuItems = (row: PopupRow): ClipMenuItem[] => {
+    const marked = row.entryKind === 'clip' ? Boolean(row.clip.favorite) : row.snippet.pinned
+    const markLabel = row.entryKind === 'clip' ? (marked ? '取消收藏' : '收藏') : marked ? '取消置顶' : '置顶'
+    return [
+      {
+        type: 'action',
+        id: 'pin',
+        label: markLabel,
+        icon: row.entryKind === 'clip' ? 'bookmark' : 'pin',
+        onSelect: () => void handleTogglePinEntry(row)
+      },
+      {
+        type: 'action',
+        id: 'copy',
+        label: '仅复制',
+        icon: 'copy',
+        onSelect: () => void handleCopyOnly(row)
+      },
+      { type: 'separator', id: 'sep' },
+      {
+        type: 'action',
+        id: 'delete',
+        label: '删除',
+        icon: 'trash',
+        danger: true,
+        onSelect: () => void handleDeleteEntry(row)
+      }
+    ]
+  }
+
+  const renderQuickActions = (row: PopupRow): ReactNode => {
+    if (row.entryKind !== 'clip') return null
+    const { view } = row
+    if (view.kind === 'otp') {
+      const otpCode = view.code
+      return (
+        <QuietRowButton
+          icon="copy"
+          title={`复制验证码 ${otpCode}`}
+          aria-label={`复制验证码 ${otpCode}`}
+          onClick={(e) => {
+            e.stopPropagation()
+            void handleCopyOtp(otpCode)
+          }}
+        >
+          复制码
+        </QuietRowButton>
+      )
+    }
+    if (view.kind === 'link') {
+      const targetUrl = view.url
+      return (
+        <QuietRowButton
+          icon="external"
+          title="在浏览器打开链接"
+          aria-label="在浏览器打开链接"
+          onClick={(e) => {
+            e.stopPropagation()
+            void handleOpenUrl(targetUrl)
+          }}
+        >
+          打开
+        </QuietRowButton>
+      )
+    }
+    if (view.kind === 'path') {
+      const targetPath = view.fullPath
+      return (
+        <QuietRowButton
+          icon="folder"
+          title="在资源管理器定位"
+          aria-label="在资源管理器定位路径"
+          onClick={(e) => {
+            e.stopPropagation()
+            void handleRevealPath(targetPath)
+          }}
+        >
+          定位
+        </QuietRowButton>
+      )
+    }
+    if (view.kind === 'image') {
+      const missing = view.missing
+      return (
+        <>
+          <QuietRowButton
+            disabled={missing || ocrBusyId === row.id}
+            icon="scan-text"
+            title="识别文字并复制"
+            aria-label="识别图片文字并复制"
+            onClick={(e) => {
+              e.stopPropagation()
+              void handleOcrImage(row.id)
+            }}
+          >
+            {ocrBusyId === row.id ? '识别中…' : 'OCR'}
+          </QuietRowButton>
+          <QuietRowButton
+            disabled={missing}
+            icon="pin"
+            title="贴图到桌面最前"
+            aria-label="贴图到桌面最前"
+            onClick={(e) => {
+              e.stopPropagation()
+              void handlePinImage(row.id)
+            }}
+          >
+            贴图
+          </QuietRowButton>
+          <QuietRowButton
+            icon="image"
+            iconOnly
+            className="clip-popup-thumb-btn"
+            disabled={missing}
+            title="大图预览"
+            aria-label="打开图片预览窗口"
+            onClick={(e) => {
+              e.stopPropagation()
+              void handlePreviewImage(row.id)
+            }}
+          />
+        </>
+      )
+    }
+    return null
+  }
+
+  const renderRow = (row: PopupRow, idx: number): ReactNode => {
+    const selected = idx === activeIndex
+    const isPreviewed = previewOpen && selected
+    const className = `clip-popup-row${elastic.isDeleting(row.rowKey) ? ' dhl-row-deleting' : ''}`
+    const menuOpen = rowMenu?.key === row.rowKey
+    const menuSlot = (
+      <ClipMoreMenu
+        variant="row"
+        ariaLabel="更多操作"
+        items={rowMenuItems(row)}
+        open={menuOpen}
+        anchorPoint={menuOpen ? rowMenu?.point ?? null : null}
+        onOpenChange={(open) => {
+          if (open) {
+            setActiveIndex(idx)
+            setRowMenu({ key: row.rowKey, point: null })
+          } else {
+            setRowMenu((prev) => (prev?.key === row.rowKey ? null : prev))
+          }
+        }}
+      />
+    )
+    const common = {
+      index: idx,
+      selected,
+      previewOpen: isPreviewed,
+      primaryLabel: PRIMARY_LABEL,
+      className,
+      rowRef: (el: HTMLDivElement | null) => {
+        rowRefs.current[idx] = el
+        // 共享行组件不输出 data-fx-row；补上让错峰入场与异步首达补播按行采样
+        if (el && !el.hasAttribute('data-fx-row')) el.setAttribute('data-fx-row', 'item')
+      },
+      onActivate: () => {
+        setActiveIndex(idx)
+        void handlePaste(row)
+      },
+      onTogglePreview: () => toggleRowPreview(idx),
+      onContextMenu: (event: ReactMouseEvent<HTMLElement>) => {
+        event.preventDefault()
+        setActiveIndex(idx)
+        setRowMenu({ key: row.rowKey, point: { x: event.clientX, y: event.clientY } })
+      },
+      menuSlot,
+      justCopied: copiedRowKey === row.rowKey
+    }
+
+    if (row.entryKind === 'clip') {
+      return (
+        <ClipHistoryRow
+          key={row.rowKey}
+          {...common}
+          clipId={row.id}
+          view={row.view}
+          copiedAt={row.clip.copiedAt}
+          favorite={Boolean(row.clip.favorite)}
+          now={now}
+          quickActions={renderQuickActions(row)}
+          onOpenImage={() => void handlePreviewImage(row.id)}
+        />
+      )
+    }
+    if (row.isAccount) {
+      return (
+        <AccountRow
+          key={row.rowKey}
+          {...common}
+          snippet={row.snippet}
+          url={row.url}
+          copiedField={copiedField?.id === row.id ? copiedField.field : null}
+          onCopyAccount={() => void handleCopyAccountField(row.id, 'account')}
+          onCopyPassword={() => void handleCopyAccountField(row.id, 'password')}
+        />
+      )
+    }
+    return <SnippetRow key={row.rowKey} {...common} snippet={row.snippet} />
+  }
+
+  const renderListBody = (): ReactNode => {
+    if (loading) {
+      return (
+        <div className="clip-popup-empty" role="status">
+          加载中…
+        </div>
+      )
+    }
+    if (rows.length === 0) {
+      const searching = query.trim().length > 0
+      if (tab === 'history') {
+        return searching || historyFilter !== 'all' ? (
+          <ClipEmptyState variant="search" onClearSearch={clearSearchAndFilter} compact />
+        ) : (
+          <ClipEmptyState variant="history" onGoSnippets={() => switchTab('snippets')} compact />
+        )
+      }
+      return snippets.length === 0 ? (
+        <ClipEmptyState variant="snippets" compact />
+      ) : (
+        <ClipEmptyState variant="search" onClearSearch={clearSearchAndFilter} compact />
+      )
+    }
+    if (tab === 'history') return rows.map(renderRow)
+
+    const nodes: ReactNode[] = []
+    let section: 'phrase' | 'account' | null = null
+    rows.forEach((row, idx) => {
+      const kind = row.entryKind === 'snippet' && row.isAccount ? 'account' : 'phrase'
+      if (kind !== section) {
+        section = kind
+        nodes.push(
+          <ClipSectionLabel key={`section:${kind}`}>{kind === 'account' ? '账号' : '短语'}</ClipSectionLabel>
+        )
+      }
+      nodes.push(renderRow(row, idx))
+    })
+    return nodes
+  }
+
+  const filterActive = tab === 'history' && historyFilter !== 'all'
+
   return (
-    <main className="clip-popup-root" onKeyDown={handleKeyDown}>
+    <main ref={rootRef} className="clip-popup-root" onKeyDown={handleKeyDown} onPointerDown={() => setKbdNav(false)}>
       <LiquidAmbientBackdrop intensity="vivid" inset={14} radius={18} />
       <LiquidSurface variant="shell" data-dhl-part="clipboard-popup-shell" className="clip-popup-shell rounded-shell">
+        {/* 顶部透明拖动区：叠在面板上沿，视觉上不多出一条 */}
         <div
           className="clip-popup-drag-strip"
           data-tauri-drag-region
           aria-hidden="true"
           onPointerDown={handleStartDrag}
-        >
-          <span className="clip-popup-drag-pill" />
-        </div>
+        />
         <header
           data-dhl-part="clipboard-popup-header"
           className="clip-popup-header"
           data-tauri-drag-region
           onPointerDown={handleStartDrag}
         >
-          <div data-dhl-part="input" className="clip-popup-search lg-glass-input">
-            <Icon name="search" size={14} className="shrink-0 text-ink-3" aria-hidden="true" />
+          <div data-dhl-part="input" className="clip-popup-search">
+            <Icon name="search" size={18} className="clip-popup-search-icon" aria-hidden="true" />
             <input
               ref={searchRef}
               className="dhl-bare-input"
               type="text"
               value={query}
-              placeholder="搜索剪贴板与短语…"
-              aria-label="搜索剪贴板与常用短语"
+              placeholder={tab === 'history' ? '搜索剪贴记录' : '搜索短语和账号'}
+              aria-label={tab === 'history' ? '搜索剪贴板记录' : '搜索短语和账号'}
               onChange={(e) => {
                 setQuery(e.target.value)
                 setActiveIndex(0)
+                listNav.notifyTyping()
               }}
             />
             {query ? (
-              <UiButton
-                variant="ghost"
-                size="sm"
+              <QuietRowButton
+                icon="close"
                 iconOnly
                 aria-label="清空搜索"
                 onClick={() => {
                   setQuery('')
                   setActiveIndex(0)
+                  listNav.notifyTyping()
                   searchRef.current?.focus()
                 }}
-              >
-                <Icon name="close" size={12} aria-hidden="true" />
-              </UiButton>
+              />
             ) : null}
           </div>
-          <UiButton
-            variant="ghost"
-            size="md"
-            iconOnly
-            active={pinned}
-            aria-pressed={pinned}
-            title={pinned ? '取消固定' : '固定窗口'}
-            aria-label={pinned ? '取消固定窗口' : '固定窗口不自动收起'}
-            onClick={() => void handleToggleWindowPin()}
-          >
-            <Icon name="pin" size={14} aria-hidden="true" />
-          </UiButton>
-          <UiButton
-            variant="ghost"
-            size="md"
-            iconOnly
-            title="关闭"
-            aria-label="关闭剪贴板窗口"
-            onClick={handleClose}
-          >
-            <Icon name="close" size={14} aria-hidden="true" />
-          </UiButton>
-        </header>
-
-        <div className="clip-popup-tabs-bar">
-          <SlidingTabs activeKey={tab} ariaLabel="剪贴板分类" compact>
+          <SlidingTabs activeKey={tab} ariaLabel="剪贴板分类" className="clip-popup-tabs quiet-tabs">
             {TAB_ORDER.map((key) => (
               <button
                 key={key}
@@ -672,315 +1139,55 @@ export function ClipboardPopupView() {
               </button>
             ))}
           </SlidingTabs>
-          <span className="clip-popup-count">{rows.length} 项</span>
-        </div>
+          <ClipMoreMenu
+            variant="toolbar"
+            ariaLabel="更多：类型筛选、固定窗口与关闭"
+            className="quiet-head-btn"
+            items={toolbarItems}
+            active={filterActive}
+          />
+        </header>
 
-        <div className="clip-popup-list-wrap">
-          <div
-            ref={listRef}
-            data-dhl-part="clipboard-popup-list"
-            className="clip-popup-list dhl-overlay-scroll-hide"
-            role="listbox"
-            aria-label="剪贴板条目列表"
-          >
-            {loading ? (
-              <div className="clip-popup-empty" role="status">
-                加载中…
+        <ClipPreviewLayout
+          mode="overlay"
+          open={previewOpen && Boolean(subject)}
+          reducedMotion={reducedMotion}
+          className="clip-popup-pv-layout"
+          list={
+            <div className="clip-popup-list-wrap">
+              <div
+                ref={listRef}
+                data-dhl-part="clipboard-popup-list"
+                data-quiet-kbd={kbdNav ? 'true' : undefined}
+                className="clip-popup-list quiet-list dhl-overlay-scroll-hide"
+                role="listbox"
+                tabIndex={0}
+                data-quiet-focus-root=""
+                aria-label={tab === 'history' ? '剪贴板记录' : '短语和账号'}
+              >
+                {renderListBody()}
               </div>
-            ) : rows.length === 0 ? (
-              <div className="clip-popup-empty" role="status">
-                <Icon name="clipboard" size={20} className="text-ink-3" aria-hidden="true" />
-                <span>{query ? '没有匹配的条目' : '暂无剪贴板记录'}</span>
-              </div>
-            ) : (
-              rows.map((row, idx) => {
-                const isKbdFocus = kbdNavActive && idx === activeIndex
-                const isDeleting = elastic.isDeleting(row.rowKey)
-                const isPinnedItem =
-                  row.entryKind === 'clip'
-                    ? Boolean(row.clip?.favorite)
-                    : Boolean(row.snippet?.pinned)
-
-                const badgeText =
-                  row.entryKind === 'clip'
-                    ? row.clip?.kind === 'image'
-                      ? '图片'
-                      : row.smart?.kind === 'color' ||
-                          row.smart?.kind === 'otp' ||
-                          row.smart?.kind === 'url' ||
-                          row.smart?.kind === 'path'
-                        ? row.smart.label
-                        : row.clip?.group && row.clip.group !== '未分组'
-                          ? row.clip.group
-                          : '文本'
-                    : row.snippet?.kind === 'credential'
-                      ? '账密'
-                      : row.snippet?.group && row.snippet.group !== '未分组'
-                        ? row.snippet.group
-                        : '短语'
-
-                const thumbInfo = row.clip ? thumbs[row.clip.id] : undefined
-
-                return (
-                  <div
-                    key={row.rowKey}
-                    ref={(el) => {
-                      rowRefs.current[idx] = el
-                    }}
-                    role="option"
-                    aria-selected={isKbdFocus}
-                    data-fx-row="item"
-                    data-dhl-part="clipboard-item"
-                    data-kbd-focus={isKbdFocus ? 'true' : 'false'}
-                    className={`clip-popup-row${isKbdFocus ? ' is-kbd-focus' : ''}${
-                      isDeleting ? ' dhl-row-deleting' : ''
-                    }`}
-                    onPointerEnter={() => {
-                      hoveredIndexRef.current = idx
-                      if (kbdNavActive) setKbdNavActive(false)
-                    }}
-                    onPointerLeave={() => {
-                      if (hoveredIndexRef.current === idx) hoveredIndexRef.current = null
-                    }}
-                  >
-                    {row.clip?.kind === 'image' ? (
-                      <button
-                        type="button"
-                        className="clip-popup-thumb-btn"
-                        disabled={Boolean(thumbInfo?.missing)}
-                        title={thumbInfo?.missing ? '图片文件已缺失' : '查看大图预览'}
-                        aria-label={thumbInfo?.missing ? '图片文件已缺失' : '查看大图预览'}
-                        onClick={(e) => {
-                          e.stopPropagation()
-                          void handlePreviewImage(row.id)
-                        }}
-                      >
-                        <div className="clip-popup-thumb-frame">
-                          {thumbInfo?.url ? (
-                            <img src={thumbInfo.url} alt="剪贴板图片预览" draggable={false} />
-                          ) : (
-                            <Icon name="image" size={16} className="text-ink-3" aria-hidden="true" />
-                          )}
-                          {!thumbInfo?.missing ? (
-                            <span className="clip-popup-thumb-hint" aria-hidden="true">
-                              <Icon name="eye" size={12} aria-hidden="true" />
-                            </span>
-                          ) : null}
-                        </div>
-                      </button>
-                    ) : null}
-
-                    <button
-                      type="button"
-                      className={`clip-popup-row-main${
-                        row.clip?.kind === 'image' ? ' has-thumb-sibling' : ''
-                      }`}
-                      onClick={() => void handlePaste(row)}
-                    >
-                      {row.clip?.kind === 'image' ? null : row.smart?.kind === 'color' ? (
-                        <span
-                          className="clip-popup-color-swatch"
-                          style={{ backgroundColor: row.smart.color }}
-                          aria-hidden="true"
-                        />
-                      ) : row.snippet?.kind === 'credential' ? (
-                        <Icon
-                          name="key"
-                          size={14}
-                          className="shrink-0 mt-0.5 text-ink-2"
-                          aria-hidden="true"
-                        />
-                      ) : null}
-
-                      <div className="clip-popup-row-body">
-                        {row.entryKind === 'clip' && row.clip ? (
-                          row.clip.kind === 'image' ? (
-                            <div className="clip-popup-row-text tabular-nums">
-                              {row.clip.width && row.clip.height
-                                ? `${row.clip.width} × ${row.clip.height}`
-                                : '图片条目'}
-                            </div>
-                          ) : (
-                            <div className="clip-popup-row-text">
-                              {row.clip.text ?? '（空文本）'}
-                            </div>
-                          )
-                        ) : row.snippet ? (
-                          <>
-                            <div className="clip-popup-row-text font-medium">
-                              {row.snippet.title}
-                            </div>
-                            {row.snippet.kind === 'credential' ? (
-                              row.snippet.account ? (
-                                <div className="clip-popup-row-meta truncate">
-                                  {row.snippet.account}
-                                </div>
-                              ) : null
-                            ) : !shouldHideSnippetSummary(row.snippet.title, row.snippet.content) ? (
-                              <div className="clip-popup-row-meta truncate">
-                                {normalizeSummary(row.snippet.content)}
-                              </div>
-                            ) : null}
-                          </>
-                        ) : null}
-
-                        <div className="clip-popup-row-meta">
-                          <span className="clip-popup-badge">{badgeText}</span>
-                          {isPinnedItem ? (
-                            <Icon name="pin" size={11} className="text-ink-2" aria-hidden="true" />
-                          ) : null}
-                          <span className="truncate">
-                            {relativeTime(
-                              row.entryKind === 'clip'
-                                ? row.clip?.copiedAt ?? Date.now()
-                                : row.snippet?.updatedAt ?? Date.now()
-                            )}
-                          </span>
-                        </div>
-                      </div>
-                    </button>
-
-                    <div className="clip-popup-row-actions">
-                      {row.smart?.kind === 'otp' ? (() => {
-                        const otpCode = row.smart.code
-                        return (
-                          <UiButton
-                            variant="secondary"
-                            size="sm"
-                            className="px-1.5 font-mono"
-                            title={`复制验证码 ${otpCode}`}
-                            aria-label={`复制验证码 ${otpCode}`}
-                            onClick={(e) => {
-                              e.stopPropagation()
-                              void handleCopyOtp(otpCode)
-                            }}
-                          >
-                            复制码
-                          </UiButton>
-                        )
-                      })() : null}
-                      {row.smart?.kind === 'url' ? (() => {
-                        const targetUrl = row.smart.url
-                        return (
-                          <UiButton
-                            variant="secondary"
-                            size="sm"
-                            className="px-1.5"
-                            title="在浏览器打开链接"
-                            aria-label="在浏览器打开链接"
-                            onClick={(e) => {
-                              e.stopPropagation()
-                              void handleOpenUrl(targetUrl)
-                            }}
-                          >
-                            打开
-                          </UiButton>
-                        )
-                      })() : null}
-                      {row.smart?.kind === 'path' ? (() => {
-                        const targetPath = row.smart.path
-                        return (
-                          <UiButton
-                            variant="secondary"
-                            size="sm"
-                            className="px-1.5"
-                            title="在资源管理器定位"
-                            aria-label="在资源管理器定位路径"
-                            onClick={(e) => {
-                              e.stopPropagation()
-                              void handleRevealPath(targetPath)
-                            }}
-                          >
-                            定位
-                          </UiButton>
-                        )
-                      })() : null}
-                      {row.clip?.kind === 'image' ? (
-                        <>
-                          <UiButton
-                            variant="secondary"
-                            size="sm"
-                            className="px-1.5"
-                            disabled={Boolean(thumbInfo?.missing) || ocrBusyId === row.id}
-                            title="识别文字并复制"
-                            aria-label="识别图片文字并复制"
-                            onClick={(e) => {
-                              e.stopPropagation()
-                              void handleOcrImage(row.id)
-                            }}
-                          >
-                            {ocrBusyId === row.id ? '识别中…' : 'OCR'}
-                          </UiButton>
-                          <UiButton
-                            variant="secondary"
-                            size="sm"
-                            className="px-1.5"
-                            disabled={Boolean(thumbInfo?.missing)}
-                            title="贴图到桌面最前"
-                            aria-label="贴图到桌面最前"
-                            onClick={(e) => {
-                              e.stopPropagation()
-                              void handlePinImage(row.id)
-                            }}
-                          >
-                            贴图
-                          </UiButton>
-                          <UiButton
-                            variant="ghost"
-                            size="sm"
-                            iconOnly
-                            disabled={Boolean(thumbInfo?.missing)}
-                            title="大图预览"
-                            aria-label="打开图片预览窗口"
-                            onClick={(e) => {
-                              e.stopPropagation()
-                              void handlePreviewImage(row.id)
-                            }}
-                          >
-                            <Icon name="eye" size={12} aria-hidden="true" />
-                          </UiButton>
-                        </>
-                      ) : null}
-                      <UiButton
-                        variant="ghost"
-                        size="sm"
-                        iconOnly
-                        active={isPinnedItem}
-                        title={isPinnedItem ? '取消置顶/收藏' : '置顶/收藏 (Ctrl+P)'}
-                        aria-label={isPinnedItem ? '取消置顶' : '置顶或收藏'}
-                        onClick={() => void handleTogglePinEntry(row)}
-                      >
-                        <Icon name="pin" size={12} aria-hidden="true" />
-                      </UiButton>
-                      <UiButton
-                        variant="ghost"
-                        size="sm"
-                        iconOnly
-                        title="仅复制 (Ctrl+Enter)"
-                        aria-label="仅复制到剪贴板"
-                        onClick={() => void handleCopyOnly(row)}
-                      >
-                        <Icon name="copy" size={12} aria-hidden="true" />
-                      </UiButton>
-                      <UiButton
-                        variant="ghost"
-                        size="sm"
-                        iconOnly
-                        title="删除 (Delete)"
-                        aria-label="删除条目"
-                        onClick={() => void handleDeleteEntry(row)}
-                      >
-                        <Icon name="trash" size={12} aria-hidden="true" />
-                      </UiButton>
-                    </div>
-                  </div>
-                )
-              })
-            )}
-          </div>
-          <RbGradualBlur scrollRef={listRef} height={22} />
-          <OverlayScrollbarRail scrollRef={listRef} compact />
-        </div>
+              <RbGradualBlur scrollRef={listRef} height={16} />
+              <OverlayScrollbarRail scrollRef={listRef} compact />
+            </div>
+          }
+          preview={
+            previewOpen && subject ? (
+              <ClipPreviewPanel
+                mode="overlay"
+                subject={subject}
+                primaryLabel={PRIMARY_LABEL}
+                actions={previewActions}
+                onClose={() => {
+                  setPreviewOpen(false)
+                  // 「返回」按钮随预览一起 inert / 卸载：焦点先交回列表，键盘不失联
+                  listRef.current?.focus({ preventScroll: true })
+                }}
+                now={now}
+              />
+            ) : null
+          }
+        />
 
         {errorMsg ? (
           <div className="clip-popup-error" role="alert">
@@ -988,13 +1195,11 @@ export function ClipboardPopupView() {
           </div>
         ) : null}
 
-        <footer className="clip-popup-footer">
-          <span aria-live="polite">{statusMsg ?? 'Enter 粘贴 · Ctrl+Enter 复制'}</span>
-          <span>Tab 切页 · Esc 关闭</span>
-        </footer>
+        <span className="clip-popup-live" role="status" aria-live="polite">
+          {statusMsg ?? ''}
+        </span>
       </LiquidSurface>
     </main>
   )
 }
-
 export default ClipboardPopupView

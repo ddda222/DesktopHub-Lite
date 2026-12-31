@@ -1,0 +1,201 @@
+/*
+ * 剪贴板行的类型专属部分（通用行骨架见 src/components/quiet/quiet-row.css）。
+ *
+ * 行高换算（行 padding 上下各 8px，行首 36px；行间距 2px 由列表 gap 提供、不计入行高）：
+ *   color   .t.hex 14×1.35=18.9 + .s 2+12×1.4=18.8 → 37.7 + 16 = 53.7 → 54
+ *   otp     .otp 25×1.05=26.25 + .s 18.8 = 45.05 + 16 = 61.05，min-height 62 → 62
+ *   link / path / phrase / account   .t 14×1.4=19.6 + .s 18.8 = 38.4 + 16 = 54.4 → 55
+ *   image   缩略图 63 + 16 = 79
+ *   error / json / code   12.5×1.55×2 = 38.75 + 16 = 54.75 → 55
+ *   text    13.5×1.55×2 = 41.85 + 16 = 57.85 → 58（单行时由行首撑到 52）
+ *   分组标题 .sec 10 + 16 + 6 = 32（非首个 16 + 16 + 6 = 38）
+ * 与 clipModel.CLIP_ROW_HEIGHTS / SNIPPET_ROW_HEIGHTS 一致；分页按 Math.ceil(实测高度) 校准。
+ */
+
+/* 原型 .otp：600 25px/1.05 display，letter-spacing .06em，两段间距 9px */
+.clip-otp {
+  display: flex;
+  gap: 9px;
+  min-width: 0;
+  font: 600 25px/1.05 var(--quiet-font-display, var(--font-sans));
+  letter-spacing: 0.06em;
+  color: var(--text);
+  white-space: nowrap;
+}
+
+/* 原型 .img / .shot：112×63 r9 缩略图 + 尺寸 / 「截图」，间距 14px */
+.clip-img {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  min-width: 0;
+}
+
+.clip-img-text {
+  min-width: 0;
+}
+
+.clip-shot {
+  flex: none;
+  position: relative;
+  display: grid;
+  place-items: center;
+  box-sizing: border-box;
+  width: 112px;
+  height: 63px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 9px;
+  overflow: hidden;
+  background: var(--quiet-chip, var(--hover));
+  color: var(--text-3);
+  box-shadow:
+    0 0 0 0.5px var(--quiet-shot-ring, var(--line-strong)),
+    0 6px 14px -6px color-mix(in srgb, var(--quiet-shade, black) 45%, transparent);
+}
+
+.clip-shot img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  pointer-events: none;
+}
+
+.clip-shot.is-button {
+  cursor: zoom-in;
+  transition: transform 160ms var(--quiet-ease, cubic-bezier(0.22, 1, 0.36, 1));
+}
+
+.clip-shot.is-button:active {
+  transform: scale(0.97);
+}
+
+.clip-shot.is-button:focus-visible {
+  outline: none;
+  box-shadow:
+    0 0 0 0.5px var(--quiet-shot-ring, var(--line-strong)),
+    0 0 0 2px var(--quiet-ring, var(--accent-ring));
+}
+
+.quiet-row[data-compact='true'] .clip-img {
+  gap: 10px;
+}
+
+.quiet-row[data-compact='true'] .clip-shot {
+  width: 48px;
+  height: 27px;
+  border-radius: 6px;
+}
+
+/* 收藏 / 置顶小标记 */
+.clip-row-flag {
+  flex: none;
+  display: inline-grid;
+  place-items: center;
+  color: var(--warning, var(--text-3));
+}
+
+.quiet-row-clampline > .clip-row-flag {
+  margin-top: 4px;
+}
+
+/* 行内 ···（ClipMoreMenu variant="row"）按原型 .qb 同款轻按钮：28×28 r9，--quiet-chip 叠层只切 opacity */
+.quiet-row .clip-more-trigger.is-row.dhl-btn {
+  position: relative;
+  isolation: isolate;
+  width: 28px;
+  min-width: 28px;
+  height: 28px;
+  min-height: 28px;
+  padding: 0;
+  border: 0;
+  border-radius: 9px;
+  background: transparent;
+  box-shadow: none;
+  color: var(--text-3);
+  transition: transform 160ms var(--quiet-ease, cubic-bezier(0.22, 1, 0.36, 1));
+}
+
+.quiet-row .clip-more-trigger.is-row.dhl-btn > svg {
+  width: 14px;
+  height: 14px;
+}
+
+.quiet-row .clip-more-trigger.is-row.dhl-btn::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  border-radius: inherit;
+  background: var(--quiet-chip, var(--hover));
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 160ms var(--quiet-ease, cubic-bezier(0.22, 1, 0.36, 1));
+}
+
+.quiet-row:is([data-selected='true'], .is-hover) .clip-more-trigger.is-row.dhl-btn::before {
+  opacity: 0.55;
+}
+
+@media (hover: hover) {
+  .quiet-row:hover .clip-more-trigger.is-row.dhl-btn::before {
+    opacity: 0.55;
+  }
+
+  .quiet-row .clip-more-trigger.is-row.dhl-btn:hover::before {
+    opacity: 1;
+  }
+
+  .quiet-row .clip-more-trigger.is-row.dhl-btn:hover {
+    background: transparent;
+    color: var(--text);
+  }
+}
+
+.quiet-row .clip-more-trigger.is-row.dhl-btn[aria-expanded='true']::before {
+  opacity: 1;
+}
+
+.quiet-row .clip-more-trigger.is-row.dhl-btn[aria-expanded='true'] {
+  color: var(--text);
+}
+
+.quiet-row .clip-more-trigger.is-row.dhl-btn:active {
+  transform: scale(0.95);
+}
+
+.quiet-row .clip-more-trigger.is-row.dhl-btn:focus-visible {
+  outline: none;
+  box-shadow: 0 0 0 2px var(--quiet-ring, var(--accent-ring));
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .clip-shot.is-button,
+  .quiet-row .clip-more-trigger.is-row.dhl-btn {
+    transition-property: opacity;
+  }
+
+  .clip-shot.is-button:active,
+  .quiet-row .clip-more-trigger.is-row.dhl-btn:active {
+    transform: none;
+  }
+}
+
+:root[data-reduced-motion='1'] :is(.clip-shot.is-button, .quiet-row .clip-more-trigger.is-row.dhl-btn) {
+  transition-property: opacity;
+}
+
+:root[data-reduced-motion='1'] :is(.clip-shot.is-button:active, .quiet-row .clip-more-trigger.is-row.dhl-btn:active) {
+  transform: none;
+}
+
+/* 原型链接徽标：中性石墨渐变（由 --text 与 --quiet-shade 推导），账号徽标才用分类色 */
+.clip-row--link .quiet-row-mono {
+  background: linear-gradient(
+    160deg,
+    color-mix(in srgb, var(--text) 18%, var(--quiet-shade, black)),
+    color-mix(in srgb, var(--text) 5%, var(--quiet-shade, black))
+  );
+}

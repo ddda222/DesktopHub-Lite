@@ -1,0 +1,194 @@
+/*
+ * 剪贴板「···」更多菜单（ClipMoreMenu）。
+ * 表面：--pop-bg / --pop-border / --pop-shadow（自定义主题经 .dhl-island-popover 继续接管）；
+ * 圆角：外 --r-menu，菜单项按 R内 = max(--r-inner, R外 - 4px) 同心；行高 28px。
+ * 动效：仅 opacity + scale(0.96 → 1)，150ms，transform-origin 锚定触发侧；减少动画时直接出现。
+ */
+.clip-more-trigger {
+  flex: none;
+}
+
+.clip-more-menu {
+  position: fixed;
+  z-index: var(--z-pop, 40);
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 160px;
+  max-width: 240px;
+  max-height: min(360px, calc(100vh - 12px));
+  padding: var(--sp-1, 4px);
+  overflow-x: hidden;
+  overflow-y: auto;
+  border: var(--select-menu-bw, var(--menu-bw, 1px)) solid var(--select-menu-bd, var(--menu-bd, var(--pop-border)));
+  border-radius: var(--select-menu-radius, var(--r-menu));
+  background: var(--select-menu-bg, var(--pop-bg));
+  box-shadow: var(--select-menu-shadow, var(--pop-shadow));
+  color: var(--text);
+  font-family: var(--quiet-font, var(--font-sans));
+  font-size: var(--fs-sm, 12px);
+  text-shadow: var(--custom-text-shadow, none);
+  outline: none;
+  scrollbar-width: none;
+}
+
+.clip-more-menu::-webkit-scrollbar {
+  display: none;
+}
+
+.clip-more-menu[data-state='open'] {
+  animation: clip-more-menu-in 150ms var(--ease-enter, cubic-bezier(0.23, 1, 0.32, 1)) both;
+}
+
+/* ---------- 菜单项 ---------- */
+.clip-more-menu-item {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: var(--sp-2, 8px);
+  width: 100%;
+  height: 28px;
+  min-height: 28px;
+  padding: 0 var(--sp-2, 8px);
+  border: 0;
+  border-radius: max(var(--r-inner, 6px), calc(var(--r-menu, 12px) - 4px));
+  background: transparent;
+  color: var(--text-2);
+  font: inherit;
+  font-size: var(--fs-sm, 12px);
+  line-height: 1;
+  text-align: left;
+  white-space: nowrap;
+  cursor: pointer;
+  transition:
+    background-color var(--dur-fast, 120ms) var(--ease-enter),
+    color var(--dur-fast, 120ms) var(--ease-enter),
+    transform var(--dur-fast, 120ms) var(--ease-enter);
+}
+
+.clip-more-menu-item:hover:not(:disabled),
+.clip-more-menu-item:focus:not(:disabled) {
+  background: var(--select-opt-hover-bg, var(--hover));
+  color: var(--text);
+  outline: none;
+}
+
+.clip-more-menu-item:focus-visible {
+  outline: var(--focus-ring-w, 1.5px) solid var(--focus-ring, var(--accent-ring));
+  outline-offset: -1px;
+}
+
+.clip-more-menu-item:active:not(:disabled) {
+  background: var(--active, var(--hover));
+  transform: scale(0.985);
+}
+
+.clip-more-menu-item:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.clip-more-menu-item.is-checked {
+  color: var(--text);
+  font-weight: var(--fw-strong, 600);
+}
+
+.clip-more-menu-item.is-danger {
+  color: var(--danger-text, var(--danger));
+}
+
+.clip-more-menu-item.is-danger:hover:not(:disabled),
+.clip-more-menu-item.is-danger:focus:not(:disabled),
+.clip-more-menu-item.is-armed {
+  background: var(--danger-weak);
+  color: var(--danger-text, var(--danger));
+}
+
+.clip-more-menu-item.is-armed {
+  font-weight: var(--fw-strong, 600);
+}
+
+.clip-more-menu-lead {
+  display: none;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 14px;
+  color: inherit;
+  opacity: 0.85;
+}
+
+.clip-more-menu.has-lead .clip-more-menu-lead {
+  display: inline-flex;
+}
+
+.clip-more-menu-label {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.clip-more-menu-check {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 14px;
+  color: var(--text);
+}
+
+/* ---------- 分组与分隔 ---------- */
+.clip-more-menu-group {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.clip-more-menu-group-label {
+  display: flex;
+  align-items: center;
+  height: 24px;
+  padding: 0 var(--sp-2, 8px);
+  color: var(--text-2);
+  font-size: var(--fs-xs, 11px);
+  font-weight: var(--fw-strong, 600);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.clip-more-menu-sep {
+  flex: none;
+  height: 1px;
+  margin: var(--sp-1, 4px) var(--sp-2, 8px);
+  background: var(--line);
+}
+
+@keyframes clip-more-menu-in {
+  from {
+    opacity: 0;
+    transform: scale(0.96);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .clip-more-menu[data-state='open'] {
+    animation: none;
+  }
+  .clip-more-menu-item {
+    transition: background-color var(--dur-fast, 120ms) var(--ease-enter), color var(--dur-fast, 120ms) var(--ease-enter);
+  }
+  .clip-more-menu-item:active:not(:disabled) {
+    transform: none;
+  }
+}
+
+:root[data-reduced-motion='1'] .clip-more-menu[data-state='open'] {
+  animation: none;
+}

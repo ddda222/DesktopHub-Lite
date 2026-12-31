@@ -324,6 +324,140 @@
   --tx-2-size: 256px 256px;
   --tx-2-blend: soft-light;
   --custom-dither-img: none;
+
+  /* 安静列表组件族（src/components/quiet）默认映射：其它主题与自定义主题沿用通用语义 token */
+  --quiet-mat: var(--surface);
+  --quiet-hover: var(--hover);
+  --quiet-chip: var(--glass-chip-bg);
+  --quiet-sel-bg: var(--glass-surface-bg);
+  --quiet-sel-shadow: var(--glass-card-shadow);
+  --quiet-ring: var(--accent-ring);
+  --quiet-glow: var(--accent-weak);
+  --quiet-sheet: var(--glass-surface-bg);
+  --quiet-sheet-shadow: var(--glass-card-shadow);
+  --quiet-card: var(--surface-2);
+  --quiet-card-shadow-up: var(--pop-shadow);
+  --quiet-shot-ring: var(--line-strong);
+  --quiet-danger: var(--danger-text);
+  --quiet-panel-shadow: var(--pop-shadow);
+  --quiet-font: var(--font-sans);
+  --quiet-font-display: var(--font-sans);
+}
+
+/*
+ * 极简石墨（dark）= 剪贴板改版原型（D:\codex\DesktopHub-work\prototypes\clipboard-premium）深色配色。
+ * 只作用于 data-theme='dark'，流光与自定义主题不受影响。
+ */
+:root[data-theme='dark'] {
+  --page-bg: #08080a;
+  --stage-1: #1b1b1f;
+  --bar-bg: rgba(27, 27, 31, 0.94);
+  --surface: #1b1b1f;
+  --surface-glass: #1b1b1f;
+  --glass-outer-bg: #1b1b1f;
+
+  --text: #f3f3f5;
+  --text-2: #c3c3cb;
+  --text-3: #9c9ca6;
+  --line: rgba(255, 255, 255, 0.08);
+
+  --accent: #62a4ff;
+  --accent-hover: #7db4ff;
+  --accent-ink: #8dbdff;
+  --accent-weak: rgba(98, 164, 255, 0.12);
+  --accent-ring: rgba(98, 164, 255, 0.38);
+  --accent-text: #08080a;
+  --danger: #ff8a80;
+  --danger-text: #ff8a80;
+  --focus-ring: rgba(98, 164, 255, 0.38);
+  --selection-bg: rgba(98, 164, 255, 0.3);
+  --caret-color: #62a4ff;
+  --scrollbar-thumb: rgba(255, 255, 255, 0.16);
+
+  --island-rim: rgba(255, 255, 255, 0.05);
+  --quiet-mat: rgba(27, 27, 31, 0.76);
+  --quiet-hover: rgba(255, 255, 255, 0.035);
+  --quiet-chip: rgba(255, 255, 255, 0.08);
+  --quiet-sel-bg: linear-gradient(rgba(255, 255, 255, 0.115), rgba(255, 255, 255, 0.085));
+  --quiet-sel-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.07), 0 10px 22px -10px rgba(0, 0, 0, 0.6);
+  --quiet-ring: rgba(98, 164, 255, 0.38);
+  --quiet-glow: rgba(98, 164, 255, 0.12);
+  --quiet-sheet: rgba(46, 46, 54, 0.7);
+  --quiet-sheet-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.07), 0 14px 30px -12px rgba(0, 0, 0, 0.6);
+  --quiet-card: #2c2c31;
+  --quiet-card-shadow-up: inset 0 1px 0 rgba(255, 255, 255, 0.08), 0 18px 32px -12px rgba(0, 0, 0, 0.8);
+  --quiet-shot-ring: rgba(255, 255, 255, 0.12);
+  --quiet-danger: #ff8a80;
+  --quiet-panel-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.05), inset 0 -1px 0 rgba(255, 255, 255, 0.04),
+    0 34px 70px -24px rgba(0, 0, 0, 0.8), 0 10px 24px -12px rgba(0, 0, 0, 0.5);
+  --quiet-font: 'Segoe UI Variable Text', 'Noto Sans SC', sans-serif;
+  --quiet-font-display: 'Segoe UI Variable Display', 'Segoe UI Variable Text', 'Noto Sans SC', sans-serif;
+}
+
+/*
+ * 极简石墨浅色（原型浅色配色）预留：尚未接入浅色/深色/跟随系统开关，
+ * 由后续功能在根元素写 data-tone='light' 启用。
+ */
+:root[data-theme='dark'][data-tone='light'] {
+  color-scheme: light;
+  --page-bg: #ececf0;
+  --stage-1: #f7f7f9;
+  --bar-bg: rgba(247, 247, 249, 0.94);
+  --surface: #f7f7f9;
+  --surface-glass: #f7f7f9;
+
+  --text: #17171a;
+  --text-2: #45454c;
+  --text-3: #67676f;
+  --line: rgba(23, 23, 26, 0.08);
+  --line-strong: rgba(23, 23, 26, 0.14);
+  --hover: rgba(23, 23, 26, 0.04);
+  --active: rgba(23, 23, 26, 0.08);
+  --glass-outer-bg: #f7f7f9;
+  --glass-outer-border: rgba(23, 23, 26, 0.08);
+  --surface-2: #ffffff;
+  --surface-3: #f0f0f3;
+  --well-bg: #ececf0;
+  --well-shadow: inset 0 1px 2px rgba(18, 18, 30, 0.08);
+  --pop-bg: #ffffff;
+  --pop-border: rgba(23, 23, 26, 0.1);
+  --pop-shadow: 0 1px 2px rgba(18, 18, 30, 0.06), 0 12px 28px -10px rgba(18, 18, 30, 0.2);
+  --glass-surface-bg: #ffffff;
+  --glass-chip-bg: #ececf0;
+  --glass-card-shadow: 0 1px 2px rgba(18, 18, 30, 0.06);
+  --island-surface-grad: none;
+  --bar-border: rgba(23, 23, 26, 0.08);
+  --island-drop-shadow: 0 0 0 1px rgba(23, 23, 26, 0.06), 0 22px 48px -18px rgba(24, 28, 52, 0.3);
+  --subwin-outer-shadow: 0 0 0 1px rgba(23, 23, 26, 0.06), 0 18px 40px -16px rgba(24, 28, 52, 0.3);
+
+  --accent: #0b62d6;
+  --accent-hover: #0a56bd;
+  --accent-ink: #0b62d6;
+  --accent-weak: rgba(11, 98, 214, 0.1);
+  --accent-ring: rgba(11, 98, 214, 0.3);
+  --accent-text: #ffffff;
+  --danger: #c0392b;
+  --danger-text: #c0392b;
+  --focus-ring: rgba(11, 98, 214, 0.3);
+  --selection-bg: rgba(11, 98, 214, 0.18);
+  --caret-color: #0b62d6;
+  --scrollbar-thumb: rgba(23, 23, 26, 0.16);
+
+  --quiet-mat: rgba(247, 247, 249, 0.8);
+  --quiet-hover: rgba(23, 23, 26, 0.04);
+  --quiet-chip: rgba(23, 23, 26, 0.06);
+  --quiet-sel-bg: rgba(255, 255, 255, 0.96);
+  --quiet-sel-shadow: 0 1px 2px rgba(18, 18, 30, 0.06), 0 8px 20px -6px rgba(18, 18, 30, 0.14);
+  --quiet-ring: rgba(11, 98, 214, 0.3);
+  --quiet-glow: rgba(11, 98, 214, 0.1);
+  --quiet-sheet: rgba(255, 255, 255, 0.94);
+  --quiet-sheet-shadow: 0 1px 2px rgba(20, 20, 40, 0.06), 0 10px 28px -10px rgba(20, 20, 40, 0.18);
+  --quiet-card: #ffffff;
+  --quiet-card-shadow-up: 0 2px 4px rgba(40, 30, 20, 0.06), 0 16px 30px -10px rgba(40, 30, 20, 0.22);
+  --quiet-shot-ring: rgba(0, 0, 0, 0.18);
+  --quiet-danger: #c0392b;
+  --quiet-panel-shadow: inset 0 -1px 0 rgba(255, 255, 255, 0.6), 0 30px 60px -24px rgba(24, 28, 52, 0.34),
+    0 10px 24px -12px rgba(24, 28, 52, 0.16);
 }
 
 :root[data-reduced-motion='1'] *,

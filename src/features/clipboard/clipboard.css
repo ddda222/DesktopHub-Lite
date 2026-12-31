@@ -1,59 +1,175 @@
-/* 隐藏筛选条横向滚动条（仅用 WebKit 伪元素，避免与标准属性混用失效） */
-.clipboard-pop .chips::-webkit-scrollbar {
-  display: none;
+/*
+ * 剪贴板面板外层（灵动岛 528×456 / 独立 PopWindow）。逐项复刻 prototypes/clipboard-premium/a.css：
+ * - 面板左右 10px：列表区距面板边 10px；顶栏 .head 横贯面板（52px，底部 1px --line，左 24 / 右 22）；
+ * - 列表 padding 8px 0 …，行距 2px（.quiet-list gap）。
+ * --clip-gutter = 宿主外壳给的左右留白（灵动岛 --content-gutter，PopWindow 12px），用负 margin 抵消。
+ */
+
+.clipboard-pop {
+  --clip-gutter: 0px;
+  --clip-ease: var(--quiet-ease, cubic-bezier(0.22, 1, 0.36, 1));
 }
 
-/* 独立弹窗（PopWindow）内保留 12px 外边距；灵动岛展开态统一由外壳提供 16px 外边距 */
+/* 独立弹窗（PopWindow）内保留 12px 外边距 */
 .pop-shell .clipboard-pop {
+  --clip-gutter: var(--sp-3, 12px);
   padding: var(--sp-3, 12px);
   max-width: 600px;
   max-height: min(560px, calc(100vh - 110px));
 }
 
-/* 灵动岛固定高度面板内：分页列表零多余上下渐隐遮罩，杜绝首尾卡片发虚裁切 */
-.island .fixed-search .feature-pane .clipboard-pop .clip-list {
-  max-height: none;
-  min-height: 0;
-  flex: 1 1 auto;
-  padding: 0;
+/*
+ * 灵动岛：外壳给了 --content-gutter 左右留白，面板本身撑回外壳边缘、再以同宽 padding 让非列表内容（详情、编辑、
+ * 批量条）留在原位；feature-pane 的 overflow-hidden 改为 clip + clip-margin，放行这段外延。
+ */
+.island .feature-pane.overflow-hidden[data-page='clipboard'],
+.island .ordinary-pane:has(> .feature-pane[data-page='clipboard']) {
+  overflow: clip;
+  overflow-clip-margin: var(--content-gutter, 16px);
 }
 
-/* 统一由圆角外框承担单层焦点环（inset 防 overflow:hidden 削边），清除内部输入框轮廓 */
-.clipboard-pop .clip-search-box:focus-within {
-  border-color: var(--input-bd-focus, var(--accent));
-  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--input-bd-focus, var(--accent)) 32%, transparent);
+.island .clipboard-pop {
+  --clip-gutter: var(--content-gutter, 16px);
+  width: calc(100% + 2 * var(--clip-gutter));
+  max-width: none;
+  margin-inline: calc(-1 * var(--clip-gutter));
+  padding-inline: var(--clip-gutter);
+  gap: 0;
 }
+
+/* ---------------- 顶栏 .head ---------------- */
+
+.clipboard-pop .clip-head {
+  position: relative;
+  box-sizing: border-box;
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+  height: 52px;
+  margin-inline: calc(-1 * var(--clip-gutter));
+  padding: 0 22px 0 24px;
+}
+
+/* 原型 .head 的 border-bottom 1px --hair（画成伪元素：自定义主题会清掉顶栏 border） */
+.clipboard-pop .clip-head::after {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 1px;
+  background: var(--line);
+  pointer-events: none;
+}
+
+.clipboard-pop .clip-search-box {
+  display: flex;
+  flex: 1 1 auto;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+  height: 40px;
+}
+
+.clipboard-pop .clip-head-search-icon {
+  flex: none;
+  width: 18px;
+  height: 18px;
+  color: var(--text-3);
+}
+
+.clipboard-pop .clip-search-box .clip-head-input {
+  flex: 1 1 auto;
+  min-width: 0;
+  height: 40px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--text);
+  caret-color: var(--accent);
+  font-family: inherit;
+  font-size: 17px;
+  letter-spacing: -0.005em;
+  outline: none;
+}
+
+.clipboard-pop .clip-head-input::placeholder {
+  color: var(--text-3);
+  opacity: 1;
+}
+
 .clipboard-pop input:focus,
 .clipboard-pop input:focus-visible {
   outline: none !important;
   box-shadow: none !important;
 }
 
-/* 剪贴板列表四态清晰分离：默认 / 悬停 / 键盘聚焦 / 批量选中（绝不闪绿底） */
-.clipboard-pop :is(.row, .snippet-row) {
-  border: 1px solid transparent;
-  border-radius: var(--r-control, 8px);
-  transition: background-color var(--dur-fast, 120ms) var(--ease-out),
-    border-color var(--dur-fast, 120ms) var(--ease-out);
-}
-.clipboard-pop :is(.row, .snippet-row):hover {
-  background: var(--hover);
-}
-.clipboard-pop :is(.row, .snippet-row).is-kbd-focus {
-  background: var(--hover);
-  border-color: color-mix(in srgb, var(--focus-ring, var(--line-strong)) 55%, var(--line));
-}
-.clipboard-pop :is(.row, .snippet-row).is-batch-selected {
-  background: color-mix(in srgb, var(--accent) 10%, transparent);
-  border-color: color-mix(in srgb, var(--accent) 34%, transparent);
-}
-.clipboard-pop .clip-color-swatch {
-  width: 14px;
-  height: 14px;
-  border-radius: var(--r-badge, 4px);
+.clipboard-pop .clip-head-clear {
   flex: none;
-  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--text) 18%, transparent);
 }
+
+/* ---------------- 列表区 ---------------- */
+
+/* 视图主体撑到面板边（overflow 裁切边随之外移），内容仍按外壳留白排布 */
+.clipboard-pop .clip-view-body {
+  margin-inline: calc(-1 * var(--clip-gutter));
+  padding-inline: var(--clip-gutter);
+}
+
+/* 列表区（含分栏预览）距面板边 10px */
+.clipboard-pop .clip-stage {
+  --clip-pv-bleed: 10px;
+  overflow: clip !important;
+  overflow-clip-margin: 10px;
+  margin-inline: calc(10px - var(--clip-gutter));
+}
+
+/*
+ * 滚动列表（原型 a.css .list：flex:1; overflow-y:auto; padding 8px 0 18px; 底部渐隐 + 细滚动条）。
+ * 左右不加内边距：行与面板左右 10px 对齐保持不变；原生滚动条隐藏（.dhl-overlay-scroll-hide），
+ * 改由 OverlayScrollbarRail 悬浮细条绘制（不占行宽），高对比度模式自动退回原生条。
+ * 底部 16px mask 渐隐；scroll-padding 让键盘移动选中时 scrollIntoView 让开上下留白与渐隐区。
+ */
+.clipboard-pop .clip-list-wrap {
+  position: relative;
+  isolation: isolate;
+}
+
+.clipboard-pop .clip-list {
+  overflow-x: hidden;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 8px 0 18px;
+  scroll-padding-top: 8px;
+  scroll-padding-bottom: 18px;
+  -webkit-mask-image: linear-gradient(#000 calc(100% - 16px), transparent);
+  mask-image: linear-gradient(#000 calc(100% - 16px), transparent);
+}
+
+/* 行是 flex 子项：滚动容器里不许被压缩，保持各自行高 */
+.clipboard-pop .clip-list > * {
+  flex-shrink: 0;
+}
+
+/*
+ * 短语 / 账号行同时带 .dhl-row-flat（单测守卫的零抖动约定）：安静列表行没有发丝线与悬停换底，
+ * 以更高优先级把边框宽度固定为 0、底色交还给 QuietRow 的 ::before / ::after 叠层。
+ */
+:root .clipboard-pop .clip-list .quiet-row.dhl-row-flat,
+:root .clipboard-pop .clip-list .quiet-row.dhl-row-flat:hover,
+:root .clipboard-pop .clip-list .quiet-row.dhl-row-flat:focus-within {
+  border-width: 0;
+  border-color: transparent;
+  border-radius: 12px;
+  background: transparent;
+  box-shadow: none;
+  transition: transform 180ms var(--clip-ease);
+}
+
+/* ---------------- 详情 ---------------- */
 
 /* AI 解读加载态状态圆点 */
 .clipboard-pop .reading-status::before {
@@ -70,6 +186,12 @@
   grid-template-columns: var(--line-number-width) minmax(0, 1fr);
   column-gap: 12px;
 }
+
 .clipboard-pop .line-number::before {
   content: attr(data-line);
+}
+
+/* 原型字体栈（极简石墨下为 Segoe UI Variable，其它主题回落 --font-sans） */
+.island .clipboard-pop {
+  font-family: var(--quiet-font, var(--font-sans));
 }

@@ -576,10 +576,10 @@ export function createMailNotices() {
 export function createClipboardEntries() {
   const texts = [
     ['#44bc60', '常用', '主题主强调色'],
-    ['【示例服务】您的短信验证码为 604921，10分钟内有效，请勿泄露。', '常用', '登录验证码'],
+    ['【示例服务】您的短信验证码为 604921，10 分钟内有效，请勿泄露。', '常用', '登录验证码'],
     ['https://developer.mozilla.org/zh-CN/docs/Web/API/Element/getAnimations', '链接', 'MDN 动画文档'],
     ['D:\\codex\\DesktopHub-work\\qa-reports\\headless-ui\\latest\\report.json', '路径', '报告路径'],
-    ['Error: ResizeObserver loop completed with undelivered notifications.\n  at Window.onResize (app.js:142:9)', '代码', '控制台告警'],
+    ['Error: ResizeObserver loop completed with undelivered notifications.', '代码', '控制台告警'],
     ['pnpm run test:ui -- --only=scroll,stagger,theme', '代码', '定向验收命令'],
     ['rgb(245, 246, 249)', '常用', '浅瓷底色'],
     ['https://github.com/example/desktophub-lite/pull/203', '链接', ''],
@@ -1391,6 +1391,9 @@ export function createAllFixtures() {
       dataDir: 'D:\\codex\\DesktopHub-work\\qa-sandbox-data'
     },
     clipboardStatus: {
+      // 与真实 clipboard_status 返回结构一致：缺 groups 时 refreshClipboard 会抛错，灵动岛剪贴板页永远是空的
+      groups: ['常用', '链接', '截图', '路径', '代码'],
+      defaultHistoryLimit: 120,
       paused: false,
       captureImages: true,
       historyLimit: 120,

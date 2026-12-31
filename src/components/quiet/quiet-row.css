@@ -1,0 +1,1048 @@
+/*
+ * 安静列表行（QuietRow）——逐项复刻 prototypes/clipboard-premium/a.css：
+ * .row      grid 36px | 1fr | auto，column-gap 12，min-height 50，padding 8 12 8 10，r12，行距 2px（由列表容器 gap 提供）
+ * ::before  悬停底 --quiet-hover（opacity 160ms）
+ * ::after   选中底 --quiet-sel-bg + --quiet-sel-shadow（opacity 200ms ease / scale .97→1 260ms spring）
+ * 键盘态    外加 0 0 0 1px --quiet-ring, 0 0 0 4px --quiet-glow
+ * .trail    min-width 56 / 高 26；.time 选中时淡出左移 6px（160/220ms），.go 从右 6px 淡入（180/240ms spring）
+ * .qb       28px 轻按钮，::before --quiet-chip 叠层（行悬停/选中 .55，自身悬停 1）
+ * 颜色只读 token；动效只动 transform / opacity。
+ */
+
+.quiet-row,
+.quiet-sec,
+.quiet-list {
+  --quiet-ease-x: var(--quiet-ease, cubic-bezier(0.22, 1, 0.36, 1));
+  --quiet-spring-x: var(
+    --quiet-spring,
+    linear(0, 0.009, 0.035 2.1%, 0.141 4.4%, 0.723 12.9%, 0.938 16.7%, 1.017 19.4%, 1.067, 1.099 24.3%, 1.108 26%, 1.103 27.9%, 1.078 30.6%, 1.023 36.4%, 1.001 39.3%, 0.989 42.6%, 0.986 47%, 0.998 58.6%, 1.001 72.6%, 1)
+  );
+}
+
+/* 列表容器：原型 .row + .row { margin-top: 2px }，这里用 gap 等价实现，分页测高不受首行 margin 影响 */
+.quiet-list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+/* ---------------- 行 ---------------- */
+
+.quiet-row {
+  position: relative;
+  isolation: isolate;
+  box-sizing: border-box;
+  display: grid;
+  grid-template-columns: 36px minmax(0, 1fr) auto;
+  column-gap: 12px;
+  align-items: center;
+  flex: none;
+  width: 100%;
+  min-width: 0;
+  min-height: 50px;
+  margin: 0;
+  padding: 8px 12px 8px 10px;
+  border: 0;
+  border-radius: 12px;
+  background: transparent;
+  box-shadow: none;
+  color: var(--text);
+  font-family: var(--quiet-font, var(--font-sans));
+  font-size: 13px;
+  line-height: 1.4;
+  font-variant-numeric: tabular-nums;
+  text-align: left;
+  outline: none;
+  user-select: none;
+  -webkit-user-select: none;
+  transition: transform 180ms var(--quiet-ease-x);
+}
+
+.quiet-row[data-lead='false'] {
+  grid-template-columns: minmax(0, 1fr) auto;
+}
+
+.quiet-row[data-selecting='true'] {
+  grid-template-columns: auto 36px minmax(0, 1fr) auto;
+}
+
+.quiet-row[data-selecting='true'][data-lead='false'] {
+  grid-template-columns: auto minmax(0, 1fr) auto;
+}
+
+.quiet-row[data-size='tall'] {
+  min-height: 62px;
+}
+
+.quiet-row[data-size='media'] {
+  min-height: 79px;
+}
+
+.quiet-row::before,
+.quiet-row::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  pointer-events: none;
+}
+
+.quiet-row::before {
+  background: var(--quiet-hover, var(--hover));
+  opacity: 0;
+  transition: opacity 160ms var(--quiet-ease-x);
+}
+
+.quiet-row::after {
+  background: var(--quiet-sel-bg, var(--surface));
+  box-shadow: var(--quiet-sel-shadow, none);
+  opacity: 0;
+  transform: scale(0.97);
+  transition:
+    opacity 200ms var(--quiet-ease-x),
+    transform 260ms var(--quiet-spring-x);
+}
+
+@media (hover: hover) {
+  .quiet-row:hover::before {
+    opacity: 1;
+  }
+}
+
+.quiet-row.is-hover::before {
+  opacity: 1;
+}
+
+.quiet-row[data-selected='true']::after {
+  opacity: 1;
+  transform: none;
+}
+
+.quiet-row[data-selected='true']:is(.is-kbd-focus, [data-kbd='true'])::after,
+[data-quiet-kbd='true'] .quiet-row[data-selected='true']::after,
+.quiet-row:focus-visible::after {
+  box-shadow:
+    var(--quiet-sel-shadow, none),
+    0 0 0 1px var(--quiet-ring, var(--accent-ring)),
+    0 0 0 4px var(--quiet-glow, var(--accent-weak));
+}
+
+.quiet-row[data-batch-selected='true']::after {
+  opacity: 1;
+  transform: none;
+  background: var(--quiet-glow, var(--accent-weak));
+  box-shadow: inset 0 0 0 1px var(--quiet-ring, var(--accent-ring));
+}
+
+.quiet-row:has(> .quiet-row-hit:active) {
+  transform: scale(0.985);
+}
+
+/* 整行点击层：铺满、透明，位于内容之下 */
+.quiet-row > .quiet-row-hit {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  display: block;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: inherit;
+  background: transparent;
+  box-shadow: none;
+  color: inherit;
+  font: inherit;
+  cursor: default;
+  outline: none;
+  appearance: none;
+  -webkit-appearance: none;
+}
+
+/* 内容叠在点击层与选中底之上；非交互内容放行指针到点击层 */
+.quiet-row > :not(.quiet-row-hit) {
+  position: relative;
+  z-index: 1;
+  min-width: 0;
+  pointer-events: none;
+}
+
+/* 行内交互控件恢复指针（主动作 .quiet-row-go 只在选中时恢复，见行尾） */
+.quiet-row :is(button:not(.quiet-row-hit, .quiet-row-go), a, input, label, [role='checkbox']) {
+  pointer-events: auto;
+}
+
+.quiet-row > .quiet-row-check {
+  display: inline-grid;
+  place-items: center;
+  pointer-events: auto;
+}
+
+/* ---------------- 行首 ---------------- */
+
+.quiet-row-lead {
+  width: 36px;
+  height: 36px;
+  display: grid;
+  place-items: center;
+}
+
+.quiet-row-glyph {
+  display: grid;
+  place-items: center;
+  color: var(--text-3);
+}
+
+.quiet-row-glyph > svg {
+  width: 18px;
+  height: 18px;
+}
+
+.quiet-row-glyph[data-tone='danger'] {
+  color: color-mix(in srgb, var(--quiet-danger, var(--danger)) 40%, var(--text));
+}
+
+.quiet-row-swatch {
+  display: block;
+  width: 34px;
+  height: 34px;
+  border-radius: 10px;
+  background:
+    radial-gradient(
+      120% 90% at 30% 15%,
+      color-mix(in srgb, var(--quiet-on-color, white) 35%, transparent),
+      transparent 55%
+    ),
+    var(--quiet-sw, var(--text-3));
+  box-shadow:
+    inset 0 0 0 0.5px color-mix(in srgb, var(--quiet-shade, black) 12%, transparent),
+    0 4px 10px -4px var(--quiet-sw, transparent);
+}
+
+.quiet-row-mono {
+  --quiet-mono-hue-x: var(--quiet-mono-hue, var(--text-3));
+  width: 32px;
+  height: 32px;
+  border-radius: 10px;
+  display: grid;
+  place-items: center;
+  font: 600 14px/1 var(--quiet-font-display, var(--font-sans));
+  color: var(--quiet-on-color, white);
+  background: linear-gradient(
+    160deg,
+    color-mix(in srgb, var(--quiet-mono-hue-x) 84%, var(--quiet-shade, black)),
+    color-mix(in srgb, var(--quiet-mono-hue-x) 60%, var(--quiet-shade, black))
+  );
+  box-shadow:
+    inset 0 0 0 1px color-mix(in srgb, var(--quiet-on-color, white) 12%, transparent),
+    inset 0 1px 0 color-mix(in srgb, var(--quiet-on-color, white) 20%, transparent);
+}
+
+[data-tone='light'] .quiet-row-mono {
+  box-shadow:
+    inset 0 1px 0 color-mix(in srgb, var(--quiet-on-color, white) 22%, transparent),
+    0 3px 8px -4px color-mix(in srgb, var(--quiet-shade, black) 40%, transparent);
+}
+
+/* ---------------- 主体文字 ---------------- */
+
+.quiet-row-main {
+  min-width: 0;
+}
+
+.quiet-row-t {
+  min-width: 0;
+  font-size: 14px;
+  font-weight: 600;
+  letter-spacing: -0.005em;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.quiet-row-t.is-mono {
+  font: 600 14px/1.35 var(--font-mono);
+  letter-spacing: 0.01em;
+}
+
+.quiet-row-tline {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+}
+
+.quiet-row-tline > .quiet-row-t {
+  flex: 0 1 auto;
+}
+
+.quiet-row-s {
+  margin-top: 2px;
+  font-size: 12px;
+  color: var(--text-3);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.quiet-row-s2 {
+  color: var(--text-2);
+}
+
+.quiet-row-clamp {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  font-size: 13.5px;
+  line-height: 1.55;
+}
+
+.quiet-row-clamp.is-mono {
+  font: 12.5px/1.55 var(--font-mono);
+  color: var(--text-2);
+}
+
+.quiet-row-clampline {
+  display: flex;
+  align-items: flex-start;
+  gap: 4px;
+  min-width: 0;
+}
+
+.quiet-row-clampline > .quiet-row-clamp {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.quiet-row-danger {
+  color: color-mix(in srgb, var(--quiet-danger, var(--danger)) 40%, var(--text));
+  font-weight: 600;
+  margin-right: 0.5ch;
+}
+
+/* ---------------- 行尾 ---------------- */
+
+.quiet-row-end {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 4px;
+}
+
+/* 原型 .trail：时间戳与主动作叠放在同一格（宽度取两者最大值，至少 56px） */
+.quiet-row-trail {
+  display: grid;
+  align-items: center;
+  justify-items: end;
+  min-width: 56px;
+  height: 26px;
+}
+
+.quiet-row-trail > * {
+  grid-area: 1 / 1;
+}
+
+.quiet-row-time {
+  font-size: 11.5px;
+  color: var(--text-3);
+  white-space: nowrap;
+  transition:
+    opacity 160ms var(--quiet-ease-x),
+    transform 220ms var(--quiet-ease-x);
+}
+
+.quiet-row-go {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 26px;
+  margin: 0;
+  padding: 0 2px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text-2);
+  font-family: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1;
+  white-space: nowrap;
+  cursor: pointer;
+  opacity: 0;
+  transform: translateX(6px);
+  transition:
+    opacity 180ms var(--quiet-ease-x),
+    transform 240ms var(--quiet-spring-x);
+}
+
+.quiet-row .quiet-row-go > svg {
+  width: 14px;
+  height: 14px;
+}
+
+.quiet-row-go[data-done='true'] {
+  color: var(--success, var(--text));
+}
+
+.quiet-row-go:focus-visible {
+  box-shadow: 0 0 0 2px var(--quiet-ring, var(--accent-ring));
+}
+
+.quiet-row:not([data-selecting='true'])[data-selected='true'] .quiet-row-time,
+.quiet-row:not([data-selecting='true']):has(.quiet-row-go:focus-visible) .quiet-row-time {
+  opacity: 0;
+  transform: translateX(-6px);
+}
+
+.quiet-row:not([data-selecting='true'])[data-selected='true'] .quiet-row-go,
+.quiet-row .quiet-row-go:focus-visible {
+  opacity: 1;
+  transform: none;
+  pointer-events: auto;
+}
+
+/* 悬停 / 选中时出现的按钮簇（预览钮、宿主动作、···），位于主动作左侧 */
+.quiet-row .quiet-row-actions {
+  display: none;
+  align-items: center;
+  gap: 2px;
+  opacity: 1;
+  pointer-events: auto;
+  transition:
+    opacity 160ms var(--quiet-ease-x),
+    transform 240ms var(--quiet-spring-x);
+}
+
+.quiet-row[data-selected='true'] .quiet-row-actions,
+.quiet-row[data-preview-open='true'] .quiet-row-actions,
+.quiet-row:has(.quiet-row-actions :focus-visible) .quiet-row-actions,
+.quiet-row:has(.quiet-row-actions [aria-expanded='true']) .quiet-row-actions {
+  display: inline-flex;
+}
+
+@media (hover: hover) {
+  .quiet-row:hover .quiet-row-actions {
+    display: inline-flex;
+  }
+}
+
+@starting-style {
+  .quiet-row .quiet-row-actions {
+    opacity: 0;
+    transform: translateX(4px);
+  }
+}
+
+/* 原型 .acts：常驻行尾的两个轻按钮 */
+.quiet-row-fixed {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+
+/* 窄列表（分栏预览打开后左列约 200px）：行首按原型 B 收为 24px / 间距 10，时间戳让出宽度 */
+.quiet-row[data-compact='true'] {
+  grid-template-columns: 24px minmax(0, 1fr) auto;
+  column-gap: 10px;
+  padding-inline: 8px;
+}
+
+.quiet-row[data-compact='true'][data-lead='false'] {
+  grid-template-columns: minmax(0, 1fr) auto;
+}
+
+.quiet-row[data-compact='true'][data-selecting='true'] {
+  grid-template-columns: auto 24px minmax(0, 1fr) auto;
+}
+
+.quiet-row[data-compact='true'][data-selecting='true'][data-lead='false'] {
+  grid-template-columns: auto minmax(0, 1fr) auto;
+}
+
+.quiet-row[data-compact='true'] .quiet-row-lead {
+  width: 24px;
+  height: 24px;
+}
+
+.quiet-row[data-compact='true'] .quiet-row-glyph > svg {
+  width: 16px;
+  height: 16px;
+}
+
+.quiet-row[data-compact='true'] .quiet-row-swatch {
+  width: 20px;
+  height: 20px;
+  border-radius: 6px;
+}
+
+.quiet-row[data-compact='true'] .quiet-row-mono {
+  width: 22px;
+  height: 22px;
+  border-radius: 6px;
+  font-size: 11px;
+}
+
+.quiet-row[data-compact='true'] .quiet-row-time {
+  display: none;
+}
+
+.quiet-row[data-compact='true'] .quiet-row-trail {
+  min-width: 0;
+}
+
+/* ---------------- 轻按钮 .qb ---------------- */
+
+.quiet-qb {
+  position: relative;
+  isolation: isolate;
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  height: 28px;
+  margin: 0;
+  padding: 0 9px 0 8px;
+  border: 0;
+  border-radius: 9px;
+  background: transparent;
+  box-shadow: none;
+  color: var(--text-2);
+  font-family: inherit;
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 1;
+  white-space: nowrap;
+  cursor: pointer;
+  outline: none;
+  transition: transform 160ms var(--quiet-ease-x, cubic-bezier(0.22, 1, 0.36, 1));
+}
+
+.quiet-qb.is-icon {
+  width: 28px;
+  padding: 0;
+}
+
+.quiet-qb > svg {
+  position: relative;
+  width: 14px;
+  height: 14px;
+  color: var(--text-3);
+}
+
+.quiet-qb > :not(svg) {
+  position: relative;
+}
+
+.quiet-qb::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  border-radius: inherit;
+  background: var(--quiet-chip, var(--hover));
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 160ms var(--quiet-ease-x, cubic-bezier(0.22, 1, 0.36, 1));
+}
+
+.quiet-row:is([data-selected='true'], .is-hover) .quiet-qb::before {
+  opacity: 0.55;
+}
+
+@media (hover: hover) {
+  .quiet-row:hover .quiet-qb::before {
+    opacity: 0.55;
+  }
+
+  .quiet-qb:hover:not(:disabled)::before {
+    opacity: 1;
+  }
+
+  .quiet-qb:hover:not(:disabled),
+  .quiet-qb:hover:not(:disabled) > svg {
+    color: var(--text);
+  }
+}
+
+.quiet-qb[data-pressed='true']::before {
+  opacity: 1;
+}
+
+.quiet-qb[data-pressed='true'],
+.quiet-qb[data-pressed='true'] > svg {
+  color: var(--text);
+}
+
+.quiet-qb[data-done='true'],
+.quiet-qb[data-done='true'] > svg {
+  color: var(--success, var(--text));
+}
+
+.quiet-qb:active:not(:disabled) {
+  transform: scale(0.95);
+}
+
+.quiet-qb:focus-visible {
+  box-shadow: 0 0 0 2px var(--quiet-ring, var(--accent-ring));
+}
+
+.quiet-qb:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+/* ---------------- 文案叠放 ---------------- */
+
+.quiet-swap {
+  display: inline-grid;
+}
+
+.quiet-swap > span {
+  grid-area: 1 / 1;
+  white-space: nowrap;
+}
+
+.quiet-swap > span[data-on='false'] {
+  visibility: hidden;
+}
+
+/* ---------------- 分组标题 .sec ---------------- */
+
+.quiet-sec {
+  box-sizing: border-box;
+  flex: none;
+  padding: 10px 12px 6px 10px;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  font-family: var(--quiet-font, var(--font-sans));
+  font-size: 11.5px;
+  line-height: 16px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  color: var(--text-3);
+}
+
+/* 原型 .sec ~ .sec { padding-top: 18px }；列表 gap 已提供 2px */
+.quiet-list > .quiet-sec:not(:first-child) {
+  padding-top: 16px;
+}
+
+/* ---------------- 顶栏轻部件：页签 .tabs / .tab 与 .qb 同款轻按钮（供 UiButton 家族套用） ---------------- */
+
+/* 用在 <SlidingTabs className="quiet-tabs">：纯文字 13px 600，间距 18，未选 --text-3 / 选中 --text，16×2 下划线 */
+.quiet-tabs.dhl-tabs-text {
+  --tab-slide-dur: 220ms;
+  --quiet-ease-x: var(--quiet-ease, cubic-bezier(0.22, 1, 0.36, 1));
+  --quiet-spring-x: var(
+    --quiet-spring,
+    linear(0, 0.009, 0.035 2.1%, 0.141 4.4%, 0.723 12.9%, 0.938 16.7%, 1.017 19.4%, 1.067, 1.099 24.3%, 1.108 26%, 1.103 27.9%, 1.078 30.6%, 1.023 36.4%, 1.001 39.3%, 0.989 42.6%, 0.986 47%, 0.998 58.6%, 1.001 72.6%, 1)
+  );
+  flex: none;
+  gap: 18px;
+  height: 40px;
+  align-items: center;
+}
+
+.quiet-tabs.dhl-tabs-text .dhl-tab-text {
+  height: 32px;
+  min-height: 32px;
+  padding: 0;
+  border-bottom: 0;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text-3);
+  transition: transform 160ms var(--quiet-ease-x);
+}
+
+@media (hover: hover) {
+  .quiet-tabs.dhl-tabs-text .dhl-tab-text:hover {
+    color: var(--text-2);
+  }
+}
+
+.quiet-tabs.dhl-tabs-text.has-sliding-indicator .dhl-tab-text:is(.is-active, .is-on, [aria-selected='true']) {
+  color: var(--text);
+  font-weight: 600;
+  border-bottom-color: transparent;
+}
+
+.quiet-tabs.dhl-tabs-text .dhl-tab-text:active {
+  transform: scale(0.95);
+}
+
+.quiet-tabs.dhl-tabs-text .dhl-tab-text:focus-visible {
+  outline: none;
+  border-radius: 6px;
+  box-shadow: 0 0 0 2px var(--quiet-ring, var(--accent-ring));
+}
+
+/* SlidingTabs 指示器仍按页签宽度平移，这里只把它画成居中的 16×2 下划线（原型 .tabs::after） */
+:root .quiet-tabs.dhl-tabs-text.has-sliding-indicator > .dhl-tab-indicator.dhl-tab-indicator.dhl-tab-indicator {
+  bottom: 2px;
+  height: 2px !important;
+  border-radius: 0;
+  background: transparent !important;
+}
+
+.quiet-tabs.dhl-tabs-text > .dhl-tab-indicator::before {
+  content: '';
+  position: absolute;
+  left: 50%;
+  top: 0;
+  width: 16px;
+  height: 2px;
+  margin-left: -8px;
+  border-radius: 2px;
+  background: var(--quiet-tab-indicator, var(--text));
+}
+
+/* 指示器滑动中（SlidingTabs 内联 transition 带 cubic-bezier）时换成原型 spring 曲线，时长收在 220ms（UI 过渡上限） */
+@media (prefers-reduced-motion: no-preference) {
+  :root:not([data-reduced-motion='1']) .quiet-tabs.dhl-tabs-text > .dhl-tab-indicator[style*='cubic-bezier'] {
+    transition:
+      transform 220ms var(--quiet-spring-x),
+      width 220ms var(--quiet-spring-x),
+      opacity 120ms ease !important;
+  }
+}
+
+/* 用在 UiButton / RbSpecularButton / ClipMoreMenu 触发钮上的 className="quiet-head-btn"：原型 .qb 外观 */
+.quiet-head-btn.dhl-btn {
+  position: relative;
+  isolation: isolate;
+  flex: none;
+  gap: 5px;
+  height: 28px;
+  min-height: 28px;
+  padding: 0 9px 0 8px;
+  border: 0;
+  border-radius: 9px;
+  background: transparent;
+  box-shadow: none;
+  color: var(--text-2);
+  font-size: 12px;
+  font-weight: 500;
+  transition: transform 160ms var(--quiet-ease, cubic-bezier(0.22, 1, 0.36, 1));
+}
+
+.quiet-head-btn.dhl-btn.dhl-btn-icon {
+  width: 28px;
+  min-width: 28px;
+  padding: 0;
+}
+
+.quiet-head-btn.dhl-btn svg {
+  width: 14px;
+  height: 14px;
+  color: var(--text-3);
+}
+
+.quiet-head-btn.dhl-btn > .rb-specular-sheen {
+  display: none;
+}
+
+.quiet-head-btn.dhl-btn::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  border-radius: inherit;
+  background: var(--quiet-chip, var(--hover));
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 160ms var(--quiet-ease, cubic-bezier(0.22, 1, 0.36, 1));
+}
+
+@media (hover: hover) {
+  .quiet-head-btn.dhl-btn:hover:not(:disabled)::before {
+    opacity: 1;
+  }
+
+  .quiet-head-btn.dhl-btn:hover:not(:disabled),
+  .quiet-head-btn.dhl-btn:hover:not(:disabled) svg {
+    background: transparent;
+    color: var(--text);
+  }
+}
+
+/* 有非默认筛选 / 菜单打开：叠层常亮 */
+.quiet-head-btn.dhl-btn:is(.is-active, [aria-expanded='true'])::before {
+  opacity: 1;
+}
+
+.quiet-head-btn.dhl-btn:is(.is-active, [aria-expanded='true']),
+.quiet-head-btn.dhl-btn:is(.is-active, [aria-expanded='true']) svg {
+  background: transparent;
+  color: var(--text);
+}
+
+.quiet-head-btn.dhl-btn:active:not(:disabled) {
+  transform: scale(0.95);
+}
+
+.quiet-head-btn.dhl-btn:focus-visible {
+  outline: none;
+  box-shadow: 0 0 0 2px var(--quiet-ring, var(--accent-ring));
+}
+
+/* ---------------- 减少动画 ---------------- */
+
+@media (prefers-reduced-motion: reduce) {
+  .quiet-tabs.dhl-tabs-text .dhl-tab-text,
+  .quiet-head-btn.dhl-btn {
+    transition: none;
+  }
+
+  .quiet-tabs.dhl-tabs-text .dhl-tab-text:active,
+  .quiet-head-btn.dhl-btn:active:not(:disabled) {
+    transform: none;
+  }
+
+  .quiet-row,
+  .quiet-row::after,
+  .quiet-row-time,
+  .quiet-row-go,
+  .quiet-row .quiet-row-actions,
+  .quiet-qb {
+    transition-property: opacity;
+  }
+
+  .quiet-row::after,
+  .quiet-row-time,
+  .quiet-row-go {
+    transform: none !important;
+  }
+
+  .quiet-row:has(> .quiet-row-hit:active),
+  .quiet-qb:active:not(:disabled) {
+    transform: none;
+  }
+
+  @starting-style {
+    .quiet-row .quiet-row-actions {
+      transform: none;
+    }
+  }
+}
+
+:root[data-reduced-motion='1'] :is(.quiet-row, .quiet-row-time, .quiet-row-go, .quiet-qb),
+:root[data-reduced-motion='1'] .quiet-row::after {
+  transition-property: opacity;
+}
+
+:root[data-reduced-motion='1'] :is(.quiet-row-time, .quiet-row-go),
+:root[data-reduced-motion='1'] .quiet-row::after {
+  transform: none !important;
+}
+
+:root[data-reduced-motion='1'] :is(.quiet-row:has(> .quiet-row-hit:active), .quiet-qb:active) {
+  transform: none;
+}
+
+:root[data-reduced-motion='1'] .quiet-row .quiet-row-actions {
+  transition-property: opacity;
+}
+
+:root[data-reduced-motion='1'] :is(.quiet-tabs.dhl-tabs-text .dhl-tab-text, .quiet-head-btn.dhl-btn) {
+  transition: none;
+}
+
+:root[data-reduced-motion='1'] :is(.quiet-tabs.dhl-tabs-text .dhl-tab-text, .quiet-head-btn.dhl-btn):active {
+  transform: none;
+}
+
+/* 选中行只亮出预览与主动作（贴近原型 .go）；行 ··· 在悬停、键盘聚焦或菜单打开时才出现 */
+.quiet-row .quiet-row-menu {
+  display: inline-flex;
+  transition: opacity 160ms var(--quiet-ease, cubic-bezier(0.22, 1, 0.36, 1));
+}
+.quiet-row:not(:hover) .quiet-row-menu:not(:focus-within):not(:has([aria-expanded='true'])) {
+  opacity: 0;
+  pointer-events: none;
+}
+
+/* 极简石墨按原型直接用纯警示色；其它主题与文字色混合保证对比度 */
+:root[data-theme='dark'] .quiet-row .quiet-row-danger,
+:root[data-theme='dark'] .quiet-row .quiet-row-glyph[data-tone='danger'] {
+  color: var(--quiet-danger, var(--danger));
+}
+/* 选中浮起底比面板亮一阶：次行文字向主文字靠近一点，保证 ≥ 4.5:1 */
+.quiet-row[data-selected='true'] .quiet-row-s {
+  color: color-mix(in srgb, var(--text-3) 80%, var(--text));
+}
+
+/*
+ * 第三轮贴近原型：选中行只露出「↵ 主动作」与一个无底色的轻量预览图标；
+ * 宿主动作（复制码 / 打开 / 定位…）只在指针悬停或键盘聚焦簇内时出现。
+ */
+.quiet-row .quiet-qb.quiet-row-preview::before {
+  display: none;
+}
+.quiet-row .quiet-qb.quiet-row-preview {
+  opacity: 0;
+  transition:
+    opacity 180ms var(--quiet-ease-x),
+    transform 160ms var(--quiet-ease-x);
+}
+.quiet-row:is([data-selected='true'], [data-preview-open='true']) .quiet-qb.quiet-row-preview,
+.quiet-row .quiet-qb.quiet-row-preview:focus-visible {
+  opacity: 0.72;
+}
+.quiet-row .quiet-qb.quiet-row-preview:hover,
+.quiet-row .quiet-qb.quiet-row-preview[data-pressed='true'] {
+  opacity: 1;
+}
+.quiet-row .quiet-qb.quiet-row-preview[data-pressed='true'] > svg {
+  color: var(--accent);
+}
+.quiet-row .quiet-row-actions > :not(.quiet-row-preview, .quiet-row-menu) {
+  display: none;
+}
+.quiet-row:has(.quiet-row-actions :focus-visible) .quiet-row-actions > :not(.quiet-row-preview, .quiet-row-menu) {
+  display: inline-flex;
+}
+@media (hover: hover) {
+  .quiet-row:hover .quiet-qb.quiet-row-preview {
+    opacity: 0.72;
+  }
+  .quiet-row:hover .quiet-row-actions > :not(.quiet-row-preview, .quiet-row-menu) {
+    display: inline-flex;
+  }
+}
+
+/* ===================== P0 通用能力（第 0 波） ===================== */
+
+/* P0-2 行内可交互控件接收指针与键盘：滑杆、文本框、下拉、可编辑区、拖拽手柄、开关 */
+.quiet-row :is(
+  [role='slider'],
+  [role='switch'],
+  [role='spinbutton'],
+  [role='combobox'],
+  [role='textbox'],
+  [contenteditable='true'],
+  textarea,
+  select,
+  input,
+  [data-quiet-interactive],
+  [data-drag-handle]
+) {
+  pointer-events: auto;
+}
+/* 宿主可把整块区域标成可交互（例如行内滑杆容器），其后代全部恢复指针 */
+.quiet-row [data-quiet-interactive] * {
+  pointer-events: auto;
+}
+.quiet-row [data-drag-handle] {
+  cursor: grab;
+  touch-action: none;
+}
+/* 'none' 点击模式：无整行点击层，行本身不显示指针手势 */
+.quiet-row[data-click='none'] {
+  cursor: default;
+}
+
+/* P0-3 主动作禁用 / 行禁用 / 忙碌 / 降权 */
+.quiet-row .quiet-row-go:disabled {
+  opacity: 0.4;
+  pointer-events: none;
+}
+.quiet-row[data-disabled='true'] {
+  cursor: not-allowed;
+}
+.quiet-row[data-disabled='true'] > :not(.quiet-row-hit) {
+  opacity: 0.5;
+}
+.quiet-row[data-disabled='true']::before,
+.quiet-row[data-disabled='true']:hover::before {
+  opacity: 0 !important;
+}
+.quiet-row[data-busy='true'] .quiet-row-go > svg {
+  animation: quiet-row-spin 900ms linear infinite;
+}
+@keyframes quiet-row-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+.quiet-row[data-busy='true'] .quiet-row-go {
+  opacity: 1;
+  transform: none;
+}
+.quiet-row[data-dimmed='true'] > :not(.quiet-row-hit) {
+  opacity: 0.55;
+  transition: opacity 160ms var(--quiet-ease-x);
+}
+@media (prefers-reduced-motion: reduce) {
+  .quiet-row[data-busy='true'] .quiet-row-go > svg {
+    animation: none;
+  }
+}
+:root[data-reduced-motion='1'] .quiet-row[data-busy='true'] .quiet-row-go > svg {
+  animation: none;
+}
+
+/* P0-4 紧凑档：dense 44px（行首 28px）、mini 32px（行首 20px，单行），均落 4px 网格 */
+.quiet-row[data-size='dense'] {
+  min-height: 44px;
+  padding: 4px 12px 4px 10px;
+  grid-template-columns: 28px minmax(0, 1fr) auto;
+  column-gap: 10px;
+}
+.quiet-row[data-size='dense'] .quiet-row-lead {
+  width: 28px;
+  height: 28px;
+}
+.quiet-row[data-size='dense'] .quiet-row-t {
+  font-size: 13px;
+}
+.quiet-row[data-size='dense'] .quiet-row-s {
+  margin-top: 0;
+  font-size: 11.5px;
+}
+.quiet-row[data-size='mini'] {
+  min-height: 32px;
+  padding: 4px 8px 4px 8px;
+  grid-template-columns: 20px minmax(0, 1fr) auto;
+  column-gap: 8px;
+  border-radius: 8px;
+}
+.quiet-row[data-size='mini'] .quiet-row-lead {
+  width: 20px;
+  height: 20px;
+}
+.quiet-row[data-size='mini'] .quiet-row-t {
+  font-size: 12.5px;
+  font-weight: 500;
+}
+.quiet-row[data-size='mini'] .quiet-row-s {
+  display: none;
+}
+.quiet-row[data-size='mini'] :is(.quiet-row-trail, .quiet-row-go, .quiet-qb) {
+  height: 24px;
+}
+.quiet-row:is([data-size='dense'], [data-size='mini'])[data-lead='false'] {
+  grid-template-columns: minmax(0, 1fr) auto;
+}
+.quiet-row[data-size='dense'][data-selecting='true'] {
+  grid-template-columns: auto 28px minmax(0, 1fr) auto;
+}
+.quiet-row[data-size='mini'][data-selecting='true'] {
+  grid-template-columns: auto 20px minmax(0, 1fr) auto;
+}
+.quiet-row:is([data-size='dense'], [data-size='mini'])[data-selecting='true'][data-lead='false'] {
+  grid-template-columns: auto minmax(0, 1fr) auto;
+}
+
+/* 可聚焦的列表容器（data-quiet-focus-root + tabIndex=0）：容器本身不画框，焦点环落在选中行上 */
+[data-quiet-focus-root]:focus {
+  outline: none;
+}
+[data-quiet-focus-root]:focus-visible .quiet-row[data-selected='true']::after {
+  box-shadow: var(--quiet-sel-shadow), 0 0 0 1px var(--quiet-ring), 0 0 0 4px var(--quiet-glow);
+}
