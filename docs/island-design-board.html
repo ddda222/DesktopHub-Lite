@@ -3816,7 +3816,7 @@
       items: [
         { id: 'S02-A', name: '纯空闲态', status: 'done', trigger: '关闭遥测或系统空闲', duration: '常驻', render: () => wrapIsland('<div class="cap-three-zone"><div class="cap-zone-left"><span class="cap-weather">' + ICONS.sun + '<span class="cap-weather-temp">23°</span></span><span class="cap-clock">20:18</span><span class="cap-clock-sep"></span></div><div class="cap-zone-center"><span style="color:var(--text-2);font-size:11px">就绪</span></div></div>', { lockW: 240 }) },
         { id: 'S02-B', name: '三段式全量遥测 + 统一外设电量条（联动压测台）', status: 'done', trigger: '开启遥测与外设电量', duration: '实时刷新 · 0px 抖动', render: () => { const live = buildLiveRestingRow(); return wrapIsland(live.html, { clippedNames: live.clippedNames, lockW: live.lockW }); } },
-        { id: 'S02-C', name: '内嵌微信号 + 站点出口 + Orca 速览微卡', status: 'done', tall: true, trigger: '微信待关注 / 新邮件 / Orca 活跃 / 命中代理站点', duration: '点击机器人展开 OrcaQuickCard', render: () =>
+        { id: 'S02-C', name: '内嵌微信号 + 站点出口 + Orca 速览微卡', status: 'done', tall: true, trigger: '微信待关注 / 新邮件 / Orca 活跃 / 命中代理站点', duration: '点击机器人直接聚焦 Orca', render: () =>
           wrapIsland(
             '<div class="cap-three-zone">' +
               '<div class="cap-zone-left"><span class="cap-weather">' + ICONS.sun + '<span class="cap-weather-temp">23°</span></span><span class="cap-clock">20:18</span><span class="cap-clock-sep"></span></div>' +

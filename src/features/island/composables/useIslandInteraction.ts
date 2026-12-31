@@ -227,9 +227,6 @@ export interface UseIslandInteractionOptions {
   setOrcaActivityOpen: (value: boolean) => void
   /** 是否正在查看 Orca 动态视图。 */
   viewingOrcaActivity: boolean
-  /** 四维日常生命感：Orca 任务速览微卡是否打开。 */
-  isOrcaQuickCardOpen?: () => boolean
-  closeOrcaQuickCard?: () => void
   /** 四维日常生命感：收起态是否存在原地微回执。 */
   hasLivingReceipt?: () => boolean
   /** 四维日常生命感：收起态滚轮快调系统主音量处理。 */
@@ -387,7 +384,6 @@ export function useIslandInteraction(options: UseIslandInteractionOptions) {
       receivingFiles: o.receivingFiles,
       pressed: o.pressed,
       contextMenuOpen: o.isContextMenuOpen(),
-      orcaQuickCardOpen: Boolean(o.isOrcaQuickCardOpen?.()),
       hasLivingReceipt: Boolean(o.hasLivingReceipt?.()),
       hoveringQuickAction: rtRef.current.hoveringQuickAction || o.hoveringQuickAction,
       activePulseBanner: Boolean(o.activePulseBanner),
@@ -1107,9 +1103,6 @@ export function useIslandInteraction(options: UseIslandInteractionOptions) {
     const leaveMs = useHubStore.getState().ui.islandLeaveMs
     rt.leaveTimer = setTimeout(() => {
       const cur = optRef.current
-      if (!cur.hovering && cur.isOrcaQuickCardOpen?.()) {
-        cur.closeOrcaQuickCard?.()
-      }
       if (cur.hovering || editing() || !shouldAutoCollapseOnLeave(rtRef.current.fsm, cur.pinned)) return
       startHoverClose()
     }, leaveMs)
@@ -1561,10 +1554,6 @@ export function useIslandInteraction(options: UseIslandInteractionOptions) {
       }
       if (o.isContextMenuOpen()) {
         o.closeContextMenu()
-        return
-      }
-      if (o.isOrcaQuickCardOpen?.()) {
-        o.closeOrcaQuickCard?.()
         return
       }
       if (o.viewingOrcaActivity) {

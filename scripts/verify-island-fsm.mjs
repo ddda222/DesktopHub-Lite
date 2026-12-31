@@ -335,12 +335,11 @@ test('与 cursorDodge 避让协同：快捷动作期间禁用避让且护盾/触
       expanded: false,
       tucked: false,
       dragging: false,
-      modalOpen: false,
-      interactiveOverlay: true,
+      modalOpen: true,
       barVisible: true
     }),
     false,
-    '用户主动打开收起态交互浮卡（如 Orca 任务速览微卡）时必须禁用光标横向避让'
+    'modal overlay states must disable cursor dodge'
   )
 
   const bottomAllowed = shouldAllowHoverExpand({
@@ -475,7 +474,6 @@ test('打包及全仓被动收起态不锁死光标躲避，且 geometryMoving H
       tucked: false,
       dragging: false,
       modalOpen: false,
-      interactiveOverlay: false,
       barVisible: true
     }),
     true
@@ -488,7 +486,6 @@ test('打包及全仓被动收起态不锁死光标躲避，且 geometryMoving H
       tucked: false,
       dragging: true,
       modalOpen: false,
-      interactiveOverlay: false,
       barVisible: true
     }),
     false
@@ -510,7 +507,7 @@ test('打包及全仓被动收起态不锁死光标躲避，且 geometryMoving H
     assert.ok(!dodgeHookSrc.includes(forbidden), `useCursorDodge 不得再以被动状态 ${forbidden} 锁死避让`)
   }
   assert.ok(
-    dodgeHookSrc.includes('Boolean(options.orcaQuickCardOpen)') &&
+    !dodgeHookSrc.includes('orcaQuickCardOpen') &&
       dodgeHookSrc.includes('Boolean(options.dropZoneMorphActive)') &&
       dodgeHookSrc.includes('options.coalesceActive'),
     'useCursorDodge 必须仅对主动浮卡、投放舱拖拽与启动汇聚暂停避让'

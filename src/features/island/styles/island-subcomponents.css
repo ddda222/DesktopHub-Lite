@@ -343,8 +343,7 @@
   color: var(--text); cursor: pointer;
   transition: background-color 140ms ease, border-color 140ms ease, color 140ms ease, transform 140ms var(--ease-out);
 }
-.living-inline-orca-btn:hover,
-.living-inline-orca-btn.is-active {
+.living-inline-orca-btn:hover {
   background: var(--glass-chip-hover-bg);
   border-color: var(--line-strong);
   color: var(--text);

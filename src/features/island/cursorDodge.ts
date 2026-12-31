@@ -51,11 +51,6 @@ export interface DodgeEnableInput {
   tucked: boolean
   dragging: boolean
   modalOpen: boolean
-  /**
-   * 仅表示用户主动打开的收起态交互浮卡（如 Orca 任务速览微卡）。
-   * 严禁传入打包条、通知脉冲、待审批/等待回答、邮件验证码、截图识字、复制/音量回执等被动状态。
-   */
-  interactiveOverlay?: boolean
   barVisible: boolean
 }
 
@@ -125,7 +120,7 @@ export function shouldAcceptDodgeStateSeq(nextSeq: number | undefined, lastSeq: 
 export function shouldEnableCursorDodge(input: DodgeEnableInput): boolean {
   if (input.avoidFullscreen) return false
   if (input.expanded || input.tucked) return false
-  if (input.dragging || input.modalOpen || input.interactiveOverlay) return false
+  if (input.dragging || input.modalOpen) return false
   return input.barVisible
 }
 

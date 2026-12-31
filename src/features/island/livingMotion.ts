@@ -33,7 +33,6 @@ export interface ResolveLivingStateInput {
   liquidChargeActive: boolean
   showQuickOcr: boolean
   showQuickCode: boolean
-  orcaQuickCardOpen: boolean
   hasActivePulseBanner: boolean
   hasLegacyFeedback: boolean
   /** 是否有进行中的打包/翻译/拖入处理等高优工作任务（高优主角期间严格互斥让位） */
@@ -49,21 +48,12 @@ export interface ResolvedLivingState {
   orcaWaiting: boolean
   orcaCount: number
   hasAnyReceipt: boolean
-  /** 收起态主胶囊内部紧凑眨眼 Orca 机器人小图标（绝不替换/遮挡原有 CPU/GPU/内存遥测，点击展开速览微卡） */
   showInlineOrcaBot: boolean
   /** 底缘极细余光模式（安静日常与瞬态回执期间严格熄灭） */
   rimGlowMode: RimGlowMode
 }
 
 /** 将秒数格式化为等宽 `MM:SS` 秒表文本。 */
-export function formatStopwatch(totalSeconds: number): string {
-  const safe = Number.isFinite(totalSeconds) && totalSeconds > 0 ? Math.floor(totalSeconds) : 0
-  const mins = Math.min(99, Math.floor(safe / 60))
-  const secs = safe % 60
-  return `${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`
-}
-
-/** 格式化系统音量百分比为固定两位/三位数字串，便于机械滚轮对齐。 */
 export function formatVolumePercent(volume: number, muted: boolean): string {
   const pct = muted ? 0 : Math.max(0, Math.min(100, Math.round(Number.isFinite(volume) ? volume : 0)))
   return `${String(pct).padStart(2, '0')}%`
@@ -97,8 +87,6 @@ export function resolveLivingState(input: ResolveLivingStateInput): ResolvedLivi
     input.liquidChargeActive
 
   // 注意：
-  // 1) Orca 任务速览微卡展开期间保持胶囊顶栏内的声波/机器人/出口按钮原地挂载不卸载，
-  //    彻底杜绝点击小机器人后邻近双账号环左移到静止光标下触发悬停劫持，并支持再点小机器人直接收起微卡；
   // 2) 瞬态回执（livingReceipt）激活期间，常驻层作为完整整体向纵深模糊退场、回执结束时同步对焦回归，
   //    因此不在回执瞬间卸载常驻层内的声波/机器人/站点出口按钮，避免退场前“啪”地消失造成断层；
   // 3) 任何高优单主角（审批/提问/打包/翻译/拖入/6.18s脉冲/传统反馈/快捷识字或验证码）激活时严格互斥让位。

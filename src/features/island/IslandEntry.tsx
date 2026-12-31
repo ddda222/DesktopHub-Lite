@@ -67,7 +67,6 @@ import IslandToolbar, {
   type IslandSectionValue,
   type IslandToolbarHandle
 } from './components/IslandToolbar'
-import OrcaQuickCard from './components/OrcaQuickCard'
 import { useAppDragReorder } from './composables/useAppDragReorder'
 import { useCapsuleTelemetry } from './composables/useCapsuleTelemetry'
 import { useCursorDodge } from './composables/useCursorDodge'
@@ -751,7 +750,6 @@ export default function IslandEntry() {
 
   /* ==================== 1. 通知脉冲、遥测与 Orca 双账号 Hooks ==================== */
   const [urgentFeedback, setUrgentFeedback] = useState(false)
-  const [orcaQuickCardOpen, setOrcaQuickCardOpen] = useState(false)
   const [livingReceipt, setLivingReceipt] = useState<LivingReceipt | null>(null)
 
   const tuckedRef = useRef(false)
@@ -923,7 +921,6 @@ export default function IslandEntry() {
         liquidChargeActive: false,
         showQuickOcr: capsule.showQuickOcr,
         showQuickCode: capsule.showQuickCode,
-        orcaQuickCardOpen,
         hasActivePulseBanner,
         hasLegacyFeedback,
         hasWorkingTask: capsule.hasWorkingTask,
@@ -941,7 +938,6 @@ export default function IslandEntry() {
       dropZoneMorphActive,
       capsule.showQuickOcr,
       capsule.showQuickCode,
-      orcaQuickCardOpen,
       hasActivePulseBanner,
       hasLegacyFeedback,
       capsule.hasWorkingTask,
@@ -978,9 +974,6 @@ export default function IslandEntry() {
     packHighlightTone: capsule.packHighlightTone,
     showPackStrip: capsule.showPackStrip,
     chargeActive: false,
-    orcaQuickCardOpen,
-    livingReceipt,
-    livingState,
     showQuickOcr: capsule.showQuickOcr,
     showQuickCode: capsule.showQuickCode,
     activePulseBanner: pulse.activePulseBanner,
@@ -1048,15 +1041,11 @@ export default function IslandEntry() {
     panelRef,
     expanded,
     tucked,
-    barWindowVisible,
     motionReduced,
     showQuickOcr: capsule.showQuickOcr,
     quickOcrClip,
-    orcaQuickCardOpen,
-    setOrcaQuickCardOpen,
     livingReceipt,
     setLivingReceipt,
-    livingState,
     orcaStatus: capsule.orcaStatus,
     getCurrentCapsuleWidth: () => visibleWidthRef.current,
     onRequestQueueGeometry: () => {
@@ -1066,8 +1055,6 @@ export default function IslandEntry() {
       void selectIslandPage('routing', false)
       interactionBridgeRef.current?.expand(true, true, 'click')
     },
-    onFocusOrca: () => interactionBridgeRef.current?.focusOrcaFromBadge(),
-    onOpenQuestionCard: () => interactionBridgeRef.current?.openQuestionCard(),
     onClearQuickOcr: () => interactionBridgeRef.current?.clearQuickOcr?.(),
     onClearFeedback: capsule.clearFeedback
   })
@@ -1193,7 +1180,6 @@ export default function IslandEntry() {
     viewingOrcaActivity,
     activePulseBanner: pulse.activePulseBanner,
     questionCapsulePrompt,
-    orcaQuickCardOpen,
     dropZoneMorphActive,
     coalesceActive,
     hasHoverTimer: () => interactionBridgeRef.current?.hasHoverTimer() ?? false,
@@ -1340,8 +1326,6 @@ export default function IslandEntry() {
     orcaActivityOpen,
     setOrcaActivityOpen,
     viewingOrcaActivity,
-    isOrcaQuickCardOpen: () => orcaQuickCardOpen,
-    closeOrcaQuickCard: () => livingMotion.closeOrcaQuickCard(),
     hasLivingReceipt: () => Boolean(livingReceipt),
     onLivingWheelVolume: (deltaY) => livingMotion.adjustMasterVolumeByStep(deltaY),
     openMailNotifications: openMailInNotifications,
@@ -2109,7 +2093,6 @@ export default function IslandEntry() {
     pageSwitching ? 'page-switching' : '',
     !revealed ? 'tucked' : '',
     dropZoneMorphActive ? 'is-drop-zone-active' : '',
-    !expanded && orcaQuickCardOpen ? 'has-orca-quick-card' : '',
     ctx.contextMenu.open ? 'has-ctx-menu' : '',
     !(effectsActive && quality === 'full') && !motionReduced ? 'no-physics' : '',
     `variant-${VARIANT}`,
@@ -2382,7 +2365,6 @@ export default function IslandEntry() {
               volumeFillPercent={livingMotion.volFill}
               volumePercentText={livingMotion.volumePercentText}
               showInlineOrcaBot={livingState.showInlineOrcaBot}
-              orcaQuickCardOpen={orcaQuickCardOpen}
               orcaWaiting={livingState.orcaWaiting}
               orcaCount={livingState.orcaCount}
               showInlineWechatAttention={showInlineWechatAttention}
@@ -2426,10 +2408,6 @@ export default function IslandEntry() {
                 interaction.onQuickActionHoverLeave(ev)
                 livingMotion.onVolumeTrackPointerUp(ev)
               }}
-              onOpenOrcaQuickCard={() => {
-                interaction.suppressHoverAfterQuickAction()
-                livingMotion.toggleOrcaQuickCard()
-              }}
               onOpenWechat={interaction.openWechat}
             />
 
@@ -2462,49 +2440,6 @@ export default function IslandEntry() {
                 capsule.setPackStripDismissedKey(capsule.runKey)
                 capsule.setPackHighlightTone(null)
               }}
-            />
-
-            <OrcaQuickCard
-              open={orcaQuickCardOpen}
-              expanded={expanded}
-              tucked={tucked}
-              motionReduced={motionReduced}
-              pillTransition={layout.pillTransition}
-              orcaStatus={capsule.orcaStatus}
-              orcaWaiting={livingState.orcaWaiting}
-              orcaCount={livingState.orcaCount}
-              stopwatchText={livingMotion.orcaStopwatchText}
-              pendingPrompts={pendingPrompts}
-              recentActivities={orcaActivities}
-              pullY={livingMotion.quickCardPullY}
-              onHoverEnter={() => {
-                interaction.onQuickActionHoverEnter()
-                livingMotion.onQuickCardHoverEnter()
-              }}
-              onHoverLeave={() => {
-                interaction.onQuickActionHoverLeave()
-                livingMotion.onQuickCardHoverLeave()
-              }}
-              onClose={() => {
-                interaction.suppressHoverAfterQuickAction()
-                livingMotion.closeOrcaQuickCard()
-              }}
-              onFocusOrca={() => {
-                interaction.suppressHoverAfterQuickAction()
-                livingMotion.closeOrcaQuickCard()
-                interaction.focusOrcaFromBadge()
-              }}
-              onOpenQuestionCard={() => {
-                livingMotion.closeOrcaQuickCard()
-                interaction.openQuestionCard()
-              }}
-              onOpenActivityCard={() => {
-                livingMotion.closeOrcaQuickCard()
-                interaction.openOrcaActivityCard()
-              }}
-              onDragStart={livingMotion.onQuickCardDragStart}
-              onDragMove={livingMotion.onQuickCardDragMove}
-              onDragEnd={livingMotion.onQuickCardDragEnd}
             />
 
             <span className="capsule-announcement" role="status" aria-atomic="true">

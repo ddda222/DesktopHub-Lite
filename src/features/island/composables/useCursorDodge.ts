@@ -42,7 +42,6 @@ export interface UseCursorDodgeOptions {
   viewingOrcaActivity: boolean
   activePulseBanner: unknown
   questionCapsulePrompt: unknown
-  orcaQuickCardOpen?: boolean
   dropZoneMorphActive?: boolean
   coalesceActive?: boolean
   hasHoverTimer: () => boolean
@@ -87,10 +86,6 @@ export function useCursorDodge(options: UseCursorDodgeOptions) {
   const lastContextKeyRef = useRef('')
   const contextSeqRef = useRef(0)
 
-  // 仅当用户主动打开收起态交互浮卡（如 Orca 任务速览微卡）时暂停光标避让；
-  // 打包进度条、通知脉冲、待审批/等待回答、验证码、截屏识字等被动状态一律允许左右移入平滑避让。
-  const hasUserOpenedCollapsedOverlay = Boolean(options.orcaQuickCardOpen)
-
   const dodgeEnabled = shouldEnableCursorDodge({
     avoidFullscreen,
     expanded: options.expanded,
@@ -106,7 +101,6 @@ export function useCursorDodge(options: UseCursorDodgeOptions) {
       options.viewingOrcaActivity ||
       options.coalesceActive
     ),
-    interactiveOverlay: hasUserOpenedCollapsedOverlay,
     barVisible: options.barWindowVisible
   })
 

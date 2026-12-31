@@ -101,10 +101,8 @@ export interface IslandCapsuleBarProps {
   volumeFillPercent?: number
   /** 音量等宽滚轮显示字符串（如 64%） */
   volumePercentText?: string
-  /** 主胶囊内紧凑眨眼 Orca 小机器人图标（点击展开任务速览微卡） */
+  /** 主胶囊内紧凑眨眼 Orca 小机器人图标（点击直接聚焦 Orca） */
   showInlineOrcaBot?: boolean
-  /** Orca 任务速览微卡当前是否展开 */
-  orcaQuickCardOpen?: boolean
   orcaWaiting?: boolean
   orcaCount?: number
   /** 收起常态下岛内紧凑微信翠绿 wx 待关注微图标按钮 */
@@ -130,7 +128,6 @@ export interface IslandCapsuleBarProps {
   onVolumeTrackPointerDown: (event: ReactPointerEvent<HTMLElement>) => void
   onVolumeTrackPointerMove: (event: ReactPointerEvent<HTMLElement>) => void
   onVolumeTrackPointerUp: (event: ReactPointerEvent<HTMLElement>) => void
-  onOpenOrcaQuickCard: () => void
   onOpenWechat: () => void
 }
 
@@ -217,7 +214,6 @@ export default function IslandCapsuleBar(props: IslandCapsuleBarProps) {
     volumeFillPercent,
     volumePercentText,
     showInlineOrcaBot,
-    orcaQuickCardOpen,
     orcaWaiting,
     orcaCount,
     showInlineWechatAttention,
@@ -240,7 +236,6 @@ export default function IslandCapsuleBar(props: IslandCapsuleBarProps) {
     onVolumeTrackPointerDown,
     onVolumeTrackPointerMove,
     onVolumeTrackPointerUp,
-    onOpenOrcaQuickCard,
     onOpenWechat
   } = props
 
@@ -661,28 +656,21 @@ export default function IslandCapsuleBar(props: IslandCapsuleBarProps) {
                           {showBudgetedOrcaBot && (
                             <CapsuleInlineAction
                               tabIndex={restingTabIndex}
-                              className={`living-inline-orca-btn${orcaWaiting ? ' is-waiting' : ''}${
-                                orcaQuickCardOpen ? ' is-active' : ''
-                              }`}
-                              aria-expanded={Boolean(orcaQuickCardOpen)}
+                              className={`living-inline-orca-btn${orcaWaiting ? ' is-waiting' : ''}`}
                               title={
-                                orcaQuickCardOpen
-                                  ? 'Orca 任务速览已展开 · 再次点击收起'
-                                  : orcaWaiting
-                                    ? `Orca 等你拍板 (${orcaCount || 1}) · 点击展开任务速览`
-                                    : `Orca 正在后台运行 (${orcaCount || 1}) · 点击展开任务速览`
+                                orcaWaiting
+                                  ? `Orca 等你拍板 (${orcaCount || 1}) · 点击聚焦 Orca`
+                                  : `Orca 正在后台运行 (${orcaCount || 1}) · 点击聚焦 Orca`
                               }
                               aria-label={
-                                orcaQuickCardOpen
-                                  ? '收起 Orca 任务速览'
-                                  : orcaWaiting
-                                    ? 'Orca 等待确认，点击展开任务速览'
-                                    : 'Orca 后台运行中，点击展开任务速览'
+                                orcaWaiting
+                                  ? 'Orca 等待确认，点击聚焦 Orca'
+                                  : 'Orca 后台运行中，点击聚焦 Orca'
                               }
                               onPointerEnter={(e) => onQuickActionHoverEnter?.(e)}
                               onPointerLeave={(e) => onQuickActionHoverLeave?.(e)}
                               onPointerDown={(e) => e.stopPropagation()}
-                              onActivate={onOpenOrcaQuickCard}
+                              onActivate={onFocusOrcaFromBadge}
                             >
                               <MorphIconSwap
                                 kind="bot"

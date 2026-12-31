@@ -38,7 +38,6 @@ import type {
   TelemetryStyle
 } from '../telemetryReadout'
 import type { CapsuleBadgeItem, CapsuleStatusView } from './useCapsuleTelemetry'
-import type { LivingReceipt, ResolvedLivingState } from '../livingMotion'
 
 export const CLEAR_RESTING_LAYER_PROPS =
   'transform,translate,xPercent,yPercent,x,y,scale,scaleX,scaleY,filter,willChange'
@@ -158,9 +157,6 @@ export interface UseIslandLayoutOptions {
   packHighlightTone: 'success' | 'error' | null
   showPackStrip: boolean
   chargeActive?: boolean
-  orcaQuickCardOpen?: boolean
-  livingReceipt?: LivingReceipt | null
-  livingState?: ResolvedLivingState
   showQuickOcr: boolean
   showQuickCode: boolean
   activePulseBanner: NotificationPulseItem | null
@@ -416,8 +412,7 @@ export function useIslandLayout(options: UseIslandLayoutOptions) {
     const ctxMenuFloor = options.isContextMenuOpen
       ? Math.max(COMPACT_CONTEXT_MENU_MIN_WIDTH, Math.round(COMPACT_CONTEXT_MENU_MIN_WIDTH * scale))
       : 0
-    const quickCardFloor = options.orcaQuickCardOpen ? Math.round(358 * scale) : 0
-    const menuFloor = Math.max(quickCardFloor, ctxMenuFloor)
+    const menuFloor = ctxMenuFloor
 
     return Math.min(
       options.availableWidth,
@@ -431,7 +426,6 @@ export function useIslandLayout(options: UseIslandLayoutOptions) {
     options.tucked,
     tuckedWidth,
     options.isContextMenuOpen,
-    options.orcaQuickCardOpen,
     scale,
     variant,
     options.availableWidth,
@@ -485,16 +479,14 @@ export function useIslandLayout(options: UseIslandLayoutOptions) {
   const visibleHeight = useMemo(() => {
     if (options.expanded) return Math.min(rawExpandedHeight, maxExpandedHeight)
     if (options.tucked) return lineHeights[variant] * scale
-    const orcaQuickExtra = options.orcaQuickCardOpen ? 150 : 0
     const baseCompactH = Math.max(
       collapsedHeightBase * scale,
       collapsedContextMenuMinHeight
     )
-    return baseCompactH + orcaQuickExtra + packStripHeightBudget
+    return baseCompactH + packStripHeightBudget
   }, [
     options.expanded,
     options.tucked,
-    options.orcaQuickCardOpen,
     rawExpandedHeight,
     maxExpandedHeight,
     variant,

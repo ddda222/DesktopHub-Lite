@@ -43,7 +43,6 @@ test('灵动岛全部核心组件与 Hooks 文件齐全', () => {
     'components/MorphIconSwap.tsx',
     'components/OdometerText.tsx',
     'components/OrcaAccountCard.tsx',
-    'components/OrcaQuickCard.tsx',
     'components/PeripheralBatteryChip.tsx',
     'components/WeatherBadge.tsx',
     'motion/IslandParticles.tsx',
@@ -77,6 +76,7 @@ test('IslandEntry.tsx 保持单浅色标准变体与纯 Tauri 桌面路径', () 
   assert.ok(entry.includes('useCursorDodge'), 'IslandEntry 应接入 useCursorDodge')
   assert.ok(entry.includes('useIslandLivingMotion'), 'IslandEntry 应接入 useIslandLivingMotion')
   assert.ok(entry.includes('NotificationsCenter'), 'IslandEntry 应挂载 NotificationsCenter 通知中心')
+  assert.ok(!entry.includes('OrcaQuickCard') && !entry.includes('setOrcaQuickCardOpen'), 'IslandEntry must not mount QuickCard')
   assert.ok(!entry.includes('GlassLight'), 'IslandEntry 不应再挂载退场的 GlassLight')
   assert.ok(!entry.includes('useHubStore((s) => s.ocr)'), 'IslandEntry 不应整对象订阅 s.ocr')
   assert.ok(!entry.includes('useHubStore((s) => s.translation)'), 'IslandEntry 不应整对象订阅 s.translation')
@@ -105,6 +105,9 @@ test('IslandCapsuleBar.tsx 保留日常生命感、锁宽遥测裁切、天气�
     !bar.includes('sb-bay') && !bar.includes('sb-ime') && !bar.includes('sb-bell') && !bar.includes('OrcaAccountRing'),
     '胶囊栏不应残留一体式系统舱或收起态 Orca 双账号环'
   )
+  assert.ok(bar.includes('showInlineOrcaBot'), 'collapsed capsule keeps Orca icon')
+  assert.ok(bar.includes('onFocusOrcaFromBadge') && bar.includes('onActivate={onFocusOrcaFromBadge}'), 'Orca icon focuses Orca directly')
+  assert.ok(!bar.includes('OrcaQuickCard') && !bar.includes('setOrcaQuickCardOpen'), 'capsule no longer mounts QuickCard')
   assert.ok(bar.includes('capsule-safe-frame') && bar.includes('capsule-scale-stage'), '胶囊栏应使用安全框与整体缩放舞台防止按钮挤出右耳翼')
   assert.ok(bar.includes('PeripheralBatteryStrip'), '胶囊栏应使用统一紧凑外设电量条 PeripheralBatteryStrip')
   assert.ok(bar.includes('!expanded && !hasLivingReceipt && showQuickOcr'), '瞬态回执态下不得渲染 quick-ocr 残留按钮')

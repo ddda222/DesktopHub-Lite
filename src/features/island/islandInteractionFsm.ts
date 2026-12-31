@@ -37,7 +37,6 @@ export interface HoverOpenGuardInput {
   receivingFiles?: boolean
   pressed?: boolean
   contextMenuOpen?: boolean
-  orcaQuickCardOpen?: boolean
   hasLivingReceipt?: boolean
   hoveringQuickAction?: boolean
   activePulseBanner?: boolean
@@ -249,9 +248,7 @@ export function canScheduleHoverOpen(
   ) {
     return false
   }
-  if (input.orcaQuickCardOpen || input.hasLivingReceipt || input.hoveringQuickAction) {
-    return false
-  }
+  if (input.hasLivingReceipt || input.hoveringQuickAction) return false
   if (input.activePulseBanner || input.questionCapsulePrompt) return false
   return true
 }

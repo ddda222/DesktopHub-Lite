@@ -12,7 +12,6 @@ import {
 import {
   createAppleSpring,
   impulseAppleSpring,
-  projectVelocity,
   rubberBand,
   setAppleSpringTarget,
   stepAppleSpring
@@ -32,12 +31,10 @@ import { applyRoutingHealthSnapshot } from '@/features/routing/routingHealthStor
 import { emitIslandSoundEvent } from '@/lib/islandSoundEvents'
 import { useHubStore } from '@/store'
 import {
-  formatStopwatch,
   formatVolumePercent,
   resolveOrcaActivitySummary,
   shouldShowLivingReceipt,
-  type LivingReceipt,
-  type ResolvedLivingState
+  type LivingReceipt
 } from '../livingMotion'
 import type { QuickImageOcrPayload } from './useIslandInteraction'
 
@@ -69,21 +66,15 @@ export interface UseIslandLivingMotionOptions {
   panelRef: RefObject<HTMLElement | null>
   expanded: boolean
   tucked: boolean
-  barWindowVisible: boolean
   motionReduced: boolean
   showQuickOcr: boolean
   quickOcrClip: QuickImageOcrPayload | null
-  orcaQuickCardOpen: boolean
-  setOrcaQuickCardOpen: (value: boolean) => void
   livingReceipt: LivingReceipt | null
   setLivingReceipt: (value: LivingReceipt | null) => void
-  livingState: ResolvedLivingState
   orcaStatus: OrcaStatusSnapshot
   getCurrentCapsuleWidth: () => number
   onRequestQueueGeometry: () => void
   onOpenRoutingPanel: () => void
-  onFocusOrca: () => void
-  onOpenQuestionCard: () => void
   /** 复制回执触发时清理截图快捷操作与传统 feedback 文案，确保最新复制立即可见。 */
   onClearQuickOcr?: () => void
   onClearFeedback?: () => void
@@ -99,12 +90,9 @@ export function useIslandLivingMotion(options: UseIslandLivingMotionOptions) {
 
   const [audioMuted, setAudioMuted] = useState(false)
   const [systemVolume, setSystemVolume] = useState(64)
-  const [orcaElapsedSeconds, setOrcaElapsedSeconds] = useState(0)
 
   const [volFill, setVolFill] = useState(64)
   const [volumeDragging, setVolumeDragging] = useState(false)
-  const [quickCardDragging, setQuickCardDragging] = useState(false)
-  const [quickCardPullY, setQuickCardPullY] = useState(0)
 
   const audioMutedRef = useRef(audioMuted)
   audioMutedRef.current = audioMuted
@@ -112,8 +100,6 @@ export function useIslandLivingMotion(options: UseIslandLivingMotionOptions) {
   systemVolumeRef.current = systemVolume
   const volumeDraggingRef = useRef(volumeDragging)
   volumeDraggingRef.current = volumeDragging
-  const quickCardDraggingRef = useRef(quickCardDragging)
-  quickCardDraggingRef.current = quickCardDragging
   const hasMainMotionRef = useRef(false)
   const lastVolFillRef = useRef(64)
 
@@ -123,13 +109,9 @@ export function useIslandLivingMotion(options: UseIslandLivingMotionOptions) {
 
   const volDragRef = useRef({ pointerId: null as number | null, startX: 0, startVol: 64, lastInvokeTs: 0 })
   const volInvokeTimerRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
-  const cardDragRef = useRef({ pointerId: null as number | null, startY: 0, lastY: 0, lastT: 0, velY: 0 })
 
   const receiptTimerRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
   const receiptSeqRef = useRef(0)
-  const orcaStopwatchTimerRef = useRef<ReturnType<typeof setInterval> | undefined>(undefined)
-  const orcaStartedAtRef = useRef<number | null>(null)
-  const hoverLeaveQuickCardTimerRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
   const physicsRafRef = useRef(0)
   const lastFrameTsRef = useRef(0)
   const prevOrcaBusyRef = useRef(false)
@@ -138,7 +120,6 @@ export function useIslandLivingMotion(options: UseIslandLivingMotionOptions) {
   const routingAlertCooldownRef = useRef<Map<string, number>>(new Map())
   const disposedRef = useRef(false)
 
-  const orcaStopwatchText = formatStopwatch(orcaElapsedSeconds)
   const volumePercentText = formatVolumePercent(systemVolume, audioMuted)
 
   const syncMainMotionTransform = useCallback((sx: number) => {
@@ -253,7 +234,6 @@ export function useIslandLivingMotion(options: UseIslandLivingMotionOptions) {
         return
       }
       cur.setLivingReceipt({ ...receipt, durationMs })
-      cur.setOrcaQuickCardOpen(false)
       clearReceiptTimer()
       if (!volumeDraggingRef.current) {
         receiptTimerRef.current = setTimeout(() => {
@@ -605,97 +585,6 @@ export function useIslandLivingMotion(options: UseIslandLivingMotionOptions) {
     [triggerVolumeReceipt]
   )
 
-  const toggleOrcaQuickCard = useCallback(() => {
-    const cur = optsRef.current
-    if (!cur.livingState.orcaBusy) return
-    clearTimeout(hoverLeaveQuickCardTimerRef.current)
-    if (!cur.orcaQuickCardOpen) {
-      clearLivingReceipt()
-      cur.setOrcaQuickCardOpen(true)
-    } else {
-      cur.setOrcaQuickCardOpen(false)
-    }
-    cur.onRequestQueueGeometry()
-  }, [clearLivingReceipt])
-
-  const closeOrcaQuickCard = useCallback(() => {
-    clearTimeout(hoverLeaveQuickCardTimerRef.current)
-    if (!optsRef.current.orcaQuickCardOpen) return
-    optsRef.current.setOrcaQuickCardOpen(false)
-    setQuickCardPullY(0)
-    optsRef.current.onRequestQueueGeometry()
-  }, [])
-
-  const onQuickCardHoverEnter = useCallback(() => {
-    clearTimeout(hoverLeaveQuickCardTimerRef.current)
-    hoverLeaveQuickCardTimerRef.current = undefined
-  }, [])
-
-  const onQuickCardHoverLeave = useCallback(() => {
-    clearTimeout(hoverLeaveQuickCardTimerRef.current)
-    hoverLeaveQuickCardTimerRef.current = setTimeout(() => {
-      hoverLeaveQuickCardTimerRef.current = undefined
-      if (optsRef.current.orcaQuickCardOpen && !quickCardDraggingRef.current) {
-        optsRef.current.setOrcaQuickCardOpen(false)
-        optsRef.current.onRequestQueueGeometry()
-      }
-    }, 360)
-  }, [])
-
-  const onQuickCardDragStart = useCallback((event: ReactPointerEvent<HTMLElement>) => {
-    if (event.button !== 0 || !optsRef.current.orcaQuickCardOpen) return
-    event.stopPropagation()
-    quickCardDraggingRef.current = true
-    setQuickCardDragging(true)
-    cardDragRef.current = {
-      pointerId: event.pointerId,
-      startY: event.clientY,
-      lastY: event.clientY,
-      lastT: performance.now(),
-      velY: 0
-    }
-    setQuickCardPullY(0)
-    try {
-      event.currentTarget.setPointerCapture(event.pointerId)
-    } catch {
-      // 忽略
-    }
-  }, [])
-
-  const onQuickCardDragMove = useCallback((event: ReactPointerEvent<HTMLElement>) => {
-    if (!quickCardDraggingRef.current || event.pointerId !== cardDragRef.current.pointerId) return
-    event.stopPropagation()
-    const now = performance.now()
-    const dtMs = Math.max(4, now - cardDragRef.current.lastT)
-    cardDragRef.current.velY = (event.clientY - cardDragRef.current.lastY) / (dtMs / 1000)
-    cardDragRef.current.lastY = event.clientY
-    cardDragRef.current.lastT = now
-    const dy = event.clientY - cardDragRef.current.startY
-    setQuickCardPullY(dy < 0 ? rubberBand(dy, 52) : rubberBand(dy, 14))
-  }, [])
-
-  const onQuickCardDragEnd = useCallback(
-    (event: ReactPointerEvent<HTMLElement>) => {
-      if (!quickCardDraggingRef.current || event.pointerId !== cardDragRef.current.pointerId) return
-      event.stopPropagation()
-      quickCardDraggingRef.current = false
-      setQuickCardDragging(false)
-      cardDragRef.current.pointerId = null
-      try {
-        event.currentTarget.releasePointerCapture(event.pointerId)
-      } catch {
-        // 忽略
-      }
-      const rawDy = event.clientY - cardDragRef.current.startY
-      const projected = projectVelocity(rawDy, cardDragRef.current.velY, 0.14)
-      setQuickCardPullY(0)
-      if (projected < -26) {
-        closeOrcaQuickCard()
-      }
-    },
-    [closeOrcaQuickCard]
-  )
-
   useEffect(() => {
     if (
       options.livingReceipt?.kind === 'volume' ||
@@ -709,54 +598,24 @@ export function useIslandLivingMotion(options: UseIslandLivingMotionOptions) {
   useEffect(() => {
     const summary = resolveOrcaActivitySummary(options.orcaStatus)
     if (summary.busy) {
-      if (!prevOrcaBusyRef.current || orcaStartedAtRef.current === null) {
-        orcaStartedAtRef.current = Date.now()
-        setOrcaElapsedSeconds(0)
-      }
       lastKnownOrcaCountRef.current = summary.count
-      const cardVisible = options.orcaQuickCardOpen && options.barWindowVisible
-      if (cardVisible) {
-        // 计时以任务开始时间戳为准；卡片收起期间不刷新，重新可见时立即补齐真实耗时
-        const refreshElapsed = () => {
-          const startedAt = orcaStartedAtRef.current
-          if (disposedRef.current || startedAt === null) return
-          setOrcaElapsedSeconds(Math.max(0, Math.floor((Date.now() - startedAt) / 1000)))
-        }
-        refreshElapsed()
-        if (!orcaStopwatchTimerRef.current) {
-          orcaStopwatchTimerRef.current = setInterval(refreshElapsed, 1000)
-        }
-      } else if (orcaStopwatchTimerRef.current) {
-        clearInterval(orcaStopwatchTimerRef.current)
-        orcaStopwatchTimerRef.current = undefined
-      }
-    } else {
-      if (orcaStopwatchTimerRef.current) {
-        clearInterval(orcaStopwatchTimerRef.current)
-        orcaStopwatchTimerRef.current = undefined
-      }
-      orcaStartedAtRef.current = null
-      if (
-        prevOrcaBusyRef.current &&
-        livingEnabledRef.current &&
-        !optsRef.current.expanded &&
-        !optsRef.current.tucked
-      ) {
-        optsRef.current.setOrcaQuickCardOpen(false)
-        triggerOrcaDoneReceipt(
+    } else if (
+      prevOrcaBusyRef.current &&
+      livingEnabledRef.current &&
+      !optsRef.current.expanded &&
+      !optsRef.current.tucked
+    ) {
+      triggerOrcaDoneReceipt(
           lastKnownOrcaCountRef.current > 1
             ? `${lastKnownOrcaCountRef.current} 项后台任务已收工`
             : '后台任务已收工'
         )
-      }
-      setOrcaElapsedSeconds(0)
     }
     prevOrcaBusyRef.current = summary.busy
-  }, [options.orcaStatus, options.orcaQuickCardOpen, options.barWindowVisible, triggerOrcaDoneReceipt])
+  }, [options.orcaStatus, triggerOrcaDoneReceipt])
 
   useEffect(() => {
     if (options.expanded || options.tucked) {
-      options.setOrcaQuickCardOpen(false)
       clearLivingReceipt()
       spShiftXRef.current.x = 0
       spShiftXRef.current.v = 0
@@ -901,8 +760,6 @@ export function useIslandLivingMotion(options: UseIslandLivingMotionOptions) {
       clearTimeout(initHealthTimer)
       clearReceiptTimer()
       clearTimeout(volInvokeTimerRef.current)
-      clearTimeout(hoverLeaveQuickCardTimerRef.current)
-      clearInterval(orcaStopwatchTimerRef.current)
       if (physicsRafRef.current) {
         window.cancelAnimationFrame(physicsRafRef.current)
         physicsRafRef.current = 0
@@ -916,14 +773,10 @@ export function useIslandLivingMotion(options: UseIslandLivingMotionOptions) {
     livingEnabled,
     audioMuted,
     systemVolume,
-    orcaElapsedSeconds,
-    orcaStopwatchText,
     volumePercentText,
     stretchX: 1,
     volFill,
     volumeDragging,
-    quickCardPullY,
-    quickCardDragging,
     triggerVolumeReceipt,
     triggerTakeoverNotificationReceipt,
     triggerCopyReceipt,
@@ -935,15 +788,6 @@ export function useIslandLivingMotion(options: UseIslandLivingMotionOptions) {
     adjustMasterVolumeByStep,
     onVolumeTrackPointerDown,
     onVolumeTrackPointerMove,
-    onVolumeTrackPointerUp,
-    toggleOrcaQuickCard,
-    closeOrcaQuickCard,
-    onQuickCardHoverEnter,
-    onQuickCardHoverLeave,
-    onQuickCardDragStart,
-    onQuickCardDragMove,
-    onQuickCardDragEnd,
-    onFocusOrca: options.onFocusOrca,
-    onOpenQuestionCard: options.onOpenQuestionCard
+    onVolumeTrackPointerUp
   }
 }

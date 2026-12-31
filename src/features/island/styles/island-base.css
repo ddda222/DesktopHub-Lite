@@ -78,7 +78,6 @@
 .island.is-drop-zone-active .capsule-bar { position: absolute; inset: 0; opacity: 0; pointer-events: none; visibility: hidden; transition: none; }
 .island.is-drop-zone-active > .island-top-shell { height: 100%; overflow: hidden; }
 .island .island-top-shell.is-drop-zone-active > .island-chrome { position: absolute; inset: 0; opacity: 0; visibility: hidden; pointer-events: none; }
-.island:not(.expanded).has-orca-quick-card > .island-body-shell { display: none; }
 
 .island.shape-notch .capsule-bar {
   padding-left: calc(var(--ear-left, 0px) + var(--capsule-pad-x, 14px) * var(--capsule-scale, 1));
