@@ -7,12 +7,21 @@
  * - 100% 复用全局主题 CSS 变量（适配全部 4 套互斥主题），直连保留语义绿、拒绝保留语义红；
  * - 无长篇说明文案、无多余 hover tooltip，列表保持单一内部滚动区。
  */
-import { useCallback, useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react'
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type KeyboardEvent as ReactKeyboardEvent,
+  type PointerEvent as ReactPointerEvent
+} from 'react'
 import { DirectionalPane, useDirectionalTabDir } from '@/components/DirectionalPane'
 import Icon from '@/components/Icon'
-import { OverflowTooltip } from '@/components/OverflowTooltip'
 import { OverlayScrollbarRail } from '@/components/OverlayScrollbar'
-import { UiButton } from '@/components/UiButton'
+import { QuietEmptyState } from '@/components/quiet/QuietEmptyState'
+import { QuietIconButton } from '@/components/quiet/QuietPreviewSheet'
+import { QuietRow, QuietRowButton, QuietRowGlyph, QuietRowSub, QuietRowTitle } from '@/components/quiet/QuietRow'
 import { invokeHost, listenHost } from '@/lib/desktop/desktop'
 import { useEscapeLayer } from '@/lib/escapeLayers'
 import { smartTruncateNodeName } from '@/lib/smartTruncate'
@@ -79,41 +88,40 @@ export function OutletTriggerButton({
   const tone = outletToneKind(effective)
   const label = formatOutletShortLabel(outlet, profiles, fallbackTarget)
 
-  const toneClass =
+  // 无框文本触发器：语义色只落在 6px 状态点上，失效 / 缺节点时文字才转危险 / 警示色
+  const dotTone =
     status.kind === 'profile_missing' || status.kind === 'profile_error'
-      ? 'border-danger/40 bg-danger-weak text-danger'
+      ? 'danger'
       : status.kind === 'node_missing'
-        ? 'border-warning/40 bg-warning-weak text-warning'
+        ? 'warning'
         : tone === 'direct'
-          ? 'border-success/35 bg-success-weak text-success'
+          ? 'success'
           : tone === 'reject'
-            ? 'border-danger/35 bg-danger-weak text-danger'
-            : 'lg-glass-chip text-ink hover:text-ink'
-
-  const dotClass =
+            ? 'danger'
+            : 'accent'
+  const textTone =
     status.kind === 'profile_missing' || status.kind === 'profile_error'
-      ? 'bg-danger'
+      ? 'danger'
       : status.kind === 'node_missing'
-        ? 'bg-warning'
-        : tone === 'direct'
-          ? 'bg-success'
-          : tone === 'reject'
-            ? 'bg-danger'
-            : 'bg-accent'
+        ? 'warning'
+        : undefined
 
   return (
     <button
       type="button"
-      className={`outlet-trigger inline-flex flex-none items-center gap-1.5 rounded-full border font-medium whitespace-nowrap transition-opacity hover:opacity-90 disabled:opacity-45 disabled:pointer-events-none cursor-pointer ${
-        compact ? 'h-6 px-2 text-ctrl' : 'h-6 px-2.5 text-ctrl'
-      } ${maxWidthClass} ${toneClass}`}
+      className={`outlet-trigger routing-outlet-chip${compact ? ' is-compact' : ''} ${maxWidthClass}`}
+      data-dhl-part="outlet-trigger"
+      data-tone={textTone}
       disabled={disabled}
       aria-label={ariaLabel}
-      onClick={onClick}
+      onClick={(event) => {
+        event.stopPropagation()
+        onClick()
+      }}
     >
-      <span className={`h-1.5 w-1.5 flex-none rounded-full ${dotClass}`} aria-hidden="true" />
+      <span className="routing-outlet-dot" data-tone={dotTone} aria-hidden="true" />
       <span className="min-w-0 truncate">{label}</span>
-      <Icon name="chevron-down" size={10} className="flex-none opacity-65" />
+      <Icon name="chevron-down" size={10} className="routing-outlet-chev flex-none" />
     </button>
   )
 }
@@ -179,6 +187,11 @@ export function OutletCascadeSheet({
   const switchTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
   const staleTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
   const pendingProfileIdRef = useRef<string | null>(null)
+  const returnFocusTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const sheetRef = useRef<HTMLDivElement | null>(null)
+  const [kbdCol, setKbdCol] = useState<'profiles' | 'nodes'>('nodes')
+  const [nodeCursor, setNodeCursor] = useState(0)
+  const [kbdActive, setKbdActive] = useState(false)
 
   useEscapeLayer(open, onClose)
 
@@ -229,6 +242,10 @@ export function OutletCascadeSheet({
   useEffect(() => () => {
     clearFeedbackTimer()
     clearSafeTimers()
+    if (returnFocusTimerRef.current) {
+      clearTimeout(returnFocusTimerRef.current)
+      returnFocusTimerRef.current = null
+    }
   }, [clearFeedbackTimer, clearSafeTimers])
 
   const defaultProfileId = useMemo(() => {
@@ -493,10 +510,107 @@ export function OutletCascadeSheet({
     [selectedProfileId, speedtestView, clearSafeTimers, commitHoveredProfile]
   )
 
+  // ---------------- 键盘：↑↓ 移动、←→ 切栏、↵ 选中（自动选优固定为右栏第 0 行） ----------------
+  const currentRef = useRef(current)
+  currentRef.current = current
+  const filteredNodesRef = useRef(filteredNodes)
+  filteredNodesRef.current = filteredNodes
+
+  useEffect(() => {
+    if (!open) return
+    const cur = currentRef.current
+    const pid = selectedProfileId
+    const idx =
+      cur && cur.kind === 'profile_node' && cur.profileId === pid
+        ? filteredNodesRef.current.findIndex((n) => n.name === cur.nodeName)
+        : -1
+    setNodeCursor(idx >= 0 ? idx + 1 : 0)
+  }, [open, selectedProfileId, nodeQuery])
+
+  const safeNodeCursor = Math.max(0, Math.min(filteredNodes.length, nodeCursor))
+
+  // 订阅节点列表缩短时夹紧光标，避免越界后 Enter 无响应
+  useEffect(() => {
+    setNodeCursor((prev) => Math.max(0, Math.min(filteredNodes.length, prev)))
+  }, [filteredNodes.length])
+
+  useEffect(() => {
+    if (!open) {
+      setKbdActive(false)
+      setKbdCol('nodes')
+      return
+    }
+    if (returnFocusTimerRef.current) {
+      clearTimeout(returnFocusTimerRef.current)
+      returnFocusTimerRef.current = null
+    }
+    const opener = document.activeElement instanceof HTMLElement ? document.activeElement : null
+    const timer = setTimeout(() => sheetRef.current?.focus({ preventScroll: true }), 0)
+    return () => {
+      clearTimeout(timer)
+      if (returnFocusTimerRef.current) clearTimeout(returnFocusTimerRef.current)
+      // 关闭后优先还给仍可用的打开源；若源已卸载或被 inert，优先交还当前打开的侧板，绝不穿透到底层列表
+      returnFocusTimerRef.current = setTimeout(() => {
+        returnFocusTimerRef.current = null
+        if (
+          opener &&
+          opener.isConnected &&
+          opener !== document.body &&
+          opener !== document.documentElement &&
+          !(opener as HTMLButtonElement).disabled &&
+          !opener.closest('[inert]')
+        ) {
+          opener.focus({ preventScroll: true })
+          return
+        }
+        const openPane = document.querySelector<HTMLElement>('.routing-panel .quiet-pv-pane[data-state="open"]')
+        if (openPane) {
+          const sheetHost = openPane.querySelector<HTMLElement>('.routing-sheet-host')
+          const firstCtrl = openPane.querySelector<HTMLElement>('button:not(:disabled), input:not(:disabled)')
+          ;(sheetHost ?? firstCtrl)?.focus({ preventScroll: true })
+          return
+        }
+        const listRoot = document.querySelector<HTMLElement>('.routing-panel .routing-scroll-area [data-quiet-focus-root]')
+        if (listRoot && !listRoot.closest('[inert]')) {
+          listRoot.focus({ preventScroll: true })
+          return
+        }
+        const activeTab = document.querySelector<HTMLElement>('.routing-panel .routing-tab[aria-selected="true"]')
+        ;(activeTab ?? document.querySelector<HTMLElement>('.routing-panel button:not(:disabled)'))?.focus({
+          preventScroll: true
+        })
+      }, 0)
+    }
+  }, [open])
+
+  // 搜索框卸载、按钮禁用或测速停止卸载导致焦点落空时，立刻拉回级联容器防全键盘与 Esc 失灵
+  useEffect(() => {
+    if (!open) return
+    const check = () => {
+      const ae = document.activeElement
+      const lost =
+        !ae || ae === document.body || ae === document.documentElement || !ae.isConnected
+      if (lost) sheetRef.current?.focus({ preventScroll: true })
+    }
+    check()
+    const raf = requestAnimationFrame(check)
+    return () => cancelAnimationFrame(raf)
+  }, [open, selectedProfile?.nodes.length, profileActionBusy, speedtestRunning, speedtestView])
+
+  useEffect(() => {
+    if (!open || !kbdActive) return
+    const root = kbdCol === 'nodes' ? nodeScrollRef.current : profileListRef.current
+    const sel =
+      kbdCol === 'nodes'
+        ? `[data-cas-node-index="${safeNodeCursor}"]`
+        : `[data-profile-id="${CSS.escape(selectedProfileId || '')}"]`
+    root?.querySelector<HTMLElement>(sel)?.scrollIntoView({ block: 'nearest' })
+  }, [open, kbdActive, kbdCol, safeNodeCursor, selectedProfileId])
   if (!open) return null
 
   const handleTestDelay = async () => {
     if (!selectedProfile || !onTestProfileDelay || profileActionBusy) return
+    sheetRef.current?.focus({ preventScroll: true })
     clearFeedbackTimer()
     setSheetFeedback(null)
     const res = await onTestProfileDelay(selectedProfile.profileId)
@@ -507,6 +621,7 @@ export function OutletCascadeSheet({
 
   const handleUpdateSubscription = async () => {
     if (!selectedProfile || !onUpdateProfileSubscription || profileActionBusy) return
+    sheetRef.current?.focus({ preventScroll: true })
     clearFeedbackTimer()
     setSheetFeedback(null)
     const res = await onUpdateProfileSubscription(selectedProfile.profileId)
@@ -514,16 +629,6 @@ export function OutletCascadeSheet({
       showSheetFeedback(res)
     }
   }
-
-  const statusToneCls =
-    sheetFeedback?.tone === 'err'
-      ? 'bg-danger-weak text-danger'
-      : sheetFeedback?.tone === 'warn'
-        ? 'bg-warning-weak text-warning'
-        : 'bg-success-weak text-success'
-
-  const quickBtnBase =
-    'inline-flex h-6 items-center justify-center gap-1 rounded-control border px-2.5 text-ctrl font-medium whitespace-nowrap transition-colors cursor-pointer'
 
   const handleSpeedtestHeaderClick = async () => {
     if (speedtestRunning) {
@@ -621,139 +726,204 @@ export function OutletCascadeSheet({
       : '初筛中…'
     : '全订阅找最快'
 
+  const statusTone = sheetFeedback?.tone ?? 'ok'
+
+  const pickAuto = () => {
+    if (!selectedProfile) return
+    cancelActiveSpeedtest()
+    onSelect({
+      kind: 'profile_auto',
+      profileId: selectedProfile.profileId,
+      profileLabel: selectedProfile.label
+    })
+    onClose()
+  }
+
+  const pickNode = (nodeName: string) => {
+    if (!selectedProfile) return
+    cancelActiveSpeedtest()
+    onSelect({
+      kind: 'profile_node',
+      profileId: selectedProfile.profileId,
+      profileLabel: selectedProfile.label,
+      nodeName
+    })
+    onClose()
+  }
+
+  const pickQuick = (outlet: RouteOutletSpec) => {
+    cancelActiveSpeedtest()
+    onSelect(outlet)
+    onClose()
+  }
+
+  const handleSheetKeyDown = (event: ReactKeyboardEvent<HTMLDivElement>) => {
+    if (event.nativeEvent.isComposing || event.ctrlKey || event.altKey || event.metaKey) return
+    if (speedtestView || profiles.length === 0) return
+    const target = event.target as HTMLElement
+    const inInput = target.tagName === 'INPUT'
+    const onButton = !inInput && target !== event.currentTarget && Boolean(target.closest('button'))
+    const nodeCount = filteredNodes.length + 1
+    if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+      if (inInput && event.key === 'ArrowUp') return
+      event.preventDefault()
+      setKbdActive(true)
+      if (inInput) {
+        setKbdCol('nodes')
+        setNodeCursor(0)
+        sheetRef.current?.focus({ preventScroll: true })
+        return
+      }
+      // 焦点在顶部/栏内按钮上按方向键时，同步将 DOM 焦点移回容器，避免后续 Enter 误触原按钮
+      if (onButton) sheetRef.current?.focus({ preventScroll: true })
+      const delta = event.key === 'ArrowDown' ? 1 : -1
+      if (kbdCol === 'profiles') {
+        const at = Math.max(0, profileOrder.indexOf(selectedProfileId))
+        const next = profileOrder[Math.max(0, Math.min(profileOrder.length - 1, at + delta))]
+        if (next && next !== selectedProfileId) commitHoveredProfile(next)
+      } else {
+        setNodeCursor((prev) => Math.max(0, Math.min(nodeCount - 1, prev + delta)))
+      }
+      return
+    }
+    if (inInput) return
+    if (event.key === 'ArrowRight' || event.key === 'ArrowLeft') {
+      event.preventDefault()
+      setKbdActive(true)
+      if (onButton) sheetRef.current?.focus({ preventScroll: true })
+      setKbdCol(event.key === 'ArrowRight' ? 'nodes' : 'profiles')
+      return
+    }
+    if (event.key === 'Enter' && !onButton) {
+      event.preventDefault()
+      setKbdActive(true)
+      if (kbdCol === 'profiles') {
+        setKbdCol('nodes')
+        return
+      }
+      if (safeNodeCursor <= 0) pickAuto()
+      else {
+        const node = filteredNodes[safeNodeCursor - 1]
+        if (node) pickNode(node.name)
+      }
+    }
+  }
+
   return (
     <div
+      ref={sheetRef}
       data-fx-ignore="true"
       data-island-floating-menu="true"
-      className="routing-outlet-sheet absolute inset-0 z-40 flex flex-col gap-2 rounded-[var(--select-menu-radius,var(--r-menu))] p-3 overflow-hidden"
+      data-dhl-part="routing-outlet-sheet"
+      data-quiet-focus-root=""
+      className="routing-outlet-sheet absolute inset-0 z-40 flex flex-col gap-2 p-3 overflow-hidden"
       role="dialog"
       aria-modal="true"
       aria-label={title}
+      tabIndex={-1}
+      onKeyDown={handleSheetKeyDown}
+      onPointerMove={() => {
+        if (kbdActive) setKbdActive(false)
+      }}
     >
       <div className="flex flex-none items-center justify-between gap-2 min-w-0">
-        <span className="min-w-0 flex-1 truncate text-xs font-semibold text-ink">{title}</span>
-        <div className="flex flex-none items-center gap-1.5 min-w-0">
+        <span className="routing-cas-title flex-1">{title}</span>
+        <div className="flex flex-none items-center gap-1 min-w-0">
           {!speedtestRunning && (delayBusy || updateBusy || sheetFeedback) ? (
             <span
               role="status"
               aria-live="polite"
-              className={`max-w-[140px] truncate rounded-badge px-1.5 py-0.5 text-meta font-medium ${
-                delayBusy || updateBusy
-                  ? 'bg-[var(--glass-chip-bg)] text-ink-2'
-                  : statusToneCls
-              }`}
+              className="routing-cas-status"
+              data-tone={delayBusy || updateBusy ? undefined : statusTone}
               title={sheetFeedback?.text}
             >
               {delayBusy ? '测速中…' : updateBusy ? '更新中…' : sheetFeedback?.text}
             </span>
           ) : null}
           {profiles.length > 0 ? (
-            <UiButton
-              variant={speedtestView ? 'primary' : 'secondary'}
-              size="sm"
-              className="px-2 tabular-nums"
-              leadingIcon={
-                <Icon
-                  name={speedtestRunning ? 'refresh' : 'zap'}
-                  size={12}
-                  className={speedtestRunning && !motionReduced ? 'routing-spin' : ''}
-                />
-              }
+            <button
+              type="button"
+              className={`quiet-pill routing-cas-pill tabular-nums${speedtestView ? ' is-accent' : ''}`}
               aria-label="跨全订阅实测带宽找最快节点"
+              aria-pressed={speedtestView}
               onClick={() => void handleSpeedtestHeaderClick()}
             >
-              {speedtestHeaderLabel}
-            </UiButton>
+              <Icon
+                name={speedtestRunning ? 'refresh' : 'zap'}
+                size={13}
+                className={speedtestRunning && !motionReduced ? 'routing-spin' : ''}
+              />
+              <span>{speedtestHeaderLabel}</span>
+            </button>
           ) : null}
           {speedtestRunning ? (
-            <UiButton
-              variant="danger"
-              size="sm"
-              className="px-2"
+            <button
+              type="button"
+              className="quiet-pill routing-cas-pill routing-pill is-danger"
               aria-label="停止测速"
-              onClick={() => cancelActiveSpeedtest('已停止测速')}
+              onClick={() => {
+                cancelActiveSpeedtest('已停止测速')
+                sheetRef.current?.focus({ preventScroll: true })
+              }}
             >
-              停止
-            </UiButton>
+              <Icon name="stop" size={13} />
+              <span>停止</span>
+            </button>
           ) : null}
-          <UiButton
-            variant="ghost"
-            size="sm"
-            iconOnly
-            aria-label="关闭出口选择器"
+          <QuietIconButton
+            icon="close"
+            label="关闭出口选择器"
             onClick={() => {
               cancelActiveSpeedtest()
               onClose()
             }}
-          >
-            <Icon name="close" size={12} />
-          </UiButton>
+          />
         </div>
       </div>
 
       {allowDirect || allowDefault || allowReject ? (
-        <div className="flex flex-none items-center gap-1.5 flex-wrap">
+        <div className="routing-cas-quick flex flex-none flex-wrap items-center gap-2">
           {allowDirect ? (
             <button
               type="button"
-              className={`${quickBtnBase} ${
-                current?.kind === 'direct'
-                  ? 'border-success/40 bg-success-weak text-success font-semibold'
-                  : 'lg-glass-chip text-ink-2 hover:text-success'
-              }`}
-              onClick={() => {
-                cancelActiveSpeedtest()
-                onSelect({ kind: 'direct' })
-                onClose()
-              }}
+              className="quiet-pill routing-cas-pill"
+              aria-pressed={current?.kind === 'direct'}
+              onClick={() => pickQuick({ kind: 'direct' })}
             >
-              <span className="h-1.5 w-1.5 rounded-full bg-success" aria-hidden="true" />
-              直连
+              <span className="routing-cas-dot" data-tone="success" aria-hidden="true" />
+              <span>直连</span>
             </button>
           ) : null}
           {allowDefault ? (
             <button
               type="button"
-              className={`${quickBtnBase} ${
-                current?.kind === 'default'
-                  ? 'lg-chip-active font-semibold'
-                  : 'lg-glass-chip text-ink-2 hover:text-ink'
-              }`}
-              onClick={() => {
-                cancelActiveSpeedtest()
-                onSelect({ kind: 'default' })
-                onClose()
-              }}
+              className="quiet-pill routing-cas-pill"
+              aria-pressed={current?.kind === 'default'}
+              onClick={() => pickQuick({ kind: 'default' })}
             >
-              <span className="h-1.5 w-1.5 rounded-full bg-accent" aria-hidden="true" />
-              跟随默认
+              <span className="routing-cas-dot" aria-hidden="true" />
+              <span>跟随默认</span>
             </button>
           ) : null}
           {allowReject ? (
             <button
               type="button"
-              className={`${quickBtnBase} ${
-                current?.kind === 'reject'
-                  ? 'border-danger/40 bg-danger-weak text-danger font-semibold'
-                  : 'lg-glass-chip text-ink-2 hover:text-danger'
-              }`}
-              onClick={() => {
-                cancelActiveSpeedtest()
-                onSelect({ kind: 'reject' })
-                onClose()
-              }}
+              className="quiet-pill routing-cas-pill"
+              aria-pressed={current?.kind === 'reject'}
+              onClick={() => pickQuick({ kind: 'reject' })}
             >
-              <span className="h-1.5 w-1.5 rounded-full bg-danger" aria-hidden="true" />
-              拒绝
+              <span className="routing-cas-dot" data-tone="danger" aria-hidden="true" />
+              <span>拒绝</span>
             </button>
           ) : null}
         </div>
       ) : null}
 
       {profiles.length > 0 ? (
-        <div className="grid flex-1 min-h-0 grid-cols-[minmax(138px,36%)_1fr] gap-2 overflow-hidden">
+        <div className="grid flex-1 min-h-0 grid-cols-[minmax(164px,40%)_1fr] gap-2 overflow-hidden">
           <div
-            className="relative flex min-h-0 flex-col overflow-hidden"
+            className="routing-cas-col relative flex min-h-0 flex-col overflow-hidden"
+            data-quiet-kbd={kbdActive && kbdCol === 'profiles' ? 'true' : undefined}
             onPointerMove={handleProfilePointerMove}
             onPointerLeave={() => {
               prevCursorRef.current = null
@@ -763,61 +933,58 @@ export function OutletCascadeSheet({
           >
             <div
               ref={profileListRef}
-              className="flex flex-1 flex-col gap-1 min-h-0 overflow-x-hidden overflow-y-auto scroll-y [scrollbar-gutter:stable] dhl-overlay-scroll-hide pr-2.5 border-r border-line/70"
+              className="quiet-list flex flex-1 min-h-0 overflow-x-hidden overflow-y-auto scroll-y [scrollbar-gutter:stable] dhl-overlay-scroll-hide pr-2"
+              role="listbox"
+              aria-label="订阅"
             >
-              {profiles.map((prof) => {
+              {profiles.map((prof, idx) => {
                 const isSelected = !speedtestView && selectedProfile?.profileId === prof.profileId
                 const isHovered = !speedtestView && hoveredProfileId === prof.profileId && !isSelected
                 const isCurProfile =
                   (current?.kind === 'profile_auto' || current?.kind === 'profile_node') &&
                   current.profileId === prof.profileId
-                const dotCls =
-                  prof.severity === 'error'
-                    ? 'bg-danger'
-                    : prof.severity === 'warning'
-                      ? 'bg-warning'
-                      : 'bg-success'
+                const tone =
+                  prof.severity === 'error' ? 'danger' : prof.severity === 'warning' ? 'warning' : 'success'
                 const nodesText = `${prof.aliveNodes}/${prof.totalNodes} 节点`
                 const remainingText = formatProfileRemaining(prof)
+                const name = prof.label || prof.prefix
                 return (
-                  <button
+                  <QuietRow
                     key={prof.profileId}
-                    type="button"
-                    data-profile-id={prof.profileId}
-                    className={`flex flex-col gap-0.5 rounded-control border px-3 py-1.5 text-left transition-colors cursor-pointer ${
-                      isSelected
-                        ? 'lg-glass-selected text-ink'
-                        : isHovered
-                          ? 'border-transparent bg-[var(--hover)] text-ink'
-                          : 'border-transparent bg-transparent text-ink-2'
-                    }`}
-                    onClick={() => {
+                    index={idx}
+                    selected={isSelected}
+                    size="dense"
+                    className={isHovered ? 'is-hover' : undefined}
+                    ariaLabel={name}
+                    main={
+                      <>
+                        <QuietRowTitle
+                          trailing={
+                            prof.isActive || isCurProfile ? (
+                              <>
+                                {prof.isActive ? <span className="routing-badge">当前</span> : null}
+                                {isCurProfile ? (
+                                  <Icon name="check" size={12} className="routing-cas-check flex-none" />
+                                ) : null}
+                              </>
+                            ) : undefined
+                          }
+                        >
+                          <span className="routing-cas-dot routing-cas-dot-inline" data-tone={tone} aria-hidden="true" />
+                          {name}
+                        </QuietRowTitle>
+                        <QuietRowSub className="font-mono tabular-nums">
+                          {nodesText}
+                          {remainingText && remainingText !== nodesText ? ` · ${remainingText}` : null}
+                        </QuietRowSub>
+                      </>
+                    }
+                    onActivate={() => {
+                      setKbdCol('profiles')
                       commitHoveredProfile(prof.profileId)
                     }}
-                  >
-                    <div className="flex items-center gap-1.5 min-w-0">
-                      <span className={`h-1.5 w-1.5 flex-none rounded-full ${dotCls}`} aria-hidden="true" />
-                      <OverflowTooltip
-                        text={prof.label || prof.prefix}
-                        group="routing-cascade-profiles"
-                        className="min-w-0 flex-1 truncate text-ctrl font-medium"
-                      />
-                      {prof.isActive ? (
-                        <span className="flex-none rounded-badge bg-[var(--glass-chip-bg)] px-1 py-px text-meta text-ink-2">
-                          当前
-                        </span>
-                      ) : null}
-                      {isCurProfile ? (
-                        <Icon name="check" size={11} className="flex-none text-accent" />
-                      ) : null}
-                    </div>
-                    <div className="flex items-center justify-between gap-1 text-meta text-ink-3 font-mono tabular-nums pl-3">
-                      <span className="flex-none">{nodesText}</span>
-                      {remainingText && remainingText !== nodesText ? (
-                        <span className="min-w-0 truncate">{remainingText}</span>
-                      ) : null}
-                    </div>
-                  </button>
+                    dataAttrs={{ 'data-profile-id': prof.profileId, 'data-dhl-part': 'routing-cas-profile' }}
+                  />
                 )
               })}
             </div>
@@ -826,7 +993,8 @@ export function OutletCascadeSheet({
 
           <div
             ref={nodePaneRef}
-            className="flex flex-col gap-1.5 min-h-0 overflow-hidden"
+            className="flex flex-col gap-1 min-h-0 overflow-hidden"
+            data-quiet-kbd={kbdActive && kbdCol === 'nodes' ? 'true' : undefined}
             onPointerEnter={() => {
               // 光标进入右侧节点面板后立刻解除安全区保护与待切换定时器
               clearSafeTimers()
@@ -848,47 +1016,24 @@ export function OutletCascadeSheet({
                 onToggleExcludeHighMultiplier={() => void handleSpeedtestToggleHighMult()}
                 onToggleProfile={(pid) => void handleSpeedtestToggleProfile(pid)}
                 onRun={(force) => void startCrossSubSpeedtest({ forceRefresh: force })}
-                onStop={() => cancelActiveSpeedtest('已停止测速')}
+                onStop={() => {
+                  cancelActiveSpeedtest('已停止测速')
+                  sheetRef.current?.focus({ preventScroll: true })
+                }}
                 onPickNode={handleSpeedtestPickNode}
               />
             ) : selectedProfile ? (
               <>
-                <div className="flex flex-none items-center gap-1 min-w-0">
-                  <button
-                    type="button"
-                    className={`flex flex-1 min-w-0 h-7 items-center justify-between gap-1.5 rounded-control border px-2.5 text-left transition-colors cursor-pointer ${
-                      isSameOutlet(current, {
-                        kind: 'profile_auto',
-                        profileId: selectedProfile.profileId,
-                        profileLabel: selectedProfile.label
-                      })
-                        ? 'lg-chip-active font-semibold'
-                        : 'lg-glass-card text-ink hover:bg-[var(--hover)]'
-                    }`}
-                    onClick={() => {
-                      cancelActiveSpeedtest()
-                      onSelect({
-                        kind: 'profile_auto',
-                        profileId: selectedProfile.profileId,
-                        profileLabel: selectedProfile.label
-                      })
-                      onClose()
-                    }}
-                  >
-                    <span className="flex-none text-ctrl font-medium whitespace-nowrap">自动选优</span>
-                    <span className="min-w-0 flex-1 truncate text-right text-meta text-ink-3">
-                      {selectedProfile.selectedNode || `${selectedProfile.aliveNodes} 可用`}
-                    </span>
-                  </button>
-
+                <div className="routing-sec-row flex-none">
+                  <span className="quiet-sec routing-sec-label">
+                    节点 · <span className="tabular-nums">{selectedProfile.nodes.length}</span>
+                  </span>
                   {onTestProfileDelay || onUpdateProfileSubscription ? (
-                    <div className="flex flex-none items-center gap-0.5">
+                    <span className="routing-sec-trail">
                       {onTestProfileDelay ? (
-                        <button
+                        <QuietRowButton
                           ref={delayBtnLock.ref}
                           style={delayBtnLock.style}
-                          type="button"
-                          className="dhl-btn-verb dhl-btn-verb-sm h-7 min-h-7 px-1.5 whitespace-nowrap"
                           disabled={profileActionBusy}
                           title="并发测速当前订阅全部节点"
                           aria-label={`测速 ${selectedProfile.label || selectedProfile.prefix}`}
@@ -896,18 +1041,16 @@ export function OutletCascadeSheet({
                         >
                           <Icon
                             name={showDelaySpinner ? 'refresh' : 'swap'}
-                            size={12}
-                            className={showDelaySpinner && !motionReduced ? 'routing-spin text-accent' : showDelaySpinner ? 'text-accent' : ''}
+                            size={13}
+                            className={showDelaySpinner && !motionReduced ? 'routing-spin' : ''}
                           />
                           <span>{showDelaySpinner ? '测速中…' : '测速'}</span>
-                        </button>
+                        </QuietRowButton>
                       ) : null}
                       {onUpdateProfileSubscription ? (
-                        <button
+                        <QuietRowButton
                           ref={updateBtnLock.ref}
                           style={updateBtnLock.style}
-                          type="button"
-                          className="dhl-btn-verb dhl-btn-verb-sm h-7 min-h-7 px-1.5 whitespace-nowrap"
                           disabled={profileActionBusy}
                           title={
                             selectedProfile.hasRemoteUrl === false
@@ -919,116 +1062,124 @@ export function OutletCascadeSheet({
                         >
                           <Icon
                             name="refresh"
-                            size={12}
-                            className={showUpdateSpinner && !motionReduced ? 'routing-spin text-accent' : showUpdateSpinner ? 'text-accent' : ''}
+                            size={13}
+                            className={showUpdateSpinner && !motionReduced ? 'routing-spin' : ''}
                           />
                           <span>{showUpdateSpinner ? '更新中…' : '更新'}</span>
-                        </button>
+                        </QuietRowButton>
                       ) : null}
-                    </div>
+                    </span>
                   ) : null}
                 </div>
 
                 {selectedProfile.nodes.length > 8 ? (
-                  <div className="lg-glass-input flex h-7 min-h-[28px] flex-none items-center gap-1.5 rounded-control px-2 text-ink-2">
-                    <Icon name="search" size={11} />
+                  <label className="routing-cas-search">
+                    <Icon name="search" size={13} />
                     <input
-                      type="search"
+                      type="text"
                       value={nodeQuery}
                       onChange={(e) => setNodeQuery(e.target.value)}
-                      className="w-full min-w-0 border-0 bg-transparent text-ctrl text-ink placeholder:text-ink-3 focus:outline-none"
-                      placeholder="搜索节点或协议…"
+                      placeholder="搜索节点或协议"
                       aria-label="搜索节点或协议"
+                      spellCheck={false}
+                      autoComplete="off"
                     />
-                  </div>
+                  </label>
                 ) : null}
 
                 <div className="relative flex flex-1 min-h-0 flex-col overflow-hidden">
-                <DirectionalPane
-                  scrollRef={nodeScrollRef}
-                  activeKey={selectedProfile.profileId}
-                  dir={profileDir}
-                  reducedMotion={motionReduced}
-                  animateOnMount
-                  replayWhenReady
-                  className="flex flex-1 min-h-0 flex-col gap-0.5 overflow-x-hidden overflow-y-auto scroll-y [scrollbar-gutter:stable] dhl-overlay-scroll-hide pr-2.5"
-                >
-                  <div className="flex flex-col gap-0.5">
-                  {filteredNodes.length > 0 ? (
-                    filteredNodes.map((node) => {
-                      const spec: RouteOutletSpec = {
-                        kind: 'profile_node',
-                        profileId: selectedProfile.profileId,
-                        profileLabel: selectedProfile.label,
-                        nodeName: node.name
-                      }
-                      const activeNode = isSameOutlet(current, spec)
-                      const protoTag = formatProtocolTag(node.protocol)
-                      const displayNodeName = smartTruncateNodeName(node.name, filteredNodeNames, 24)
-                      const aliveCls =
-                        node.alive === true
-                          ? 'bg-success'
-                          : node.alive === false
-                            ? 'bg-danger'
-                            : 'bg-ink-3/60'
-                      return (
-                        <button
-                          key={node.kernelName}
-                          type="button"
-                          data-fx-row="item"
-                          className={`flex items-center justify-between gap-2 rounded-inner border px-2.5 py-1 text-left transition-colors cursor-pointer ${
-                            activeNode
-                              ? 'lg-glass-selected text-ink font-semibold'
-                              : 'border-transparent bg-transparent text-ink-2 hover:bg-[var(--hover)] hover:text-ink'
-                          }`}
-                          onClick={() => {
-                            cancelActiveSpeedtest()
-                            onSelect(spec)
-                            onClose()
-                          }}
-                        >
-                          <div className="flex min-w-0 flex-1 items-center gap-1.5">
-                            <span
-                              className={`h-1.5 w-1.5 flex-none rounded-full ${aliveCls}`}
-                              aria-hidden="true"
-                            />
-                            <OverflowTooltip
-                              text={node.name}
-                              displayText={displayNodeName}
-                              group="routing-cascade-nodes"
-                              className="min-w-0 flex-1 truncate text-ctrl"
-                            />
-                          </div>
-                          <div className="flex flex-none items-center gap-1.5 font-mono text-meta tabular-nums text-ink-3 whitespace-nowrap">
-                            {protoTag ? (
-                              <span className="rounded-badge bg-[var(--glass-chip-bg)] px-1 py-px text-meta text-ink-2">
-                                {protoTag}
-                              </span>
+                  <DirectionalPane
+                    scrollRef={nodeScrollRef}
+                    activeKey={selectedProfile.profileId}
+                    dir={profileDir}
+                    reducedMotion={motionReduced}
+                    animateOnMount
+                    replayWhenReady
+                    className="flex flex-1 min-h-0 flex-col overflow-x-hidden overflow-y-auto scroll-y [scrollbar-gutter:stable] dhl-overlay-scroll-hide pr-2"
+                  >
+                    <div className="quiet-list" role="listbox" aria-label="节点">
+                      <QuietRow
+                        index={0}
+                        selected={safeNodeCursor === 0}
+                        size="mini"
+                        ariaLabel="自动选优"
+                        lead={<QuietRowGlyph icon="zap" />}
+                        main={<QuietRowTitle>自动选优</QuietRowTitle>}
+                        fixedTrail={
+                          <span className="routing-cas-trail">
+                            <span className="max-w-[120px] truncate text-ink-3">
+                              {selectedProfile.selectedNode || `${selectedProfile.aliveNodes} 可用`}
+                            </span>
+                            {isSameOutlet(current, {
+                              kind: 'profile_auto',
+                              profileId: selectedProfile.profileId,
+                              profileLabel: selectedProfile.label
+                            }) ? (
+                              <Icon name="check" size={12} className="routing-cas-check" />
                             ) : null}
-                            {node.delayMs && node.delayMs > 0 ? (
-                              <span
-                                className={
-                                  node.delayMs < 200
-                                    ? 'text-success'
-                                    : node.delayMs < 500
-                                      ? 'text-warning'
-                                      : 'text-danger'
-                                }
-                              >
-                                {node.delayMs}ms
-                              </span>
-                            ) : null}
-                            {activeNode ? <Icon name="check" size={11} className="text-accent" /> : null}
-                          </div>
-                        </button>
-                      )
-                    })
-                  ) : (
-                    <p data-fx-row="item" className="m-0 py-4 text-center text-xs text-ink-3">无匹配节点</p>
-                  )}
-                  </div>
-                </DirectionalPane>
-                <OverlayScrollbarRail scrollRef={nodeScrollRef} compact />
+                          </span>
+                        }
+                        onPointerEnter={() => setNodeCursor(0)}
+                        onActivate={pickAuto}
+                        dataAttrs={{ 'data-cas-node-index': '0', 'data-dhl-part': 'routing-cas-auto' }}
+                      />
+                      {filteredNodes.length > 0 ? (
+                        filteredNodes.map((node, i) => {
+                          const rowIndex = i + 1
+                          const spec: RouteOutletSpec = {
+                            kind: 'profile_node',
+                            profileId: selectedProfile.profileId,
+                            profileLabel: selectedProfile.label,
+                            nodeName: node.name
+                          }
+                          const activeNode = isSameOutlet(current, spec)
+                          const protoTag = formatProtocolTag(node.protocol)
+                          const displayNodeName = smartTruncateNodeName(node.name, filteredNodeNames, 24)
+                          const aliveTone = node.alive === true ? 'success' : node.alive === false ? 'danger' : undefined
+                          const delayTone =
+                            node.delayMs && node.delayMs > 0
+                              ? node.delayMs < 200
+                                ? 'success'
+                                : node.delayMs < 500
+                                  ? 'warning'
+                                  : 'danger'
+                              : undefined
+                          return (
+                            <QuietRow
+                              key={node.kernelName}
+                              index={rowIndex}
+                              selected={nodeCursor === rowIndex}
+                              size="mini"
+                              ariaLabel={node.name}
+                              lead={<span className="routing-cas-dot" data-tone={aliveTone} aria-hidden="true" />}
+                              main={<QuietRowTitle>{displayNodeName}</QuietRowTitle>}
+                              fixedTrail={
+                                <span className="routing-cas-trail">
+                                  {protoTag ? <span className="routing-cas-proto">{protoTag}</span> : null}
+                                  {delayTone ? (
+                                    <span className="routing-delay" data-tone={delayTone}>
+                                      {node.delayMs}ms
+                                    </span>
+                                  ) : null}
+                                  {activeNode ? <Icon name="check" size={12} className="routing-cas-check" /> : null}
+                                </span>
+                              }
+                              onPointerEnter={() => setNodeCursor(rowIndex)}
+                              onActivate={() => pickNode(node.name)}
+                              dataAttrs={{
+                                'data-cas-node-index': String(rowIndex),
+                                'data-fx-row': 'item',
+                                'data-dhl-part': 'routing-cas-node'
+                              }}
+                            />
+                          )
+                        })
+                      ) : (
+                        <p data-fx-row="item" className="m-0 py-4 text-center text-xs text-ink-3">无匹配节点</p>
+                      )}
+                    </div>
+                  </DirectionalPane>
+                  <OverlayScrollbarRail scrollRef={nodeScrollRef} compact />
                 </div>
               </>
             ) : (
@@ -1037,7 +1188,12 @@ export function OutletCascadeSheet({
           </div>
         </div>
       ) : (
-        <p className="m-0 py-6 text-center text-xs text-ink-2">未发现已导入配置</p>
+        <QuietEmptyState
+          compact
+          art={null}
+          title="未发现已导入配置"
+          dataAttrs={{ 'data-dhl-part': 'routing-empty-cascade' }}
+        />
       )}
     </div>
   )

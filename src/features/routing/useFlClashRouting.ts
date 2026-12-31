@@ -93,6 +93,8 @@ export function useFlClashRouting(active = true) {
   const [peakDownloadBps, setPeakDownloadBps] = useState(() => cachedPeakDownloadBps)
   const [trafficDim, setTrafficDim] = useState<TrafficDimension>('outlets')
   const [loading, setLoading] = useState(false)
+  // 首次读取（含静默读取）是否已返回：未返回前列表显示骨架而不是空状态
+  const [snapshotSettled, setSnapshotSettled] = useState(() => cachedRoutingSnapshot !== null)
   const [statusPopoverOpen, setStatusPopoverOpen] = useState(false)
   const [busyKeys, setBusyKeys] = useState<Set<string>>(() => new Set())
   const reqSeqRef = useRef(0)
@@ -129,10 +131,11 @@ export function useFlClashRouting(active = true) {
     enabled: true
   })
 
-  useEscapeLayer(scriptDrawerOpen && !pickerState, () => {
+  const editorOpen = domainFormOpen || appFormOpen
+  useEscapeLayer(scriptDrawerOpen && !editorOpen && !pickerState, () => {
     setScriptDrawerOpen(false)
   })
-  useEscapeLayer(statusPopoverOpen && !scriptDrawerOpen && !pickerState, () => {
+  useEscapeLayer(statusPopoverOpen && !scriptDrawerOpen && !editorOpen && !pickerState, () => {
     setStatusPopoverOpen(false)
   })
 
@@ -417,6 +420,7 @@ export function useFlClashRouting(active = true) {
         setFeedback(`读取 FlClash 状态失败：${String(err)}`, 'err')
       } finally {
         if (showLoading && seq === reqSeqRef.current) setLoading(false)
+        if (seq === reqSeqRef.current) setSnapshotSettled(true)
       }
     },
     [setFeedback]
@@ -883,6 +887,8 @@ export function useFlClashRouting(active = true) {
   }, [])
 
   const openScriptDrawer = useCallback(async () => {
+    setDomainFormOpen(false)
+    setAppFormOpen(false)
     setStatusPopoverOpen(false)
     setScriptDrawerOpen(true)
     await loadScriptPreview()
@@ -1103,6 +1109,7 @@ export function useFlClashRouting(active = true) {
     trafficDim,
     setTrafficDim,
     loading,
+    snapshotSettled,
     refreshing,
     statusPopoverOpen,
     setStatusPopoverOpen,

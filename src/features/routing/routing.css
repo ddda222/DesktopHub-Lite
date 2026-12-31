@@ -1,83 +1,861 @@
-/* routing 模块辅助样式（布局/颜色/间距已迁入 FlClashRoutingPanel.tsx Tailwind 工具类） */
+/*
+ * routing 模块样式：两行页头、安静列表行附件（出口触发器 / 徽标 / 开关槽）、侧板内表单与提醒、级联选择器换皮、流量图例。
+ * 颜色 / 阴影 / 圆角一律读主题 token（--quiet-* / --text* / --success / --warning / --danger / --r-*）；动效只动 transform / opacity。
+ */
 
-.routing-fold-btn svg {
-  transition: transform 140ms ease;
+/* ---------------- 页头 ---------------- */
+
+.routing-panel .routing-head {
+  gap: 0;
 }
 
-.routing-fold-btn.is-open svg {
-  transform: rotate(90deg);
+.routing-panel .routing-head-row {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2, 8px);
+  height: 40px;
+  min-height: 40px;
+  padding: 0;
+  border-bottom: 0;
 }
 
-/* 顶栏无框纯字页签：紧凑适配 472px 净宽 */
-.routing-panel .routing-tabs.dhl-tabs-text {
+.routing-panel .routing-tabs.quiet-tabs.dhl-tabs-text {
+  gap: var(--sp-4, 16px);
+}
+
+.routing-panel .routing-tabs .dhl-tab-count {
+  margin-left: 3px;
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--text-3);
+  font-variant-numeric: tabular-nums;
+}
+
+.routing-panel .routing-head-hero {
+  display: flex;
+  flex: 1 1 auto;
+  justify-content: flex-end;
+  min-width: 0;
+  overflow: hidden;
+}
+
+.routing-panel .routing-head-readout {
+  align-items: center;
+  justify-content: flex-end;
+  min-width: 0;
+  max-width: 100%;
+  min-height: 28px;
+}
+
+/* 方案 A：读数收进页签行右侧，字阶降到 14px（不再是 26px 大数字抬头） */
+.routing-panel .routing-head .dhl-hero-num,
+.routing-panel .routing-head .dhl-hero-num-lg {
+  font-size: 14px;
+  font-weight: 600;
+  letter-spacing: 0;
+  line-height: 20px;
+  font-family: var(--quiet-font, var(--font-sans));
+}
+
+.routing-panel .routing-head .dhl-hero-sub {
+  font-size: 12px;
+  color: var(--text-3);
+}
+
+.routing-panel .routing-hero-trigger {
+  gap: 6px;
+  height: 28px;
+  margin: 0;
+  padding: 0 6px;
+  border-radius: var(--r-control, 8px);
+}
+
+.routing-panel .routing-head-search {
+  display: flex;
+  flex: 1 1 auto;
+  align-items: center;
+  gap: 6px;
+  min-width: 96px;
+  max-width: 200px;
+  height: 28px;
+  padding: 0 2px 0 8px;
+  border-radius: var(--r-control, 8px);
+  background: transparent;
+  transition: background-color 160ms var(--ease-out);
+}
+
+.routing-panel .routing-head-search:focus-within,
+.routing-panel .routing-head-search:hover {
+  background: var(--quiet-hover, var(--hover));
+}
+
+.routing-panel .routing-head-input {
+  flex: 1 1 auto;
+  min-width: 0;
+  height: 28px;
+  border: 0;
+  outline: none;
+  background: transparent;
+  color: var(--text);
+  caret-color: var(--caret-color, var(--accent));
+  font-size: 12.5px;
+}
+
+.routing-panel .routing-head-input::placeholder {
+  color: var(--placeholder, var(--text-3));
+}
+
+/* 活体条：28px，一条发丝线把页头与列表分开 */
+.routing-panel .routing-live {
+  min-height: 28px;
+  height: 28px;
+  padding-bottom: 0;
+  gap: var(--sp-2, 8px);
+}
+
+.routing-panel .routing-live-left {
+  display: flex;
+  flex: 1 1 auto;
+  align-items: center;
+  min-width: 0;
+  overflow: hidden;
+}
+
+.routing-panel .routing-live-right {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+}
+
+.routing-panel .routing-live-sep {
+  color: var(--text-3);
+  font-size: 12px;
+}
+
+.routing-panel .routing-subtabs.dhl-tabs-text {
   gap: var(--sp-3, 12px);
 }
 
+.routing-panel .routing-subtab.dhl-tab-text {
+  height: 24px;
+  min-height: 24px;
+  padding: 0 2px;
+  font-size: 12px;
+}
+
+.routing-panel .routing-subtab .dhl-tab-count {
+  margin-left: 3px;
+  color: var(--text-3);
+  font-variant-numeric: tabular-nums;
+}
+
+.routing-panel .routing-live-qb {
+  height: 24px;
+}
+
+.routing-panel .routing-live-nums {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  color: var(--text-2);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
 /* 16 槽紧凑健康微点 */
+.routing-panel .routing-slot-dots {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding-left: 2px;
+}
+
 .routing-panel .routing-slot-dot {
   width: 6px;
   height: 6px;
   border-radius: 2px;
   flex: none;
+  background: var(--quiet-chip, var(--glass-chip-bg));
 }
 
-/* 唯一滚动区预留滚动条槽位，去掉顶部/底部渐隐遮罩以释放全部可视高度 */
+.routing-panel .routing-slot-dot[data-tone='success'] {
+  background: var(--success);
+}
+
+.routing-panel .routing-slot-dot[data-tone='warning'] {
+  background: var(--warning);
+}
+
+/* 通用 6px 状态点 */
+.routing-panel .routing-dot {
+  display: inline-block;
+  flex: none;
+  width: 6px;
+  height: 6px;
+  border-radius: 999px;
+  background: var(--text-3);
+}
+
+.routing-panel .routing-dot[data-tone='success'] {
+  background: var(--success);
+}
+
+.routing-panel .routing-dot[data-tone='warning'] {
+  background: var(--warning);
+}
+
+.routing-panel .routing-dot[data-tone='danger'] {
+  background: var(--danger);
+}
+
+/* 顶栏唯一合并状态小标签（无框，只用 weak 底） */
+.routing-panel .routing-status-pill {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 6px;
+  height: 24px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 500;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: opacity 160ms var(--ease-out), transform 120ms var(--ease-out);
+}
+
+.routing-panel .routing-status-pill:hover {
+  opacity: 0.88;
+}
+
+.routing-panel .routing-status-pill:active {
+  transform: scale(0.97);
+}
+
+.routing-panel .routing-status-pill:focus-visible {
+  outline: none;
+  box-shadow: 0 0 0 2px var(--quiet-ring, var(--accent-ring));
+}
+
+.routing-panel .routing-status-pill.is-error {
+  background: var(--danger-weak);
+  color: var(--danger-text, var(--danger));
+}
+
+.routing-panel .routing-status-pill.is-warning {
+  background: var(--warning-weak);
+  color: var(--warning);
+}
+
+/* ---------------- 滚动区与列表 ---------------- */
+
+.routing-panel .routing-overlay-layout {
+  min-height: 0;
+}
+
 .routing-panel .routing-scroll-area {
   scrollbar-gutter: stable;
   padding-top: 2px;
   padding-bottom: 4px;
 }
 
-/* 顶栏唯一合并状态小标签：适配全部 4 套主题 */
-.routing-panel .routing-status-pill.is-error {
+.routing-panel .routing-scroll-area.is-traffic-view {
+  padding-top: 4px;
+  padding-bottom: 0;
+  scrollbar-gutter: auto;
+}
+
+.routing-panel .routing-list:focus {
+  outline: none;
+}
+
+/* 标题后的小徽标：weak 底 + 语义字色 */
+.routing-panel .routing-badge {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  height: 16px;
+  padding: 0 5px;
+  border-radius: var(--r-badge, 4px);
+  background: var(--quiet-chip, var(--glass-chip-bg));
+  color: var(--text-2);
+  font-family: var(--quiet-font, var(--font-sans));
+  font-size: 11px;
+  font-weight: 500;
+  line-height: 16px;
+  letter-spacing: 0;
+  white-space: nowrap;
+}
+
+.routing-panel .routing-badge[data-tone='danger'] {
   background: var(--danger-weak);
-  border: 1px solid color-mix(in srgb, var(--danger) 36%, transparent);
   color: var(--danger-text, var(--danger));
 }
-.routing-panel .routing-status-pill.is-warning {
+
+.routing-panel .routing-badge[data-tone='warning'] {
   background: var(--warning-weak);
-  border: 1px solid color-mix(in srgb, var(--warning) 36%, transparent);
   color: var(--warning);
 }
 
-/* 合并状态浮层与脚本导入抽屉：实色弹窗底避免与底层列表叠影，严格限定在面板内 */
-.routing-panel .routing-status-popover,
-.routing-panel .routing-script-drawer {
-  background: var(--select-menu-bg, var(--pop-bg));
-  border-width: var(--select-menu-bw, var(--menu-bw, 1px));
-  border-style: var(--select-menu-bs, var(--menu-bs, solid));
-  border-color: var(--select-menu-bd, var(--menu-bd, var(--line-strong)));
-  border-radius: var(--select-menu-radius, var(--r-menu, 12px));
-  box-shadow: var(--select-menu-shadow, var(--pop-shadow));
-  scrollbar-gutter: stable;
-}
-
-/* 跨配置两级出口选择器浮层：实色弹窗底避免与底层列表叠影，严格限定在面板内 */
-.routing-panel .routing-outlet-sheet {
-  background: var(--select-menu-bg, var(--pop-bg));
-  border-width: var(--select-menu-bw, var(--menu-bw, 1px));
-  border-style: var(--select-menu-bs, var(--menu-bs, solid));
-  border-color: var(--select-menu-bd, var(--menu-bd, var(--line-strong)));
-  border-radius: var(--select-menu-radius, var(--r-menu, 12px));
-  box-shadow: var(--select-menu-shadow, var(--pop-shadow));
-}
-
-/* 反馈提示浮动在底部，不占布局；实色底避免与列表文字叠影 */
-.routing-panel .routing-feedback {
-  background: var(--pop-bg);
-  border: 1px solid var(--line);
-}
-.routing-panel .routing-feedback.is-err {
-  color: var(--danger-text, var(--danger));
-  border-color: color-mix(in srgb, var(--danger) 30%, transparent);
-}
-.routing-panel .routing-feedback.is-warn {
-  color: var(--warning);
-  border-color: color-mix(in srgb, var(--warning) 30%, transparent);
-}
-.routing-panel .routing-feedback.is-ok {
+.routing-panel .routing-badge[data-tone='success'] {
+  background: var(--success-weak);
   color: var(--success);
-  border-color: color-mix(in srgb, var(--success) 30%, transparent);
+}
+
+.routing-panel .routing-delay[data-tone='success'] {
+  color: var(--success);
+}
+
+.routing-panel .routing-delay[data-tone='warning'] {
+  color: var(--warning);
+}
+
+.routing-panel .routing-delay[data-tone='danger'] {
+  color: var(--danger-text, var(--danger));
+}
+
+/* 无框出口触发器：6px 状态点 + 短标签 + chevron，悬停才出现 chip 底 */
+.routing-panel .routing-outlet-chip {
+  position: relative;
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 6px;
+  height: 26px;
+  min-width: 0;
+  padding: 0 6px 0 8px;
+  border: 0;
+  border-radius: var(--r-control, 8px);
+  background: transparent;
+  color: var(--text-2);
+  font-family: inherit;
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 1;
+  white-space: nowrap;
+  cursor: pointer;
+  pointer-events: auto;
+  transition:
+    background-color 160ms var(--ease-out),
+    color 160ms var(--ease-out),
+    transform 120ms var(--ease-out);
+}
+
+.routing-panel .routing-outlet-chip.is-compact {
+  height: 24px;
+}
+
+.routing-panel .routing-outlet-chip:hover:not(:disabled) {
+  background: var(--quiet-chip, var(--hover));
+  color: var(--text);
+}
+
+.routing-panel .routing-outlet-chip:active:not(:disabled) {
+  transform: scale(0.97);
+}
+
+.routing-panel .routing-outlet-chip:focus-visible {
+  outline: none;
+  box-shadow: 0 0 0 2px var(--quiet-ring, var(--accent-ring));
+}
+
+.routing-panel .routing-outlet-chip:disabled {
+  cursor: default;
+  opacity: 0.45;
+}
+
+.routing-panel .routing-outlet-chip[data-tone='danger'] {
+  color: var(--danger-text, var(--danger));
+}
+
+.routing-panel .routing-outlet-chip[data-tone='warning'] {
+  color: var(--warning);
+}
+
+.routing-panel .routing-outlet-chev {
+  color: var(--text-3);
+}
+
+.routing-panel .routing-outlet-dot {
+  flex: none;
+  width: 6px;
+  height: 6px;
+  border-radius: 999px;
+  background: var(--accent);
+}
+
+.routing-panel .routing-outlet-dot[data-tone='success'] {
+  background: var(--success);
+}
+
+.routing-panel .routing-outlet-dot[data-tone='warning'] {
+  background: var(--warning);
+}
+
+.routing-panel .routing-outlet-dot[data-tone='danger'] {
+  background: var(--danger);
+}
+
+.routing-panel .routing-switch-slot {
+  display: inline-flex;
+  align-items: center;
+  margin-left: 4px;
+}
+
+.routing-panel .quiet-qb.routing-qb-danger:hover:not(:disabled),
+.routing-panel .quiet-qb.routing-qb-danger:hover:not(:disabled) > svg {
+  color: var(--danger-text, var(--danger));
+}
+
+.routing-panel .quiet-qb.routing-qb-accent {
+  color: var(--accent);
+}
+
+.routing-panel .routing-bell {
+  height: 28px;
+  width: 28px;
+  padding: 0;
+}
+
+/* 分组标题 + 右侧动作 */
+.routing-panel .routing-sec-row {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-width: 0;
+  padding-right: 6px;
+}
+
+.routing-panel .routing-sec-row.is-spaced {
+  margin-top: 8px;
+}
+
+.routing-panel .routing-sec-label {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.routing-panel .routing-sec-trail {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 2px;
+}
+
+.routing-panel .routing-sec-trail .quiet-qb::before {
+  opacity: 0;
+}
+
+.routing-panel .routing-sec-trail .quiet-qb:hover:not(:disabled)::before {
+  opacity: 1;
+}
+
+/* 出口槽位：28px 紧凑字段行 */
+.routing-panel .routing-slot-list {
+  display: flex;
+  flex-direction: column;
+  padding: 0 10px;
+}
+
+.routing-panel .routing-slot-row {
+  display: grid;
+  grid-template-columns: 96px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 12px;
+  min-height: 28px;
+  font-size: 12px;
+}
+
+.routing-panel .routing-slot-row + .routing-slot-row {
+  border-top: 1px solid var(--line);
+}
+
+.routing-panel .routing-slot-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-family: var(--font-mono);
+  color: var(--text-3);
+  white-space: nowrap;
+}
+
+.routing-panel .routing-slot-outlet {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--text);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.routing-panel .routing-slot-meta {
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  color: var(--text-3);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.routing-panel .routing-slot-meta[data-tone='warning'] {
+  color: var(--warning);
+}
+
+/* 加载骨架（无动画，只是占位色块） */
+.routing-panel .routing-skeleton-row {
+  display: grid;
+  grid-template-columns: 28px minmax(0, 1fr) 72px;
+  align-items: center;
+  gap: 10px;
+  min-height: 44px;
+  padding: 4px 12px 4px 10px;
+}
+
+.routing-panel .routing-skeleton-lead {
+  width: 28px;
+  height: 28px;
+  border-radius: var(--r-control, 8px);
+  background: var(--quiet-chip, var(--glass-chip-bg));
+}
+
+.routing-panel .routing-skeleton-lines {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.routing-panel .routing-skeleton-line {
+  display: block;
+  height: 8px;
+  border-radius: 4px;
+  background: var(--quiet-chip, var(--glass-chip-bg));
+}
+
+.routing-panel .routing-skeleton-line.is-sub {
+  opacity: 0.6;
+}
+
+.routing-panel .routing-skeleton-line.is-trail {
+  width: 72px;
+}
+
+/* ---------------- 侧板（overlay） ---------------- */
+
+.routing-panel .routing-sheet-host {
+  display: flex;
+  flex: 1 1 0;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+}
+
+.routing-panel .routing-sheet-host:focus {
+  outline: none;
+}
+
+/* 键盘选中行或行内聚焦时露出操作簇，保证 Tab 可达设默认 / 免打扰 / 直连 / 删除 */
+.routing-panel .routing-list[data-quiet-kbd='true'] .quiet-row[data-selected='true'] .quiet-row-actions > :not(.quiet-row-preview, .quiet-row-menu),
+.routing-panel .routing-list .quiet-row:focus-within .quiet-row-actions > :not(.quiet-row-preview, .quiet-row-menu) {
+  display: inline-flex;
+}
+
+.routing-panel .routing-sheet-h {
+  margin: 0 0 4px;
+  font-family: var(--quiet-font, var(--font-sans));
+  font-size: 11.5px;
+  font-weight: 600;
+  line-height: 16px;
+  letter-spacing: 0.04em;
+  color: var(--text-3);
+}
+
+.routing-panel .routing-sheet-h + .routing-sheet-h,
+.routing-panel .quiet-fields + .routing-sheet-h,
+.routing-panel .quiet-pill-row + .routing-sheet-h,
+.routing-panel .routing-issue-list + .routing-sheet-h {
+  margin-top: 16px;
+}
+
+.routing-panel .quiet-pill.routing-pill:disabled {
+  cursor: default;
+  opacity: 0.45;
+}
+
+.routing-panel .quiet-pill.routing-pill:disabled:hover::before {
+  opacity: 0.8;
+}
+
+.routing-panel .quiet-pill.routing-pill.is-danger {
+  color: var(--danger-text, var(--danger));
+}
+
+.routing-panel .routing-text-danger {
+  color: var(--danger-text, var(--danger));
+}
+
+/* 状态提醒 */
+.routing-panel .routing-issue-list {
+  display: flex;
+  flex-direction: column;
+}
+
+.routing-panel .routing-issue {
+  padding: 8px 0;
+}
+
+.routing-panel .routing-issue + .routing-issue {
+  border-top: 1px solid var(--line);
+}
+
+.routing-panel .routing-issue-head {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  min-width: 0;
+}
+
+.routing-panel .routing-issue-head > .routing-dot {
+  margin-top: 6px;
+}
+
+.routing-panel .routing-issue-text {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.routing-panel .routing-issue-title {
+  overflow: hidden;
+  color: var(--text);
+  font-size: 13px;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.routing-panel .routing-issue-detail {
+  color: var(--text-3);
+  font-size: 12px;
+  overflow-wrap: anywhere;
+  text-wrap: pretty;
+}
+
+.routing-panel .routing-issue-acts {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 2px;
+}
+
+.routing-panel .routing-issue-acts .quiet-qb::before {
+  opacity: 0.55;
+}
+
+.routing-panel .routing-issue-acts .quiet-qb:hover:not(:disabled)::before {
+  opacity: 1;
+}
+
+.routing-panel .routing-err-list {
+  display: flex;
+  flex-direction: column;
+  max-height: 96px;
+  margin: 6px 0 0 14px;
+  overflow-x: hidden;
+  overflow-y: auto;
+  scrollbar-width: thin;
+  scrollbar-color: var(--scrollbar-thumb) transparent;
+}
+
+.routing-panel .routing-err-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  min-height: 22px;
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+}
+
+.routing-panel .routing-err-time {
+  flex: none;
+  color: var(--text-3);
+  font-variant-numeric: tabular-nums;
+}
+
+.routing-panel .routing-err-host {
+  flex: none;
+  max-width: 120px;
+  overflow: hidden;
+  color: var(--text);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.routing-panel .routing-err-target {
+  flex: none;
+  max-width: 80px;
+  overflow: hidden;
+  color: var(--text-2);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.routing-panel .routing-err-sum {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--danger-text, var(--danger));
+  font-family: var(--quiet-font, var(--font-sans));
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* 编辑表单：单列字段行（标签 + 无框输入），行间发丝线，聚焦行内嵌一圈柔光 */
+.routing-panel .routing-form-fields {
+  margin-top: 10px;
+}
+
+.routing-panel .routing-form-fld {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+  min-height: 36px;
+  padding: 0 4px;
+  border-radius: var(--r-control, 8px);
+  transition: box-shadow 160ms var(--ease-out);
+}
+
+.routing-panel .routing-form-fld + .routing-form-fld {
+  border-top: 1px solid var(--line);
+}
+
+.routing-panel .routing-form-fld:focus-within {
+  box-shadow: inset 0 0 0 1px var(--quiet-ring, var(--accent-ring));
+}
+
+.routing-panel .routing-form-fl {
+  flex: none;
+  width: 44px;
+  color: var(--text-3);
+  font-size: 11.5px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+}
+
+.routing-panel .routing-form-req {
+  margin-left: 2px;
+  color: var(--text-3);
+}
+
+.routing-panel .routing-form-fv {
+  display: flex;
+  flex: 1 1 auto;
+  align-items: center;
+  min-width: 0;
+}
+
+.routing-panel .routing-form-input {
+  flex: 1 1 auto;
+  width: 100%;
+  min-width: 0;
+  height: 32px;
+  padding: 0;
+  border: 0;
+  outline: none;
+  background: transparent;
+  color: var(--text);
+  caret-color: var(--caret-color, var(--accent));
+  font-size: 13px;
+}
+
+.routing-panel .routing-form-input.font-mono {
+  font-size: 12.5px;
+}
+
+.routing-panel .routing-form-input::placeholder {
+  color: var(--placeholder, var(--text-3));
+}
+
+/* 应用子域名侧板 */
+.routing-panel .routing-domain-list {
+  display: flex;
+  flex-direction: column;
+  margin-top: 6px;
+}
+
+.routing-panel .routing-domain-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  min-height: 34px;
+}
+
+.routing-panel .routing-domain-row + .routing-domain-row {
+  border-top: 1px solid var(--line);
+}
+
+.routing-panel .routing-domain-row[aria-busy='true'] {
+  opacity: 0.55;
+}
+
+.routing-panel .routing-domain-name {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--text);
+  font-family: var(--font-mono);
+  font-size: 12.5px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.routing-panel .routing-domain-conn {
+  flex: none;
+  min-width: 24px;
+  color: var(--text-3);
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+
+/* 面板底部反馈条：无框、quiet 浮起面 */
+.routing-panel .routing-feedback {
+  gap: 8px;
+  min-height: 32px;
+  padding: 0 12px;
+  border-radius: var(--r-card, 12px);
+  background: var(--glass-outer-bg, var(--surface));
+  box-shadow: var(--quiet-sheet-shadow, var(--pop-shadow));
+  color: var(--text);
+  font-size: 12px;
+  font-weight: 500;
+}
+
+.routing-panel .routing-feedback-dot {
+  flex: none;
+  width: 6px;
+  height: 6px;
+  border-radius: 999px;
+  background: var(--success);
+}
+
+.routing-panel .routing-feedback.is-err .routing-feedback-dot {
+  background: var(--danger);
+}
+
+.routing-panel .routing-feedback.is-warn .routing-feedback-dot {
+  background: var(--warning);
 }
 
 /* 「更多」下拉触发器与目标 pill 同规格 */
@@ -87,15 +865,9 @@
   font-size: var(--fs-ctrl, 12px);
   font-weight: 500;
 }
+
 .routing-panel .target-more-select .themed-select-value.is-placeholder {
   color: var(--text-2);
-}
-
-/* 流量统计图表视图不滚动，释放完整图表空间 */
-.routing-panel .routing-scroll-area.is-traffic-view {
-  padding-top: 4px;
-  padding-bottom: 0;
-  scrollbar-gutter: auto;
 }
 
 @keyframes routing-spin {
@@ -108,22 +880,164 @@
   animation: routing-spin 0.85s linear infinite;
 }
 
-/* 跨全订阅真带宽测速：纯合成层进度条、底层微弱速度条与已排除订阅胶囊 */
+/* ---------------- 出口级联选择器（安静列表换皮） ---------------- */
+
+.routing-panel .routing-outlet-sheet {
+  background: var(--glass-outer-bg, var(--surface));
+  border: 0;
+  border-radius: var(--r-shell, 18px);
+  box-shadow: none;
+}
+
+.routing-panel .routing-outlet-sheet:focus {
+  outline: none;
+}
+
+.routing-panel .routing-cas-title {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--text);
+  font-size: 13px;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.routing-panel .routing-cas-status {
+  max-width: 140px;
+  overflow: hidden;
+  color: var(--text-2);
+  font-size: 11.5px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.routing-panel .routing-cas-status[data-tone='err'] {
+  color: var(--danger-text, var(--danger));
+}
+
+.routing-panel .routing-cas-status[data-tone='warn'] {
+  color: var(--warning);
+}
+
+.routing-panel .routing-cas-status[data-tone='ok'] {
+  color: var(--success);
+}
+
+.routing-panel .routing-cas-quick .quiet-pill-row {
+  margin-top: 0;
+}
+
+.routing-panel .quiet-pill.routing-cas-pill {
+  height: 26px;
+  padding: 0 10px 0 8px;
+  font-size: 12px;
+}
+
+.routing-panel .quiet-pill.routing-cas-pill[aria-pressed='true'] {
+  color: var(--text);
+}
+
+.routing-panel .quiet-pill.routing-cas-pill[aria-pressed='true']::before {
+  background: var(--quiet-glow, var(--accent-weak));
+  opacity: 1;
+}
+
+.routing-panel .routing-cas-col {
+  border-right: 1px solid var(--line);
+}
+
+.routing-panel .routing-cas-search {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 6px;
+  height: 28px;
+  padding: 0 8px;
+  border-radius: var(--r-control, 8px);
+  background: var(--quiet-hover, var(--hover));
+  color: var(--text-3);
+}
+
+.routing-panel .routing-cas-search:focus-within {
+  box-shadow: inset 0 0 0 1px var(--quiet-ring, var(--accent-ring));
+}
+
+.routing-panel .routing-cas-search input {
+  flex: 1 1 auto;
+  min-width: 0;
+  border: 0;
+  outline: none;
+  background: transparent;
+  color: var(--text);
+  caret-color: var(--caret-color, var(--accent));
+  font-size: 12px;
+}
+
+.routing-panel .routing-cas-search input::placeholder {
+  color: var(--placeholder, var(--text-3));
+}
+
+.routing-panel .routing-cas-proto {
+  color: var(--text-3);
+  font-family: var(--font-mono);
+  font-size: 11px;
+}
+
+.routing-panel .routing-cas-trail {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.routing-panel .routing-cas-check {
+  color: var(--accent);
+}
+
+.routing-panel .routing-cas-dot {
+  display: inline-block;
+  width: 6px;
+  height: 6px;
+  border-radius: 999px;
+  background: var(--text-3);
+}
+
+.routing-panel .routing-cas-dot[data-tone='success'] {
+  background: var(--success);
+}
+
+.routing-panel .routing-cas-dot[data-tone='warning'] {
+  background: var(--warning);
+}
+
+.routing-panel .routing-cas-dot[data-tone='danger'] {
+  background: var(--danger);
+}
+
+/* ---------------- 跨全订阅真带宽测速 ---------------- */
+
 .routing-panel .routing-st-progress-fill {
   background: var(--accent);
   transition: transform 200ms var(--ease-out);
 }
+
 .routing-panel .routing-st-progress-fill.is-reduced {
   transition: none;
 }
 
 .routing-panel .routing-st-speed-bar {
-  background: color-mix(in srgb, var(--accent) 11%, transparent);
+  background: var(--quiet-glow, color-mix(in srgb, var(--accent) 10%, transparent));
   transition: transform 220ms var(--ease-out);
 }
+
 .routing-panel .routing-st-speed-bar.is-top {
-  background: color-mix(in srgb, var(--success) 16%, transparent);
+  background: color-mix(in srgb, var(--success) 14%, transparent);
 }
+
 .routing-panel .routing-st-speed-bar.is-reduced {
   transition: none;
 }
@@ -134,25 +1048,70 @@
   border-color: color-mix(in srgb, var(--text-3) 45%, var(--line));
   opacity: 0.72;
 }
+
 .routing-panel .routing-st-pill-excluded:hover {
   opacity: 1;
   border-color: var(--line-strong);
 }
 
-/* SVG 环形图弧段平滑过渡（减弱动效时零动画） */
+/* ---------------- 流量 ---------------- */
+
+/* 环形图：活动弧段只提高透明度，其余降暗；数据变化时直接替换 dasharray，不做几何过渡 */
 .traffic-donut-arc {
-  transition:
-    stroke-dasharray 240ms var(--ease-out),
-    stroke-dashoffset 240ms var(--ease-out),
-    stroke-width 180ms var(--ease-out),
-    opacity 160ms var(--ease-out);
+  transition: opacity 160ms var(--ease-out);
 }
+
 .traffic-donut-arc.is-reduced {
   transition: none;
 }
 
+.routing-panel .routing-empty-ring circle {
+  stroke: var(--quiet-line, var(--line-strong));
+}
+
+.routing-panel .traffic-dl-label {
+  padding: 0;
+}
+
+.routing-panel .traffic-dl-chip {
+  border-radius: var(--r-control, 8px);
+  background: var(--quiet-hover, var(--hover));
+}
+
+.routing-panel .traffic-legend-row {
+  border-radius: var(--r-control, 8px);
+  transition: opacity 160ms var(--ease-out);
+}
+
+.routing-panel .traffic-legend-row::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background: var(--quiet-hover, var(--hover));
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 160ms var(--ease-out);
+}
+
+.routing-panel .traffic-legend-row[data-active='true']::before {
+  opacity: 1;
+}
+
+.routing-panel .traffic-legend-row > * {
+  position: relative;
+}
+
+.routing-panel .traffic-legend-swatch {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: 3px;
+}
+
 @keyframes traffic-dl-pulse {
-  0%, 100% {
+  0%,
+  100% {
     opacity: 0.72;
     transform: scale(0.9);
   }
@@ -170,7 +1129,9 @@
 :root[data-reduced-motion='1'] .traffic-dl-pulse,
 :root[data-reduced-motion='1'] .routing-spin,
 :root[data-reduced-motion='1'] .routing-st-progress-fill,
-:root[data-reduced-motion='1'] .routing-st-speed-bar {
+:root[data-reduced-motion='1'] .routing-st-speed-bar,
+:root[data-reduced-motion='1'] .routing-panel .routing-outlet-chip,
+:root[data-reduced-motion='1'] .routing-panel .routing-status-pill {
   transition: none !important;
   animation: none !important;
 }
@@ -180,8 +1141,16 @@
   .traffic-dl-pulse,
   .routing-spin,
   .routing-st-progress-fill,
-  .routing-st-speed-bar {
+  .routing-st-speed-bar,
+  .routing-panel .routing-outlet-chip,
+  .routing-panel .routing-status-pill {
     transition: none !important;
     animation: none !important;
   }
 }
+
+.routing-panel .routing-cas-dot-inline {
+  margin-right: 8px;
+  vertical-align: middle;
+}
+

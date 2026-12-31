@@ -6,6 +6,7 @@ import { useDirectionalStagger, useDirectionalTabDir } from '@/components/Direct
 import { RbCounter } from '@/components/rb'
 import { splitBytesForRolling, splitSpeedMetric } from '@/components/rb/rollingFormat'
 import SlidingTabs from '@/components/SlidingTabs'
+import { QuietEmptyState } from '@/components/quiet/QuietEmptyState'
 import {
   buildTrafficDonutModel,
   type TrafficChartDimension
@@ -27,6 +28,8 @@ export interface TrafficChartViewProps {
   currentDownloadBps: number
   peakDownloadBps?: number
   motionReduced: boolean
+  recordingBusy?: boolean
+  onToggleRecording?: () => void
 }
 
 const DIM_TABS: ReadonlyArray<readonly [TrafficChartDimension, string]> = [
@@ -44,7 +47,9 @@ export function TrafficChartView({
   activeDownloads,
   currentDownloadBps,
   peakDownloadBps = 0,
-  motionReduced
+  motionReduced,
+  recordingBusy = false,
+  onToggleRecording
 }: TrafficChartViewProps) {
   const [hoveredKey, setHoveredKey] = useState<string | null>(null)
   const chartStageRef = useRef<HTMLDivElement | null>(null)
@@ -89,11 +94,10 @@ export function TrafficChartView({
 
   const visibleDownloads = useMemo(() => activeDownloads.slice(0, 3), [activeDownloads])
 
-  const emptyText =
-    trafficDim === 'outlets'
-      ? traffic.recording
-        ? '正在采样连接流量'
-        : '点击「统计」采集流量'
+  const emptyTitle = traffic.recording
+    ? '正在采样'
+    : trafficDim === 'outlets'
+      ? '还没有流量记录'
       : trafficDim === 'domains'
         ? '暂无域名流量数据'
         : '暂无应用流量数据'
@@ -102,14 +106,14 @@ export function TrafficChartView({
     <div className="routing-view traffic-chart-view flex flex-1 min-h-0 flex-col gap-2 overflow-hidden">
       {visibleDownloads.length > 0 && (
         <div
-          className="traffic-dl-strip flex h-7 flex-none items-center gap-2 overflow-hidden border-b border-line px-1"
+          className="traffic-dl-strip flex h-7 flex-none items-center gap-2 overflow-hidden px-1"
         >
           <div className="flex flex-none items-center gap-1.5 whitespace-nowrap">
             <span
               className={`traffic-dl-pulse h-1.5 w-1.5 flex-none rounded-full bg-success${motionReduced ? ' is-reduced' : ''}`}
               aria-hidden="true"
             />
-            <span className="text-meta font-medium text-ink">高速下载</span>
+            <span className="quiet-sec traffic-dl-label">高速下载</span>
           </div>
           <div className="flex min-w-0 flex-1 items-center gap-2 overflow-hidden">
             {visibleDownloads.map((app) => {
@@ -119,7 +123,7 @@ export function TrafficChartView({
               return (
                 <div
                   key={`${app.processName}|${app.exitTarget}`}
-                  className="inline-flex h-5 min-w-0 max-w-[196px] flex-none items-center gap-1 rounded-inner bg-[var(--glass-chip-bg)] px-1.5 text-meta"
+                  className="traffic-dl-chip inline-flex h-6 min-w-0 max-w-[196px] flex-none items-center gap-1.5 px-2 text-meta"
                   title={tip}
                 >
                   <span className="max-w-[64px] truncate font-medium text-ink">
@@ -142,11 +146,8 @@ export function TrafficChartView({
                     })()}
                   </span>
                   <span
-                    className={`max-w-[48px] flex-none truncate rounded-badge px-1 text-meta font-medium leading-[14px] ${
-                      isDirect
-                        ? 'bg-success-weak text-success'
-                        : 'bg-[var(--glass-selected-bg)] text-ink-2'
-                    }`}
+                    className="routing-badge max-w-[56px] flex-none truncate"
+                    data-tone={isDirect ? 'success' : undefined}
                   >
                     {exitLabel}
                   </span>
@@ -158,7 +159,7 @@ export function TrafficChartView({
       )}
 
       {/* 无框三维纯字切换栏 */}
-      <div data-fx-fixed="true" className="flex h-7 flex-none items-center justify-between gap-2 border-b border-line px-0.5">
+      <div data-fx-fixed="true" className="traffic-dim-bar flex h-7 flex-none items-center justify-between gap-2 px-0.5">
         <SlidingTabs compact activeKey={trafficDim} ariaLabel="流量统计维度">
           {DIM_TABS.map(([dim, label]) => {
             const selected = trafficDim === dim
@@ -234,25 +235,23 @@ export function TrafficChartView({
       {/* 主体双栏交互式统计图表 */}
       <div ref={chartStageRef} className="flex flex-1 min-h-0 flex-col overflow-hidden">
       {model.slices.length === 0 ? (
-        <div data-fx-row="item" className="flex flex-1 min-h-0 flex-col items-center justify-center gap-2 py-4">
-          <svg
-            width="64"
-            height="64"
-            viewBox="0 0 64 64"
-            aria-hidden="true"
-            className="flex-none opacity-45"
-          >
-            <circle
-              cx="32"
-              cy="32"
-              r="24"
-              fill="none"
-              stroke="var(--text-3)"
-              strokeWidth="6"
-              strokeDasharray="4 4"
-            />
-          </svg>
-          <p className="m-0 text-xs text-ink-2">{emptyText}</p>
+        <div data-fx-row="item" className="flex flex-1 min-h-0 flex-col items-center justify-center">
+          <QuietEmptyState
+            compact
+            art={
+              <svg width="56" height="56" viewBox="0 0 64 64" aria-hidden="true" className="routing-empty-ring">
+                <circle cx="32" cy="32" r="24" fill="none" strokeWidth="6" strokeDasharray="4 4" />
+              </svg>
+            }
+            title={emptyTitle}
+            description={traffic.recording ? undefined : '开启统计后按出口汇总连接流量'}
+            action={
+              !traffic.recording && onToggleRecording && !recordingBusy
+                ? { label: '开始统计', icon: 'play', onClick: onToggleRecording }
+                : undefined
+            }
+            dataAttrs={{ 'data-dhl-part': 'routing-empty-traffic' }}
+          />
         </div>
       ) : (
         <div
@@ -287,12 +286,12 @@ export function TrafficChartView({
                       r={model.radius}
                       fill="none"
                       stroke={slice.color}
-                      strokeWidth={isActive ? 13.5 : 10.5}
+                      strokeWidth={10.5}
                       strokeLinecap="butt"
                       strokeDasharray={`${slice.dashLength} ${model.circumference}`}
                       strokeDashoffset={slice.dashOffset}
                       className={`traffic-donut-arc cursor-pointer${motionReduced ? ' is-reduced' : ''}`}
-                      style={{ opacity: isDimmed ? 0.34 : 1 }}
+                      style={{ opacity: isDimmed ? 0.34 : isActive ? 1 : 0.88 }}
                       onMouseEnter={() => setHoveredKey(slice.key)}
                     />
                   )
@@ -403,28 +402,19 @@ export function TrafficChartView({
                 <div
                   key={item.key}
                   data-fx-row="item"
-                  className={`traffic-legend-row dhl-row-flat relative flex h-[34px] flex-none items-center justify-between gap-2 overflow-hidden px-2${
-                    isActive ? ' bg-[var(--hover)]' : ''
-                  }`}
+                  className="traffic-legend-row relative flex h-[34px] flex-none items-center justify-between gap-2 overflow-hidden px-2"
+                  data-active={isActive ? 'true' : undefined}
                   style={{ opacity: isDimmed ? 0.56 : 1 }}
                   title={item.tooltip}
                   onMouseEnter={() => setHoveredKey(item.key)}
                 >
-                  <div className="flex min-w-0 flex-1 items-center gap-1.5">
+                  <div className="flex min-w-0 flex-1 items-center gap-2">
                     <span
-                      className="h-1.5 w-1.5 flex-none rounded-full"
+                      className="traffic-legend-swatch"
                       style={{ background: item.color }}
                       aria-hidden="true"
                     />
-                    <span
-                      className={`min-w-0 truncate text-ctrl font-medium ${
-                        trafficDim === 'outlets' && item.isDirect
-                          ? 'text-success font-semibold'
-                          : trafficDim === 'outlets' && item.isReject
-                            ? 'text-danger font-semibold'
-                            : 'text-ink'
-                      }`}
-                    >
+                    <span className="min-w-0 truncate text-ctrl font-medium text-ink">
                       {item.label}
                     </span>
                     {item.subLabel && (

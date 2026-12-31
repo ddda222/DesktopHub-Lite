@@ -1,21 +1,21 @@
 /**
- * FlClash 分流面板「规则」视图（无框发丝线列表行 + 悬停原位显露编辑/删除 + 预设/防截胡/启停全保留）。
+ * FlClash 分流面板「规则」视图：安静列表行（QuietRow dense）+ 键盘导航。
+ * 行尾常驻出口触发器与启停开关；悬停出现编辑 / 删除（位于开关左侧）；↵ 或空格打开编辑侧板。
+ * 冲突 / 优先 / 失效徽标挂在标题后，关联域名改在编辑侧板里查看。
  */
-import { useState } from 'react'
-import Icon from '@/components/Icon'
 import MotionSwitch from '@/components/MotionSwitch'
 import ThemedSelect, { type SelectOption } from '@/components/ThemedSelect'
-import { UiButton } from '@/components/UiButton'
+import { QuietEmptyState } from '@/components/quiet/QuietEmptyState'
+import {
+  QuietRow,
+  QuietRowButton,
+  QuietRowGlyph,
+  QuietRowSub,
+  QuietRowTitle
+} from '@/components/quiet/QuietRow'
 import { OutletTriggerButton } from './OutletCascadePicker'
-import {
-  outletToTargetMirror,
-  resolveOutletStatus,
-  resolveRuleOutlet
-} from './routingHealth'
-import {
-  type CascadePickerState,
-  type RulesKind
-} from './routingPanelTypes'
+import { outletToTargetMirror, resolveOutletStatus, resolveRuleOutlet } from './routingHealth'
+import { type CascadePickerState, type RulesKind } from './routingPanelTypes'
 import type {
   DomainRuleOverlapInfo,
   FlClashAppRule,
@@ -23,6 +23,8 @@ import type {
   FlClashProfileCatalogItem,
   FlClashSnapshot
 } from './types'
+import { RoutingEmptyArt } from './RoutingQuietParts'
+import { useRoutingListNav } from './useRoutingListNav'
 
 export interface RulesManagementTabProps {
   rulesKind: RulesKind
@@ -35,6 +37,7 @@ export interface RulesManagementTabProps {
   filteredDomainRules: FlClashDomainRule[]
   filteredAppRules: FlClashAppRule[]
   busyKeys: Set<string>
+  listDisabled?: boolean
   onOpenOutletPicker: (state: CascadePickerState) => void
   onSaveDomainRule: (rule: FlClashDomainRule) => void | Promise<boolean>
   onEditDomainRule: (rule: FlClashDomainRule) => void
@@ -42,6 +45,17 @@ export interface RulesManagementTabProps {
   onSaveAppRule: (rule: FlClashAppRule) => void | Promise<boolean>
   onEditAppRule: (rule: FlClashAppRule) => void
   onRemoveAppRule: (rule: FlClashAppRule) => void | Promise<unknown>
+  onOpenNewDomainForm: () => void
+  onOpenNewAppForm: () => void
+  onClearRuleQuery: () => void
+}
+
+function Badge({ tone, title, children }: { tone: 'danger' | 'warning' | 'success'; title?: string; children: string }) {
+  return (
+    <span className="routing-badge" data-tone={tone} title={title}>
+      {children}
+    </span>
+  )
 }
 
 export function RulesManagementTab({
@@ -55,273 +69,319 @@ export function RulesManagementTab({
   filteredDomainRules,
   filteredAppRules,
   busyKeys,
+  listDisabled = false,
   onOpenOutletPicker,
   onSaveDomainRule,
   onEditDomainRule,
   onRemoveDomainRule,
   onSaveAppRule,
   onEditAppRule,
-  onRemoveAppRule
+  onRemoveAppRule,
+  onOpenNewDomainForm,
+  onOpenNewAppForm,
+  onClearRuleQuery
 }: RulesManagementTabProps) {
-  const [expandedDomainId, setExpandedDomainId] = useState<string | null>(null)
+  const isDomains = rulesKind === 'domains'
+  const count = isDomains ? filteredDomainRules.length : filteredAppRules.length
+  const editAt = (i: number) => {
+    if (isDomains) {
+      const rule = filteredDomainRules[i]
+      if (rule) onEditDomainRule(rule)
+    } else {
+      const rule = filteredAppRules[i]
+      if (rule) onEditAppRule(rule)
+    }
+  }
+  const nav = useRoutingListNav({
+    count,
+    resetKey: `${rulesKind}|${ruleQuery}`,
+    onActivate: editAt,
+    onPreview: editAt,
+    canActivate: (i) => {
+      if (isDomains) {
+        const rule = filteredDomainRules[i]
+        return Boolean(rule && !busyKeys.has(`save-dom:${rule.id}`) && !busyKeys.has(`del-dom:${rule.id}`))
+      }
+      const rule = filteredAppRules[i]
+      return Boolean(rule && !busyKeys.has(`save-app:${rule.id}`) && !busyKeys.has(`del-app:${rule.id}`))
+    },
+    disabled: listDisabled
+  })
+
+  if (count === 0) {
+    const filtering = ruleQuery.trim().length > 0
+    if (filtering) {
+      return (
+        <QuietEmptyState
+          compact
+          art={null}
+          title={isDomains ? '无匹配域名规则' : '无匹配应用规则'}
+          action={{ label: '清除筛选', icon: 'close', onClick: onClearRuleQuery }}
+          dataAttrs={{ 'data-dhl-part': 'routing-empty-filter', 'data-fx-row': 'item' }}
+        />
+      )
+    }
+    return (
+      <QuietEmptyState
+        art={<RoutingEmptyArt />}
+        title={isDomains ? '还没有域名规则' : '还没有应用规则'}
+        description={isDomains ? '为常用站点指定固定出口' : '为常用应用指定固定出口'}
+        action={{
+          label: '添加规则',
+          icon: 'plus',
+          onClick: isDomains ? onOpenNewDomainForm : onOpenNewAppForm
+        }}
+        dataAttrs={{ 'data-dhl-part': isDomains ? 'routing-empty-domain-rules' : 'routing-empty-app-rules', 'data-fx-row': 'item' }}
+      />
+    )
+  }
 
   return (
-    <div className="routing-view flex flex-col gap-1 pb-2">
-      {rulesKind === 'domains' ? (
-        <>
-          {filteredDomainRules.length ? (
-            <div className="flex flex-col">
-              {filteredDomainRules.map((rule) => {
-                const isExact = rule.matchType === 'DOMAIN'
-                const ruleOutlet = resolveRuleOutlet(rule)
-                const overlap = domainOverlaps.get(rule.id)
-                const st = resolveOutletStatus(ruleOutlet, profiles)
-                const isLegacyMissing =
-                  profiles.length === 0 &&
-                  snapshot.connected &&
-                  ruleOutlet.kind === 'legacy_group' &&
-                  !validGroupNames.has(rule.target)
-                const rowBusy =
-                  busyKeys.has(`save-dom:${rule.id}`) || busyKeys.has(`del-dom:${rule.id}`)
-                return (
-                  <div
-                    key={rule.id}
-                    data-fx-row="item"
-                    className={`routing-rule-item dhl-row-flat${
-                      !rule.enabled ? ' opacity-50' : ''
-                    }`}
+    <div
+      ref={nav.listRef}
+      className="routing-view routing-list quiet-list pb-2"
+      role="listbox"
+      tabIndex={0}
+      data-quiet-focus-root=""
+      data-quiet-kbd={nav.kbd ? 'true' : undefined}
+      aria-label={isDomains ? '域名规则' : '应用规则'}
+      onKeyDown={nav.onKeyDown}
+      onPointerMove={nav.onPointerMove}
+    >
+      {isDomains
+        ? filteredDomainRules.map((rule, idx) => {
+            const isExact = rule.matchType === 'DOMAIN'
+            const ruleOutlet = resolveRuleOutlet(rule)
+            const overlap = domainOverlaps.get(rule.id)
+            const st = resolveOutletStatus(ruleOutlet, profiles)
+            const isLegacyMissing =
+              profiles.length === 0 &&
+              snapshot.connected &&
+              ruleOutlet.kind === 'legacy_group' &&
+              !validGroupNames.has(rule.target)
+            const rowBusy = busyKeys.has(`save-dom:${rule.id}`) || busyKeys.has(`del-dom:${rule.id}`)
+            const badges = (
+              <>
+                {overlap?.kind === 'conflict' ? (
+                  <Badge tone="danger" title={`与其它规则存在同域冲突：${overlap.relatedDomains.join(', ')}`}>
+                    冲突
+                  </Badge>
+                ) : overlap?.kind === 'prioritized' ? (
+                  <Badge
+                    tone={snapshot.tieredDomMounted === false ? 'warning' : 'success'}
+                    title={
+                      snapshot.tieredDomMounted === false
+                        ? `待重载防截胡分层（覆盖 ${overlap.relatedDomains.join(', ')}）`
+                        : `已优先于父域：${overlap.relatedDomains.join(', ')}`
+                    }
                   >
-                    <div className="flex h-[36px] items-center justify-between gap-1.5 px-1.5 min-w-0">
-                      <button
-                        type="button"
-                        className="routing-rule-info flex min-w-0 flex-1 items-center gap-1.5 border-0 bg-transparent p-0 text-left cursor-pointer"
-                        onClick={() =>
-                          rule.extraDomains.length
-                            ? setExpandedDomainId((prev) =>
-                                prev === rule.id ? null : rule.id
-                              )
-                            : undefined
-                        }
-                      >
-                        <span
-                          className="h-1.5 w-1.5 flex-none rounded-full"
-                          style={{
-                            background: rule.enabled ? 'var(--success)' : 'var(--text-3)'
-                          }}
-                          aria-hidden="true"
-                        />
-                        <span className="flex-none font-mono text-meta text-ink-2">
-                          {isExact ? '精确' : '后缀'}
-                        </span>
-                        <strong className="min-w-0 flex-1 truncate text-body font-medium text-ink">
-                          {rule.label || rule.pattern}
-                        </strong>
-                        {rule.extraDomains.length ? (
-                          <span className="flex-none font-mono text-meta tabular-nums text-ink-3">
-                            +{rule.extraDomains.length}
-                          </span>
-                        ) : null}
-                      </button>
-
-                      <div className="flex flex-none items-center gap-1">
-                        {overlap?.kind === 'conflict' ? (
-                          <span
-                            className="flex-none rounded-badge bg-danger-weak px-1 py-px text-meta font-medium text-danger"
-                            title={`与其它规则存在同域冲突：${overlap.relatedDomains.join(', ')}`}
-                          >
-                            冲突
-                          </span>
-                        ) : overlap?.kind === 'prioritized' ? (
-                          <span
-                            className={`flex-none rounded-badge px-1 py-px text-meta font-medium ${
-                              snapshot.tieredDomMounted === false
-                                ? 'bg-warning-weak text-warning'
-                                : 'bg-success-weak text-success'
-                            }`}
-                            title={
-                              snapshot.tieredDomMounted === false
-                                ? `待重载防截胡分层（覆盖 ${overlap.relatedDomains.join(', ')}）`
-                                : `已优先于父域：${overlap.relatedDomains.join(', ')}`
-                            }
-                          >
-                            优先
-                          </span>
-                        ) : null}
-                        {st.kind === 'profile_missing' ||
-                        st.kind === 'profile_error' ||
-                        isLegacyMissing ? (
-                          <span className="flex-none rounded-badge bg-danger-weak px-1 py-px text-meta font-medium text-danger">
-                            {st.label || '失效'}
-                          </span>
-                        ) : st.kind === 'node_missing' ? (
-                          <span className="flex-none rounded-badge bg-warning-weak px-1 py-px text-meta font-medium text-warning">
-                            {st.label}
-                          </span>
-                        ) : null}
-                        {profiles.length > 0 ? (
-                          <OutletTriggerButton
-                            outlet={ruleOutlet}
-                            fallbackTarget={rule.target}
-                            profiles={profiles}
-                            compact
-                            maxWidthClass="max-w-[116px]"
-                            disabled={rowBusy}
-                            ariaLabel={`修改 ${rule.pattern} 出口`}
-                            onClick={() =>
-                              onOpenOutletPicker({
-                                title: `修改 ${rule.label || rule.pattern} 出口`,
-                                current: ruleOutlet,
-                                allowDefault: true,
-                                allowDirect: true,
-                                allowReject: true,
-                                onSelect: (chosen) =>
-                                  void onSaveDomainRule({
-                                    ...rule,
-                                    outlet: chosen,
-                                    target: outletToTargetMirror(chosen)
-                                  })
-                              })
-                            }
-                          />
-                        ) : (
-                          <ThemedSelect
-                            value={rule.target}
-                            options={targetSelectOptions}
-                            size="xs"
-                            className="min-w-[72px] max-w-[100px]"
-                            disabled={rowBusy}
-                            ariaLabel={`修改 ${rule.pattern} 出口`}
-                            onChange={(val) =>
-                              void onSaveDomainRule({ ...rule, target: String(val) })
-                            }
-                          />
-                        )}
-                        <span className="dhl-row-hover-actions">
-                          <UiButton
-                            variant="ghost"
-                            size="sm"
-                            iconOnly
-                            className="routing-icon-btn"
-                            disabled={rowBusy}
-                            aria-label={`编辑 ${rule.pattern}`}
-                            onClick={() => onEditDomainRule(rule)}
-                          >
-                            <Icon name="edit" size={12} />
-                          </UiButton>
-                          <UiButton
-                            variant="ghost"
-                            size="sm"
-                            iconOnly
-                            className="routing-icon-btn hover:!bg-danger-weak hover:!text-danger"
-                            disabled={rowBusy}
-                            aria-label={`删除 ${rule.pattern}`}
-                            onClick={() => void onRemoveDomainRule(rule)}
-                          >
-                            <Icon name="trash" size={12} />
-                          </UiButton>
-                        </span>
-                        <MotionSwitch
-                          checked={rule.enabled}
-                          disabled={rowBusy}
-                          size="compact"
-                          label={`启停 ${rule.pattern}`}
-                          onToggle={() =>
-                            void onSaveDomainRule({ ...rule, enabled: !rule.enabled })
-                          }
-                        />
-                      </div>
-                    </div>
-                    {expandedDomainId === rule.id && rule.extraDomains.length ? (
-                      <div className="flex flex-wrap gap-1 border-t border-line/60 px-3 py-1.5">
-                        {rule.extraDomains.map((extra) => (
-                          <span
-                            key={extra}
-                            className="rounded-badge bg-[var(--glass-chip-bg)] px-1.5 py-0.5 font-mono text-meta text-ink-2"
-                          >
-                            {extra}
-                          </span>
-                        ))}
-                      </div>
-                    ) : null}
+                    优先
+                  </Badge>
+                ) : null}
+                {st.kind === 'profile_missing' || st.kind === 'profile_error' || isLegacyMissing ? (
+                  <Badge tone="danger">{st.label || '失效'}</Badge>
+                ) : st.kind === 'node_missing' ? (
+                  <Badge tone="warning">{st.label}</Badge>
+                ) : null}
+              </>
+            )
+            const hasBadge =
+              overlap?.kind === 'conflict' ||
+              overlap?.kind === 'prioritized' ||
+              st.kind === 'profile_missing' ||
+              st.kind === 'profile_error' ||
+              st.kind === 'node_missing' ||
+              isLegacyMissing
+            const title = rule.label || rule.pattern
+            const subParts = [isExact ? '精确' : '后缀']
+            if (rule.label && rule.label !== rule.pattern) subParts.push(rule.pattern)
+            if (rule.extraDomains.length) subParts.push(`+${rule.extraDomains.length} 关联`)
+            const editActions = (
+              <>
+                <QuietRowButton
+                  icon="edit"
+                  iconOnly
+                  disabled={rowBusy}
+                  aria-label={`编辑 ${rule.pattern}`}
+                  title="编辑"
+                  onClick={(event) => {
+                    event.stopPropagation()
+                    onEditDomainRule(rule)
+                  }}
+                />
+                <QuietRowButton
+                  icon="trash"
+                  iconOnly
+                  className="routing-qb-danger"
+                  disabled={rowBusy}
+                  aria-label={`删除 ${rule.pattern}`}
+                  title="删除"
+                  onClick={(event) => {
+                    event.stopPropagation()
+                    void onRemoveDomainRule(rule)
+                  }}
+                />
+              </>
+            )
+            return (
+              <QuietRow
+                key={rule.id}
+                index={idx}
+                selected={idx === nav.index}
+                size="dense"
+                ariaLabel={title}
+                busy={rowBusy}
+                dimmed={!rule.enabled}
+                lead={<QuietRowGlyph icon="globe" />}
+                main={
+                  <div className="routing-rule-info min-w-0">
+                    <QuietRowTitle trailing={hasBadge ? badges : undefined}>{title}</QuietRowTitle>
+                    <QuietRowSub className="font-mono">{subParts.join(' · ')}</QuietRowSub>
                   </div>
-                )
-              })}
-            </div>
-          ) : (
-            <p data-fx-row="item" className="m-0 py-8 text-center text-xs text-ink-3">
-              {ruleQuery.trim() ? '无匹配域名规则' : '暂无域名规则'}
-            </p>
-          )}
-        </>
-      ) : (
-        <>
-          {filteredAppRules.length ? (
-            <div className="flex flex-col">
-              {filteredAppRules.map((rule) => {
-                const ruleOutlet = resolveRuleOutlet(rule)
-                const st = resolveOutletStatus(ruleOutlet, profiles)
-                const rowBusy =
-                  busyKeys.has(`save-app:${rule.id}`) || busyKeys.has(`del-app:${rule.id}`)
-                return (
-                  <div
-                    key={rule.id}
-                    data-fx-row="item"
-                    className={`routing-rule-item dhl-row-flat flex h-[36px] items-center justify-between gap-1.5 px-1.5${
-                      !rule.enabled ? ' opacity-50' : ''
-                    }`}
-                  >
-                    <div className="routing-rule-info flex min-w-0 flex-1 items-center gap-1.5">
-                      <span
-                        className="h-1.5 w-1.5 flex-none rounded-full"
-                        style={{
-                          background: rule.enabled ? 'var(--success)' : 'var(--text-3)'
-                        }}
-                        aria-hidden="true"
+                }
+                onSelect={() => nav.setIndex(idx)}
+                onActivate={() => onEditDomainRule(rule)}
+                actions={editActions}
+                fixedTrail={
+                  <>
+                    {profiles.length > 0 ? (
+                      <OutletTriggerButton
+                        outlet={ruleOutlet}
+                        fallbackTarget={rule.target}
+                        profiles={profiles}
+                        compact
+                        maxWidthClass="max-w-[176px]"
+                        disabled={rowBusy}
+                        ariaLabel={`修改 ${rule.pattern} 出口`}
+                        onClick={() =>
+                          onOpenOutletPicker({
+                            title: `修改 ${title} 出口`,
+                            current: ruleOutlet,
+                            allowDefault: true,
+                            allowDirect: true,
+                            allowReject: true,
+                            onSelect: (chosen) =>
+                              void onSaveDomainRule({
+                                ...rule,
+                                outlet: chosen,
+                                target: outletToTargetMirror(chosen)
+                              })
+                          })
+                        }
                       />
-                      <span className="flex-none font-mono text-meta text-ink-2">
-                        进程
-                      </span>
-                      <strong className="min-w-0 flex-1 truncate text-body font-medium text-ink">
-                        {rule.processName}
-                      </strong>
-                      {rule.label ? (
-                        <span className="flex-none max-w-[84px] truncate text-meta text-ink-3">
-                          {rule.label}
-                        </span>
-                      ) : null}
-                    </div>
-                    <div className="flex flex-none items-center gap-1">
-                      {st.kind === 'profile_missing' || st.kind === 'profile_error' ? (
-                        <span className="flex-none rounded-badge bg-danger-weak px-1 py-px text-meta font-medium text-danger">
-                          {st.label}
-                        </span>
-                      ) : null}
-                      {profiles.length > 0 ? (
-                        <OutletTriggerButton
-                          outlet={ruleOutlet}
-                          fallbackTarget={rule.target}
-                          profiles={profiles}
-                          compact
-                          maxWidthClass="max-w-[116px]"
+                    ) : (
+                      <span data-quiet-interactive="">
+                        <ThemedSelect
+                          value={rule.target}
+                          options={targetSelectOptions}
+                          size="xs"
+                          className="min-w-[72px] max-w-[100px]"
                           disabled={rowBusy}
-                          ariaLabel={`修改 ${rule.processName} 出口`}
-                          onClick={() =>
-                            onOpenOutletPicker({
-                              title: `修改 ${rule.processName} 出口`,
-                              current: ruleOutlet,
-                              allowDefault: true,
-                              allowDirect: true,
-                              allowReject: true,
-                              onSelect: (chosen) =>
-                                void onSaveAppRule({
-                                  ...rule,
-                                  outlet: chosen,
-                                  target: outletToTargetMirror(chosen)
-                                })
-                            })
-                          }
+                          ariaLabel={`修改 ${rule.pattern} 出口`}
+                          onChange={(val) => void onSaveDomainRule({ ...rule, target: String(val) })}
                         />
-                      ) : (
+                      </span>
+                    )}
+                    <span data-quiet-interactive="" className="routing-switch-slot">
+                      <MotionSwitch
+                        checked={rule.enabled}
+                        disabled={rowBusy}
+                        size="compact"
+                        label={`启停 ${rule.pattern}`}
+                        onToggle={() => void onSaveDomainRule({ ...rule, enabled: !rule.enabled })}
+                      />
+                    </span>
+                  </>
+                }
+                dataAttrs={{ 'data-dhl-part': 'routing-row', 'data-row-kind': 'domain-rule', 'data-fx-row': 'item' }}
+              />
+            )
+          })
+        : filteredAppRules.map((rule, idx) => {
+            const ruleOutlet = resolveRuleOutlet(rule)
+            const st = resolveOutletStatus(ruleOutlet, profiles)
+            const rowBusy = busyKeys.has(`save-app:${rule.id}`) || busyKeys.has(`del-app:${rule.id}`)
+            const hasBadge = st.kind === 'profile_missing' || st.kind === 'profile_error'
+            const editActions = (
+              <>
+                <QuietRowButton
+                  icon="edit"
+                  iconOnly
+                  disabled={rowBusy}
+                  aria-label={`编辑 ${rule.processName}`}
+                  title="编辑"
+                  onClick={(event) => {
+                    event.stopPropagation()
+                    onEditAppRule(rule)
+                  }}
+                />
+                <QuietRowButton
+                  icon="trash"
+                  iconOnly
+                  className="routing-qb-danger"
+                  disabled={rowBusy}
+                  aria-label={`删除 ${rule.processName}`}
+                  title="删除"
+                  onClick={(event) => {
+                    event.stopPropagation()
+                    void onRemoveAppRule(rule)
+                  }}
+                />
+              </>
+            )
+            return (
+              <QuietRow
+                key={rule.id}
+                index={idx}
+                selected={idx === nav.index}
+                size="dense"
+                ariaLabel={rule.processName}
+                busy={rowBusy}
+                dimmed={!rule.enabled}
+                lead={<QuietRowGlyph icon="terminal" />}
+                main={
+                  <div className="routing-rule-info min-w-0">
+                    <QuietRowTitle
+                      mono
+                      trailing={hasBadge ? <Badge tone="danger">{st.label}</Badge> : undefined}
+                    >
+                      {rule.processName}
+                    </QuietRowTitle>
+                    <QuietRowSub>{rule.label ? `进程 · ${rule.label}` : '进程'}</QuietRowSub>
+                  </div>
+                }
+                onSelect={() => nav.setIndex(idx)}
+                onActivate={() => onEditAppRule(rule)}
+                actions={editActions}
+                fixedTrail={
+                  <>
+                    {profiles.length > 0 ? (
+                      <OutletTriggerButton
+                        outlet={ruleOutlet}
+                        fallbackTarget={rule.target}
+                        profiles={profiles}
+                        compact
+                        maxWidthClass="max-w-[176px]"
+                        disabled={rowBusy}
+                        ariaLabel={`修改 ${rule.processName} 出口`}
+                        onClick={() =>
+                          onOpenOutletPicker({
+                            title: `修改 ${rule.processName} 出口`,
+                            current: ruleOutlet,
+                            allowDefault: true,
+                            allowDirect: true,
+                            allowReject: true,
+                            onSelect: (chosen) =>
+                              void onSaveAppRule({
+                                ...rule,
+                                outlet: chosen,
+                                target: outletToTargetMirror(chosen)
+                              })
+                          })
+                        }
+                      />
+                    ) : (
+                      <span data-quiet-interactive="">
                         <ThemedSelect
                           value={rule.target}
                           options={targetSelectOptions}
@@ -329,56 +389,27 @@ export function RulesManagementTab({
                           className="min-w-[72px] max-w-[100px]"
                           disabled={rowBusy}
                           ariaLabel={`修改 ${rule.processName} 出口`}
-                          onChange={(val) =>
-                            void onSaveAppRule({ ...rule, target: String(val) })
-                          }
+                          onChange={(val) => void onSaveAppRule({ ...rule, target: String(val) })}
                         />
-                      )}
-                      <span className="dhl-row-hover-actions">
-                        <UiButton
-                          variant="ghost"
-                          size="sm"
-                          iconOnly
-                          className="routing-icon-btn"
-                          disabled={rowBusy}
-                          aria-label={`编辑 ${rule.processName}`}
-                          onClick={() => onEditAppRule(rule)}
-                        >
-                          <Icon name="edit" size={12} />
-                        </UiButton>
-                        <UiButton
-                          variant="ghost"
-                          size="sm"
-                          iconOnly
-                          className="routing-icon-btn hover:!bg-danger-weak hover:!text-danger"
-                          disabled={rowBusy}
-                          aria-label={`删除 ${rule.processName}`}
-                          onClick={() => void onRemoveAppRule(rule)}
-                        >
-                          <Icon name="trash" size={12} />
-                        </UiButton>
                       </span>
+                    )}
+                    <span data-quiet-interactive="" className="routing-switch-slot">
                       <MotionSwitch
                         checked={rule.enabled}
                         disabled={rowBusy}
                         size="compact"
                         label={`启停 ${rule.processName}`}
-                        onToggle={() =>
-                          void onSaveAppRule({ ...rule, enabled: !rule.enabled })
-                        }
+                        onToggle={() => void onSaveAppRule({ ...rule, enabled: !rule.enabled })}
                       />
-                    </div>
-                  </div>
-                )
-              })}
-            </div>
-          ) : (
-            <p data-fx-row="item" className="m-0 py-8 text-center text-xs text-ink-3">
-              {ruleQuery.trim() ? '无匹配应用规则' : '暂无应用规则'}
-            </p>
-          )}
-        </>
-      )}
+                    </span>
+                  </>
+                }
+                dataAttrs={{ 'data-dhl-part': 'routing-row', 'data-row-kind': 'app-rule', 'data-fx-row': 'item' }}
+              />
+            )
+          })}
     </div>
   )
 }
+
+export default RulesManagementTab
