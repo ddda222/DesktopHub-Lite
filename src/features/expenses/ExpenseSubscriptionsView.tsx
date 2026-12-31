@@ -1,10 +1,19 @@
 /**
- * 周期性隐形订阅清单视图（无框大数字月均固定抬头 + 发丝线订阅行 + 折叠已忽略区）。
+ * 周期订阅视图：与消费抬头同一行式的月均摘要 + 安静列表订阅行 + 可折叠「已忽略」分组；
+ * 订阅详情（周期 / 月均 / 下次扣款 / 识别来源 / 建议 / 扣款日期胶囊）放进预览侧板（ExpenseSubscriptionPreview）。
  */
 import { useMemo, useState } from 'react'
 import Icon from '@/components/Icon'
+import { QuietEmptyState } from '@/components/quiet/QuietEmptyState'
+import { QuietRow, QuietRowButton, QuietRowMono, QuietRowSub, QuietRowTitle } from '@/components/quiet/QuietRow'
+import {
+  QuietField,
+  QuietFields,
+  QuietIconButton,
+  QuietPill,
+  QuietPillRow
+} from '@/components/quiet/QuietPreviewSheet'
 import { RbCounter, RbThoughtLine } from '@/components/rb'
-import { UiButton } from '@/components/UiButton'
 import { useDelayedLoading } from '@/lib/useDelayedLoading'
 import { useWidthLock } from '@/lib/useWidthLock'
 import {
@@ -14,12 +23,15 @@ import {
   formatSubscriptionCadence,
   resolveSubscriptionCharges
 } from './expenseAnalytics'
+import { merchantInitial } from './ExpenseRecordPreview'
 import type {
   ExpenseRecord,
   ExpenseSubscriptionsDoc,
   SubscriptionItem,
   SubscriptionStatus
 } from './types'
+
+const SUB_HUE = 'var(--chart-4, var(--tint-violet))'
 
 export interface ExpenseSubscriptionsViewProps {
   subscriptions: ExpenseSubscriptionsDoc
@@ -29,11 +41,22 @@ export interface ExpenseSubscriptionsViewProps {
   onScan: () => Promise<void>
   onSetStatus: (id: string, status: SubscriptionStatus) => Promise<void>
   onJumpToCharge: (date: string, recordId?: string) => void
+  /** 当前选中的订阅 id（键盘导航 / 预览对象） */
+  selectedId: string | null
+  /** 预览侧板已打开：订阅行进入窄列表 */
+  previewOpen: boolean
+  kbdFocus: boolean
+  onOpenSub: (id: string) => void
 }
 
-function formatShortChargeDate(dateKey: string): string {
+export function formatShortChargeDate(dateKey: string): string {
   const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(dateKey)
-  return m ? `${m[2]}-${m[3]}` : dateKey
+  return m ? `${Number(m[2])}/${Number(m[3])}` : dateKey
+}
+
+/** 订阅视图里参与键盘导航的行（不含已忽略分组）。 */
+export function listActiveSubscriptions(items: ReadonlyArray<SubscriptionItem>): SubscriptionItem[] {
+  return items.filter((item) => item.status !== 'dismissed')
 }
 
 export default function ExpenseSubscriptionsView({
@@ -43,7 +66,11 @@ export default function ExpenseSubscriptionsView({
   busyId,
   onScan,
   onSetStatus,
-  onJumpToCharge
+  onJumpToCharge,
+  selectedId,
+  previewOpen,
+  kbdFocus,
+  onOpenSub
 }: ExpenseSubscriptionsViewProps) {
   const [showDismissed, setShowDismissed] = useState(false)
   const showScanSpinner = useDelayedLoading(scanning)
@@ -55,12 +82,8 @@ export default function ExpenseSubscriptionsView({
   )
 
   const { activeItems, dismissedItems } = useMemo(() => {
-    const active: SubscriptionItem[] = []
-    const dismissed: SubscriptionItem[] = []
-    for (const item of subscriptions.items) {
-      if (item.status === 'dismissed') dismissed.push(item)
-      else active.push(item)
-    }
+    const active = listActiveSubscriptions(subscriptions.items)
+    const dismissed = subscriptions.items.filter((item) => item.status === 'dismissed')
     return { activeItems: active, dismissedItems: dismissed }
   }, [subscriptions.items])
 
@@ -68,156 +91,118 @@ export default function ExpenseSubscriptionsView({
     () => activeItems.some((s) => s.source === 'ai'),
     [activeItems]
   )
+  const neverScanned = subscriptions.lastScannedAtMs === 0
 
   return (
-    <div className="flex flex-1 min-h-0 flex-col gap-1.5">
-      {/* 无框大数字摘要抬头 */}
-      <div data-fx-row="item" className="flex flex-none items-baseline justify-between gap-2 border-b border-line pb-2">
+    <div className="flex flex-col gap-1.5">
+      {/* 摘要行：与消费抬头同一行式 */}
+      <div data-fx-row="item" className="expenses-hero-row flex min-h-[28px] flex-none items-center justify-between gap-2 min-w-0">
         <div className="flex min-w-0 items-baseline gap-2 whitespace-nowrap">
-          <span className="dhl-hero-num dhl-hero-num-lg">
+          <span className="dhl-hero-num expenses-hero-num">
             <RbCounter
               prefix={stats.monthlyTotalCents < 0 ? '-¥' : '¥'}
               value={Math.abs(stats.monthlyTotalCents) / 100}
               decimals={2}
             />
           </span>
-          <span className="dhl-hero-sub">
-            每月固定 · {stats.activeCount} 项
-            {subscriptions.lastScannedAtMs > 0
-              ? ` · ${hasAiItem ? 'AI 复核' : '本地识别'}`
-              : ''}
+          <span className="dhl-hero-sub expenses-hero-sub truncate">
+            /月 · {stats.activeCount} 项
+            {subscriptions.lastScannedAtMs > 0 ? ` · ${hasAiItem ? 'AI 复核' : '本地识别'}` : ''}
           </span>
         </div>
-        {!(activeItems.length === 0 && !scanning && subscriptions.lastScannedAtMs === 0) && (
-          <button
+        {!(activeItems.length === 0 && !scanning && neverScanned) && (
+          <QuietRowButton
             ref={scanBtnLock.ref}
             style={scanBtnLock.style}
-            type="button"
-            className="dhl-btn-verb"
+            icon="refresh"
+            className={showScanSpinner ? 'expenses-qb-spin' : undefined}
             disabled={scanning}
             onClick={() => void onScan()}
           >
-            <span className={showScanSpinner ? 'expenses-spin-icon inline-flex' : 'inline-flex'}>
-              <Icon name="refresh" size={11} stroke={1.9} />
-            </span>
-            <span>
-              {showScanSpinner ? '扫描中…' : subscriptions.lastScannedAtMs > 0 ? '重新扫描' : '扫描订阅'}
-            </span>
-          </button>
+            {showScanSpinner ? '扫描中…' : neverScanned ? '扫描订阅' : '重新扫描'}
+          </QuietRowButton>
         )}
       </div>
 
-      {/* 活跃订阅清单 */}
       {activeItems.length === 0 ? (
-        <div data-fx-row="item" className="flex flex-1 min-h-[128px] flex-col items-center justify-center gap-2 py-6">
+        <div data-fx-row="item" className="flex min-h-[176px] flex-col">
           {scanning ? (
-            <RbThoughtLine working label="AI 复核重复扣款…" showTimer />
+            <div className="flex flex-1 items-center justify-center">
+              <RbThoughtLine working label="AI 复核重复扣款…" showTimer />
+            </div>
+          ) : neverScanned ? (
+            <QuietEmptyState
+              compact
+              art={null}
+              title="还没扫描订阅"
+              description="从账单里找出周期扣款"
+              action={{ label: '扫描', icon: 'refresh', onClick: () => void onScan() }}
+              dataAttrs={{ 'data-dhl-part': 'expenses-empty', 'data-empty-kind': 'subs-unscanned' }}
+            />
           ) : (
-            <span className="text-xs text-ink-2">
-              {subscriptions.lastScannedAtMs > 0
-                ? '暂未发现活跃周期订阅'
-                : '点击「扫描订阅」识别周期扣款'}
-            </span>
-          )}
-          {!scanning && subscriptions.lastScannedAtMs === 0 && (
-            <UiButton variant="primary" size="sm" pill onClick={() => void onScan()}>
-              立即扫描
-            </UiButton>
+            <QuietEmptyState
+              compact
+              art={null}
+              title="没有发现周期订阅"
+              dataAttrs={{ 'data-dhl-part': 'expenses-empty', 'data-empty-kind': 'subs-none' }}
+            />
           )}
         </div>
       ) : (
-        <div className="flex flex-col">
-          {activeItems.map((sub) => {
+        <div className="quiet-list" role="listbox" aria-label="周期订阅">
+          {activeItems.map((sub, idx) => {
             const isConfirmed = sub.status === 'confirmed'
             const isBusy = busyId === sub.id
             const charges = resolveSubscriptionCharges(sub, records)
             const latestCharge = charges[0]
+            const selected = selectedId === sub.id
             return (
-              <div
+              <QuietRow
                 key={sub.id}
-                data-fx-row="item"
-                role={latestCharge ? 'button' : undefined}
-                tabIndex={latestCharge ? 0 : undefined}
-                className={`dhl-row-flat dhl-row-swap-on-hover flex min-h-[48px] items-center justify-between gap-2 px-1 py-1.5${
-                  latestCharge ? ' cursor-pointer' : ''
-                }`}
-                onClick={() => {
-                  if (latestCharge) onJumpToCharge(latestCharge.date, latestCharge.recordId)
-                }}
-                onKeyDown={(e) => {
-                  if (!latestCharge) return
-                  if (e.key === 'Enter' || e.key === ' ') {
-                    e.preventDefault()
-                    onJumpToCharge(latestCharge.date, latestCharge.recordId)
-                  }
-                }}
-              >
-                <div className="flex min-w-0 flex-1 flex-col gap-0.5">
-                  <div className="flex min-w-0 items-center gap-1.5">
-                    <span className="min-w-0 truncate text-body font-medium text-ink">
-                      {sub.serviceName}
-                    </span>
-                    <span className="flex-none text-meta text-ink-3">
-                      {formatSubscriptionCadence(sub.cadence)}
-                    </span>
-                    {isConfirmed && (
-                      <span className="flex-none text-meta font-medium text-success">
-                        在用
-                      </span>
-                    )}
-                  </div>
-                  <div className="flex min-w-0 items-center gap-2 text-meta text-ink-3 tabular-nums">
-                    <span className="flex-none">下次 {sub.nextExpectedDate}</span>
-                    {sub.currency !== 'CNY' && (
-                      <span className="flex-none font-mono">
-                        均 {formatOriginalCurrency(sub.avgAmountCents, sub.currency)}
-                      </span>
-                    )}
-                    {sub.advice && <span className="min-w-0 truncate">{sub.advice}</span>}
-                  </div>
-                  {charges.length > 0 && (
-                    <div
-                      className="flex flex-wrap items-center gap-1 pt-0.5"
-                      onClick={(e) => e.stopPropagation()}
+                index={idx}
+                size="dense"
+                selected={selected}
+                compact={previewOpen}
+                previewOpen={previewOpen && selected}
+                busy={isBusy}
+                className={selected && kbdFocus ? 'is-kbd-focus' : undefined}
+                ariaLabel={`${sub.serviceName} ${formatCny(sub.monthlyCnyCents)}/月`}
+                dataAttrs={{ 'data-fx-row': 'item', 'data-expense-sub-id': sub.id }}
+                lead={<QuietRowMono letter={merchantInitial(sub.serviceName)} hue={SUB_HUE} />}
+                main={
+                  <>
+                    <QuietRowTitle
+                      trailing={isConfirmed ? <span className="expenses-row-tag" data-tone="success">在用</span> : undefined}
                     >
-                      <span className="text-meta text-ink-3">扣款</span>
-                      {charges.slice(0, 5).map((ch, idx) => {
-                        const titleText =
-                          typeof ch.amountCents === 'number' && ch.currency
-                            ? `查看 ${ch.date}（${formatOriginalCurrency(ch.amountCents, ch.currency)}）`
-                            : `跳转到 ${ch.date} 消费记录`
-                        return (
-                          <button
-                            key={`${sub.id}-ch-${ch.recordId ?? ch.date}-${idx}`}
-                            type="button"
-                            className="expenses-charge-chip rounded-badge border border-line bg-[var(--glass-chip-bg)] px-1 py-px font-mono text-meta leading-tight text-ink-2 tabular-nums transition-colors hover:border-line-strong hover:text-ink cursor-pointer"
-                            title={titleText}
-                            onClick={(e) => {
-                              e.stopPropagation()
-                              onJumpToCharge(ch.date, ch.recordId)
-                            }}
-                          >
-                            {formatShortChargeDate(ch.date)}
-                          </button>
-                        )
-                      })}
-                    </div>
-                  )}
-                </div>
-
-                <div
-                  className="relative flex flex-none items-center justify-end min-w-[104px] whitespace-nowrap"
-                  onClick={(e) => e.stopPropagation()}
-                >
-                  <span className="dhl-row-rest-meta text-right font-mono text-body font-medium text-ink tabular-nums transition-opacity">
+                      {sub.serviceName}
+                    </QuietRowTitle>
+                    <QuietRowSub>
+                      {formatSubscriptionCadence(sub.cadence)} · 下次 {formatShortChargeDate(sub.nextExpectedDate)}
+                    </QuietRowSub>
+                  </>
+                }
+                fixedTrail={
+                  <span className="expenses-row-amount tabular-nums">
                     {formatCny(sub.monthlyCnyCents)}
-                    <span className="text-meta font-normal text-ink-3">/月</span>
+                    <span className="expenses-row-unit">/月</span>
                   </span>
-                  <span className="dhl-row-hover-actions absolute right-0 top-1/2 -translate-y-1/2">
-                    <button
-                      type="button"
-                      className={`dhl-btn-verb px-1.5${isConfirmed ? ' is-active' : ''}`}
+                }
+                actions={
+                  <>
+                    {latestCharge && (
+                      <QuietRowButton
+                        title="跳到最近一次扣款"
+                        onClick={(e) => {
+                          e.stopPropagation()
+                          onJumpToCharge(latestCharge.date, latestCharge.recordId)
+                        }}
+                      >
+                        扣款
+                      </QuietRowButton>
+                    )}
+                    <QuietRowButton
                       disabled={isBusy}
+                      pressed={isConfirmed}
                       aria-label={isConfirmed ? '取消在用标记' : '确认在用'}
                       onClick={(e) => {
                         e.stopPropagation()
@@ -225,10 +210,8 @@ export default function ExpenseSubscriptionsView({
                       }}
                     >
                       {isConfirmed ? '已确认' : '确认'}
-                    </button>
-                    <button
-                      type="button"
-                      className="dhl-btn-verb px-1.5"
+                    </QuietRowButton>
+                    <QuietRowButton
                       disabled={isBusy}
                       aria-label="忽略此项"
                       onClick={(e) => {
@@ -237,54 +220,152 @@ export default function ExpenseSubscriptionsView({
                       }}
                     >
                       忽略
-                    </button>
-                  </span>
-                </div>
-              </div>
+                    </QuietRowButton>
+                  </>
+                }
+                onActivate={() => onOpenSub(sub.id)}
+              />
             )
           })}
         </div>
       )}
 
-      {/* 已忽略折叠区 */}
+      {/* 已忽略分组（可折叠） */}
       {dismissedItems.length > 0 && (
-        <div data-fx-row="item" className="pt-1">
+        <div data-fx-row="item" className="flex flex-col">
           <button
             type="button"
-            className="flex h-6 w-full items-center justify-between border-0 bg-transparent px-1 text-left text-meta text-ink-2 cursor-pointer hover:text-ink focus-visible:outline-none focus-visible:shadow-[var(--glass-focus-ring)]"
+            className="expenses-sec-toggle"
             aria-expanded={showDismissed}
             onClick={() => setShowDismissed((prev) => !prev)}
           >
-            <span className="tabular-nums">已忽略（{dismissedItems.length}）</span>
-            <Icon
-              name={showDismissed ? 'chevron-up' : 'chevron-down'}
-              size={12}
-              stroke={1.85}
-            />
+            <span className="tabular-nums">已忽略 {dismissedItems.length}</span>
+            <Icon name={showDismissed ? 'chevron-up' : 'chevron-down'} size={12} />
           </button>
           {showDismissed && (
-            <div className="mt-0.5 flex flex-col border-t border-line">
-              {dismissedItems.map((sub) => (
-                <div
+            <div className="quiet-list" role="listbox" aria-label="已忽略的订阅">
+              {dismissedItems.map((sub, idx) => (
+                <QuietRow
                   key={sub.id}
-                  className="dhl-row-flat flex h-8 items-center justify-between gap-2 px-1 text-meta text-ink-2"
-                >
-                  <span className="min-w-0 truncate">{sub.serviceName}</span>
-                  <div className="flex flex-none items-center gap-1.5">
-                    <span className="font-mono tabular-nums">{formatCny(sub.monthlyCnyCents)}/月</span>
-                    <button
-                      type="button"
-                      className="dhl-btn-verb px-1.5"
-                      disabled={busyId === sub.id}
-                      onClick={() => void onSetStatus(sub.id, 'candidate')}
-                    >
-                      恢复
-                    </button>
-                  </div>
-                </div>
+                  index={idx}
+                  size="mini"
+                  selected={false}
+                  dimmed
+                  clickBehavior="none"
+                  compact={previewOpen}
+                  busy={busyId === sub.id}
+                  ariaLabel={`已忽略：${sub.serviceName}`}
+                  main={<QuietRowTitle>{sub.serviceName}</QuietRowTitle>}
+                  fixedTrail={
+                    <>
+                      {previewOpen ? null : (
+                        <span className="expenses-row-amount is-dim tabular-nums">
+                          {formatCny(sub.monthlyCnyCents)}/月
+                        </span>
+                      )}
+                      <QuietRowButton
+                        disabled={busyId === sub.id}
+                        onClick={() => void onSetStatus(sub.id, 'candidate')}
+                      >
+                        恢复
+                      </QuietRowButton>
+                    </>
+                  }
+                  onActivate={() => undefined}
+                />
               ))}
             </div>
           )}
+        </div>
+      )}
+    </div>
+  )
+}
+
+export interface ExpenseSubscriptionPreviewProps {
+  sub: SubscriptionItem
+  records: ReadonlyArray<ExpenseRecord>
+  busy: boolean
+  onSetStatus: (id: string, status: SubscriptionStatus) => Promise<void>
+  onJumpToCharge: (date: string, recordId?: string) => void
+}
+
+/** 订阅详情：字段行 + 最近 5 次扣款日期胶囊（点击跳到对应消费记录）。 */
+export function ExpenseSubscriptionPreview({
+  sub,
+  records,
+  busy,
+  onSetStatus,
+  onJumpToCharge
+}: ExpenseSubscriptionPreviewProps) {
+  const charges = resolveSubscriptionCharges(sub, records)
+  const isConfirmed = sub.status === 'confirmed'
+  return (
+    <div className="expenses-pv" data-expense-preview-id={sub.id}>
+      <div className="expenses-pv-head">
+        <QuietRowMono letter={merchantInitial(sub.serviceName)} hue={SUB_HUE} />
+        <div className="expenses-pv-title">
+          <div className="expenses-pv-merchant" title={sub.serviceName}>
+            {sub.serviceName}
+          </div>
+          <div className="expenses-pv-amount font-mono tabular-nums">
+            {formatCny(sub.monthlyCnyCents)}
+            <span className="expenses-row-unit">/月</span>
+          </div>
+        </div>
+      </div>
+      <QuietFields className="expenses-fields">
+        <QuietField label="周期" value={formatSubscriptionCadence(sub.cadence)} />
+        {sub.currency.toUpperCase() !== 'CNY' && (
+          <QuietField
+            label="原币"
+            variant="num"
+            value={`均 ${formatOriginalCurrency(sub.avgAmountCents, sub.currency)}`}
+          />
+        )}
+        <QuietField label="下次" variant="num" value={sub.nextExpectedDate} />
+        <QuietField
+          label="状态"
+          value={isConfirmed ? '在用' : '待确认'}
+          actions={
+            <>
+              <QuietIconButton
+                icon="check"
+                label={isConfirmed ? '取消在用标记' : '确认在用'}
+                pressed={isConfirmed}
+                disabled={busy}
+                onClick={() => void onSetStatus(sub.id, isConfirmed ? 'candidate' : 'confirmed')}
+              />
+              <QuietIconButton
+                icon="eye-off"
+                label="忽略此项"
+                disabled={busy}
+                onClick={() => void onSetStatus(sub.id, 'dismissed')}
+              />
+            </>
+          }
+        />
+        <QuietField label="识别" variant="dim" value={sub.source === 'ai' ? 'AI 复核' : '本地规则'} />
+        {sub.advice ? <QuietField label="建议" variant="dim" value={<span title={sub.advice}>{sub.advice}</span>} /> : null}
+      </QuietFields>
+      {charges.length > 0 && (
+        <div role="group" aria-label="扣款记录">
+          <QuietPillRow>
+            {charges.slice(0, 5).map((ch, idx) => (
+              <QuietPill
+                key={`${sub.id}-ch-${ch.recordId ?? ch.date}-${idx}`}
+                ariaLabel={
+                  typeof ch.amountCents === 'number' && ch.currency
+                    ? `查看 ${ch.date}（${formatOriginalCurrency(ch.amountCents, ch.currency)}）`
+                    : `跳转到 ${ch.date} 消费记录`
+                }
+                className="expenses-charge-chip font-mono tabular-nums"
+                onClick={() => onJumpToCharge(ch.date, ch.recordId)}
+              >
+                {formatShortChargeDate(ch.date)}
+              </QuietPill>
+            ))}
+          </QuietPillRow>
         </div>
       )}
     </div>

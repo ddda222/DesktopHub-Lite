@@ -1,11 +1,11 @@
 /**
- * 月度预算 3px 活体进度条与就地内联编辑组件：
- * - 无外框轻排版，底部 3px 可点进度条（<85% 强调色、85%–100% 琥珀、>100% 红线超支）；
- * - 点击就地内联输入金额（人民币元），回车保存、Esc 取消、可清空。
+ * 月度预算细线（抬头大数字下方 2px 进度线 + 行尾百分比 / 剩余或超支）与就地单行编辑：
+ * - <85% 强调色、85%–100% 琥珀、>100% 危险色；点击整行进入编辑；
+ * - 编辑态为一条字段行：「月预算 [元] 保存 · 清空 ×」，Enter 保存、Esc 取消（阻止冒泡，不关灵动岛）。
  */
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 import Icon from '@/components/Icon'
-import { UiButton } from '@/components/UiButton'
+import { QuietRowButton } from '@/components/quiet/QuietRow'
 import {
   computeBudgetProgress,
   formatCnyCompact,
@@ -18,9 +18,13 @@ export interface ExpenseBudgetBarProps {
   saving?: boolean
   editing?: boolean
   onEditingChange?: (editing: boolean) => void
-  /** 为 true 时未设预算且非编辑态返回 null，由父级 KPI 行内嵌按钮触发 */
+  /** 为 true 时未设预算且非编辑态返回 null，由父级抬头内嵌按钮触发 */
   hideEmptyTrigger?: boolean
   onSave: (cents: number | null) => Promise<void>
+}
+
+function budgetDraftOf(cents: number | null): string {
+  return cents !== null && cents > 0 ? (cents / 100).toFixed(2).replace(/\.00$/, '') : ''
 }
 
 export default function ExpenseBudgetBar({
@@ -53,12 +57,7 @@ export default function ExpenseBudgetBar({
     prevEditingRef.current = isEditing
     if (!isEditing) return
     if (enteringEdit) {
-      const currentBudget = budgetCentsRef.current
-      setDraft(
-        currentBudget !== null && currentBudget > 0
-          ? (currentBudget / 100).toFixed(2).replace(/\.00$/, '')
-          : ''
-      )
+      setDraft(budgetDraftOf(budgetCentsRef.current))
       setError(null)
     }
     inputRef.current?.focus()
@@ -66,11 +65,7 @@ export default function ExpenseBudgetBar({
   }, [isEditing])
 
   const openEditor = () => {
-    setDraft(
-      budgetCents !== null && budgetCents > 0
-        ? (budgetCents / 100).toFixed(2).replace(/\.00$/, '')
-        : ''
-    )
+    setDraft(budgetDraftOf(budgetCents))
     setError(null)
     updateEditing(true)
   }
@@ -96,10 +91,19 @@ export default function ExpenseBudgetBar({
   if (isEditing) {
     return (
       <form
-        className="flex flex-wrap items-center gap-1.5 pt-1"
+        className="expenses-budget-edit"
         onSubmit={(e) => void handleSubmit(e)}
+        onKeyDown={(e) => {
+          // 焦点在输入框或保存 / 清空 / × 任一按钮上，Esc 都只退出预算编辑
+          if (e.key === 'Escape') {
+            e.preventDefault()
+            e.stopPropagation()
+            updateEditing(false)
+            setError(null)
+          }
+        }}
       >
-        <label htmlFor="expenses-budget-input" className="text-ctrl text-ink-2 whitespace-nowrap">
+        <label htmlFor="expenses-budget-input" className="expenses-budget-label">
           月预算
         </label>
         <input
@@ -112,46 +116,31 @@ export default function ExpenseBudgetBar({
             setDraft(e.target.value)
             if (error) setError(null)
           }}
-          onKeyDown={(e) => {
-            if (e.key === 'Escape') {
-              e.stopPropagation()
-              updateEditing(false)
-              setError(null)
-            }
-          }}
-          placeholder="元（留空清空）"
+          placeholder="元，留空清空"
           aria-label="月度预算金额（人民币元）"
-          className="expenses-input w-[112px] font-mono tabular-nums"
+          aria-invalid={error ? true : undefined}
+          className="expenses-input expenses-budget-input font-mono tabular-nums"
         />
-        <UiButton variant="primary" size="sm" type="submit" disabled={saving}>
+        <QuietRowButton type="submit" disabled={saving}>
           {saving ? '保存中…' : '保存'}
-        </UiButton>
+        </QuietRowButton>
         {budgetCents !== null && (
-          <UiButton
-            variant="ghost"
-            size="sm"
-            type="button"
-            disabled={saving}
-            onClick={() => void handleClear()}
-          >
+          <QuietRowButton type="button" disabled={saving} onClick={() => void handleClear()}>
             清空
-          </UiButton>
+          </QuietRowButton>
         )}
-        <UiButton
-          variant="ghost"
-          size="sm"
-          iconOnly
+        <QuietRowButton
           type="button"
+          icon="close"
+          iconOnly
           aria-label="取消编辑月预算"
           onClick={() => {
             updateEditing(false)
             setError(null)
           }}
-        >
-          <Icon name="close" size={11} stroke={2} />
-        </UiButton>
+        />
         {error && (
-          <span role="alert" className="w-full text-meta text-[var(--danger-text,var(--danger))]">
+          <span role="alert" className="expenses-budget-error">
             {error}
           </span>
         )}
@@ -162,43 +151,37 @@ export default function ExpenseBudgetBar({
   if (!progress) {
     if (hideEmptyTrigger) return null
     return (
-      <div className="flex items-center justify-end pt-1">
-        <button type="button" className="dhl-btn-verb" onClick={openEditor}>
+      <div className="flex items-center justify-end">
+        <button type="button" className="dhl-live-trigger" onClick={openEditor}>
           设月预算
         </button>
       </div>
     )
   }
 
-  const textTone =
+  const tail =
     progress.status === 'over'
-      ? 'text-[var(--danger-text,var(--danger))]'
-      : progress.status === 'warning'
-        ? 'text-warning'
-        : 'text-ink-2'
+      ? `超支 ${formatCnyCompact(progress.overCents)}`
+      : `剩 ${formatCnyCompact(progress.remainingCents)}`
 
   return (
     <button
       type="button"
-      className="group flex w-full flex-col gap-1 rounded-inner border-0 bg-transparent px-0 py-0.5 text-left cursor-pointer transition-opacity hover:opacity-90 focus-visible:outline-none focus-visible:shadow-[var(--glass-focus-ring)]"
-      aria-label="点击修改月度预算"
+      className="expenses-budget-line"
+      data-status={progress.status}
+      aria-label={`月预算 ${formatCnyCompact(progress.budgetCents)}，已用 ${progress.percent.toFixed(0)}%，点击修改`}
       onClick={openEditor}
     >
-      <span className="flex w-full items-center justify-between gap-2 text-meta font-mono tabular-nums">
-        <span className="text-ink-3">
-          预算 {formatCnyCompact(progress.spentCents)} / {formatCnyCompact(progress.budgetCents)}
-        </span>
-        <span className={`font-medium ${textTone}`}>
-          {progress.percent.toFixed(0)}%
-          {progress.status === 'over' ? ` · 超支 ${formatCnyCompact(progress.overCents)}` : ''}
-        </span>
-      </span>
-      <span className="expenses-budget-track w-full" aria-hidden="true">
+      <span className="expenses-budget-track" aria-hidden="true">
         <span
           className={`expenses-budget-fill block is-${progress.status}`}
-          style={{ width: `${progress.fillPercent}%` }}
+          style={{ transform: `scaleX(${Math.min(100, progress.fillPercent) / 100})` }}
         />
       </span>
+      <span className="expenses-budget-text tabular-nums">
+        {progress.percent.toFixed(0)}% · {tail}
+      </span>
+      <Icon name="edit" size={11} className="expenses-budget-edit-icon" />
     </button>
   )
 }

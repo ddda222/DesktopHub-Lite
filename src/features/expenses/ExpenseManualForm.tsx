@@ -1,11 +1,11 @@
 /**
- * 手动快速补记/编辑消费记录内联紧凑表单（微信 / 支付宝 / 现金 / 银行卡 / 其他）。
- * 零独立弹窗、零页面跳转，全部复用 UiButton / ThemedSelect / v3 Token。
+ * 手动补记 / 编辑消费记录：放在预览侧板里的字段行表单（金额·币种 / 商户 / 日期 / 分类 / 备注 + 渠道胶囊）。
+ * 提交按钮是侧板底栏主动作（经 formRef.requestSubmit 触发），校验错误交给宿主写进侧板 status。
+ * Enter 提交；Esc 关闭表单并阻止冒泡（不关灵动岛）。
  */
-import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react'
-import Icon from '@/components/Icon'
+import { useEffect, useMemo, useRef, useState, type FormEvent, type RefObject } from 'react'
+import { QuietField, QuietFields, QuietPill, QuietPillRow } from '@/components/quiet/QuietPreviewSheet'
 import { ThemedSelect } from '@/components/ThemedSelect'
-import { UiButton } from '@/components/UiButton'
 import { getTodayDateKey, validateManualExpenseInput } from './expenseAnalytics'
 import {
   MANUAL_EXPENSE_CHANNELS,
@@ -28,8 +28,13 @@ export interface ExpenseManualFormProps {
   categories: string[]
   editingRecord?: ExpenseRecord | null
   submitting?: boolean
+  formRef: RefObject<HTMLFormElement | null>
   onSubmit: (values: ExpenseManualFormValues, editingId: string | null) => Promise<void>
   onCancel: () => void
+  /** 校验错误（null 表示清除） */
+  onError: (message: string | null) => void
+  /** 当前错误（校验或保存失败），显示在字段下方 */
+  error?: string | null
 }
 
 function centsToPlainYuan(cents: number): string {
@@ -43,8 +48,11 @@ export default function ExpenseManualForm({
   categories,
   editingRecord = null,
   submitting = false,
+  formRef,
   onSubmit,
-  onCancel
+  onCancel,
+  onError,
+  error = null
 }: ExpenseManualFormProps) {
   const [date, setDate] = useState(() => editingRecord?.date ?? getTodayDateKey())
   const [merchant, setMerchant] = useState(() => editingRecord?.merchant ?? '')
@@ -55,8 +63,10 @@ export default function ExpenseManualForm({
   const [channel, setChannel] = useState<string>(() => editingRecord?.channel || '微信')
   const [category, setCategory] = useState<string>(() => editingRecord?.category ?? '')
   const [note, setNote] = useState(() => editingRecord?.note ?? '')
-  const [error, setError] = useState<string | null>(null)
+  const [invalid, setInvalid] = useState(false)
   const amountRef = useRef<HTMLInputElement | null>(null)
+  const onErrorRef = useRef(onError)
+  onErrorRef.current = onError
 
   useEffect(() => {
     setDate(editingRecord?.date ?? getTodayDateKey())
@@ -66,8 +76,9 @@ export default function ExpenseManualForm({
     setChannel(editingRecord?.channel || '微信')
     setCategory(editingRecord?.category ?? '')
     setNote(editingRecord?.note ?? '')
-    setError(null)
-    amountRef.current?.focus()
+    setInvalid(false)
+    onErrorRef.current(null)
+    amountRef.current?.focus({ preventScroll: true })
   }, [editingRecord])
 
   const currencyOptions = useMemo(
@@ -83,8 +94,15 @@ export default function ExpenseManualForm({
     [categories]
   )
 
+  // 校验错误与保存失败（由宿主写入）都在继续输入时清除
+  const clearError = () => {
+    if (invalid) setInvalid(false)
+    if (error) onError(null)
+  }
+
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault()
+    if (submitting) return
     const check = validateManualExpenseInput({
       date,
       time: editingRecord?.time ?? undefined,
@@ -96,135 +114,161 @@ export default function ExpenseManualForm({
       note
     })
     if (!check.ok) {
-      setError(check.error)
+      setInvalid(true)
+      onError(check.error)
       return
     }
-    setError(null)
+    setInvalid(false)
+    onError(null)
     await onSubmit(check.value, editingRecord?.id ?? null)
   }
 
   return (
     <form
-      className="flex flex-none flex-col gap-1.5 border-b border-line pb-2 pt-0.5"
+      ref={formRef}
+      className="expenses-manual-form"
+      data-dhl-part="expenses-manual-form"
+      noValidate
       onSubmit={(e) => void handleSubmit(e)}
       onKeyDown={(e) => {
         if (e.key === 'Escape') {
+          e.preventDefault()
           e.stopPropagation()
           onCancel()
         }
       }}
     >
-      {/* 第 1 行：金额 + 币种 + 商户/项目 + 日期 */}
-      <div className="flex flex-wrap items-center gap-1.5 min-w-0">
-        <input
-          ref={amountRef}
-          type="text"
-          inputMode="decimal"
-          value={amountYuan}
-          onChange={(e) => {
-            setAmountYuan(e.target.value)
-            if (error) setError(null)
-          }}
-          placeholder="金额（负数退）"
-          aria-label="消费金额"
-          className="expenses-input w-[96px] flex-none font-mono tabular-nums"
+      {/* 隐式提交：任一输入框里按 Enter 即保存 */}
+      <button type="submit" hidden tabIndex={-1} aria-hidden="true" />
+      <QuietFields className="expenses-fields">
+        <QuietField
+          label="金额"
+          variant="num"
+          value={
+            <span className="expenses-field-pair">
+              <input
+                ref={amountRef}
+                type="text"
+                inputMode="decimal"
+                value={amountYuan}
+                onChange={(e) => {
+                  setAmountYuan(e.target.value)
+                  clearError()
+                }}
+                placeholder="负数为退款"
+                aria-label="消费金额"
+                aria-invalid={invalid || undefined}
+                className="expenses-field-input font-mono tabular-nums"
+              />
+              <span className="expenses-field-select">
+                <ThemedSelect
+                  value={currency}
+                  options={currencyOptions}
+                  onChange={(val) => {
+                    setCurrency(String(val))
+                    clearError()
+                  }}
+                  ariaLabel="币种"
+                  size="xs"
+                  variant="ghost"
+                  className="w-full"
+                />
+              </span>
+            </span>
+          }
         />
-        <div className="w-[68px] flex-none">
-          <ThemedSelect
-            value={currency}
-            options={currencyOptions}
-            onChange={(val) => setCurrency(String(val))}
-            ariaLabel="币种"
-            size="xs"
-            className="w-full"
-          />
-        </div>
-        <input
-          type="text"
-          value={merchant}
-          maxLength={120}
-          onChange={(e) => {
-            setMerchant(e.target.value)
-            if (error) setError(null)
-          }}
-          placeholder="商户或消费项目"
-          aria-label="商户或消费项目"
-          className="expenses-input min-w-[112px] flex-1"
+        <QuietField
+          label="商户"
+          value={
+            <input
+              type="text"
+              value={merchant}
+              maxLength={120}
+              onChange={(e) => {
+                setMerchant(e.target.value)
+                clearError()
+              }}
+              placeholder="商户或消费项目"
+              aria-label="商户或消费项目"
+              className="expenses-field-input"
+            />
+          }
         />
-        <input
-          type="date"
-          value={date}
-          onChange={(e) => {
-            setDate(e.target.value)
-            if (error) setError(null)
-          }}
-          aria-label="消费日期"
-          className="expenses-input w-[114px] flex-none font-mono tabular-nums"
+        <QuietField
+          label="日期"
+          variant="num"
+          value={
+            <input
+              type="date"
+              value={date}
+              onChange={(e) => {
+                setDate(e.target.value)
+                clearError()
+              }}
+              aria-label="消费日期"
+              className="expenses-field-input font-mono tabular-nums"
+            />
+          }
         />
-      </div>
-
-      {/* 第 2 行：分类 + 可选备注 */}
-      <div className="flex items-center gap-1.5 min-w-0">
-        <div className="w-[104px] flex-none">
-          <ThemedSelect
-            value={category}
-            options={categoryOptions}
-            onChange={(val) => setCategory(String(val))}
-            ariaLabel="消费分类"
-            size="xs"
-            placeholder="分类"
-            className="w-full"
-          />
-        </div>
-        <input
-          type="text"
-          value={note}
-          maxLength={200}
-          onChange={(e) => setNote(e.target.value)}
-          placeholder="备注（可选）"
-          aria-label="备注"
-          className="expenses-input min-w-0 flex-1"
+        <QuietField
+          label="分类"
+          value={
+            <ThemedSelect
+              value={category}
+              options={categoryOptions}
+              onChange={(val) => {
+                setCategory(String(val))
+                clearError()
+              }}
+              ariaLabel="消费分类"
+              size="xs"
+              variant="ghost"
+              placeholder="分类"
+              className="w-full"
+            />
+          }
         />
-      </div>
-
-      {/* 第 3 行：渠道胶囊 + 取消/保存 */}
-      <div className="flex flex-wrap items-center justify-between gap-1.5 min-w-0">
-        <div className="flex flex-wrap items-center gap-1" role="group" aria-label="支付渠道">
+        <QuietField
+          label="备注"
+          value={
+            <input
+              type="text"
+              value={note}
+              maxLength={200}
+              onChange={(e) => {
+                setNote(e.target.value)
+                clearError()
+              }}
+              placeholder="可选"
+              aria-label="备注"
+              className="expenses-field-input"
+            />
+          }
+        />
+      </QuietFields>
+      <div role="group" aria-label="支付渠道">
+        <QuietPillRow>
           {MANUAL_EXPENSE_CHANNELS.map((ch) => (
-            <UiButton
+            <QuietPill
               key={ch}
-              variant="secondary"
-              size="sm"
-              pill
-              active={channel === ch}
-              onClick={() => setChannel(ch)}
+              accent={channel === ch}
+              ariaLabel={channel === ch ? `支付渠道：${ch}（已选）` : `支付渠道：${ch}`}
+              dataAttrs={{ 'data-expense-channel': ch, 'data-selected': channel === ch ? 'true' : 'false' }}
+              onClick={() => {
+                setChannel(ch)
+                clearError()
+              }}
             >
               {ch}
-            </UiButton>
+            </QuietPill>
           ))}
-        </div>
-
-        <div className="flex flex-none items-center gap-1">
-          <UiButton variant="ghost" size="sm" type="button" onClick={onCancel}>
-            取消
-          </UiButton>
-          <UiButton
-            variant="primary"
-            size="sm"
-            type="submit"
-            disabled={submitting}
-            leadingIcon={!submitting ? <Icon name="check" size={12} stroke={2} /> : undefined}
-          >
-            {submitting ? '保存中…' : editingRecord ? '更新' : '保存'}
-          </UiButton>
-        </div>
+        </QuietPillRow>
       </div>
-
-      {error && (
-        <span role="alert" className="text-meta text-[var(--danger-text,var(--danger))]">
+      {error ? (
+        <p role="alert" className="expenses-form-error">
           {error}
-        </span>
-      )}
+        </p>
+      ) : null}
     </form>
   )
 }

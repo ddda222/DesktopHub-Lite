@@ -1,16 +1,22 @@
 /**
- * 灵动岛「消费」账单分类与个人记账管家面板（无框大数字抬头 + 3px 活体预算条 + 发丝线流水 + 防裁切 IslandPopover 分类气泡）：
- * - 秒开读取本地缓存（expenses.json），仅在面板打开且超过 30 分钟未同步时静默拉取 QQ 邮箱招行明细与月结账单；
- * - 100% 保留：日/周/月/订阅、双图联动筛选（X 轴绝对定位零截断）、招行同步、AI 分类、外币就地校准、手动补记 CRUD、订阅扫/确认/忽略、CSV 导出与月预算。
+ * 灵动岛「消费」面板（安静列表改版）：
+ * - 顶栏：日/周/月/订阅纯字页签 + 条件显露 AI 分类 + 同步图标钮 + 补记 + ···；
+ * - 抬头一行：大数字 + 环比 + 笔数/日均 · 右侧「‹ 周期 ›」；月视图下方一条 2px 预算细线；
+ * - 图表区（环图 + 图例 + 日柱图，96px）在滚动容器外，随明细下滚收起：布局瞬切 + 列表 transform 补间（FLIP），只动 transform / opacity；
+ * - 流水：按日小分组标题 + QuietRow 紧凑行（首字母徽标 / 商户 / 分类·时间 / 常驻金额），
+ *   点击、Enter、空格打开右侧预览侧板（详情字段、外币就地校准、改分类、两步删除），补记/编辑表单也在侧板里；
+ * - 秒开读本地缓存（expenses.json），面板打开且超过 30 分钟未同步时静默拉取招行明细。
  */
 import {
   startTransition,
   useCallback,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
-  type FormEvent
+  type FormEvent,
+  type KeyboardEvent as ReactKeyboardEvent
 } from 'react'
 import {
   useDirectionalStagger,
@@ -24,11 +30,22 @@ import {
   IslandPopoverItem,
   IslandPopoverSeparator
 } from '@/components/IslandPopover'
-import { OverflowTooltip } from '@/components/OverflowTooltip'
 import { OverlayScrollbarRail } from '@/components/OverlayScrollbar'
 import { ScrollGroupBubble } from '@/components/ScrollGroupBubble'
 import SlidingTabs from '@/components/SlidingTabs'
 import { UiButton } from '@/components/UiButton'
+import { QuietCardStackArt, QuietEmptyState } from '@/components/quiet/QuietEmptyState'
+import { QuietPreviewLayout } from '@/components/quiet/QuietPreviewLayout'
+import { QuietPreviewSheet } from '@/components/quiet/QuietPreviewSheet'
+import {
+  QuietRow,
+  QuietRowButton,
+  QuietRowSub,
+  QuietRowTitle,
+  QuietSectionLabel
+} from '@/components/quiet/QuietRow'
+import { useQuietListNav } from '@/components/quiet/useQuietListNav'
+import { useEscapeLayer } from '@/lib/escapeLayers'
 import { useDelayedLoading } from '@/lib/useDelayedLoading'
 import { useElasticDelete } from '@/lib/useElasticDelete'
 import { useWidthLock } from '@/lib/useWidthLock'
@@ -60,8 +77,14 @@ import {
 } from '@/lib/desktop/desktop'
 import ExpenseBudgetBar from './ExpenseBudgetBar'
 import ExpenseManualForm, { type ExpenseManualFormValues } from './ExpenseManualForm'
-import ExpenseSubscriptionsView from './ExpenseSubscriptionsView'
+import ExpenseRecordPreview, { ExpenseMono } from './ExpenseRecordPreview'
+import ExpenseSubscriptionsView, {
+  ExpenseSubscriptionPreview,
+  formatShortChargeDate,
+  listActiveSubscriptions
+} from './ExpenseSubscriptionsView'
 import {
+  addDays,
   buildExpenseDayGroups,
   buildExpenseSummary,
   computeSubscriptionStats,
@@ -74,6 +97,7 @@ import {
   resolveCategoryColor,
   resolveCategoryName,
   resolveDefaultAnchor,
+  resolveSubscriptionCharges,
   stepAnchorDate,
   validateFxCalibrationInput
 } from './expenseAnalytics'
@@ -134,6 +158,8 @@ const EMPTY_SNAPSHOT: ExpenseSnapshot = {
   }
 }
 
+type SheetMode = 'item' | 'manual'
+
 function formatCompactDateTag(dateKey: string): string {
   const parts = dateKey.split('-')
   if (parts.length !== 3) return dateKey
@@ -162,7 +188,6 @@ export default function ExpensesPanel({ active = true }: ExpensesPanelProps) {
   const [classifying, setClassifying] = useState(false)
   const showSyncSpinner = useDelayedLoading(syncing)
   const showClassifySpinner = useDelayedLoading(classifying)
-  const syncBtnLock = useWidthLock(showSyncSpinner)
   const classifyBtnLock = useWidthLock(showClassifySpinner)
   const [expenseRailDragging, setExpenseRailDragging] = useState(false)
   const [savingBudget, setSavingBudget] = useState(false)
@@ -172,27 +197,44 @@ export default function ExpensesPanel({ active = true }: ExpensesPanelProps) {
   const [busySubId, setBusySubId] = useState<string | null>(null)
   const [exporting, setExporting] = useState(false)
   const [moreMenuOpen, setMoreMenuOpen] = useState(false)
-  const [manualFormOpen, setManualFormOpen] = useState(false)
   const [editingManualRecord, setEditingManualRecord] = useState<ExpenseRecord | null>(null)
   const [editingRowRecord, setEditingRowRecord] = useState<ExpenseRecord | null>(null)
+  const [rowMenuRecordId, setRowMenuRecordId] = useState<string | null>(null)
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null)
   const [fxEditingId, setFxEditingId] = useState<string | null>(null)
   const [fxDraft, setFxDraft] = useState('')
   const [fxError, setFxError] = useState<string | null>(null)
   const [savingFx, setSavingFx] = useState(false)
+  const [formError, setFormError] = useState<string | null>(null)
+  const [summaryCopiedId, setSummaryCopiedId] = useState<string | null>(null)
   const [jumpTarget, setJumpTarget] = useState<{ date: string; recordId?: string } | null>(null)
   const [highlightedRecordId, setHighlightedRecordId] = useState<string | null>(null)
   const highlightTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const copiedTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
   const [feedback, setFeedback] = useState<{ text: string; tone: 'ok' | 'err' } | null>(null)
 
+  /* 选中 / 预览侧板 */
+  const [selectedKey, setSelectedKey] = useState<string | null>(null)
+  const [previewOpen, setPreviewOpenState] = useState(false)
+  const [sheetMode, setSheetMode] = useState<SheetMode>('item')
+  const [kbdNav, setKbdNav] = useState(false)
+
   const moreBtnRef = useRef<HTMLButtonElement | null>(null)
-  const catAnchorRef = useRef<HTMLButtonElement | null>(null)
+  const catAnchorRef = useRef<HTMLElement | null>(null)
+  const catFieldAnchorRef = useRef<HTMLSpanElement | null>(null)
+  const rowMenuAnchorRef = useRef<HTMLElement | null>(null)
   const fxInputRef = useRef<HTMLInputElement | null>(null)
+  const manualFormRef = useRef<HTMLFormElement | null>(null)
+  const prevConfirmDeleteRef = useRef<string | null>(null)
+  const prevFxEditingRef = useRef<string | null>(null)
   const viewBodyRef = useRef<HTMLDivElement | null>(null)
   const listStageRef = useRef<HTMLDivElement | null>(null)
+  const listRegionRef = useRef<HTMLDivElement | null>(null)
   const expensesScrollRef = useRef<HTMLDivElement | null>(null)
   const chartCollapsedRef = useRef(false)
   const chartLockUntilRef = useRef(0)
+  const chartMotionSkipRef = useRef(false)
+  const previewShownRef = useRef(false)
   const [chartCollapsed, setChartCollapsed] = useState(false)
   const feedbackTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
   const autoSyncedRef = useRef(false)
@@ -223,6 +265,7 @@ export default function ExpensesPanel({ active = true }: ExpensesPanelProps) {
   })
 
   const todayKey = useMemo(() => getTodayDateKey(), [])
+  const yesterdayKey = useMemo(() => addDays(todayKey, -1), [todayKey])
   const periodMode: ExpensePeriodMode = viewMode === 'subscriptions' ? 'month' : viewMode
   const categories = snapshot.categories.length > 0 ? snapshot.categories : [...EXPENSE_CATEGORIES]
 
@@ -238,19 +281,50 @@ export default function ExpensesPanel({ active = true }: ExpensesPanelProps) {
     return () => {
       if (feedbackTimerRef.current) clearTimeout(feedbackTimerRef.current)
       if (highlightTimerRef.current) clearTimeout(highlightTimerRef.current)
+      if (copiedTimerRef.current) clearTimeout(copiedTimerRef.current)
     }
   }, [])
 
-  const handleJumpToSubscriptionCharge = useCallback((date: string, recordId?: string) => {
-    setFilterCategory(null)
-    setFilterDate(null)
-    setEditingRowRecord(null)
-    setConfirmDeleteId(null)
+  /** 关闭预览侧板并收起其中的就地编辑（校准 / 补记表单 / 删除确认）。 */
+  const closePreview = useCallback(() => {
+    setPreviewOpenState(false)
+    setSheetMode('item')
+    setEditingManualRecord(null)
     setFxEditingId(null)
-    setAnchorDate(date)
-    setViewMode('day')
-    setJumpTarget({ date, recordId })
+    setFxError(null)
+    setFormError(null)
+    setConfirmDeleteId(null)
   }, [])
+
+  const openItemPreview = useCallback(
+    (id: string) => {
+      if (id !== selectedKey) {
+        setFxEditingId(null)
+        setFxError(null)
+        setConfirmDeleteId(null)
+      }
+      setSelectedKey(id)
+      setSheetMode('item')
+      setEditingManualRecord(null)
+      setFormError(null)
+      setPreviewOpenState(true)
+    },
+    [selectedKey]
+  )
+
+  const handleJumpToSubscriptionCharge = useCallback(
+    (date: string, recordId?: string) => {
+      closePreview()
+      setFilterCategory(null)
+      setFilterDate(null)
+      setEditingRowRecord(null)
+      setConfirmDeleteId(null)
+      setAnchorDate(date)
+      setViewMode('day')
+      setJumpTarget({ date, recordId })
+    },
+    [closePreview]
+  )
 
   useEffect(() => {
     if (!jumpTarget || viewMode !== 'day' || anchorDate !== jumpTarget.date) return
@@ -269,6 +343,7 @@ export default function ExpensesPanel({ active = true }: ExpensesPanelProps) {
         })
         const resolvedId = el.dataset.expenseRecordId ?? targetId ?? null
         if (resolvedId) {
+          setSelectedKey(resolvedId)
           setHighlightedRecordId(resolvedId)
           if (highlightTimerRef.current) clearTimeout(highlightTimerRef.current)
           highlightTimerRef.current = setTimeout(() => {
@@ -286,7 +361,7 @@ export default function ExpensesPanel({ active = true }: ExpensesPanelProps) {
 
   useEffect(() => {
     if (!fxEditingId) return
-    fxInputRef.current?.focus()
+    fxInputRef.current?.focus({ preventScroll: true })
     fxInputRef.current?.select()
   }, [fxEditingId])
 
@@ -325,6 +400,10 @@ export default function ExpensesPanel({ active = true }: ExpensesPanelProps) {
     void onExpensesChanged((snap) => {
       if (alive && snap) applySnapshot(snap)
     }).then((fn) => {
+      if (!alive) {
+        fn()
+        return
+      }
       unlisten = fn
     })
 
@@ -415,21 +494,30 @@ export default function ExpensesPanel({ active = true }: ExpensesPanelProps) {
     async (record: ExpenseRecord) => {
       setConfirmDeleteId(null)
       setEditingRowRecord(null)
-      await expenseElasticDelete.runElasticDelete(record.id, async () => {
-        try {
-          const nextSnap =
-            record.source === 'manual'
-              ? await expenseDeleteManual(record.id)
-              : await expenseDeleteRecord(record.id)
-          if (nextSnap) applySnapshot(nextSnap)
-          showFeedback('已移除记录', 'ok')
-        } catch (err) {
-          showFeedback(String(err || '删除失败'), 'err')
-          throw err
-        }
-      })
+      setRowMenuRecordId(null)
+      if (selectedKey === record.id) {
+        closePreview()
+        setSelectedKey(null)
+      }
+      try {
+        await expenseElasticDelete.runElasticDelete(record.id, async () => {
+          try {
+            const nextSnap =
+              record.source === 'manual'
+                ? await expenseDeleteManual(record.id)
+                : await expenseDeleteRecord(record.id)
+            if (nextSnap) applySnapshot(nextSnap)
+            showFeedback('已移除记录', 'ok')
+          } catch (err) {
+            showFeedback(String(err || '删除失败'), 'err')
+            throw err
+          }
+        })
+      } catch {
+        // 错误已在面板内提示；弹性删除据此回弹，这里只吞掉拒绝
+      }
     },
-    [applySnapshot, showFeedback, expenseElasticDelete]
+    [applySnapshot, showFeedback, expenseElasticDelete, selectedKey, closePreview]
   )
 
   const handleSaveBudget = useCallback(
@@ -466,19 +554,18 @@ export default function ExpensesPanel({ active = true }: ExpensesPanelProps) {
           ? await expenseUpdateManual(editingId, payload)
           : await expenseAddManual(payload)
         if (nextSnap) applySnapshot(nextSnap)
-        setManualFormOpen(false)
-        setEditingManualRecord(null)
+        closePreview()
         setAnchorDate(values.date)
         setFilterDate(null)
         if (viewMode === 'subscriptions') setViewMode('month')
         showFeedback(editingId ? '已更新补记' : '已补记 1 笔', 'ok')
       } catch (err) {
-        showFeedback(String(err || '保存补记失败'), 'err')
+        setFormError(String(err || '保存补记失败'))
       } finally {
         setSavingManual(false)
       }
     },
-    [applySnapshot, showFeedback, viewMode]
+    [applySnapshot, showFeedback, viewMode, closePreview]
   )
 
   const handleScanSubscriptions = useCallback(async () => {
@@ -541,14 +628,12 @@ export default function ExpensesPanel({ active = true }: ExpensesPanelProps) {
     [exporting, showFeedback]
   )
 
+  /** 打开外币校准：先打开该记录的预览，再把「入账」字段切成输入框。 */
   const openFxEditor = (record: ExpenseRecord) => {
     setEditingRowRecord(null)
     setConfirmDeleteId(null)
-    if (fxEditingId === record.id) {
-      setFxEditingId(null)
-      setFxError(null)
-      return
-    }
+    setRowMenuRecordId(null)
+    openItemPreview(record.id)
     const existingCents = record.settledCnyCents
     setFxDraft(
       typeof existingCents === 'number' && Number.isFinite(existingCents)
@@ -561,6 +646,7 @@ export default function ExpensesPanel({ active = true }: ExpensesPanelProps) {
 
   const handleSubmitFx = async (e: FormEvent, record: ExpenseRecord) => {
     e.preventDefault()
+    if (savingFx) return
     const check = validateFxCalibrationInput(fxDraft, record.isRefund || record.amountCents < 0)
     if (!check.ok) {
       setFxError(check.error)
@@ -593,6 +679,22 @@ export default function ExpensesPanel({ active = true }: ExpensesPanelProps) {
     } finally {
       setSavingFx(false)
     }
+  }
+
+  const handleCopySummary = (record: ExpenseRecord) => {
+    const text = record.rawSummary
+    if (!text) return
+    const done = () => {
+      setSummaryCopiedId(record.id)
+      if (copiedTimerRef.current) clearTimeout(copiedTimerRef.current)
+      copiedTimerRef.current = setTimeout(() => setSummaryCopiedId(null), 1600)
+    }
+    const writer = typeof navigator !== 'undefined' ? navigator.clipboard?.writeText(text) : undefined
+    if (!writer) {
+      showFeedback('复制失败', 'err')
+      return
+    }
+    writer.then(done).catch(() => showFeedback('复制失败', 'err'))
   }
 
   const summary = useMemo(
@@ -660,6 +762,8 @@ export default function ExpensesPanel({ active = true }: ExpensesPanelProps) {
   }, [dayGroupKey, dayGroups.length, visibleGroupLimit])
 
   const resetChartCollapse = useCallback(() => {
+    // 预览打开时图表本就隐藏，归零不会改变可见态，不能留下跳过标记给之后关闭预览时误用
+    if (chartCollapsedRef.current && !previewShownRef.current) chartMotionSkipRef.current = true
     chartCollapsedRef.current = false
     chartLockUntilRef.current = 0
     setChartCollapsed((prev) => (prev ? false : prev))
@@ -697,8 +801,209 @@ export default function ExpensesPanel({ active = true }: ExpensesPanelProps) {
     () => computeSubscriptionStats(snapshot.subscriptions.items),
     [snapshot.subscriptions.items]
   )
+  const activeSubs = useMemo(
+    () => listActiveSubscriptions(snapshot.subscriptions.items),
+    [snapshot.subscriptions.items]
+  )
 
   const deltaLabel = useMemo(() => formatDeltaLabel(summary.deltaPercent), [summary.deltaPercent])
+
+  /* ---------------- 选中 / 键盘导航 / 预览对象 ---------------- */
+
+  const navIds = useMemo(
+    () =>
+      viewMode === 'subscriptions'
+        ? activeSubs.map((s) => s.id)
+        : visibleDayGroups.flatMap((g) => g.items.map((item) => item.id)),
+    [viewMode, activeSubs, visibleDayGroups]
+  )
+  const selectedIndex = selectedKey ? navIds.indexOf(selectedKey) : -1
+
+  const recordById = useMemo(() => {
+    const map = new Map<string, ExpenseRecord>()
+    for (const r of snapshot.records) map.set(r.id, r)
+    return map
+  }, [snapshot.records])
+
+  const previewRecord =
+    viewMode !== 'subscriptions' && selectedKey ? recordById.get(selectedKey) ?? null : null
+  const previewSub =
+    viewMode === 'subscriptions' && selectedKey
+      ? activeSubs.find((s) => s.id === selectedKey) ?? null
+      : null
+  const manualSheetOpen = previewOpen && sheetMode === 'manual'
+  const previewShown =
+    previewOpen && (sheetMode === 'manual' || previewRecord !== null || previewSub !== null)
+  previewShownRef.current = previewShown
+
+  /** 当前周期 / 筛选下的全部记录 id（含尚未渐进渲染的分组） */
+  const periodRecordIds = useMemo(() => {
+    const set = new Set<string>()
+    for (const g of dayGroups) for (const item of g.items) set.add(item.id)
+    return set
+  }, [dayGroups])
+
+  // 预览对象已不在当前列表里（忽略了订阅、切周期 / 视图 / 筛选、后台删除）：收起预览，避免侧板与列表脱节
+  useEffect(() => {
+    if (!previewOpen || sheetMode !== 'item') return
+    const stillListed =
+      viewMode === 'subscriptions'
+        ? previewSub !== null
+        : previewRecord !== null && periodRecordIds.has(previewRecord.id)
+    if (!stillListed) closePreview()
+  }, [previewOpen, sheetMode, viewMode, previewSub, previewRecord, periodRecordIds, closePreview])
+
+  const setPreviewOpen = useCallback(
+    (open: boolean) => {
+      if (!open) {
+        closePreview()
+        return
+      }
+      if (navIds.length === 0) return
+      const id = selectedKey && navIds.includes(selectedKey) ? selectedKey : navIds[0]
+      openItemPreview(id)
+    },
+    [closePreview, navIds, openItemPreview, selectedKey]
+  )
+
+  const scrollRowIntoView = useCallback((id: string) => {
+    const root = expensesScrollRef.current
+    if (!root) return
+    const el = root.querySelector<HTMLElement>(
+      `[data-expense-record-id="${id}"], [data-expense-sub-id="${id}"]`
+    )
+    el?.scrollIntoView({ block: 'nearest' })
+  }, [])
+
+  const listNav = useQuietListNav({
+    count: navIds.length,
+    index: selectedIndex,
+    setIndex: (next) => {
+      const id = navIds[next]
+      if (!id) return
+      setKbdNav(true)
+      if (id !== selectedKey) {
+        setFxEditingId(null)
+        setFxError(null)
+        setConfirmDeleteId(null)
+      }
+      setSelectedKey(id)
+    },
+    onActivate: (index) => {
+      const id = navIds[index]
+      if (id) openItemPreview(id)
+    },
+    previewOpen: previewShown,
+    setPreviewOpen,
+    onEscape: () => {
+      if (confirmDeleteId) {
+        setConfirmDeleteId(null)
+        return true
+      }
+      return false
+    },
+    listRef: expensesScrollRef,
+    onIndexChangeByKey: (next) => {
+      const id = navIds[next]
+      if (id) requestAnimationFrame(() => scrollRowIntoView(id))
+      if (next >= navIds.length - 2) handleScrollExpandGroups()
+    },
+    canActivate: (index) => index >= 0 && index < navIds.length,
+    disabled: manualSheetOpen || Boolean(fxEditingId) || Boolean(confirmDeleteId)
+  })
+
+  /**
+   * 列表键盘导航只接管列表列内的按键：预览侧板（补记表单、外币校准、按钮）与 Portal 浮层（币种 / 分类下拉）
+   * 里的方向键、空格、Enter 交给控件自身，不切换选中、不销毁未保存表单。Esc 统一走 useEscapeLayer。
+   */
+  const onRegionKeyDown = (event: ReactKeyboardEvent<HTMLElement>) => {
+    if (event.key === 'Escape') return
+    const listEl = expensesScrollRef.current
+    const target = event.target as Node | null
+    if (!listEl || !target || !listEl.contains(target)) return
+    listNav.handleKeyDown(event)
+  }
+
+  /** Esc 由内向外逐层退出：删除确认 → 外币校准 → 预算编辑 → 预览侧板；都没有时交还宿主（收起灵动岛）。 */
+  const escapeActive = Boolean(confirmDeleteId || fxEditingId || budgetEditing || previewShown)
+  useEscapeLayer(escapeActive, () => {
+    if (confirmDeleteId) {
+      setConfirmDeleteId(null)
+      return
+    }
+    if (fxEditingId) {
+      setFxEditingId(null)
+      setFxError(null)
+      return
+    }
+    if (budgetEditing) {
+      setBudgetEditing(false)
+      return
+    }
+    if (previewShown) closePreview()
+  })
+
+  // 进入删除确认后把焦点交给「确认删除」按钮；退出时若焦点失落，归还删除钮或列表容器
+  useEffect(() => {
+    const prev = prevConfirmDeleteRef.current
+    prevConfirmDeleteRef.current = confirmDeleteId
+    if (confirmDeleteId) {
+      const frame = requestAnimationFrame(() => {
+        const root = listRegionRef.current
+        const btn =
+          root?.querySelector<HTMLButtonElement>('[data-dhl-part="expenses-preview"] [data-expense-action="confirm-delete"]') ??
+          root?.querySelector<HTMLButtonElement>(`[data-expense-record-id="${confirmDeleteId}"] [data-expense-action="confirm-delete"]`)
+        btn?.focus({ preventScroll: true })
+      })
+      return () => cancelAnimationFrame(frame)
+    }
+    if (!prev) return
+    const frame = requestAnimationFrame(() => {
+      const ae = document.activeElement
+      if (ae && ae !== document.body && ae !== document.documentElement && ae.isConnected) return
+      const delBtn = listRegionRef.current?.querySelector<HTMLButtonElement>(
+        '[data-dhl-part="expenses-preview"] [data-expense-action="delete"]'
+      )
+      ;(delBtn ?? expensesScrollRef.current)?.focus({ preventScroll: true })
+    })
+    return () => cancelAnimationFrame(frame)
+  }, [confirmDeleteId])
+
+  // 退出外币校准后若焦点失落（原保存 / 取消钮或输入框卸载），归还校准触发钮或列表容器
+  useEffect(() => {
+    const prev = prevFxEditingRef.current
+    prevFxEditingRef.current = fxEditingId
+    if (!prev || fxEditingId || !previewShown) return
+    const frame = requestAnimationFrame(() => {
+      const ae = document.activeElement
+      if (ae && ae !== document.body && ae !== document.documentElement && ae.isConnected) return
+      const fxBtn = listRegionRef.current?.querySelector<HTMLButtonElement>(
+        '[data-dhl-part="expenses-preview"] [data-expense-action="calibrate"]'
+      )
+      ;(fxBtn ?? expensesScrollRef.current)?.focus({ preventScroll: true })
+    })
+    return () => cancelAnimationFrame(frame)
+  }, [fxEditingId, previewShown])
+
+  /* ---------------- 图表收起：布局瞬切 + 列表 transform 补间（FLIP） ---------------- */
+
+  const showChart = viewMode !== 'subscriptions' && !(loaded && snapshot.records.length === 0)
+  const chartHidden = chartCollapsed || previewShown
+  const prevChartHiddenRef = useRef(chartHidden)
+  useLayoutEffect(() => {
+    const el = listRegionRef.current
+    if (prevChartHiddenRef.current === chartHidden) return
+    prevChartHiddenRef.current = chartHidden
+    if (!el) return
+    if (chartMotionSkipRef.current || !showChart) {
+      chartMotionSkipRef.current = false
+      el.dataset.chartMotion = 'idle'
+      return
+    }
+    el.dataset.chartMotion = chartHidden ? 'rise' : 'drop'
+  }, [chartHidden, showChart])
+
+  /* ---------------- 筛选 / 周期 ---------------- */
 
   const toggleCategoryFilter = (cat: string) => {
     const isClearing = filterCategory === cat
@@ -740,10 +1045,22 @@ export default function ExpensesPanel({ active = true }: ExpensesPanelProps) {
     setViewMode(nextView)
     setFilterDate(null)
     setEditingRowRecord(null)
+    setRowMenuRecordId(null)
     setConfirmDeleteId(null)
-    setFxEditingId(null)
     setMoreMenuOpen(false)
     setBudgetEditing(false)
+    if (nextView === 'subscriptions' || viewMode === 'subscriptions') {
+      closePreview()
+      setSelectedKey(null)
+    } else if (sheetMode !== 'manual') {
+      setFxEditingId(null)
+    }
+  }
+
+  const stepPeriod = (dir: DirectionalNavDir) => {
+    setPeriodTurn((p) => ({ seq: p.seq + 1, dir }))
+    setAnchorDate((prev) => stepAnchorDate(periodMode, prev, dir))
+    setFilterDate(null)
   }
 
   const onJumpLatest = () => {
@@ -759,38 +1076,496 @@ export default function ExpensesPanel({ active = true }: ExpensesPanelProps) {
     setFilterCategory(null)
   }
 
+  const clearFilters = () => {
+    setFilterTurn((p) => ({ seq: p.seq + 1, dir: -1 }))
+    setFilterCategory(null)
+    setFilterDate(null)
+  }
+
   const openAddManual = () => {
     setEditingRowRecord(null)
-    setFxEditingId(null)
+    setRowMenuRecordId(null)
     setMoreMenuOpen(false)
-    if (manualFormOpen && !editingManualRecord) {
-      setManualFormOpen(false)
+    if (manualSheetOpen && !editingManualRecord) {
+      closePreview()
       return
     }
+    setFxEditingId(null)
+    setFxError(null)
+    setFormError(null)
     setEditingManualRecord(null)
-    setManualFormOpen(true)
+    setSheetMode('manual')
+    setPreviewOpenState(true)
   }
 
   const openEditManual = (record: ExpenseRecord) => {
     setEditingRowRecord(null)
+    setRowMenuRecordId(null)
     setFxEditingId(null)
     setConfirmDeleteId(null)
     setMoreMenuOpen(false)
+    setFormError(null)
+    setSelectedKey(record.id)
     setEditingManualRecord(record)
-    setManualFormOpen(true)
+    setSheetMode('manual')
+    setPreviewOpenState(true)
+  }
+
+  const openCategoryPicker = (record: ExpenseRecord, anchor: HTMLElement | null) => {
+    setConfirmDeleteId(null)
+    setRowMenuRecordId(null)
+    catAnchorRef.current = anchor
+    setEditingRowRecord((prev) => (prev?.id === record.id ? null : record))
   }
 
   const uncategorizedCount = snapshot.meta.uncategorizedCount
   const hasMonthlyBudget =
     snapshot.monthlyBudgetCents !== null && snapshot.monthlyBudgetCents > 0
+  const rowMenuRecord = rowMenuRecordId ? recordById.get(rowMenuRecordId) ?? null : null
+  const hasFilter = Boolean(filterCategory || filterDate)
+  const showNotice = Boolean(feedback) && !previewShown
+
+  /* ---------------- 预览侧板内容 ---------------- */
+
+  let previewNode = null
+  if (previewShown) {
+    if (sheetMode === 'manual') {
+      previewNode = (
+        <QuietPreviewSheet
+          mode="split"
+          title={editingManualRecord ? '编辑补记' : '补记一笔'}
+          contentKey={`manual:${editingManualRecord?.id ?? 'new'}`}
+          onClose={closePreview}
+          footMeta={editingManualRecord ? '编辑补记' : '补记一笔'}
+          status={null}
+          primary={{
+            label: savingManual ? '保存中…' : editingManualRecord ? '更新' : '保存',
+            icon: 'check',
+            onClick: () => {
+              if (!savingManual) manualFormRef.current?.requestSubmit()
+            }
+          }}
+          dataAttrs={{ 'data-dhl-part': 'expenses-preview', 'data-preview-kind': 'manual' }}
+        >
+          <ExpenseManualForm
+            categories={categories}
+            editingRecord={editingManualRecord}
+            submitting={savingManual}
+            formRef={manualFormRef}
+            onSubmit={handleSubmitManual}
+            onCancel={closePreview}
+            onError={setFormError}
+            error={formError}
+          />
+        </QuietPreviewSheet>
+      )
+    } else if (previewRecord) {
+      const rec = previewRecord
+      const isFx = rec.currency.toUpperCase() !== 'CNY'
+      const cny = formatEffectiveCnyDisplay(rec)
+      const primary =
+        rec.source === 'manual'
+          ? { label: '编辑', icon: 'edit' as const, onClick: () => openEditManual(rec) }
+          : isFx && !cny.isCalibrated
+            ? { label: '校准入账', icon: 'edit' as const, onClick: () => openFxEditor(rec) }
+            : {
+                label: '改分类',
+                icon: 'edit' as const,
+                onClick: () => openCategoryPicker(rec, catFieldAnchorRef.current)
+              }
+      previewNode = (
+        <QuietPreviewSheet
+          mode="split"
+          title="消费记录"
+          contentKey={`record:${rec.id}`}
+          onClose={closePreview}
+          footMeta={`${rec.source === 'manual' ? '手动补记' : '招行邮件'} · ${formatCompactDateTag(rec.date)}`}
+          status={fxError && fxEditingId !== rec.id ? fxError : feedback?.text ?? null}
+          primary={primary}
+          dataAttrs={{
+            'data-dhl-part': 'expenses-preview',
+            'data-preview-kind': 'record',
+            'data-preview-id': rec.id
+          }}
+        >
+          <ExpenseRecordPreview
+            record={rec}
+            fxEditing={fxEditingId === rec.id}
+            fxDraft={fxDraft}
+            fxInvalid={Boolean(fxError)}
+            fxError={fxError}
+            savingFx={savingFx}
+            fxInputRef={fxInputRef}
+            onFxDraftChange={(value) => {
+              setFxDraft(value)
+              if (fxError) setFxError(null)
+            }}
+            onStartFx={() => openFxEditor(rec)}
+            onSubmitFx={(e) => void handleSubmitFx(e, rec)}
+            onCancelFx={() => {
+              setFxEditingId(null)
+              setFxError(null)
+            }}
+            onResetFx={() => void handleResetFx(rec)}
+            categoryAnchorRef={catFieldAnchorRef}
+            categoryMenuOpen={editingRowRecord?.id === rec.id}
+            onOpenCategory={() => openCategoryPicker(rec, catFieldAnchorRef.current)}
+            confirmingDelete={confirmDeleteId === rec.id}
+            onAskDelete={() => setConfirmDeleteId(rec.id)}
+            onConfirmDelete={() => void handleDeleteRecord(rec)}
+            onCancelDelete={() => setConfirmDeleteId(null)}
+            summaryCopied={summaryCopiedId === rec.id}
+            onCopySummary={() => handleCopySummary(rec)}
+          />
+        </QuietPreviewSheet>
+      )
+    } else if (previewSub) {
+      const sub = previewSub
+      const latest = resolveSubscriptionCharges(sub, snapshot.records)[0]
+      previewNode = (
+        <QuietPreviewSheet
+          mode="split"
+          title="订阅"
+          contentKey={`sub:${sub.id}`}
+          onClose={closePreview}
+          footMeta={`${sub.occurrences} 次扣款 · 上次 ${formatShortChargeDate(sub.lastChargeDate)}`}
+          status={feedback?.text ?? null}
+          primary={
+            latest
+              ? {
+                  label: '查看最近扣款',
+                  icon: 'enter',
+                  onClick: () => handleJumpToSubscriptionCharge(latest.date, latest.recordId)
+                }
+              : undefined
+          }
+          dataAttrs={{
+            'data-dhl-part': 'expenses-preview',
+            'data-preview-kind': 'subscription',
+            'data-preview-id': sub.id
+          }}
+        >
+          <ExpenseSubscriptionPreview
+            sub={sub}
+            records={snapshot.records}
+            busy={busySubId === sub.id}
+            onSetStatus={handleSetSubStatus}
+            onJumpToCharge={handleJumpToSubscriptionCharge}
+          />
+        </QuietPreviewSheet>
+      )
+    }
+  }
+
+  /* ---------------- 流水列表 ---------------- */
+
+  let flatIndex = -1
+  const recordsList =
+    dayGroups.length === 0 ? null : (
+      <div className="flex flex-col">
+        {visibleDayGroups.map((group, groupIdx) => {
+          const dayHead =
+            group.date === todayKey
+              ? '今天'
+              : group.date === yesterdayKey
+                ? '昨天'
+                : group.dateLabel
+          return (
+            <div
+              key={group.date}
+              data-scroll-group={group.dateLabel}
+              className={`expenses-day-group flex flex-col${groupIdx > 0 ? ' pt-2' : ''}`}
+              role="group"
+              aria-label={group.dateLabel}
+            >
+              <div data-fx-row="item" className="flex h-[22px] items-center justify-between gap-2 expenses-day-head">
+                <QuietSectionLabel className="expenses-day-sec">{dayHead}</QuietSectionLabel>
+                <span
+                  className="expenses-day-total tabular-nums"
+                  data-tone={group.netCents < 0 ? 'refund' : undefined}
+                >
+                  {previewShown ? formatCny(group.netCents) : `${group.count} 笔 · ${formatCny(group.netCents)}`}
+                </span>
+              </div>
+
+              <div className="quiet-list">
+                {group.items.map((item) => {
+                  flatIndex += 1
+                  const catName = resolveCategoryName(item)
+                  const isUncat = catName === UNCATEGORIZED_LABEL
+                  const isManual = item.source === 'manual'
+                  const isFx = item.currency.toUpperCase() !== 'CNY'
+                  const cnyDisplay = formatEffectiveCnyDisplay(item)
+                  const isConfirmingDel = confirmDeleteId === item.id
+                  const selected = selectedKey === item.id
+                  const subParts = [
+                    item.time.slice(0, 5),
+                    isFx ? formatOriginalCurrency(item.amountCents, item.currency) : null,
+                    isManual ? item.channel || '手动' : null,
+                    item.note || null
+                  ].filter(Boolean)
+
+                  return (
+                    <QuietRow
+                      key={item.id}
+                      index={flatIndex}
+                      size="dense"
+                      selected={selected}
+                      compact={previewShown}
+                      previewOpen={previewShown && sheetMode === 'item' && selected}
+                      className={[
+                        kbdNav && selected ? 'is-kbd-focus' : '',
+                        highlightedRecordId === item.id ? 'expense-row-jump-highlight' : '',
+                        expenseElasticDelete.isDeleting(item.id) ? 'dhl-row-deleting' : ''
+                      ]
+                        .filter(Boolean)
+                        .join(' ')}
+                      ariaLabel={`${item.merchant} ${cnyDisplay.text}`}
+                      dataAttrs={{
+                        'data-fx-row': 'item',
+                        'data-expense-record-id': item.id,
+                        'data-delete-id': item.id,
+                        'data-expense-category': catName
+                      }}
+                      lead={<ExpenseMono merchant={item.merchant} category={catName} />}
+                      main={
+                        <>
+                          <QuietRowTitle
+                            trailing={
+                              item.isRefund ? (
+                                <span className="expenses-row-tag" data-tone="success">
+                                  退
+                                </span>
+                              ) : undefined
+                            }
+                          >
+                            {item.merchant}
+                          </QuietRowTitle>
+                          <QuietRowSub>
+                            {isUncat ? <span className="expenses-sub-warn">{catName}</span> : catName}
+                            {subParts.length > 0 ? ` · ${subParts.join(' · ')}` : ''}
+                          </QuietRowSub>
+                        </>
+                      }
+                      fixedTrail={
+                        isConfirmingDel ? (
+                          <span className="expenses-row-confirm" role="group" aria-label="确认删除">
+                            <QuietRowButton
+                              className="expenses-qb-danger"
+                              dataAttrs={{ 'data-expense-action': 'confirm-delete' }}
+                              onClick={(e) => {
+                                e.stopPropagation()
+                                void handleDeleteRecord(item)
+                              }}
+                            >
+                              确认删除
+                            </QuietRowButton>
+                            <QuietRowButton
+                              icon="close"
+                              iconOnly
+                              aria-label="取消删除"
+                              onClick={(e) => {
+                                e.stopPropagation()
+                                setConfirmDeleteId(null)
+                              }}
+                            />
+                          </span>
+                        ) : (
+                          <span
+                            className="expenses-row-amount tabular-nums"
+                            data-tone={cnyDisplay.cents < 0 ? 'refund' : undefined}
+                          >
+                            {cnyDisplay.text}
+                          </span>
+                        )
+                      }
+                      actions={
+                        isConfirmingDel ? undefined : (
+                          <>
+                            <QuietRowButton
+                              aria-label={`修改分类：${catName}`}
+                              aria-expanded={editingRowRecord?.id === item.id}
+                              onClick={(e) => {
+                                e.stopPropagation()
+                                openCategoryPicker(item, e.currentTarget)
+                              }}
+                            >
+                              分类
+                            </QuietRowButton>
+                            {isManual && (
+                              <QuietRowButton
+                                icon="edit"
+                                iconOnly
+                                aria-label="编辑此条补记"
+                                title="编辑此条补记"
+                                onClick={(e) => {
+                                  e.stopPropagation()
+                                  openEditManual(item)
+                                }}
+                              />
+                            )}
+                          </>
+                        )
+                      }
+                      menuSlot={
+                        isConfirmingDel ? undefined : (
+                          <QuietRowButton
+                            icon="more"
+                            iconOnly
+                            aria-label="更多记录操作"
+                            title="更多"
+                            aria-haspopup="menu"
+                            aria-expanded={rowMenuRecordId === item.id}
+                            onClick={(e) => {
+                              e.stopPropagation()
+                              rowMenuAnchorRef.current = e.currentTarget
+                              setEditingRowRecord(null)
+                              setRowMenuRecordId((prev) => (prev === item.id ? null : item.id))
+                            }}
+                          />
+                        )
+                      }
+                      onActivate={() => {
+                        setKbdNav(false)
+                        openItemPreview(item.id)
+                      }}
+                    />
+                  )
+                })}
+              </div>
+            </div>
+          )
+        })}
+      </div>
+    )
+
+  let recordsEmpty = null
+  if (dayGroups.length === 0) {
+    if (!loaded) {
+      recordsEmpty = <div data-fx-row="item" className="flex-1" aria-busy="true" />
+    } else if (snapshot.records.length === 0) {
+      recordsEmpty = (
+        <div data-fx-row="item" className="flex min-h-[200px] flex-1 flex-col">
+          <QuietEmptyState
+            compact
+            art={
+              <QuietCardStackArt
+                className="expenses-empty-art"
+                cards={[
+                  <span key="l" className="expenses-empty-glyph">¥</span>,
+                  <span key="c" className="expenses-empty-receipt" aria-hidden="true">
+                    <i />
+                    <i />
+                    <i />
+                  </span>,
+                  <span key="r" className="expenses-empty-glyph">%</span>
+                ]}
+              />
+            }
+            title="还没有消费记录"
+            description="同步招行邮件，或手动补记一笔"
+            action={
+              snapshot.mailAccountMasked
+                ? { label: syncing ? '同步中…' : '同步', icon: 'refresh', onClick: () => void handleSync(false) }
+                : { label: '补记', icon: 'plus', onClick: openAddManual }
+            }
+            dataAttrs={{ 'data-dhl-part': 'expenses-empty', 'data-empty-kind': 'no-records' }}
+          />
+        </div>
+      )
+    } else {
+      recordsEmpty = (
+        <div data-fx-row="item" className="flex min-h-[132px] flex-1 flex-col">
+          <QuietEmptyState
+            compact
+            art={null}
+            title="这个周期没有记录"
+            action={hasFilter ? { label: '清除筛选', icon: 'close', onClick: clearFilters } : undefined}
+            dataAttrs={{
+              'data-dhl-part': 'expenses-empty',
+              'data-empty-kind': hasFilter ? 'filtered' : 'period'
+            }}
+          />
+        </div>
+      )
+    }
+  }
+
+  const listColumn = (
+    <div className="relative flex flex-1 min-h-0 flex-col overflow-hidden">
+      <div
+        ref={expensesScrollRef}
+        className="expenses-scroll-area flex flex-1 min-h-0 flex-col gap-2 overflow-x-hidden overflow-y-auto scroll-y dhl-overlay-scroll-hide pr-1 pb-1"
+        tabIndex={0}
+        data-quiet-focus-root=""
+        data-quiet-kbd={kbdNav ? 'true' : undefined}
+        aria-label={viewMode === 'subscriptions' ? '周期订阅' : '消费流水'}
+        onScroll={handleExpenseScroll}
+        onPointerMove={() => {
+          if (kbdNav) setKbdNav(false)
+        }}
+      >
+        {viewMode === 'subscriptions' ? (
+          <ExpenseSubscriptionsView
+            subscriptions={snapshot.subscriptions}
+            records={snapshot.records}
+            scanning={scanningSubs}
+            busyId={busySubId}
+            onScan={handleScanSubscriptions}
+            onSetStatus={handleSetSubStatus}
+            onJumpToCharge={handleJumpToSubscriptionCharge}
+            selectedId={selectedKey}
+            previewOpen={previewShown}
+            kbdFocus={kbdNav}
+            onOpenSub={(id) => {
+              setKbdNav(false)
+              openItemPreview(id)
+            }}
+          />
+        ) : (
+          <>
+            {/* 每日流水（自然高度流，杜绝 overflow-x:hidden 触发隐式 overflow-y:auto 劫持外层滚动） */}
+            <div ref={listStageRef} className="flex shrink-0 flex-col [overflow-x:clip]" role="listbox" aria-label="消费记录">
+              {recordsList}
+            </div>
+            {recordsEmpty}
+          </>
+        )}
+      </div>
+      <OverlayScrollbarRail
+        scrollRef={expensesScrollRef}
+        onDragStateChange={setExpenseRailDragging}
+      />
+      {viewMode !== 'subscriptions' && dayGroups.length > 1 && (
+        <ScrollGroupBubble
+          scrollRef={expensesScrollRef}
+          itemSelector=".expenses-day-group"
+          dragging={expenseRailDragging}
+          hideDelayMs={550}
+          reducedMotion={reducedMotion}
+        />
+      )}
+      <RbGradualBlur scrollRef={expensesScrollRef} />
+    </div>
+  )
+
+  const noticeNode = showNotice && feedback ? (
+    <span className="expenses-notice min-w-0 truncate" data-tone={feedback.tone} role={feedback.tone === 'err' ? 'alert' : undefined}>
+      {feedback.text}
+    </span>
+  ) : null
 
   return (
-    <div className="expenses-panel relative flex h-full flex-1 min-h-0 flex-col gap-1.5 overflow-hidden text-ink">
-      {/* Row 1：28px 纯字周期页签 + 条件显露静默 AI 分类 + 同步 + 唯一主钮补记 + 更多菜单 */}
-      <header data-fx-fixed="true" className="dhl-page-toolbar justify-between gap-2 min-w-0">
+    <div
+      className="expenses-panel relative flex h-full flex-1 min-h-0 flex-col gap-1.5 overflow-hidden text-ink"
+      data-island-keep-open={previewShown || budgetEditing || Boolean(confirmDeleteId) ? 'true' : undefined}
+    >
+      {/* 顶栏：纯字页签 + 条件显露 AI 分类 + 同步 + 补记 + 更多 */}
+      <header data-fx-fixed="true" className="dhl-page-toolbar expenses-toolbar justify-between gap-2 min-w-0">
         <SlidingTabs
           activeKey={viewMode}
           ariaLabel="消费视图切换"
+          className="quiet-tabs expenses-tabs"
           measureKey={subStats.activeCount}
         >
           {VIEW_TABS.map(([tab, label]) => {
@@ -817,42 +1592,37 @@ export default function ExpensesPanel({ active = true }: ExpensesPanelProps) {
 
         <div className="flex flex-none items-center gap-1">
           {(uncategorizedCount > 0 || classifying) && (
-            <button
+            <UiButton
               ref={classifyBtnLock.ref}
               style={classifyBtnLock.style}
-              type="button"
-              className="dhl-btn-verb dhl-btn-verb-md px-1.5"
+              variant="ghost"
+              size="md"
+              className="quiet-head-btn"
               disabled={classifying}
+              leadingIcon={<Icon name="sparkles" size={14} />}
               onClick={() => void handleClassify()}
             >
-              <Icon name="sparkles" size={12} stroke={1.85} />
               <span>{showClassifySpinner ? '分类中…' : `AI分类 ${uncategorizedCount}`}</span>
-            </button>
+            </UiButton>
           )}
-          <button
-            ref={syncBtnLock.ref}
-            style={syncBtnLock.style}
-            type="button"
-            className="dhl-btn-verb dhl-btn-verb-md px-1.5"
+          <UiButton
+            variant="ghost"
+            size="md"
+            iconOnly
+            className="quiet-head-btn"
             disabled={syncing}
             aria-label={syncing ? '正在同步招行邮件' : '同步招行邮件'}
+            title={syncing ? '同步中…' : '同步招行邮件'}
             onClick={() => void handleSync(false)}
           >
-            {showSyncSpinner ? (
-              <RbStatusMark status="running" size={12} />
-            ) : (
-              <span className="inline-flex">
-                <Icon name="refresh" size={12} stroke={1.85} />
-              </span>
-            )}
-            <span>{showSyncSpinner ? '同步中…' : '同步'}</span>
-          </button>
+            {showSyncSpinner ? <RbStatusMark status="running" size={14} /> : <Icon name="refresh" size={14} />}
+          </UiButton>
           <RbSpecularButton
-            variant="primary"
+            variant="ghost"
             size="md"
-            pill
-            leadingIcon={<Icon name="plus" size={12} stroke={2.2} />}
-            active={manualFormOpen && !editingManualRecord}
+            className="quiet-head-btn"
+            leadingIcon={<Icon name="plus" size={14} />}
+            active={manualSheetOpen && !editingManualRecord}
             aria-label="手动补记一笔"
             onClick={openAddManual}
           >
@@ -863,6 +1633,7 @@ export default function ExpensesPanel({ active = true }: ExpensesPanelProps) {
             variant="ghost"
             size="md"
             iconOnly
+            className="quiet-head-btn"
             active={moreMenuOpen}
             aria-label="更多操作"
             aria-haspopup="menu"
@@ -874,20 +1645,6 @@ export default function ExpensesPanel({ active = true }: ExpensesPanelProps) {
         </div>
       </header>
 
-      {/* 就地手动补记/编辑内联表单 */}
-      {manualFormOpen && (
-        <ExpenseManualForm
-          categories={categories}
-          editingRecord={editingManualRecord}
-          submitting={savingManual}
-          onSubmit={handleSubmitManual}
-          onCancel={() => {
-            setManualFormOpen(false)
-            setEditingManualRecord(null)
-          }}
-        />
-      )}
-
       {(classifying || scanningSubs) && (
         <div className="flex flex-none items-center px-0.5">
           <RbThoughtLine
@@ -898,69 +1655,98 @@ export default function ExpensesPanel({ active = true }: ExpensesPanelProps) {
         </div>
       )}
 
-      {/* Row 2 + Row 3：翻页视角逐行 85ms 错峰横向滑入容器 */}
+      {/* 抬头 + 图表 + 列表：翻页视角逐行错峰 */}
       <div ref={viewBodyRef} className="flex flex-1 min-h-0 flex-col gap-1.5 overflow-hidden">
-      {/* Row 2：去外框 KPI 大数字抬头 + 翻月 + 副指标 + 底部 3px 活体可点预算条 */}
-      {viewMode === 'subscriptions' ? (
-        feedback && (
-          <div className="flex flex-none justify-end" aria-live="polite">
-            <span
-              className={`expenses-feedback inline-flex h-[20px] max-w-full items-center truncate rounded-badge px-2 text-meta font-medium ${
-                feedback.tone === 'err' ? 'is-err' : 'is-ok'
-              }`}
-            >
-              {feedback.text}
-            </span>
-          </div>
-        )
-      ) : (
-        <div data-fx-row="item" data-dhl-part="expenses-hero" className="flex flex-none flex-col gap-1 border-b border-line pb-2">
-          {/* 轻翻月与筛选撤销行（min-h-28px 给 24px 筛选胶囊留出完整上下描边安全余量） */}
-          <div className="flex min-h-[28px] items-center justify-between gap-2 py-0.5 min-w-0">
-            <div className="flex min-w-0 flex-1 items-center gap-1">
-              <div className="flex flex-none items-center gap-0.5">
-                <UiButton
-                  variant="ghost"
-                  size="sm"
+        {viewMode === 'subscriptions' ? (
+          noticeNode && (
+            <div className="flex flex-none justify-end" aria-live="polite">
+              {noticeNode}
+            </div>
+          )
+        ) : (
+          <div data-fx-row="item" data-dhl-part="expenses-hero" className="expenses-hero flex flex-none flex-col gap-1">
+            {/* 抬头一行：大数字 · 环比 · 笔数/日均 | ‹ 周期 › */}
+            <div className="expenses-hero-row flex min-h-[28px] items-center justify-between gap-2 py-0.5 min-w-0">
+              <div className="flex min-w-0 flex-1 items-baseline gap-2 whitespace-nowrap">
+                <span className="dhl-hero-num expenses-hero-num">
+                  {loaded ? (
+                    <RbCounter
+                      prefix={summary.netTotalCents < 0 ? '-¥' : '¥'}
+                      value={Math.abs(summary.netTotalCents) / 100}
+                      decimals={2}
+                      formatSignature={viewMode}
+                    />
+                  ) : (
+                    '—'
+                  )}
+                </span>
+                {loaded && deltaLabel && (
+                  <span
+                    className="expenses-hero-delta font-mono tabular-nums"
+                    data-tone={
+                      summary.deltaPercent !== null && summary.deltaPercent > 0
+                        ? 'up'
+                        : summary.deltaPercent !== null && summary.deltaPercent < 0
+                          ? 'down'
+                          : undefined
+                    }
+                  >
+                    {deltaLabel}
+                  </span>
+                )}
+                <span className="dhl-hero-sub expenses-hero-sub min-w-0 truncate">
+                  {loaded
+                    ? periodMode !== 'day'
+                      ? `${summary.txCount} 笔 · 日均 ${formatCnyCompact(summary.dailyAvgCents)}`
+                      : `${summary.txCount} 笔`
+                    : '加载中…'}
+                </span>
+                {periodMode === 'month' && loaded && !hasMonthlyBudget && !budgetEditing && (
+                  <button
+                    type="button"
+                    className="dhl-live-trigger expenses-hero-budget-btn flex-none"
+                    onClick={() => setBudgetEditing(true)}
+                  >
+                    设月预算
+                  </button>
+                )}
+              </div>
+
+              <div className="expenses-period flex flex-none items-center" role="group" aria-label="周期">
+                <QuietRowButton
+                  icon="back"
                   iconOnly
                   aria-label="上一周期"
-                  onClick={() => {
-                    setPeriodTurn((p) => ({ seq: p.seq + 1, dir: -1 }))
-                    setAnchorDate((prev) => stepAnchorDate(periodMode, prev, -1))
-                    setFilterDate(null)
-                  }}
-                >
-                  <Icon name="back" size={12} stroke={1.9} />
-                </UiButton>
+                  title="上一周期"
+                  onClick={() => stepPeriod(-1)}
+                />
                 <button
                   type="button"
-                  className="dhl-live-trigger h-5 min-h-5 max-w-[120px] px-1 font-mono tabular-nums"
+                  className="dhl-live-trigger expenses-period-label font-mono tabular-nums"
+                  title="回到最近有记录的周期"
                   onClick={onJumpLatest}
                 >
                   <span className="truncate">{summary.periodLabel}</span>
                 </button>
-                <UiButton
-                  variant="ghost"
-                  size="sm"
+                <QuietRowButton
+                  icon="chevron-right"
                   iconOnly
                   aria-label="下一周期"
-                  onClick={() => {
-                    setPeriodTurn((p) => ({ seq: p.seq + 1, dir: 1 }))
-                    setAnchorDate((prev) => stepAnchorDate(periodMode, prev, 1))
-                    setFilterDate(null)
-                  }}
-                >
-                  <Icon name="chevron-right" size={12} stroke={1.9} />
-                </UiButton>
+                  title="下一周期"
+                  onClick={() => stepPeriod(1)}
+                />
               </div>
+            </div>
 
-              <div className="flex min-w-0 items-center gap-1" aria-live="polite">
+            {(hasFilter || noticeNode) && (
+              <div className="flex min-h-[24px] min-w-0 items-center gap-1" aria-live="polite">
                 {filterCategory && (
                   <UiButton
                     variant="secondary"
                     size="sm"
                     pill
                     active
+                    aria-label={`清除分类筛选：${filterCategory}`}
                     trailingIcon={<Icon name="close" size={10} stroke={2} />}
                     onClick={() => {
                       setFilterTurn((p) => ({ seq: p.seq + 1, dir: -1 }))
@@ -977,6 +1763,7 @@ export default function ExpensesPanel({ active = true }: ExpensesPanelProps) {
                     pill
                     active
                     className="font-mono tabular-nums"
+                    aria-label={`清除日期筛选：${formatCompactDateTag(filterDate)}`}
                     trailingIcon={<Icon name="close" size={10} stroke={2} />}
                     onClick={() => {
                       setFilterTurn((p) => ({ seq: p.seq + 1, dir: -1 }))
@@ -986,504 +1773,135 @@ export default function ExpensesPanel({ active = true }: ExpensesPanelProps) {
                     <span>{formatCompactDateTag(filterDate)}</span>
                   </UiButton>
                 )}
-                {feedback && (
-                  <span
-                    className={`expenses-feedback inline-flex h-[18px] max-w-[168px] items-center truncate rounded-badge px-1.5 text-meta font-medium ${
-                      feedback.tone === 'err' ? 'is-err' : 'is-ok'
-                    }`}
-                  >
-                    {feedback.text}
-                  </span>
-                )}
+                {noticeNode}
               </div>
-            </div>
-
-            {periodMode === 'month' && !hasMonthlyBudget && !budgetEditing && (
-              <button
-                type="button"
-                className="dhl-btn-verb flex-none px-1.5"
-                onClick={() => setBudgetEditing(true)}
-              >
-                设月预算
-              </button>
             )}
-          </div>
 
-          {/* 26–28px 大数字抬头与副指标 */}
-          <div className="dhl-hero-head">
-            <div className="flex min-w-0 items-baseline gap-2 whitespace-nowrap">
-              <span className="dhl-hero-num dhl-hero-num-lg">
-                {loaded ? (
-                  <RbCounter
-                    prefix={summary.netTotalCents < 0 ? '-¥' : '¥'}
-                    value={Math.abs(summary.netTotalCents) / 100}
-                    decimals={2}
-                    formatSignature={viewMode}
-                  />
-                ) : (
-                  '—'
-                )}
-              </span>
-              {loaded && deltaLabel && (
-                <span
-                  className={`font-mono text-meta font-medium leading-none tabular-nums ${
-                    summary.deltaPercent !== null && summary.deltaPercent > 0
-                      ? 'text-[var(--danger-text,var(--danger))]'
-                      : summary.deltaPercent !== null && summary.deltaPercent < 0
-                        ? 'text-success'
-                        : 'text-ink-3'
-                  }`}
-                >
-                  {deltaLabel}
-                </span>
-              )}
-            </div>
-            <span className="dhl-hero-sub font-mono">
-              {loaded
-                ? periodMode !== 'day'
-                  ? `${summary.txCount} 笔 · 日均 ${formatCnyCompact(summary.dailyAvgCents)}`
-                  : `${summary.txCount} 笔`
-                : '加载中…'}
-            </span>
-          </div>
-
-          {periodMode === 'month' && (
-            <ExpenseBudgetBar
-              spentCents={summary.netTotalCents}
-              budgetCents={snapshot.monthlyBudgetCents}
-              saving={savingBudget}
-              editing={budgetEditing}
-              onEditingChange={setBudgetEditing}
-              hideEmptyTrigger
-              onSave={handleSaveBudget}
-            />
-          )}
-        </div>
-      )}
-
-      {/* 3. 图表区（独立于明细滚动容器，防高度变化反推 scrollTop 抽搐）+ 单滚动内容区 */}
-      {viewMode !== 'subscriptions' && (
-        <div
-          className={`expenses-chart-collapsible flex-none${chartCollapsed ? ' is-collapsed' : ''}`}
-          aria-hidden={chartCollapsed}
-        >
-          <div className="expenses-chart-collapsible-inner">
-            <div data-fx-row="item" className="expenses-chart-stage flex h-[120px] flex-none items-stretch gap-2.5 border-b border-line pb-2 pt-0.5">
-              {/* 左栏：48 段放射刻度分类环形图（React Bits ContextMeter）+ 紧凑联动图例 */}
-              <div
-                data-dhl-part="expenses-donut"
-                className="flex w-[224px] flex-none items-center gap-2 border-r border-line pr-2"
-                onMouseLeave={() => setHoveredCat(null)}
-              >
-                <RbContextMeterRing
-                  slices={summary.donut.slices}
-                  totalCents={summary.donut.totalPositiveCents}
-                  hoveredCategory={hoveredCat}
-                  selectedCategory={filterCategory}
-                  entranceKey={`${periodMode}:${anchorDate}`}
-                  size={96}
-                  ariaLabel="消费分类占比环形图"
-                  onHoverCategory={setHoveredCat}
-                  onSelectCategory={toggleCategoryFilter}
-                />
-
-                <div className="flex min-w-0 flex-1 flex-col justify-center gap-0.5 overflow-hidden">
-                  {summary.donut.slices.length === 0 ? (
-                    <span className="text-meta text-ink-3">暂无正额消费</span>
-                  ) : (
-                    summary.donut.slices.slice(0, 5).map((slice) => {
-                      const selected = filterCategory === slice.category
-                      const dimmed =
-                        (hoveredCat !== null && hoveredCat !== slice.category) ||
-                        (hoveredCat === null && filterCategory !== null && !selected)
-                      return (
-                        <button
-                          key={slice.category}
-                          type="button"
-                          className={`flex h-[20px] w-full items-center justify-between gap-1 rounded-inner px-1 text-left transition-colors ${
-                            selected
-                              ? 'bg-[var(--glass-selected-bg)] text-ink'
-                              : 'text-ink-2 hover:bg-[var(--hover)] hover:text-ink'
-                          }`}
-                          style={{ opacity: dimmed ? 0.5 : 1 }}
-                          onMouseEnter={() => setHoveredCat(slice.category)}
-                          onClick={() => toggleCategoryFilter(slice.category)}
-                        >
-                          <span className="flex min-w-0 items-center gap-1">
-                            <span
-                              className="h-1.5 w-1.5 flex-none rounded-full"
-                              style={{ background: slice.color }}
-                              aria-hidden="true"
-                            />
-                            <span className="truncate text-meta font-medium">
-                              {slice.category}
-                            </span>
-                          </span>
-                          <span className="flex-none font-mono text-meta text-ink-3 tabular-nums">
-                            {slice.sharePercent.toFixed(0)}%
-                          </span>
-                        </button>
-                      )
-                    })
-                  )}
-                </div>
-              </div>
-
-              {/* 右栏：消费趋势柱状图（React Bits ActivityRibbon + WakeSlider 邻近聚焦） */}
-              <RbDailyBarRibbon
-                dataPart="expenses-bars"
-                title={
-                  periodMode === 'day'
-                    ? '近 7 日'
-                    : periodMode === 'week'
-                      ? '本周每日'
-                      : '本月每日'
-                }
-                bars={summary.bars}
-                maxBarCents={summary.maxBarCents}
-                dailyAvgCents={summary.dailyAvgCents}
-                showAvgLine={periodMode !== 'day'}
-                selectedDate={filterDate}
-                entranceKey={`${periodMode}:${anchorDate}`}
-                formatFullCny={formatCny}
-                formatCompactCny={formatCnyCompact}
-                onSelectBar={onBarClick}
+            {periodMode === 'month' && (
+              <ExpenseBudgetBar
+                spentCents={summary.netTotalCents}
+                budgetCents={snapshot.monthlyBudgetCents}
+                saving={savingBudget}
+                editing={budgetEditing}
+                onEditingChange={setBudgetEditing}
+                hideEmptyTrigger
+                onSave={handleSaveBudget}
               />
+            )}
+          </div>
+        )}
+
+        {/* 图表区（在滚动容器外，防高度变化反推 scrollTop 抽搐）；收起时布局瞬切、视觉由 transform/opacity 补间 */}
+        {showChart && (
+          <div
+            className={`expenses-chart-collapsible flex-none${chartHidden ? ' is-collapsed' : ''}`}
+            aria-hidden={chartHidden}
+            inert={chartHidden ? true : undefined}
+          >
+            <div className="expenses-chart-collapsible-inner">
+              <div data-fx-row="item" className="expenses-chart-stage flex flex-none items-stretch gap-3">
+                {/* 左：48 段放射刻度分类环图 + 联动图例 */}
+                <div
+                  data-dhl-part="expenses-donut"
+                  className="expenses-donut flex flex-none items-center gap-2"
+                  onMouseLeave={() => setHoveredCat(null)}
+                >
+                  <RbContextMeterRing
+                    slices={summary.donut.slices}
+                    totalCents={summary.donut.totalPositiveCents}
+                    hoveredCategory={hoveredCat}
+                    selectedCategory={filterCategory}
+                    entranceKey={`${periodMode}:${anchorDate}`}
+                    size={80}
+                    ariaLabel="消费分类占比环形图"
+                    onHoverCategory={setHoveredCat}
+                    onSelectCategory={toggleCategoryFilter}
+                  />
+
+                  <div className="flex min-w-0 flex-1 flex-col justify-center overflow-hidden">
+                    {summary.donut.slices.length === 0 ? (
+                      <span className="expenses-legend-empty">暂无正额消费</span>
+                    ) : (
+                      summary.donut.slices.slice(0, 5).map((slice) => {
+                        const selected = filterCategory === slice.category
+                        const dimmed =
+                          (hoveredCat !== null && hoveredCat !== slice.category) ||
+                          (hoveredCat === null && filterCategory !== null && !selected)
+                        return (
+                          <button
+                            key={slice.category}
+                            type="button"
+                            className="expenses-legend-item"
+                            data-selected={selected ? 'true' : undefined}
+                            data-dimmed={dimmed ? 'true' : undefined}
+                            aria-pressed={selected}
+                            onMouseEnter={() => setHoveredCat(slice.category)}
+                            onFocus={() => setHoveredCat(slice.category)}
+                            onBlur={() => setHoveredCat(null)}
+                            onClick={() => toggleCategoryFilter(slice.category)}
+                          >
+                            <span className="flex min-w-0 items-center gap-1.5">
+                              <span
+                                className="expenses-dot"
+                                style={{ background: slice.color }}
+                                aria-hidden="true"
+                              />
+                              <span className="truncate">{slice.category}</span>
+                            </span>
+                            <span className="expenses-legend-share font-mono tabular-nums">
+                              {slice.sharePercent.toFixed(0)}%
+                            </span>
+                          </button>
+                        )
+                      })
+                    )}
+                  </div>
+                </div>
+
+                {/* 右：每日消费柱图（X 轴绝对定位零截断） */}
+                <RbDailyBarRibbon
+                  dataPart="expenses-bars"
+                  title={
+                    periodMode === 'day'
+                      ? '近 7 日'
+                      : periodMode === 'week'
+                        ? '本周每日'
+                        : '本月每日'
+                  }
+                  bars={summary.bars}
+                  maxBarCents={summary.maxBarCents}
+                  dailyAvgCents={summary.dailyAvgCents}
+                  showAvgLine={periodMode !== 'day'}
+                  selectedDate={filterDate}
+                  entranceKey={`${periodMode}:${anchorDate}`}
+                  formatFullCny={formatCny}
+                  formatCompactCny={formatCnyCompact}
+                  onSelectBar={onBarClick}
+                />
+              </div>
             </div>
           </div>
-        </div>
-      )}
-
-      <div className="relative flex flex-1 min-h-0 flex-col overflow-hidden">
-      <div
-        ref={expensesScrollRef}
-        className="expenses-scroll-area flex flex-1 min-h-0 flex-col gap-2 overflow-x-hidden overflow-y-auto scroll-y dhl-overlay-scroll-hide pr-3.5 pb-1"
-        onScroll={handleExpenseScroll}
-      >
-        {viewMode === 'subscriptions' ? (
-          <ExpenseSubscriptionsView
-            subscriptions={snapshot.subscriptions}
-            records={snapshot.records}
-            scanning={scanningSubs}
-            busyId={busySubId}
-            onScan={handleScanSubscriptions}
-            onSetStatus={handleSetSubStatus}
-            onJumpToCharge={handleJumpToSubscriptionCharge}
-          />
-        ) : (
-          <>
-            {/* 每日无框消费流水（自然高度流，杜绝 overflow-x:hidden 触发隐式 overflow-y:auto 劫持外层滚动） */}
-            <div ref={listStageRef} className="flex shrink-0 flex-col [overflow-x:clip]">
-            {dayGroups.length === 0 ? (
-              <div data-fx-row="item" className="flex flex-1 min-h-[116px] flex-col items-center justify-center gap-2 py-6">
-                <span className="text-xs text-ink-2">
-                  {!loaded
-                    ? '加载账单中…'
-                    : snapshot.records.length === 0
-                      ? '暂无消费记录，可点击「同步」或「补记」'
-                      : '当前周期或筛选条件下无消费记录'}
-                </span>
-                {filterCategory || filterDate ? (
-                  <UiButton
-                    variant="secondary"
-                    size="sm"
-                    onClick={() => {
-                      setFilterTurn((p) => ({ seq: p.seq + 1, dir: -1 }))
-                      setFilterCategory(null)
-                      setFilterDate(null)
-                    }}
-                  >
-                    清除筛选
-                  </UiButton>
-                ) : null}
-              </div>
-            ) : (
-              <div className="flex flex-col gap-2">
-                {visibleDayGroups.map((group) => (
-                  <div
-                    key={group.date}
-                    data-scroll-group={group.dateLabel}
-                    className="expenses-day-group flex flex-col"
-                  >
-                    <div data-fx-row="item" className="flex h-[22px] items-center justify-between gap-2 border-b border-line px-1 text-ctrl">
-                      <div className="flex items-center gap-1.5">
-                        <span className="font-medium text-ink-2">{group.dateLabel}</span>
-                        <span className="text-meta text-ink-3 tabular-nums">{group.count}笔</span>
-                      </div>
-                      <span
-                        className={`font-mono text-ctrl font-medium tabular-nums ${
-                          group.netCents < 0 ? 'text-success' : 'text-ink-2'
-                        }`}
-                      >
-                        {formatCny(group.netCents)}
-                      </span>
-                    </div>
-
-                    <div className="flex flex-col">
-                      {group.items.map((item) => {
-                        const catName = resolveCategoryName(item)
-                        const isUncat = catName === UNCATEGORIZED_LABEL
-                        const catColor = resolveCategoryColor(catName)
-                        const isEditingCat = editingRowRecord?.id === item.id
-                        const isManual = item.source === 'manual'
-                        const isFx = item.currency.toUpperCase() !== 'CNY'
-                        const cnyDisplay = formatEffectiveCnyDisplay(item)
-                        const isConfirmingDel = confirmDeleteId === item.id
-                        const isEditingFx = fxEditingId === item.id
-
-                        return (
-                          <div
-                            key={item.id}
-                            data-fx-row="item"
-                            data-expense-record-id={item.id}
-                            data-delete-id={item.id}
-                            className={`dhl-row-flat flex flex-col${
-                              highlightedRecordId === item.id ? ' expense-row-jump-highlight' : ''
-                            }${expenseElasticDelete.isDeleting(item.id) ? ' dhl-row-deleting' : ''}`}
-                          >
-                            <div className="flex min-h-[36px] items-center justify-between gap-2 px-1 py-1 text-body">
-                              <div className="flex min-w-0 flex-1 items-center gap-1.5">
-                                <span className="w-[38px] flex-none font-mono text-meta text-ink-3 tabular-nums">
-                                  {item.time.slice(0, 5)}
-                                </span>
-                                <div className="flex min-w-0 flex-1 flex-col">
-                                  <div className="flex min-w-0 items-center gap-1">
-                                    <OverflowTooltip
-                                      text={item.merchant}
-                                      group="expenses-list"
-                                      className="min-w-0 truncate font-medium text-ink"
-                                    />
-                                    {isManual && (
-                                      <span className="flex-none text-meta text-ink-3">
-                                        {item.channel || '手动'}
-                                      </span>
-                                    )}
-                                    {item.isRefund && (
-                                      <span className="flex-none text-meta font-medium text-success">
-                                        退
-                                      </span>
-                                    )}
-                                  </div>
-                                  {item.note && (
-                                    <span className="min-w-0 truncate text-meta leading-tight text-ink-3">
-                                      {item.note}
-                                    </span>
-                                  )}
-                                </div>
-                                <button
-                                  type="button"
-                                  className={`expenses-cat-trigger inline-flex h-5 flex-none items-center gap-1 rounded-full border-0 bg-transparent px-1.5 text-meta transition-colors hover:bg-[var(--hover)] cursor-pointer ${
-                                    isUncat ? 'text-warning font-medium' : 'text-ink-2 hover:text-ink'
-                                  }`}
-                                  aria-expanded={isEditingCat}
-                                  onClick={(e) => {
-                                    setConfirmDeleteId(null)
-                                    setFxEditingId(null)
-                                    catAnchorRef.current = e.currentTarget
-                                    setEditingRowRecord(isEditingCat ? null : item)
-                                  }}
-                                >
-                                  <span
-                                    className="h-1.5 w-1.5 flex-none rounded-full"
-                                    style={{ background: catColor }}
-                                    aria-hidden="true"
-                                  />
-                                  <span>{catName}</span>
-                                </button>
-                              </div>
-
-                              <div className="flex flex-none items-center gap-1 whitespace-nowrap">
-                                {isFx && (
-                                  <span className="font-mono text-meta text-ink-3 tabular-nums">
-                                    {formatOriginalCurrency(item.amountCents, item.currency)}
-                                  </span>
-                                )}
-                                {isFx ? (
-                                  <button
-                                    type="button"
-                                    className={`expenses-fx-trigger min-w-[64px] text-right font-mono text-body font-medium tabular-nums ${
-                                      cnyDisplay.cents < 0 ? 'text-success' : 'text-ink'
-                                    }`}
-                                    aria-label={
-                                      cnyDisplay.isCalibrated
-                                        ? '修改已校准人民币入账金额'
-                                        : '校准外币实付人民币金额'
-                                    }
-                                    title={
-                                      cnyDisplay.isCalibrated
-                                        ? '已校准实付，点击修改'
-                                        : '点击校准实付人民币'
-                                    }
-                                    onClick={() => openFxEditor(item)}
-                                  >
-                                    {cnyDisplay.text}
-                                  </button>
-                                ) : (
-                                  <span
-                                    className={`min-w-[64px] text-right font-mono text-body font-medium tabular-nums ${
-                                      cnyDisplay.cents < 0 ? 'text-success' : 'text-ink'
-                                    }`}
-                                  >
-                                    {cnyDisplay.text}
-                                  </span>
-                                )}
-
-                                {isConfirmingDel ? (
-                                  <div className="flex items-center gap-0.5">
-                                    <UiButton
-                                      variant="danger"
-                                      size="sm"
-                                      onClick={() => void handleDeleteRecord(item)}
-                                    >
-                                      确认删
-                                    </UiButton>
-                                    <UiButton
-                                      variant="ghost"
-                                      size="sm"
-                                      iconOnly
-                                      aria-label="取消删除"
-                                      onClick={() => setConfirmDeleteId(null)}
-                                    >
-                                      <Icon name="close" size={11} stroke={2} />
-                                    </UiButton>
-                                  </div>
-                                ) : (
-                                  <span className="dhl-row-hover-actions">
-                                    {isManual && (
-                                      <UiButton
-                                        variant="ghost"
-                                        size="sm"
-                                        iconOnly
-                                        aria-label="编辑此条补记"
-                                        onClick={() => openEditManual(item)}
-                                      >
-                                        <Icon name="edit" size={11} stroke={1.85} />
-                                      </UiButton>
-                                    )}
-                                    <UiButton
-                                      variant="ghost"
-                                      size="sm"
-                                      iconOnly
-                                      aria-label={isManual ? '删除此条补记' : '删除此条记录'}
-                                      className="hover:!bg-danger-weak hover:!text-danger"
-                                      onClick={() => {
-                                        setEditingRowRecord(null)
-                                        setFxEditingId(null)
-                                        setConfirmDeleteId(item.id)
-                                      }}
-                                    >
-                                      <Icon name="trash" size={11} stroke={1.85} />
-                                    </UiButton>
-                                  </span>
-                                )}
-                              </div>
-                            </div>
-
-                            {/* 外币实际入账人民币就地校准条 */}
-                            {isEditingFx && (
-                              <form
-                                className="expenses-inline-drawer mx-1 mb-1.5 flex flex-wrap items-center gap-1.5 px-2 py-1"
-                                onSubmit={(e) => void handleSubmitFx(e, item)}
-                              >
-                                <label
-                                  htmlFor={`fx-cal-${item.id}`}
-                                  className="text-meta text-ink-2 whitespace-nowrap"
-                                >
-                                  入账人民币
-                                </label>
-                                <input
-                                  id={`fx-cal-${item.id}`}
-                                  ref={fxInputRef}
-                                  type="text"
-                                  inputMode="decimal"
-                                  value={fxDraft}
-                                  onChange={(e) => {
-                                    setFxDraft(e.target.value)
-                                    if (fxError) setFxError(null)
-                                  }}
-                                  onKeyDown={(e) => {
-                                    if (e.key === 'Escape') {
-                                      e.stopPropagation()
-                                      setFxEditingId(null)
-                                      setFxError(null)
-                                    }
-                                  }}
-                                  placeholder="元（留空恢复估算）"
-                                  aria-label="外币实际入账人民币金额"
-                                  className="expenses-input w-[112px] font-mono tabular-nums"
-                                />
-                                <UiButton
-                                  variant="primary"
-                                  size="sm"
-                                  type="submit"
-                                  disabled={savingFx}
-                                >
-                                  {savingFx ? '保存中…' : '校准'}
-                                </UiButton>
-                                {cnyDisplay.isCalibrated && (
-                                  <UiButton
-                                    variant="ghost"
-                                    size="sm"
-                                    type="button"
-                                    disabled={savingFx}
-                                    onClick={() => void handleResetFx(item)}
-                                  >
-                                    恢复估算
-                                  </UiButton>
-                                )}
-                                <UiButton
-                                  variant="ghost"
-                                  size="sm"
-                                  iconOnly
-                                  type="button"
-                                  aria-label="取消校准"
-                                  onClick={() => {
-                                    setFxEditingId(null)
-                                    setFxError(null)
-                                  }}
-                                >
-                                  <Icon name="close" size={11} stroke={2} />
-                                </UiButton>
-                                {fxError && (
-                                  <span
-                                    role="alert"
-                                    className="w-full text-meta text-[var(--danger-text,var(--danger))]"
-                                  >
-                                    {fxError}
-                                  </span>
-                                )}
-                              </form>
-                            )}
-                          </div>
-                        )
-                      })}
-                    </div>
-                  </div>
-                ))}
-              </div>
-            )}
-            </div>
-          </>
         )}
-      </div>
-      <OverlayScrollbarRail
-        scrollRef={expensesScrollRef}
-        onDragStateChange={setExpenseRailDragging}
-      />
-      {viewMode !== 'subscriptions' && dayGroups.length > 1 && (
-        <ScrollGroupBubble
-          scrollRef={expensesScrollRef}
-          itemSelector=".expenses-day-group"
-          dragging={expenseRailDragging}
-          hideDelayMs={550}
-          reducedMotion={reducedMotion}
-        />
-      )}
-      </div>
-      <RbGradualBlur scrollRef={expensesScrollRef} />
+
+        {/* 列表区 + 右侧预览侧板（外层 .expenses-scroll-area 仍是唯一滚动容器） */}
+        <div
+          ref={listRegionRef}
+          className="expenses-list-region relative flex flex-1 min-h-0 flex-col"
+          data-chart-motion="idle"
+          onKeyDown={onRegionKeyDown}
+        >
+          <QuietPreviewLayout
+            mode="split"
+            open={previewShown}
+            reducedMotion={reducedMotion}
+            list={listColumn}
+            preview={previewNode}
+            dataAttrs={{ 'data-dhl-part': 'expenses-preview-layout' }}
+          />
+        </div>
       </div>
 
-      {/* 共享防裁切「更多」菜单（CSV 导出 / 预算 / AI 分类） */}
+      {/* 「更多」菜单（AI 分类 / 预算 / CSV 导出） */}
       <IslandPopover
         open={moreMenuOpen}
         onClose={() => setMoreMenuOpen(false)}
@@ -1509,7 +1927,8 @@ export default function ExpensesPanel({ active = true }: ExpensesPanelProps) {
           hint={hasMonthlyBudget ? formatCnyCompact(snapshot.monthlyBudgetCents!) : undefined}
           onClick={() => {
             setMoreMenuOpen(false)
-            if (viewMode === 'subscriptions') setViewMode('month')
+            if (viewMode === 'subscriptions') onSwitchView('month')
+            else if (viewMode !== 'month') setViewMode('month')
             setBudgetEditing(true)
           }}
         >
@@ -1536,7 +1955,62 @@ export default function ExpensesPanel({ active = true }: ExpensesPanelProps) {
         </IslandPopoverItem>
       </IslandPopover>
 
-      {/* 防裁切分类选择气泡（Portal 至 body，底行自动向上翻转） */}
+      {/* 行 ··· 菜单 */}
+      <IslandPopover
+        open={Boolean(rowMenuRecord)}
+        onClose={() => setRowMenuRecordId(null)}
+        anchorRef={rowMenuAnchorRef}
+        align="end"
+        minWidth={156}
+        maxWidth={208}
+        role="menu"
+        ariaLabel="记录操作"
+      >
+        {rowMenuRecord && (
+          <>
+            <IslandPopoverItem
+              icon="eye"
+              onClick={() => {
+                setRowMenuRecordId(null)
+                openItemPreview(rowMenuRecord.id)
+              }}
+            >
+              查看详情
+            </IslandPopoverItem>
+            <IslandPopoverItem
+              icon="edit"
+              hint={resolveCategoryName(rowMenuRecord)}
+              onClick={() => openCategoryPicker(rowMenuRecord, rowMenuAnchorRef.current)}
+            >
+              修改分类
+            </IslandPopoverItem>
+            {rowMenuRecord.currency.toUpperCase() !== 'CNY' && (
+              <IslandPopoverItem icon="wallet" onClick={() => openFxEditor(rowMenuRecord)}>
+                校准入账人民币
+              </IslandPopoverItem>
+            )}
+            {rowMenuRecord.source === 'manual' && (
+              <IslandPopoverItem icon="edit" onClick={() => openEditManual(rowMenuRecord)}>
+                编辑补记
+              </IslandPopoverItem>
+            )}
+            <IslandPopoverSeparator />
+            <IslandPopoverItem
+              icon="trash"
+              danger
+              onClick={() => {
+                const id = rowMenuRecord.id
+                setRowMenuRecordId(null)
+                setConfirmDeleteId(id)
+              }}
+            >
+              {rowMenuRecord.source === 'manual' ? '删除此条补记' : '删除此条记录'}
+            </IslandPopoverItem>
+          </>
+        )}
+      </IslandPopover>
+
+      {/* 分类选择气泡（Portal 至 body，底行自动向上翻转） */}
       <IslandPopover
         open={Boolean(editingRowRecord)}
         onClose={() => setEditingRowRecord(null)}
@@ -1559,15 +2033,12 @@ export default function ExpensesPanel({ active = true }: ExpensesPanelProps) {
                   type="button"
                   role="menuitemradio"
                   aria-checked={activeCat}
-                  className={`flex h-6 items-center justify-center gap-1 rounded-inner border-0 px-1 text-ctrl transition-colors cursor-pointer ${
-                    activeCat
-                      ? 'bg-[var(--glass-selected-bg)] font-semibold text-ink'
-                      : 'bg-transparent text-ink-2 hover:bg-[var(--hover)] hover:text-ink'
-                  }`}
+                  className="expenses-cat-option"
+                  data-active={activeCat ? 'true' : undefined}
                   onClick={() => void handleUpdateCategory(editingRowRecord, cat)}
                 >
                   <span
-                    className="h-1.5 w-1.5 flex-none rounded-full"
+                    className="expenses-dot"
                     style={{ background: resolveCategoryColor(cat) }}
                     aria-hidden="true"
                   />
