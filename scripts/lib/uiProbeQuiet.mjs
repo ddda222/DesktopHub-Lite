@@ -312,6 +312,92 @@ export async function runProbeQuiet(browser, baseUrl, fixtures, ctx) {
     }
   }
 
+  // Q8 默认 split 必须保留 shrink：仅剪贴板抽屉使用 drawer，其他共享页面的列表行尾不能被 pane 覆盖
+  const shrinkSplitJob = async () => {
+    const win = await openMockWindow(browser, baseUrl, fixtures, {
+      windowLabel: 'bar',
+      reducedMotion: true,
+      uiOverrides: { islandExpanded: true, islandPage: 'expenses', islandShape: 'notch', theme: 'dark', islandReducedMotion: true }
+    })
+    const { page } = win
+    const pageKeys = ['expenses', 'files', 'notifications', 'translation', 'pack', 'sticky']
+    try {
+      for (const key of pageKeys) {
+        if (key === 'files') {
+          await clickIslandNav(page, 'applications')
+          await page.waitForTimeout(260)
+          await page.locator('button[role="tab"]', { hasText: '桌面文件' }).first().click()
+        } else {
+          await clickIslandNav(page, key)
+          if (key === 'translation') {
+            await page.locator('button[aria-label="翻译与快问历史记录"]').first().click().catch(() => {})
+          } else if (key === 'sticky') {
+            await page.locator('[role="tab"]', { hasText: '历史' }).last().click().catch(() => {})
+          }
+        }
+        await page.waitForTimeout(420)
+        const layout = page.locator('.quiet-pv-layout[data-preview-mode="split"]').first()
+        const found = (await layout.count()) > 0
+        if (!found) {
+          const data = { page: key, found: false, reason: 'split-layout-missing' }
+          record(`Q8_${key}_shrink_split`, false, data)
+          issues.push(makeIssue('quiet', 'L1', `quiet-Q8-${key}-missing`, `${key} 页面找不到 split 预览布局`, JSON.stringify(data)))
+          continue
+        }
+        const trigger = layout.locator('button[data-quiet-action="preview"], .quiet-row-hit').first()
+        if ((await trigger.count()) === 0) {
+          const data = { page: key, found: true, trigger: false, reason: 'preview-trigger-missing' }
+          record(`Q8_${key}_shrink_split`, false, data)
+          issues.push(makeIssue('quiet', 'L1', `quiet-Q8-${key}-trigger`, `${key} 页面找不到预览触发按钮`, JSON.stringify(data)))
+          continue
+        }
+        const before = await layout.evaluate((el) => {
+          const list = el.querySelector('.quiet-pv-list')
+          const r = list?.getBoundingClientRect()
+          return { behavior: el.getAttribute('data-split-behavior'), targetWidth: parseFloat(getComputedStyle(el).getPropertyValue('--quiet-pv-list-w')) || 206, width: r?.width ?? 0, right: r?.right ?? 0 }
+        })
+        await trigger.click({ force: true })
+        await page.waitForTimeout(120)
+        if ((await layout.getAttribute('data-open')) !== 'true') {
+          await layout.locator('.quiet-row-hit, .quiet-row').first().click({ force: true }).catch(() => {})
+        }
+        if ((await layout.getAttribute('data-open')) !== 'true') {
+          const focusRoot = layout.locator('[data-quiet-focus-root]').first()
+          if ((await focusRoot.count()) > 0) {
+            await focusRoot.focus()
+            await page.keyboard.press('Space')
+          }
+        }
+        await page.waitForTimeout(180)
+        const after = await layout.evaluate((el) => {
+          const list = el.querySelector('.quiet-pv-list')
+          const pane = el.querySelector('.quiet-pv-pane[data-state="open"]')
+          const row = el.querySelector('.quiet-row')
+          const action = row?.querySelector('.quiet-row-go, .quiet-row-time, button')
+          const lr = list?.getBoundingClientRect()
+          const pr = pane?.getBoundingClientRect()
+          const ar = action?.getBoundingClientRect()
+          const vis = action ? getComputedStyle(action).display !== 'none' && getComputedStyle(action).visibility !== 'hidden' && Number(getComputedStyle(action).opacity) > 0.05 : false
+          return { behavior: el.getAttribute('data-split-behavior'), targetWidth: parseFloat(getComputedStyle(el).getPropertyValue('--quiet-pv-list-w')) || 206, width: lr?.width ?? 0, right: lr?.right ?? 0, paneLeft: pr?.left ?? 0, layoutLeft: el.getBoundingClientRect().left, actionRight: ar?.right ?? 0, actionVisible: vis }
+        })
+        const shrink = before.behavior === 'shrink' && after.behavior === 'shrink' && Math.abs(after.width - after.targetWidth) <= 1 && after.paneLeft >= after.layoutLeft + after.targetWidth - 1
+        const rowEndVisible = !after.actionVisible || after.actionRight <= after.right + 1
+        const pass = shrink && rowEndVisible
+        const data = { page: key, before, after, shrink, rowEndVisible }
+        if (!record(`Q8_${key}_shrink_split`, pass, data)) {
+          issues.push(makeIssue('quiet', 'L1', `quiet-Q8-${key}-shrink`, `${key} 页面 split 预览没有恢复 shrink，行尾可能被抽屉覆盖`, JSON.stringify(data)))
+        }
+        const close = layout.locator('.quiet-pv-close, .quiet-pv-back').first()
+        if ((await close.count()) > 0) {
+          await close.click({ force: true }).catch(() => {})
+          await page.waitForTimeout(220)
+        }
+      }
+    } finally {
+      await win.context.close()
+    }
+  }
+
   await Promise.all([
     emptyJob(75, 'dark'),
     emptyJob(100, 'dark'),
@@ -321,7 +407,8 @@ export async function runProbeQuiet(browser, baseUrl, fixtures, ctx) {
     iconJob('light'),
     holdJob(),
     focusJob(),
-    titleAndAutoHostJob()
+    titleAndAutoHostJob(),
+    shrinkSplitJob()
   ])
 
   return {

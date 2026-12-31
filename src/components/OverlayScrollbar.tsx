@@ -102,10 +102,17 @@ export function OverlayScrollbarRail({
     if (!scroller || !rail || !thumb) return undefined
 
     let hovered = false
+    let rafId: number | null = null
+    let lastVisible = rail.dataset.visible ?? 'false'
+    let lastHeight = ''
+    let lastTransform = ''
 
     const applyThumbTransform = (y: number) => {
       const scaleX = dragRef.current.active ? 1 : hovered ? (compact ? 0.96 : 0.92) : compact ? 0.54 : 0.5
-      thumb.style.transform = `translate3d(0, ${y.toFixed(1)}px, 0) scaleX(${scaleX})`
+      const nextTransform = `translate3d(0, ${y.toFixed(1)}px, 0) scaleX(${scaleX})`
+      if (nextTransform === lastTransform) return
+      lastTransform = nextTransform
+      thumb.style.transform = nextTransform
     }
 
     const sync = () => {
@@ -118,10 +125,27 @@ export function OverlayScrollbarRail({
         { maxThumbRatio: resolvedMaxRatio, minThumbPx }
       )
       metricsRef.current = next
-      rail.dataset.visible = next.visible ? 'true' : 'false'
+      const nextVisible = next.visible ? 'true' : 'false'
+      if (nextVisible !== lastVisible) {
+        lastVisible = nextVisible
+        rail.dataset.visible = nextVisible
+      }
       if (!next.visible) return
-      thumb.style.height = `${next.thumbHeight.toFixed(1)}px`
+      const nextHeight = `${next.thumbHeight.toFixed(1)}px`
+      if (nextHeight !== lastHeight) {
+        lastHeight = nextHeight
+        thumb.style.height = nextHeight
+      }
       applyThumbTransform(next.thumbTop)
+    }
+
+    // 将滚动与 DOM 变更监听合并到下一帧，消除 React commit 微任务里的强制同步样式计算
+    const scheduleSync = () => {
+      if (rafId !== null) return
+      rafId = requestAnimationFrame(() => {
+        rafId = null
+        sync()
+      })
     }
 
     const onEnter = () => {
@@ -136,22 +160,23 @@ export function OverlayScrollbarRail({
     }
 
     sync()
-    scroller.addEventListener('scroll', sync, { passive: true })
+    scroller.addEventListener('scroll', scheduleSync, { passive: true })
     rail.addEventListener('pointerenter', onEnter)
     rail.addEventListener('pointerleave', onLeave)
 
-    const ro = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(sync) : null
+    const ro = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(scheduleSync) : null
     ro?.observe(scroller)
     ro?.observe(rail)
 
     const mo =
       typeof MutationObserver !== 'undefined'
-        ? new MutationObserver(() => sync())
+        ? new MutationObserver(scheduleSync)
         : null
     mo?.observe(scroller, { childList: true, subtree: true })
 
     return () => {
-      scroller.removeEventListener('scroll', sync)
+      if (rafId !== null) cancelAnimationFrame(rafId)
+      scroller.removeEventListener('scroll', scheduleSync)
       rail.removeEventListener('pointerenter', onEnter)
       rail.removeEventListener('pointerleave', onLeave)
       ro?.disconnect()

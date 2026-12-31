@@ -1,5 +1,6 @@
 import {
   Fragment,
+  memo,
   useCallback,
   useEffect,
   useLayoutEffect,
@@ -9,7 +10,8 @@ import {
   type ChangeEvent,
   type CSSProperties,
   type KeyboardEvent as ReactKeyboardEvent,
-  type MouseEvent as ReactMouseEvent
+  type MouseEvent as ReactMouseEvent,
+  type RefObject
 } from 'react'
 import { setIslandPageStatus } from '../island/pageStatus'
 import {
@@ -46,7 +48,7 @@ import type {
 import { formatJson } from './format-json'
 import { useErrorExplanation } from './error-explanation'
 import { isSafeHttpUrl } from './clipSmartDetect'
-import { buildClipView, extractAccountUrl, isCredentialLike } from './premium/clipModel'
+import { buildClipView, extractAccountUrl, isCredentialLike, type ClipView } from './premium/clipModel'
 import { AccountRow, ClipHistoryRow, ClipSectionLabel, SnippetRow } from './premium/ClipRows'
 import { QuietRowButton } from '@/components/quiet/QuietRow'
 import {
@@ -181,6 +183,475 @@ const CLIP_THUMB_WINDOW_STEP = 40
 type RowMenuState = { kind: 'clip' | 'snippet'; id: string; anchor: { x: number; y: number } | null }
 
 const OTP_REFRESH_MS = 30_000
+const EMPTY_CLIP_MENU_ITEMS: ClipMenuItem[] = []
+
+interface ClipHistoryEntry {
+  clip: ClipItem
+  view: ClipView
+  broken: boolean
+}
+
+interface SnippetListEntry {
+  snippet: SnippetItem
+  isCred: boolean
+  url: string | null
+  sectionStart: boolean
+}
+
+interface MemoClipHistoryItemProps {
+  entry: ClipHistoryEntry
+  index: number
+  selected: boolean
+  previewOpen: boolean
+  isKbdFocus: boolean
+  deleting: boolean
+  selecting: boolean
+  batchSelected: boolean
+  justCopied: boolean
+  ocrBusy: boolean
+  menuOpen: boolean
+  menuAnchor: { x: number; y: number } | null
+  now: number
+  onActivateClip: (index: number, clip: ClipItem, broken: boolean) => void
+  onTogglePreview: (index: number) => void
+  onContextMenu: (e: ReactMouseEvent<HTMLElement>, clipId: string, index: number) => void
+  onOpenImage: (clipId: string) => void
+  onCopyOtp: (clipId: string, code: string) => void
+  onOpenUrl: (url: string) => void
+  onRevealPath: (path: string) => void
+  onQuickOcr: (clipId: string) => void
+  onPinImage: (clipId: string) => void
+  getMenuItems: (clip: ClipItem) => ClipMenuItem[]
+  onMenuOpenChange: (clipId: string, open: boolean) => void
+  onToggleBatch: (clipId: string) => void
+}
+
+const MemoClipHistoryItem = memo(function MemoClipHistoryItem({
+  entry,
+  index,
+  selected,
+  previewOpen,
+  isKbdFocus,
+  deleting,
+  selecting,
+  batchSelected,
+  justCopied,
+  ocrBusy,
+  menuOpen,
+  menuAnchor,
+  now,
+  onActivateClip,
+  onTogglePreview,
+  onContextMenu,
+  onOpenImage,
+  onCopyOtp,
+  onOpenUrl,
+  onRevealPath,
+  onQuickOcr,
+  onPinImage,
+  getMenuItems,
+  onMenuOpenChange,
+  onToggleBatch
+}: MemoClipHistoryItemProps) {
+  const { clip, view, broken } = entry
+  const otpCode = view.kind === 'otp' ? view.code : null
+  const linkUrl = view.kind === 'link' ? view.url : null
+  const fullPath = view.kind === 'path' ? view.fullPath : null
+  const hasQuickActions =
+    otpCode !== null || linkUrl !== null || fullPath !== null || clip.kind === 'image'
+  const quickActions = hasQuickActions ? (
+    <>
+      {otpCode !== null && (
+        <QuietRowButton
+          icon="copy"
+          title={`复制验证码 ${otpCode}`}
+          aria-label={`复制验证码 ${otpCode}`}
+          onClick={(e) => {
+            e.stopPropagation()
+            onCopyOtp(clip.id, otpCode)
+          }}
+        >
+          复制码
+        </QuietRowButton>
+      )}
+      {linkUrl !== null && (
+        <QuietRowButton
+          icon="external"
+          title="在默认浏览器打开"
+          aria-label={`打开链接 ${linkUrl}`}
+          onClick={(e) => {
+            e.stopPropagation()
+            onOpenUrl(linkUrl)
+          }}
+        >
+          打开
+        </QuietRowButton>
+      )}
+      {fullPath !== null && (
+        <QuietRowButton
+          icon="folder"
+          title="在资源管理器中定位"
+          aria-label={`定位路径 ${fullPath}`}
+          onClick={(e) => {
+            e.stopPropagation()
+            onRevealPath(fullPath)
+          }}
+        >
+          定位
+        </QuietRowButton>
+      )}
+      {clip.kind === 'image' && (
+        <>
+          <QuietRowButton
+            icon="scan-text"
+            title="识别文字并复制"
+            aria-label="识别图片文字并复制"
+            disabled={broken || ocrBusy}
+            onClick={(e) => {
+              e.stopPropagation()
+              onQuickOcr(clip.id)
+            }}
+          >
+            {ocrBusy ? '识别中…' : 'OCR'}
+          </QuietRowButton>
+          <QuietRowButton
+            icon="pin"
+            title="贴图到屏幕最前"
+            aria-label="贴图到屏幕最前"
+            disabled={broken}
+            onClick={(e) => {
+              e.stopPropagation()
+              onPinImage(clip.id)
+            }}
+          >
+            贴图
+          </QuietRowButton>
+        </>
+      )}
+    </>
+  ) : undefined
+
+  const menuSlot = (
+    <ClipMoreMenu
+      variant="row"
+      ariaLabel="更多操作"
+      items={menuOpen ? getMenuItems(clip) : EMPTY_CLIP_MENU_ITEMS}
+      open={menuOpen}
+      anchorPoint={menuOpen ? menuAnchor : null}
+      onOpenChange={(next) => onMenuOpenChange(clip.id, next)}
+    />
+  )
+
+  return (
+    <ClipHistoryRow
+      clipId={clip.id}
+      view={view}
+      copiedAt={clip.copiedAt}
+      favorite={Boolean(clip.favorite)}
+      now={now}
+      index={index}
+      selected={selected}
+      previewOpen={previewOpen}
+      primaryLabel="复制"
+      className={['row', isKbdFocus ? 'is-kbd-focus' : '', deleting ? 'dhl-row-deleting' : '']
+        .filter(Boolean)
+        .join(' ')}
+      rowRef={markFxRow}
+      onActivate={() => onActivateClip(index, clip, broken)}
+      onTogglePreview={() => onTogglePreview(index)}
+      onContextMenu={(e) => onContextMenu(e, clip.id, index)}
+      onOpenImage={clip.imageUrl ? () => onOpenImage(clip.id) : undefined}
+      quickActions={quickActions}
+      menuSlot={menuSlot}
+      selecting={selecting}
+      batchSelected={batchSelected}
+      onToggleBatch={() => onToggleBatch(clip.id)}
+      justCopied={justCopied}
+    />
+  )
+})
+
+interface MemoClipHistoryListProps {
+  listRef: RefObject<HTMLDivElement | null>
+  entries: readonly ClipHistoryEntry[]
+  activeIndex: number
+  previewShown: boolean
+  kbdNavActive: boolean
+  selecting: boolean
+  selectedIds: ReadonlySet<string>
+  deletingIds: ReadonlySet<string>
+  copiedClipId: string | null
+  ocrBusyClipId: string | null
+  rowMenu: RowMenuState | null
+  now: number
+  reducedMotion: boolean
+  onScroll: () => void
+  onPointerMove: () => void
+  onActivateClip: (index: number, clip: ClipItem, broken: boolean) => void
+  onTogglePreview: (index: number) => void
+  onContextMenu: (e: ReactMouseEvent<HTMLElement>, clipId: string, index: number) => void
+  onOpenImage: (clipId: string) => void
+  onCopyOtp: (clipId: string, code: string) => void
+  onOpenUrl: (url: string) => void
+  onRevealPath: (path: string) => void
+  onQuickOcr: (clipId: string) => void
+  onPinImage: (clipId: string) => void
+  getMenuItems: (clip: ClipItem) => ClipMenuItem[]
+  onMenuOpenChange: (clipId: string, open: boolean) => void
+  onToggleBatch: (clipId: string) => void
+}
+
+const MemoClipHistoryList = memo(function MemoClipHistoryList({
+  listRef,
+  entries,
+  activeIndex,
+  previewShown,
+  kbdNavActive,
+  selecting,
+  selectedIds,
+  deletingIds,
+  copiedClipId,
+  ocrBusyClipId,
+  rowMenu,
+  now,
+  reducedMotion,
+  onScroll,
+  onPointerMove,
+  onActivateClip,
+  onTogglePreview,
+  onContextMenu,
+  onOpenImage,
+  onCopyOtp,
+  onOpenUrl,
+  onRevealPath,
+  onQuickOcr,
+  onPinImage,
+  getMenuItems,
+  onMenuOpenChange,
+  onToggleBatch
+}: MemoClipHistoryListProps) {
+  return (
+    <div className="clip-list-wrap flex min-h-0 flex-1 flex-col overflow-hidden">
+      <div
+        ref={listRef}
+        data-dhl-part="clipboard-list"
+        className="clip-list quiet-list dhl-overlay-scroll-hide w-full min-h-0 flex-1"
+        role="listbox"
+        tabIndex={0}
+        data-quiet-focus-root=""
+        aria-label="剪贴板记录"
+        aria-multiselectable={selecting || undefined}
+        onScroll={onScroll}
+        onPointerMove={onPointerMove}
+      >
+        {entries.map((entry, globalIdx) => {
+          const { clip } = entry
+          const selected = globalIdx === activeIndex
+          const menuOpen = rowMenu?.kind === 'clip' && rowMenu.id === clip.id
+          return (
+            <MemoClipHistoryItem
+              key={clip.id}
+              entry={entry}
+              index={globalIdx}
+              selected={selected}
+              previewOpen={previewShown && selected}
+              isKbdFocus={kbdNavActive && selected}
+              deleting={deletingIds.has(clip.id)}
+              selecting={selecting}
+              batchSelected={selecting && selectedIds.has(clip.id)}
+              justCopied={copiedClipId === clip.id}
+              ocrBusy={ocrBusyClipId === clip.id}
+              menuOpen={menuOpen}
+              menuAnchor={menuOpen ? rowMenu.anchor : null}
+              now={now}
+              onActivateClip={onActivateClip}
+              onTogglePreview={onTogglePreview}
+              onContextMenu={onContextMenu}
+              onOpenImage={onOpenImage}
+              onCopyOtp={onCopyOtp}
+              onOpenUrl={onOpenUrl}
+              onRevealPath={onRevealPath}
+              onQuickOcr={onQuickOcr}
+              onPinImage={onPinImage}
+              getMenuItems={getMenuItems}
+              onMenuOpenChange={onMenuOpenChange}
+              onToggleBatch={onToggleBatch}
+            />
+          )
+        })}
+      </div>
+      <OverlayScrollbarRail scrollRef={listRef} compact />
+      <ScrollGroupBubble scrollRef={listRef} hideDelayMs={550} reducedMotion={reducedMotion} />
+    </div>
+  )
+})
+
+interface MemoSnippetItemProps {
+  entry: SnippetListEntry
+  index: number
+  selected: boolean
+  previewOpen: boolean
+  className: string
+  copiedField: 'account' | 'password' | null
+  menuOpen: boolean
+  menuAnchor: { x: number; y: number } | null
+  onActivateSnippet: (index: number, snippet: SnippetItem) => void
+  onTogglePreview: (index: number) => void
+  onContextMenu: (e: ReactMouseEvent<HTMLElement>, snippetId: string, index: number) => void
+  onCopyAccountField: (snippet: SnippetItem, field: 'account' | 'password') => void
+  getMenuItems: (snippet: SnippetItem) => ClipMenuItem[]
+  onMenuOpenChange: (snippetId: string, open: boolean) => void
+}
+
+const MemoSnippetItem = memo(function MemoSnippetItem({
+  entry,
+  index,
+  selected,
+  previewOpen,
+  className,
+  copiedField,
+  menuOpen,
+  menuAnchor,
+  onActivateSnippet,
+  onTogglePreview,
+  onContextMenu,
+  onCopyAccountField,
+  getMenuItems,
+  onMenuOpenChange
+}: MemoSnippetItemProps) {
+  const { snippet, isCred, url, sectionStart } = entry
+  const menuSlot = (
+    <ClipMoreMenu
+      variant="row"
+      ariaLabel="更多操作"
+      items={menuOpen ? getMenuItems(snippet) : EMPTY_CLIP_MENU_ITEMS}
+      open={menuOpen}
+      anchorPoint={menuOpen ? menuAnchor : null}
+      onOpenChange={(next) => onMenuOpenChange(snippet.id, next)}
+    />
+  )
+  const common = {
+    index,
+    selected,
+    previewOpen,
+    primaryLabel: '复制',
+    className,
+    rowRef: markFxRow,
+    onActivate: () => onActivateSnippet(index, snippet),
+    onTogglePreview: () => onTogglePreview(index),
+    onContextMenu: (e: ReactMouseEvent<HTMLElement>) => onContextMenu(e, snippet.id, index),
+    menuSlot
+  }
+  const row = isCred ? (
+    <AccountRow
+      {...common}
+      snippet={snippet}
+      url={url}
+      onCopyAccount={() => onCopyAccountField(snippet, 'account')}
+      onCopyPassword={() => onCopyAccountField(snippet, 'password')}
+      copiedField={copiedField}
+    />
+  ) : (
+    <SnippetRow {...common} snippet={snippet} />
+  )
+  if (!sectionStart) return row
+  // 段首：按原型在首行前插一行普通的 .sec 分组标题（每组一次）
+  return (
+    <Fragment>
+      <ClipSectionLabel>{isCred ? '账号' : '短语'}</ClipSectionLabel>
+      {row}
+    </Fragment>
+  )
+})
+
+interface MemoSnippetListProps {
+  snippetListRef: RefObject<HTMLDivElement | null>
+  entries: readonly SnippetListEntry[]
+  snippetActiveIndex: number
+  previewShown: boolean
+  kbdNavActive: boolean
+  copiedBadgeKey: string | null
+  rowMenu: RowMenuState | null
+  onPointerMove: () => void
+  onActivateSnippet: (index: number, snippet: SnippetItem) => void
+  onTogglePreview: (index: number) => void
+  onContextMenu: (e: ReactMouseEvent<HTMLElement>, snippetId: string, index: number) => void
+  onCopyAccountField: (snippet: SnippetItem, field: 'account' | 'password') => void
+  getMenuItems: (snippet: SnippetItem) => ClipMenuItem[]
+  onMenuOpenChange: (snippetId: string, open: boolean) => void
+}
+
+const MemoSnippetList = memo(function MemoSnippetList({
+  snippetListRef,
+  entries,
+  snippetActiveIndex,
+  previewShown,
+  kbdNavActive,
+  copiedBadgeKey,
+  rowMenu,
+  onPointerMove,
+  onActivateSnippet,
+  onTogglePreview,
+  onContextMenu,
+  onCopyAccountField,
+  getMenuItems,
+  onMenuOpenChange
+}: MemoSnippetListProps) {
+  return (
+    <div className="clip-list-wrap flex min-h-0 flex-1 flex-col overflow-hidden">
+      <div
+        ref={snippetListRef}
+        data-dhl-part="clipboard-snippet-list"
+        className="clip-list quiet-list dhl-overlay-scroll-hide min-h-0 flex-1"
+        role="listbox"
+        tabIndex={0}
+        data-quiet-focus-root=""
+        aria-label="常用短语列表"
+        onPointerMove={onPointerMove}
+      >
+        {entries.map((entry, index) => {
+          const { snippet } = entry
+          const isKbdFocus = kbdNavActive && index === snippetActiveIndex
+          const rowClass = ['snippet-row dhl-row-flat', isKbdFocus ? 'is-kbd-focus' : '']
+            .filter(Boolean)
+            .join(' ')
+          const selected = index === snippetActiveIndex
+          const menuOpen = rowMenu?.kind === 'snippet' && rowMenu.id === snippet.id
+          const copiedField =
+            copiedBadgeKey === `${snippet.id}:account`
+              ? 'account'
+              : copiedBadgeKey === `${snippet.id}:password`
+                ? 'password'
+                : null
+          return (
+            <MemoSnippetItem
+              key={sectionStartKey(entry)}
+              entry={entry}
+              index={index}
+              selected={selected}
+              previewOpen={previewShown && selected}
+              className={rowClass}
+              copiedField={copiedField}
+              menuOpen={menuOpen}
+              menuAnchor={menuOpen ? rowMenu.anchor : null}
+              onActivateSnippet={onActivateSnippet}
+              onTogglePreview={onTogglePreview}
+              onContextMenu={onContextMenu}
+              onCopyAccountField={onCopyAccountField}
+              getMenuItems={getMenuItems}
+              onMenuOpenChange={onMenuOpenChange}
+            />
+          )
+        })}
+      </div>
+      <OverlayScrollbarRail scrollRef={snippetListRef} compact />
+    </div>
+  )
+})
+
+function sectionStartKey(entry: SnippetListEntry): string {
+  return entry.sectionStart ? `${entry.snippet.id}:section` : entry.snippet.id
+}
 /** 短语草稿的变量实时预览：自持 1 秒时钟，只刷新本节点，不再每秒重渲染整个弹窗。 */
 function SnippetDraftLivePreview({ content }: { content: string }) {
   const [previewTick, setPreviewTick] = useState(() => Date.now())
@@ -253,8 +724,14 @@ export function ClipboardPopover({ embedded = false, onReadingExplanation }: Cli
   const copiedClipTimerRef = useRef<number | null>(null)
   const [copiedClipId, setCopiedClipId] = useState<string | null>(null)
   const [ocrBusyClipId, setOcrBusyClipId] = useState<string | null>(null)
+  const ocrBusyClipIdRef = useRef(ocrBusyClipId)
+  ocrBusyClipIdRef.current = ocrBusyClipId
   const [kbdNavActive, setKbdNavActive] = useState(false)
+  const kbdNavActiveRef = useRef(kbdNavActive)
+  kbdNavActiveRef.current = kbdNavActive
   const [previewOpen, setPreviewOpen] = useState(false)
+  const previewOpenRef = useRef(previewOpen)
+  previewOpenRef.current = previewOpen
   /** 自上次在搜索框输入后是否按过方向键：按过才把空格当作预览开关，否则让用户正常输入空格 */
   const navSinceTypingRef = useRef(false)
   const [rowMenu, setRowMenu] = useState<RowMenuState | null>(null)
@@ -300,6 +777,8 @@ export function ClipboardPopover({ embedded = false, onReadingExplanation }: Cli
 
   const detailClip = isHistoryView ? activeClip : null
   const [editingSnippet, setEditingSnippet] = useState<SnippetDraft | null>(null)
+  const editingSnippetRef = useRef(editingSnippet)
+  editingSnippetRef.current = editingSnippet
   const clipListLive = isHistoryView && !detailClip
   const snippetListLive = !isHistoryView && !editingSnippet
   const clipGroupOptions = useMemo(() => groups.map((g) => ({ value: g, label: g })), [groups])
@@ -1146,9 +1625,9 @@ export function ClipboardPopover({ embedded = false, onReadingExplanation }: Cli
       if (ok && targetField) {
         markCopiedBadge(snippet.id, targetField)
       }
-      if (!editingSnippet) searchRef.current?.focus()
+      if (!editingSnippetRef.current) searchRef.current?.focus()
     },
-    [markCopiedBadge, editingSnippet]
+    [markCopiedBadge]
   )
 
   const onTogglePin = useCallback(
@@ -1264,34 +1743,63 @@ export function ClipboardPopover({ embedded = false, onReadingExplanation }: Cli
   )
 
   /* ---------- 预览（分栏） ---------- */
-  const selectedClip = isHistoryView ? filteredClips[activeIndex] ?? null : null
-  const selectedSnippet = !isHistoryView ? filteredSnippets[snippetActiveIndex] ?? null : null
+  const clipEntries = useMemo<ClipHistoryEntry[]>(
+    () =>
+      filteredClips.map((clip) => ({
+        clip,
+        view: buildClipView(clip),
+        broken: isImageBroken(clip)
+      })),
+    [filteredClips]
+  )
+  const snippetEntries = useMemo<SnippetListEntry[]>(
+    () =>
+      filteredSnippets.map((snippet) => {
+        const isCred = isCredentialLike(snippet)
+        return {
+          snippet,
+          isCred,
+          url: isCred ? extractAccountUrl(snippet) : null,
+          sectionStart: snippetSectionStarts.has(snippet.id)
+        }
+      }),
+    [filteredSnippets, snippetSectionStarts]
+  )
+
+  const selectedClipEntry = isHistoryView ? clipEntries[activeIndex] ?? null : null
+  const selectedClip = selectedClipEntry?.clip ?? null
+  const selectedSnippetEntry = !isHistoryView ? snippetEntries[snippetActiveIndex] ?? null : null
+  const selectedSnippet = selectedSnippetEntry?.snippet ?? null
 
   const previewSubject = useMemo<PreviewSubject | null>(() => {
-    if (selectedClip) {
+    if (selectedClipEntry) {
       return {
         type: 'clip',
-        id: selectedClip.id,
-        view: buildClipView(selectedClip),
-        copiedAt: selectedClip.copiedAt,
-        group: selectedClip.group,
-        note: selectedClip.note,
-        favorite: selectedClip.favorite
+        id: selectedClipEntry.clip.id,
+        view: selectedClipEntry.view,
+        copiedAt: selectedClipEntry.clip.copiedAt,
+        group: selectedClipEntry.clip.group,
+        note: selectedClipEntry.clip.note,
+        favorite: selectedClipEntry.clip.favorite
       }
     }
-    if (selectedSnippet) {
-      if (isCredentialLike(selectedSnippet)) {
+    if (selectedSnippetEntry) {
+      if (selectedSnippetEntry.isCred) {
         return {
           type: 'account',
-          id: selectedSnippet.id,
-          snippet: selectedSnippet,
-          url: extractAccountUrl(selectedSnippet)
+          id: selectedSnippetEntry.snippet.id,
+          snippet: selectedSnippetEntry.snippet,
+          url: selectedSnippetEntry.url
         }
       }
-      return { type: 'snippet', id: selectedSnippet.id, snippet: selectedSnippet }
+      return {
+        type: 'snippet',
+        id: selectedSnippetEntry.snippet.id,
+        snippet: selectedSnippetEntry.snippet
+      }
     }
     return null
-  }, [selectedClip, selectedSnippet])
+  }, [selectedClipEntry, selectedSnippetEntry])
 
   // 进入详情 / 编辑 / 批量 / AI 解读，或列表为空（含搜索结果变空）时收起预览
   const previewBlocked =
@@ -1338,14 +1846,14 @@ export function ClipboardPopover({ embedded = false, onReadingExplanation }: Cli
 
   const toggleClipPreview = useCallback(
     (index: number) => {
-      if (previewOpen && index === activeIndex) {
+      if (previewOpenRef.current && index === useHubStore.getState().ui.activeIndex) {
         closePreviewToList()
         return
       }
       setActive(index)
       setPreviewOpen(true)
     },
-    [previewOpen, activeIndex, setActive, closePreviewToList]
+    [setActive, closePreviewToList]
   )
 
   const setSnippetActive = useCallback((index: number) => {
@@ -1354,14 +1862,14 @@ export function ClipboardPopover({ embedded = false, onReadingExplanation }: Cli
 
   const toggleSnippetPreview = useCallback(
     (index: number) => {
-      if (previewOpen && index === snippetActiveIndex) {
+      if (previewOpenRef.current && index === useHubStore.getState().ui.snippetActiveIndex) {
         closePreviewToList()
         return
       }
       setSnippetActive(index)
       setPreviewOpen(true)
     },
-    [previewOpen, snippetActiveIndex, setSnippetActive, closePreviewToList]
+    [setSnippetActive, closePreviewToList]
   )
 
   /* ---------- 键盘导航 ---------- */
@@ -1628,33 +2136,30 @@ export function ClipboardPopover({ embedded = false, onReadingExplanation }: Cli
       })
   }, [])
 
-  const quickOcrClipImage = useCallback(
-    async (clipId: string) => {
-      if (ocrBusyClipId) return
-      setOcrBusyClipId(clipId)
-      try {
-        const res = await invokeHost<{ charCount: number }>('ocr_clipboard_image', {
-          id: clipId,
-          autoCopy: true
-        })
-        setCopiedClipId(clipId)
-        emitIslandSoundEvent('copy-success', {
-          summary: `已识别并复制 ${res?.charCount ?? 0} 字`,
-          source: 'ocr'
-        })
-        if (copiedClipTimerRef.current !== null) window.clearTimeout(copiedClipTimerRef.current)
-        copiedClipTimerRef.current = window.setTimeout(() => {
-          setCopiedClipId((prev) => (prev === clipId ? null : prev))
-          copiedClipTimerRef.current = null
-        }, 1200)
-      } catch (error) {
-        pushToast(String(error), 'error')
-      } finally {
-        setOcrBusyClipId((prev) => (prev === clipId ? null : prev))
-      }
-    },
-    [ocrBusyClipId]
-  )
+  const quickOcrClipImage = useCallback(async (clipId: string) => {
+    if (ocrBusyClipIdRef.current) return
+    setOcrBusyClipId(clipId)
+    try {
+      const res = await invokeHost<{ charCount: number }>('ocr_clipboard_image', {
+        id: clipId,
+        autoCopy: true
+      })
+      setCopiedClipId(clipId)
+      emitIslandSoundEvent('copy-success', {
+        summary: `已识别并复制 ${res?.charCount ?? 0} 字`,
+        source: 'ocr'
+      })
+      if (copiedClipTimerRef.current !== null) window.clearTimeout(copiedClipTimerRef.current)
+      copiedClipTimerRef.current = window.setTimeout(() => {
+        setCopiedClipId((prev) => (prev === clipId ? null : prev))
+        copiedClipTimerRef.current = null
+      }, 1200)
+    } catch (error) {
+      pushToast(String(error), 'error')
+    } finally {
+      setOcrBusyClipId((prev) => (prev === clipId ? null : prev))
+    }
+  }, [])
 
   /* ---------- 预览面板动作 ---------- */
   const copyPreviewText = useCallback(async (text: string) => {
@@ -1704,8 +2209,8 @@ export function ClipboardPopover({ embedded = false, onReadingExplanation }: Cli
 
   // 验证码剩余时间：仅历史页且当前页有验证码行时每 30s 刷新
   const pageHasOtp = useMemo(
-    () => clipListLive && filteredClips.some((clip) => buildClipView(clip).kind === 'otp'),
-    [clipListLive, filteredClips]
+    () => clipListLive && clipEntries.some((entry) => entry.view.kind === 'otp'),
+    [clipListLive, clipEntries]
   )
   useEffect(() => {
     if (!pageHasOtp) return
@@ -1936,20 +2441,6 @@ export function ClipboardPopover({ embedded = false, onReadingExplanation }: Cli
     return items
   }
 
-  const renderRowMenu = (kind: RowMenuState['kind'], id: string, buildItems: () => ClipMenuItem[]) => {
-    const open = rowMenu?.kind === kind && rowMenu.id === id
-    return (
-      <ClipMoreMenu
-        variant="row"
-        ariaLabel="更多操作"
-        items={open ? buildItems() : []}
-        open={open}
-        anchorPoint={open ? rowMenu?.anchor ?? null : null}
-        onOpenChange={(next) => setRowMenu(next ? { kind, id, anchor: null } : null)}
-      />
-    )
-  }
-
   const openRowContextMenu = (
     event: ReactMouseEvent<HTMLElement>,
     kind: RowMenuState['kind'],
@@ -1963,6 +2454,78 @@ export function ClipboardPopover({ embedded = false, onReadingExplanation }: Cli
     select()
     setRowMenu({ kind, id, anchor: { x: event.clientX, y: event.clientY } })
   }
+
+  const buildClipRowMenuRef = useRef(buildClipRowMenu)
+  buildClipRowMenuRef.current = buildClipRowMenu
+  const buildSnippetRowMenuRef = useRef(buildSnippetRowMenu)
+  buildSnippetRowMenuRef.current = buildSnippetRowMenu
+  const openRowContextMenuRef = useRef(openRowContextMenu)
+  openRowContextMenuRef.current = openRowContextMenu
+
+  const getClipMenuItems = useCallback((clip: ClipItem) => buildClipRowMenuRef.current(clip), [])
+  const getSnippetMenuItems = useCallback(
+    (snippet: SnippetItem) => buildSnippetRowMenuRef.current(snippet),
+    []
+  )
+  const handleClipMenuOpenChange = useCallback(
+    (id: string, next: boolean) => setRowMenu(next ? { kind: 'clip', id, anchor: null } : null),
+    []
+  )
+  const handleSnippetMenuOpenChange = useCallback(
+    (id: string, next: boolean) => setRowMenu(next ? { kind: 'snippet', id, anchor: null } : null),
+    []
+  )
+  const handleClipContextMenu = useCallback(
+    (e: ReactMouseEvent<HTMLElement>, clipId: string, index: number) =>
+      openRowContextMenuRef.current(e, 'clip', clipId, () => setActive(index)),
+    [setActive]
+  )
+  const handleSnippetContextMenu = useCallback(
+    (e: ReactMouseEvent<HTMLElement>, snippetId: string, index: number) =>
+      openRowContextMenuRef.current(e, 'snippet', snippetId, () => setSnippetActive(index)),
+    [setSnippetActive]
+  )
+  const handleActivateClip = useCallback(
+    (index: number, clip: ClipItem, broken: boolean) => {
+      setActive(index)
+      if (!broken) onCopy(clip)
+    },
+    [setActive, onCopy]
+  )
+  const handleActivateSnippet = useCallback(
+    (index: number, snippet: SnippetItem) => {
+      setSnippetActive(index)
+      void onCopySnippet(snippet)
+    },
+    [setSnippetActive, onCopySnippet]
+  )
+  const handleCopyAccountField = useCallback(
+    (snippet: SnippetItem, field: 'account' | 'password') => {
+      void onCopySnippet(snippet, false, field)
+    },
+    [onCopySnippet]
+  )
+  const handleOpenImage = useCallback(
+    (clipId: string) => {
+      void previewImage(clipId)
+    },
+    [previewImage]
+  )
+  const handleQuickOcr = useCallback(
+    (clipId: string) => {
+      void quickOcrClipImage(clipId)
+    },
+    [quickOcrClipImage]
+  )
+  const handlePinImage = useCallback(
+    (clipId: string) => {
+      void pinImage(clipId)
+    },
+    [pinImage]
+  )
+  const handleListPointerMove = useCallback(() => {
+    if (kbdNavActiveRef.current) setKbdNavActive(false)
+  }, [])
 
   // 灵动岛左上角实时状态：正在记录 / 已暂停
   useEffect(() => {
@@ -2573,147 +3136,35 @@ export function ClipboardPopover({ embedded = false, onReadingExplanation }: Cli
                   open={previewShown}
                   reducedMotion={reducedMotion}
                   list={
-                    <div className="clip-list-wrap flex min-h-0 flex-1 flex-col overflow-hidden">
-                      <div
-                        ref={listRef}
-                        data-dhl-part="clipboard-list"
-                        className="clip-list quiet-list dhl-overlay-scroll-hide w-full min-h-0 flex-1"
-                        role="listbox"
-                        tabIndex={0}
-                        data-quiet-focus-root=""
-                        aria-label="剪贴板记录"
-                        aria-multiselectable={selecting || undefined}
-                        onScroll={onClipListScroll}
-                        onPointerMove={() => {
-                          if (kbdNavActive) setKbdNavActive(false)
-                        }}
-                      >
-                        {filteredClips.map((clip, globalIdx) => {
-                          const view = buildClipView(clip)
-                          const selected = globalIdx === activeIndex
-                          const isKbdFocus = kbdNavActive && selected
-                          const broken = isImageBroken(clip)
-                          const otpCode = view.kind === 'otp' ? view.code : null
-                          const linkUrl = view.kind === 'link' ? view.url : null
-                          const fullPath = view.kind === 'path' ? view.fullPath : null
-                          const quickActions = (
-                            <>
-                              {otpCode !== null && (
-                                <QuietRowButton
-                                  icon="copy"
-                                  title={`复制验证码 ${otpCode}`}
-                                  aria-label={`复制验证码 ${otpCode}`}
-                                  onClick={(e) => {
-                                    e.stopPropagation()
-                                    copyOtpCode(clip.id, otpCode)
-                                  }}
-                                >
-                                  复制码
-                                </QuietRowButton>
-                              )}
-                              {linkUrl !== null && (
-                                <QuietRowButton
-                                  icon="external"
-                                  title="在默认浏览器打开"
-                                  aria-label={`打开链接 ${linkUrl}`}
-                                  onClick={(e) => {
-                                    e.stopPropagation()
-                                    openDetectedUrl(linkUrl)
-                                  }}
-                                >
-                                  打开
-                                </QuietRowButton>
-                              )}
-                              {fullPath !== null && (
-                                <QuietRowButton
-                                  icon="folder"
-                                  title="在资源管理器中定位"
-                                  aria-label={`定位路径 ${fullPath}`}
-                                  onClick={(e) => {
-                                    e.stopPropagation()
-                                    revealDetectedPath(fullPath)
-                                  }}
-                                >
-                                  定位
-                                </QuietRowButton>
-                              )}
-                              {clip.kind === 'image' && (
-                                <>
-                                  <QuietRowButton
-                                    icon="scan-text"
-                                    title="识别文字并复制"
-                                    aria-label="识别图片文字并复制"
-                                    disabled={broken || ocrBusyClipId === clip.id}
-                                    onClick={(e) => {
-                                      e.stopPropagation()
-                                      void quickOcrClipImage(clip.id)
-                                    }}
-                                  >
-                                    {ocrBusyClipId === clip.id ? '识别中…' : 'OCR'}
-                                  </QuietRowButton>
-                                  <QuietRowButton
-                                    icon="pin"
-                                    title="贴图到屏幕最前"
-                                    aria-label="贴图到屏幕最前"
-                                    disabled={broken}
-                                    onClick={(e) => {
-                                      e.stopPropagation()
-                                      void pinImage(clip.id)
-                                    }}
-                                  >
-                                    贴图
-                                  </QuietRowButton>
-                                </>
-                              )}
-                            </>
-                          )
-                          return (
-                            <ClipHistoryRow
-                              key={clip.id}
-                              clipId={clip.id}
-                              view={view}
-                              copiedAt={clip.copiedAt}
-                              favorite={Boolean(clip.favorite)}
-                              now={now}
-                              index={globalIdx}
-                              selected={selected}
-                              previewOpen={previewShown && selected}
-                              compact={previewShown}
-                              primaryLabel="复制"
-                              className={[
-                                'row',
-                                isKbdFocus ? 'is-kbd-focus' : '',
-                                clipElasticDelete.isDeleting(clip.id) ? 'dhl-row-deleting' : ''
-                              ]
-                                .filter(Boolean)
-                                .join(' ')}
-                              rowRef={markFxRow}
-                              onActivate={() => {
-                                setActive(globalIdx)
-                                if (!broken) onCopy(clip)
-                              }}
-                              onTogglePreview={() => toggleClipPreview(globalIdx)}
-                              onContextMenu={(e) =>
-                                openRowContextMenu(e, 'clip', clip.id, () => setActive(globalIdx))
-                              }
-                              onOpenImage={clip.imageUrl ? () => void previewImage(clip.id) : undefined}
-                              quickActions={quickActions}
-                              menuSlot={renderRowMenu('clip', clip.id, () => buildClipRowMenu(clip))}
-                              selecting={selecting}
-                              batchSelected={selectedIds.has(clip.id)}
-                              onToggleBatch={() => toggleSelected(clip.id)}
-                              justCopied={copiedClipId === clip.id}
-                            />
-                          )
-                        })}
-                      </div>
-                      <OverlayScrollbarRail scrollRef={listRef} compact />
-                      <ScrollGroupBubble
-                        scrollRef={listRef}
-                        hideDelayMs={550}
-                        reducedMotion={reducedMotion}
-                      />
-                    </div>
+                    <MemoClipHistoryList
+                      listRef={listRef}
+                      entries={clipEntries}
+                      activeIndex={activeIndex}
+                      previewShown={previewShown}
+                      kbdNavActive={kbdNavActive}
+                      selecting={selecting}
+                      selectedIds={selectedIds}
+                      deletingIds={clipElasticDelete.deletingIds}
+                      copiedClipId={copiedClipId}
+                      ocrBusyClipId={ocrBusyClipId}
+                      rowMenu={rowMenu}
+                      now={now}
+                      reducedMotion={reducedMotion}
+                      onScroll={onClipListScroll}
+                      onPointerMove={handleListPointerMove}
+                      onActivateClip={handleActivateClip}
+                      onTogglePreview={toggleClipPreview}
+                      onContextMenu={handleClipContextMenu}
+                      onOpenImage={handleOpenImage}
+                      onCopyOtp={copyOtpCode}
+                      onOpenUrl={openDetectedUrl}
+                      onRevealPath={revealDetectedPath}
+                      onQuickOcr={handleQuickOcr}
+                      onPinImage={handlePinImage}
+                      getMenuItems={getClipMenuItems}
+                      onMenuOpenChange={handleClipMenuOpenChange}
+                      onToggleBatch={toggleSelected}
+                    />
                   }
                   preview={
                     previewShown && previewSubject ? (
@@ -3137,74 +3588,22 @@ export function ClipboardPopover({ embedded = false, onReadingExplanation }: Cli
               open={previewShown}
               reducedMotion={reducedMotion}
               list={
-                <div className="clip-list-wrap flex min-h-0 flex-1 flex-col overflow-hidden">
-                  <div
-                    ref={snippetListRef}
-                    data-dhl-part="clipboard-snippet-list"
-                    className="clip-list quiet-list dhl-overlay-scroll-hide min-h-0 flex-1"
-                    role="listbox"
-                    tabIndex={0}
-                    data-quiet-focus-root=""
-                    aria-label="常用短语列表"
-                    onPointerMove={() => {
-                      if (kbdNavActive) setKbdNavActive(false)
-                    }}
-                  >
-                    {filteredSnippets.map((snippet, index) => {
-                      const isKbdFocus = kbdNavActive && index === snippetActiveIndex
-                      const rowClass = ['snippet-row dhl-row-flat', isKbdFocus ? 'is-kbd-focus' : '']
-                        .filter(Boolean)
-                        .join(' ')
-                      const selected = index === snippetActiveIndex
-                      const isCred = isCredentialLike(snippet)
-                      const common = {
-                        index,
-                        selected,
-                        previewOpen: previewShown && selected,
-                        compact: previewShown,
-                        primaryLabel: '复制',
-                        className: rowClass,
-                        rowRef: markFxRow,
-                        onActivate: () => {
-                          setSnippetActive(index)
-                          void onCopySnippet(snippet)
-                        },
-                        onTogglePreview: () => toggleSnippetPreview(index),
-                        onContextMenu: (e: ReactMouseEvent<HTMLElement>) =>
-                          openRowContextMenu(e, 'snippet', snippet.id, () => setSnippetActive(index)),
-                        menuSlot: renderRowMenu('snippet', snippet.id, () => buildSnippetRowMenu(snippet))
-                      }
-                      const row = isCred ? (
-                        <AccountRow
-                          key={snippet.id}
-                          {...common}
-                          snippet={snippet}
-                          url={extractAccountUrl(snippet)}
-                          onCopyAccount={() => void onCopySnippet(snippet, false, 'account')}
-                          onCopyPassword={() => void onCopySnippet(snippet, false, 'password')}
-                          copiedField={
-                            copiedBadgeKey === `${snippet.id}:account`
-                              ? 'account'
-                              : copiedBadgeKey === `${snippet.id}:password`
-                                ? 'password'
-                                : null
-                          }
-                        />
-                      ) : (
-                        <SnippetRow key={snippet.id} {...common} snippet={snippet} />
-                      )
-                      if (!snippetSectionStarts.has(snippet.id)) return row
-                      // 段首：按原型在首行前插一行普通的 .sec 分组标题（每组一次）
-                      return (
-                        <Fragment key={`${snippet.id}:section`}>
-                          <ClipSectionLabel>{isCred ? '账号' : '短语'}</ClipSectionLabel>
-                          {row}
-                        </Fragment>
-                      )
-                    })}
-                  </div>
-                  <OverlayScrollbarRail scrollRef={snippetListRef} compact />
-                </div>
+                <MemoSnippetList
+                  snippetListRef={snippetListRef}
+                  entries={snippetEntries}
+                  snippetActiveIndex={snippetActiveIndex}
+                  previewShown={previewShown}
+                  kbdNavActive={kbdNavActive}
+                  copiedBadgeKey={copiedBadgeKey}
+                  rowMenu={rowMenu}
+                  onPointerMove={handleListPointerMove}
+                  onActivateSnippet={handleActivateSnippet}
+                  onTogglePreview={toggleSnippetPreview}
+                  onContextMenu={handleSnippetContextMenu}
+                  onCopyAccountField={handleCopyAccountField}
+                  getMenuItems={getSnippetMenuItems}
+                  onMenuOpenChange={handleSnippetMenuOpenChange}
+                />
               }
               preview={
                 previewShown && previewSubject ? (

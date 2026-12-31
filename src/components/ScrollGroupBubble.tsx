@@ -78,10 +78,38 @@ export function ScrollGroupBubble({
 
     prevScrollTopRef.current = scroller.scrollTop
 
+    let rafId: number | null = null
+    let pendingForce = false
+    let lastLabel = ''
+    let lastTopY = Number.NaN
+    let lastVisible = bubble.dataset.visible ?? 'false'
+    let lastTransition = bubble.style.transition
+
+    const ensureTextNode = (label: string) => {
+      if (label === lastLabel) return
+      lastLabel = label
+      const first = bubble.firstChild
+      // 复用单一 Text 节点只改 data，避免每次 textContent 赋值删插节点穿透祖先 :has() 触发全岛样式重算
+      if (first && first.nodeType === Node.TEXT_NODE && !first.nextSibling) {
+        ;(first as Text).data = label
+      } else {
+        bubble.textContent = label
+      }
+    }
+
+    const setVisible = (next: 'true' | 'false') => {
+      if (lastVisible === next) return
+      lastVisible = next
+      bubble.dataset.visible = next
+    }
+
     const scheduleHide = () => {
       clearTimer()
       hideTimerRef.current = setTimeout(() => {
-        if (bubbleRef.current) bubbleRef.current.dataset.visible = 'false'
+        if (bubbleRef.current) {
+          lastVisible = 'false'
+          bubbleRef.current.dataset.visible = 'false'
+        }
         hideTimerRef.current = null
       }, hideDelayMs)
     }
@@ -106,7 +134,7 @@ export function ScrollGroupBubble({
     const showForScroll = (force: boolean) => {
       const maxScroll = scroller.scrollHeight - scroller.clientHeight
       if (maxScroll <= 24) {
-        bubble.dataset.visible = 'false'
+        setVisible('false')
         return
       }
       const now = performance.now()
@@ -123,18 +151,37 @@ export function ScrollGroupBubble({
       const usableH = Math.max(16, scroller.clientHeight - 30)
       const topY = Math.round(6 + ratio * usableH)
 
-      bubble.textContent = label
-      bubble.style.top = `${topY}px`
-      bubble.style.transition = reducedMotion ? 'none' : ''
-      bubble.dataset.visible = 'true'
+      ensureTextNode(label)
+      if (topY !== lastTopY) {
+        lastTopY = topY
+        bubble.style.top = `${topY}px`
+      }
+      const nextTransition = reducedMotion ? 'none' : ''
+      if (nextTransition !== lastTransition) {
+        lastTransition = nextTransition
+        bubble.style.transition = nextTransition
+      }
+      setVisible('true')
       scheduleHide()
     }
 
-    const onScroll = () => showForScroll(dragging)
+    const scheduleShow = (force: boolean) => {
+      if (force) pendingForce = true
+      if (rafId !== null) return
+      rafId = requestAnimationFrame(() => {
+        rafId = null
+        const runForce = pendingForce
+        pendingForce = false
+        showForScroll(runForce)
+      })
+    }
+
+    const onScroll = () => scheduleShow(dragging)
     scroller.addEventListener('scroll', onScroll, { passive: true })
-    if (dragging) showForScroll(true)
+    if (dragging) scheduleShow(true)
 
     return () => {
+      if (rafId !== null) cancelAnimationFrame(rafId)
       scroller.removeEventListener('scroll', onScroll)
       clearTimer()
     }
@@ -154,7 +201,13 @@ export function ScrollGroupBubble({
     const parent = bubble.parentElement
     const usableH = Math.max(16, (parent?.clientHeight ?? 240) - 34)
     const clampedProgress = Math.min(1, Math.max(0, progress))
-    bubble.textContent = text
+    const first = bubble.firstChild
+    if (first && first.nodeType === Node.TEXT_NODE && !first.nextSibling) {
+      const textNode = first as Text
+      if (textNode.data !== text) textNode.data = text
+    } else {
+      bubble.textContent = text
+    }
     bubble.style.top = `${Math.round(8 + clampedProgress * usableH)}px`
     bubble.style.transition = reducedMotion ? 'none' : ''
     bubble.dataset.visible = 'true'

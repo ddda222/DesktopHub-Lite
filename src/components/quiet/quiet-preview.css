@@ -9,6 +9,7 @@
 .quiet-pv-layout,
 .quiet-pv {
   --quiet-ease: cubic-bezier(0.22, 1, 0.36, 1);
+  --quiet-ease-out: cubic-bezier(0.4, 0, 1, 1);
 }
 
 /* ---------------- Layout ---------------- */
@@ -16,13 +17,13 @@
 .quiet-pv-layout {
   /*
    * --quiet-pv-bleed：宿主内容区左右留白。split 模式用负 margin 把容器撑回面板边缘，
-   * 列表列 / 预览面板的 x 坐标即与原型 .body（206px | 1fr）一致；关闭时列表列以同值内边距回到原位。
+   * 列表列全程保持几何不变，预览抽屉从 left: var(--quiet-pv-list-w) 起绝对定位覆盖右侧。
    */
   --quiet-pv-list-w: 206px;
   --quiet-pv-list-pad: 0 6px 0 10px;
-  --quiet-pv-dur-in: 220ms;
-  --quiet-pv-dur-out: 160ms;
-  --quiet-pv-shift-x: 16px;
+  --quiet-pv-dur-in: 180ms;
+  --quiet-pv-dur-out: 140ms;
+  --quiet-pv-swap-dur: 120ms;
   position: relative;
   display: flex;
   flex: 1 1 0;
@@ -56,28 +57,11 @@
   padding-inline: var(--quiet-pv-bleed, 0px);
 }
 
-.quiet-pv-layout[data-preview-mode='split'][data-open='true'] > .quiet-pv-list {
+/* 默认 split 仍为旧的收缩列；只有抽屉行为才保持列表全宽并由 pane 覆盖右侧。 */
+.quiet-pv-layout[data-preview-mode='split'][data-split-behavior='shrink'][data-open='true'] > .quiet-pv-list {
   flex: 0 0 var(--quiet-pv-list-w);
   width: var(--quiet-pv-list-w);
   padding: var(--quiet-pv-list-pad);
-}
-
-.quiet-pv-list[data-pulse='a'] {
-  animation: quiet-pv-list-a 160ms var(--quiet-ease) both;
-}
-
-.quiet-pv-list[data-pulse='b'] {
-  animation: quiet-pv-list-b 160ms var(--quiet-ease) both;
-}
-
-@keyframes quiet-pv-list-a {
-  from { opacity: 0.55; }
-  to { opacity: 1; }
-}
-
-@keyframes quiet-pv-list-b {
-  from { opacity: 0.55; }
-  to { opacity: 1; }
 }
 
 .quiet-pv-pane {
@@ -91,6 +75,7 @@
   flex-direction: column;
   min-width: 0;
   min-height: 0;
+  background: var(--surface-2, var(--surface));
   opacity: 1;
   transform: none;
   transition:
@@ -100,51 +85,68 @@
 
 .quiet-pv-layout[data-preview-mode='overlay'] > .quiet-pv-pane {
   left: 0;
-  /* 覆盖式：先铺一层不透明面板底，列表文字不透出 */
-  background: var(--glass-outer-bg, var(--surface));
 }
 
-/* 进入前：偏右 + 透明 */
+/* 首次挂载单次提交即触发进入过渡，无需强排 offsetWidth */
+@starting-style {
+  .quiet-pv-pane[data-state='open'] {
+    opacity: 0;
+    transform: translate3d(12px, 0, 0) scale(0.985);
+  }
+}
+
+/* 进入前：偏右轻缩 + 透明 */
 .quiet-pv-pane[data-state='closed'] {
   opacity: 0;
-  transform: translate3d(var(--quiet-pv-shift-x), 0, 0);
+  transform: translate3d(12px, 0, 0) scale(0.985);
   pointer-events: none;
 }
 
-/* 离场：原地淡出 */
+/* 离场：右滑 6px 并加速淡出 */
 .quiet-pv-pane[data-state='closed'][data-leaving='true'] {
-  transform: none;
+  opacity: 0;
+  transform: translate3d(6px, 0, 0);
   transition:
-    opacity var(--quiet-pv-dur-out) var(--quiet-ease),
-    transform var(--quiet-pv-dur-out) var(--quiet-ease);
+    opacity var(--quiet-pv-dur-out) var(--quiet-ease-out),
+    transform var(--quiet-pv-dur-out) var(--quiet-ease-out);
+  /* 淡出期间仍拦截命中，避免点击穿透到下方列表；finishExit 后才 inert + unmount。 */
+  pointer-events: auto;
 }
 
 /* 减弱动效：去掉位移，只保留短透明度过渡（覆盖全局 1ms 一刀切） */
 .quiet-pv-layout[data-reduced-motion='true'] > .quiet-pv-pane,
-.quiet-pv-layout[data-reduced-motion='true'] > .quiet-pv-pane[data-state='closed'] {
+.quiet-pv-layout[data-reduced-motion='true'] > .quiet-pv-pane[data-state='closed'],
+.quiet-pv-layout[data-reduced-motion='true'] > .quiet-pv-pane[data-state='closed'][data-leaving='true'] {
   transform: none;
   transition: opacity 120ms var(--quiet-ease) !important;
   transition-duration: 120ms !important;
 }
 
-.quiet-pv-layout[data-reduced-motion='true'] > .quiet-pv-list {
-  animation: none;
+@starting-style {
+  .quiet-pv-layout[data-reduced-motion='true'] > .quiet-pv-pane[data-state='open'] {
+    opacity: 0;
+    transform: none;
+  }
 }
 
 @media (prefers-reduced-motion: reduce) {
   .quiet-pv-layout > .quiet-pv-pane,
-  .quiet-pv-layout > .quiet-pv-pane[data-state='closed'] {
+  .quiet-pv-layout > .quiet-pv-pane[data-state='closed'],
+  .quiet-pv-layout > .quiet-pv-pane[data-state='closed'][data-leaving='true'] {
     transform: none;
     transition: opacity 120ms var(--quiet-ease) !important;
     transition-duration: 120ms !important;
   }
 
-  .quiet-pv-layout > .quiet-pv-list {
-    animation: none;
+  @starting-style {
+    .quiet-pv-layout > .quiet-pv-pane[data-state='open'] {
+      opacity: 0;
+      transform: none;
+    }
   }
 }
 
-/* ---------------- Sheet（原型 .pv） ---------------- */
+/* ---------------- Sheet（贴边抽屉） ---------------- */
 
 .quiet-pv {
   position: relative;
@@ -153,20 +155,28 @@
   flex: 1 1 0;
   min-width: 0;
   min-height: 0;
-  margin: 2px 10px 10px 2px;
+  margin: 0;
   overflow: hidden;
-  border-radius: 16px;
-  background: var(--quiet-sheet);
-  box-shadow: var(--quiet-sheet-shadow);
+  border-radius: 0;
+  background: var(--surface-2, var(--surface));
+  box-shadow: none;
   color: var(--text);
   font-size: calc(13px * var(--font-scale, 1));
   line-height: 1.4;
   font-variant-numeric: tabular-nums;
 }
 
-/* 覆盖式：四周等距内缩（各边 ≤ 8px，与列表区边缘对齐容差一致） */
+/* 分栏贴边抽屉：只保留左侧圆角，左侧 1px 发丝线分隔 */
+.quiet-pv[data-preview-mode='split'] {
+  border-left: 1px solid var(--line);
+  border-radius: var(--r-card, 12px) 0 0 var(--r-card, 12px);
+}
+
+/* 覆盖式：去掉四周 6px 内缩，继承外 shell 圆角 */
 .quiet-pv[data-preview-mode='overlay'] {
-  margin: var(--quiet-pv-overlay-inset, 6px);
+  margin: 0;
+  border-left: 0;
+  border-radius: var(--r-shell, 18px);
 }
 
 .quiet-pv-head {
@@ -205,31 +215,71 @@
   background: transparent;
 }
 
-.quiet-pv-in {
+.quiet-pv-body-stack {
+  position: relative;
   min-width: 0;
-  animation: quiet-pv-fade-up 220ms var(--quiet-ease) both;
+  min-height: 100%;
 }
 
-@keyframes quiet-pv-fade-up {
+.quiet-pv-in {
+  position: relative;
+  z-index: 1;
+  min-width: 0;
+}
+
+.quiet-pv-in--enter {
+  animation: quiet-pv-swap-in var(--quiet-pv-swap-dur) var(--quiet-ease) both;
+}
+
+.quiet-pv-in--leave {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  overflow: hidden;
+  pointer-events: none;
+  animation: quiet-pv-swap-out var(--quiet-pv-swap-dur) var(--quiet-ease) forwards;
+}
+
+@keyframes quiet-pv-swap-in {
   from {
     opacity: 0;
-    transform: translate3d(0, 4px, 0);
+    transform: translate3d(0, 2px, 0);
   }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@keyframes quiet-pv-swap-out {
+  from { opacity: 1; }
+  to { opacity: 0; }
 }
 
 @keyframes quiet-pv-fade {
   from { opacity: 0; }
+  to { opacity: 1; }
 }
 
-.quiet-pv-layout[data-reduced-motion='true'] .quiet-pv-in {
-  animation: quiet-pv-fade 120ms var(--quiet-ease) both !important;
-  animation-duration: 120ms !important;
+.quiet-pv-layout[data-reduced-motion='true'] .quiet-pv-in--enter {
+  animation: quiet-pv-fade var(--quiet-pv-swap-dur) var(--quiet-ease) both !important;
+  animation-duration: var(--quiet-pv-swap-dur) !important;
+}
+
+.quiet-pv-layout[data-reduced-motion='true'] .quiet-pv-in--leave {
+  animation: quiet-pv-swap-out var(--quiet-pv-swap-dur) var(--quiet-ease) forwards !important;
+  animation-duration: var(--quiet-pv-swap-dur) !important;
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .quiet-pv .quiet-pv-in {
-    animation: quiet-pv-fade 120ms var(--quiet-ease) both !important;
-    animation-duration: 120ms !important;
+  .quiet-pv .quiet-pv-in--enter {
+    animation: quiet-pv-fade var(--quiet-pv-swap-dur) var(--quiet-ease) both !important;
+    animation-duration: var(--quiet-pv-swap-dur) !important;
+  }
+
+  .quiet-pv .quiet-pv-in--leave {
+    animation: quiet-pv-swap-out var(--quiet-pv-swap-dur) var(--quiet-ease) forwards !important;
+    animation-duration: var(--quiet-pv-swap-dur) !important;
   }
 }
 

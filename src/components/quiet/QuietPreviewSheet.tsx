@@ -7,7 +7,15 @@
  * - QuietPill：30px 胶囊按钮（原型 .pill），accent 变体为强调色。
  */
 import './quiet-preview.css'
-import type { CSSProperties, ReactNode } from 'react'
+import {
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type AnimationEvent,
+  type CSSProperties,
+  type ReactNode,
+} from 'react'
 import { Icon } from '@/components/Icon'
 import type { IconName } from '@/components/icon-data'
 import { useQuietPreviewState } from './QuietPreviewLayout'
@@ -159,6 +167,14 @@ export function QuietField({ label, value, variant, plain, actions, valueAttrs, 
 /* Sheet                                                               */
 /* ------------------------------------------------------------------ */
 
+interface LeavingBody {
+  seq: number
+  key: string
+  node: ReactNode
+}
+
+const BODY_CROSSFADE_FALLBACK_MS = 150
+
 export function QuietPreviewSheet({
   mode,
   title,
@@ -174,6 +190,46 @@ export function QuietPreviewSheet({
   const paneState = useQuietPreviewState()
   const hasStatus = typeof status === 'string' && status.length > 0
   const primaryInert = Boolean(primary?.disabled || primary?.loading)
+
+  const bodyRef = useRef<HTMLDivElement | null>(null)
+  const latestCommittedRef = useRef<{ key: string; node: ReactNode }>({ key: contentKey, node: children })
+  const [activeKey, setActiveKey] = useState(contentKey)
+  const [enterSeq, setEnterSeq] = useState(0)
+  const [leaving, setLeaving] = useState<LeavingBody | null>(null)
+
+  // contentKey 变更时同帧保留旧内容作为底层退场层，避免单 key 替换产生空白帧
+  if (activeKey !== contentKey) {
+    const nextSeq = enterSeq + 1
+    const prev = latestCommittedRef.current
+    setLeaving({ seq: nextSeq, key: prev.key, node: prev.node })
+    setActiveKey(contentKey)
+    setEnterSeq(nextSeq)
+  }
+
+  useLayoutEffect(() => {
+    latestCommittedRef.current = { key: contentKey, node: children }
+  })
+
+  useLayoutEffect(() => {
+    if (enterSeq > 0 && bodyRef.current) {
+      bodyRef.current.scrollTop = 0
+    }
+  }, [enterSeq])
+
+  useEffect(() => {
+    if (!leaving) return
+    const seq = leaving.seq
+    const timer = window.setTimeout(() => {
+      setLeaving((prev) => (prev?.seq === seq ? null : prev))
+    }, BODY_CROSSFADE_FALLBACK_MS)
+    return () => window.clearTimeout(timer)
+  }, [leaving])
+
+  const onLeavingAnimationEnd = (event: AnimationEvent<HTMLDivElement>) => {
+    if (event.target !== event.currentTarget || !leaving) return
+    const seq = leaving.seq
+    setLeaving((prev) => (prev?.seq === seq ? null : prev))
+  }
 
   return (
     <section
@@ -192,8 +248,30 @@ export function QuietPreviewSheet({
         </div>
       ) : null}
 
-      <div className="quiet-pv-body" key={contentKey}>
-        <div className="quiet-pv-in">{children}</div>
+      <div ref={bodyRef} className="quiet-pv-body">
+        <div className="quiet-pv-body-stack">
+          <div
+            key={`in:${enterSeq}:${contentKey}`}
+            className={enterSeq > 0 ? 'quiet-pv-in quiet-pv-in--enter' : 'quiet-pv-in'}
+            data-pv-layer="current"
+            data-pv-key={contentKey}
+          >
+            {children}
+          </div>
+          {leaving ? (
+            <div
+              key={`out:${leaving.seq}`}
+              className="quiet-pv-in quiet-pv-in--leave"
+              data-pv-layer="leaving"
+              data-pv-key={leaving.key}
+              aria-hidden="true"
+              inert
+              onAnimationEnd={onLeavingAnimationEnd}
+            >
+              {leaving.node}
+            </div>
+          ) : null}
+        </div>
       </div>
 
       <footer className="quiet-pv-foot">

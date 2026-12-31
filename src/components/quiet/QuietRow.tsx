@@ -8,7 +8,7 @@
  */
 import './quiet-row.css'
 import type { ButtonHTMLAttributes, CSSProperties, PointerEvent as ReactPointerEvent, ReactNode } from 'react'
-import { forwardRef, useRef } from 'react'
+import { forwardRef, memo, useRef } from 'react'
 import { Icon } from '@/components/Icon'
 import type { IconName } from '@/components/icon-data'
 import { RbSpringCheck } from '@/components/rb'
@@ -205,7 +205,7 @@ export const QuietRowButton = forwardRef<HTMLButtonElement, QuietRowButtonProps>
 /* 行                                                                  */
 /* ------------------------------------------------------------------ */
 
-export function QuietRow({
+export const QuietRow = memo(function QuietRow({
   index,
   selected,
   lead,
@@ -470,6 +470,6 @@ export function QuietRow({
       ) : null}
     </div>
   )
-}
+})
 
 export default QuietRow

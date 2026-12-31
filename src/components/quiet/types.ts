@@ -171,6 +171,12 @@ export interface QuietPreviewLayoutProps {
    * - 'auto'：不定高宿主（如 PopWindow 随内容撑开），容器使用 flex: 1 1 auto 并给列表区最小高度，避免高度塌成 0。
    */
   host?: 'fixed' | 'auto'
+  /**
+   * 分栏模式下列表区的布局策略：
+   * - 'shrink'（默认）：打开时将列表区收窄至 --quiet-pv-list-w（供含行尾常驻操作钮 / 金额列的页面使用）；
+   * - 'drawer'：列表几何全程不变，由右侧抽屉从 left: var(--quiet-pv-list-w) 起绝对覆盖（消除重排硬切）。
+   */
+  splitBehavior?: 'shrink' | 'drawer'
 }
 
 export interface QuietPreviewPrimary {

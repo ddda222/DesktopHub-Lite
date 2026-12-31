@@ -728,7 +728,8 @@ export async function runProbeClipboard(browser, baseUrl, fixtures, ctx) {
         await fail(page, 'bar', 'L2', 'A3-arrow', '按 ↓ 后选中没有移到第 2 条', `期望第 2 行（data-index=${second?.index}）选中；实际 ${s.selected.map((r) => r.index).join(',') || '无'}；焦点 ${s.focus}`)
       }
 
-      // A4 Space 打开分栏预览
+      // A4 Space 打开分栏预览（贴边抽屉覆盖列表右侧，列表自身几何全程不变）
+      const listBefore = s.listRect
       await page.keyboard.press('Space')
       await settle(page, 240)
       s = await readState(page, PANEL_SEL)
@@ -746,13 +747,29 @@ export async function runProbeClipboard(browser, baseUrl, fixtures, ctx) {
           issues.push(makeIssue('clipboard', 'L4', 'clip-A4-no-row-id', '历史行没有 data-clip-id，只能按类型核对预览对象', '建议 ClipHistoryRow 根节点输出 data-clip-id={clipId}，便于精确比对预览 data-preview-id'))
         }
         const lr = s.listRect
-        const placeOk = Boolean(lr && pv.rect.left > lr.left && !rectsOverlapX(pv.rect, lr))
-        if (!record('A', 'A4_preview_right_of_list', placeOk, { list: lr, preview: pv.rect })) {
-          await fail(page, 'bar', 'L2', 'A4-preview-place', '分栏预览没有排在列表右侧（或与列表重叠）', `列表 ${fmtRect(lr)}；预览 ${fmtRect(pv.rect)}`)
+        const listLocked = sameRect(listBefore, lr, 0.5)
+        const placeOk = listLocked && Boolean(lr && pv.rect.left >= lr.left + 190 && pv.rect.right <= lr.right + 1)
+        if (!record('A', 'A4_preview_right_of_list', placeOk, { listBefore, list: lr, preview: pv.rect, listLocked })) {
+          await fail(page, 'bar', 'L2', 'A4-preview-place', '分栏贴边抽屉位置不对，或打开时改变了列表几何', `列表前 ${fmtRect(listBefore)}；列表后 ${fmtRect(lr)}；预览 ${fmtRect(pv.rect)}`)
         }
         const sizeOk = sameRect(islandBefore, s.island, 0.5)
         if (!record('A', 'A4_island_size_locked', sizeOk, { before: islandBefore, after: s.island })) {
           await fail(page, 'bar', 'L1', 'A4-island-resize', '打开预览时灵动岛外框尺寸跳变', `打开前 ${fmtRect(islandBefore)}；打开后 ${fmtRect(s.island)}（容差 0.5px）`)
+        }
+
+        const surface = await page.evaluate(() => {
+          const alpha = (value) => {
+            const m = String(value || '').match(/rgba?\([^)]*,\s*([0-9.]+)\s*\)$/i)
+            return m ? Number(m[1]) : 1
+          }
+          const pane = document.querySelector('.quiet-pv-pane')
+          const sheet = document.querySelector('[data-dhl-part="clip-preview"].quiet-pv')
+          const paneBg = pane ? getComputedStyle(pane).backgroundColor : ''
+          const sheetBg = sheet ? getComputedStyle(sheet).backgroundColor : ''
+          return { paneBg, sheetBg, paneAlpha: alpha(paneBg), sheetAlpha: alpha(sheetBg), opaque: alpha(paneBg) >= 0.99 && alpha(sheetBg) >= 0.99 }
+        })
+        if (!record('A', 'A4_preview_surface_opaque', surface.opaque, surface)) {
+          await fail(page, 'bar', 'L1', 'A4-transparent-preview', '预览表面透明，底层列表会透出', `pane=${surface.paneBg} sheet=${surface.sheetBg}`)
         }
 
         // A8 预览打开态溢出审计
@@ -803,6 +820,33 @@ export async function runProbeClipboard(browser, baseUrl, fixtures, ctx) {
         if (!record('A', 'A6_escape_closes_preview_first', escOk, { reopened, previewOpen: s.preview.open, panel: s.panelVisible })) {
           await fail(page, 'bar', s.panelVisible ? 'L2' : 'L1', 'A6-esc', s.panelVisible ? '按 Esc 没有先收起预览' : '按 Esc 直接关掉了剪贴板面板（应先只关预览）', `重新打开预览=${reopened}；Esc 后预览 open=${s.preview.open}；剪贴板面板可见=${s.panelVisible}`)
         }
+
+        // A6b 退出帧点击盾：淡出期间命中仍留在 pane，不得穿透到底层行
+        await page.keyboard.press('Space')
+        await settle(page, 120)
+        const exitShield = await page.evaluate(async () => {
+          const close = document.querySelector('.quiet-pv-close')
+          if (!(close instanceof HTMLElement)) return { found: false }
+          close.click()
+          await new Promise((resolve) => requestAnimationFrame(() => resolve()))
+          const pane = document.querySelector('.quiet-pv-pane[data-leaving="true"]')
+          if (!pane) return { found: false, leaving: false }
+          const r = pane.getBoundingClientRect()
+          const hit = document.elementFromPoint(r.left + Math.min(12, r.width / 2), r.top + Math.max(12, r.height / 2))
+          return {
+            found: true,
+            leaving: true,
+            pointerEvents: getComputedStyle(pane).pointerEvents,
+            inert: pane.inert,
+            hitInsidePane: Boolean(hit && pane.contains(hit)),
+            hitBottomRow: Boolean(hit && hit.closest('[data-dhl-part="clipboard-item"]'))
+          }
+        })
+        const shieldOk = exitShield.found && exitShield.pointerEvents !== 'none' && exitShield.inert === false && exitShield.hitInsidePane && !exitShield.hitBottomRow
+        if (!record('A', 'A6b_exit_frame_click_shield', shieldOk, exitShield)) {
+          await fail(page, 'bar', 'L1', 'A6b-exit-through', '预览退出淡出期间点击穿透到底层列表行', JSON.stringify(exitShield))
+        }
+        await settle(page, 260)
       }
 
       if (!s.panelVisible) {
@@ -825,13 +869,12 @@ export async function runProbeClipboard(browser, baseUrl, fixtures, ctx) {
         if (!record('A', 'A7_preview_button_opens', a7open, { pressed, preview: [s.preview.id, s.preview.kind], row: [target?.id, target?.kind] })) {
           await fail(page, 'bar', 'L2', 'A7-btn-open', '点第 3 行的预览按钮没有打开它的预览', `aria-pressed=${pressed}；预览 ${s.preview.open ? `${s.preview.id}/${s.preview.kind}` : '未打开'}；第 3 行 ${target?.id ?? '-'}/${target?.kind}`)
         }
-        await row3.hover({ timeout: 2000 })
-        await btn.click({ timeout: 2000 })
+        await page.locator(`${PANEL_SEL} .quiet-pv-close`).click({ timeout: 2000 })
         await settle(page, 240)
         s = await readState(page, PANEL_SEL)
         const pressedAfter = await btn.getAttribute('aria-pressed')
         if (!record('A', 'A7_preview_button_closes', !s.preview.open && pressedAfter !== 'true', { pressedAfter })) {
-          await fail(page, 'bar', 'L2', 'A7-btn-close', '再点预览按钮没有收起预览', `aria-pressed=${pressedAfter}；预览 open=${s.preview.open}`)
+          await fail(page, 'bar', 'L2', 'A7-btn-close', '点击抽屉关闭按钮没有收起预览', `aria-pressed=${pressedAfter}；预览 open=${s.preview.open}`)
         }
       } catch (err) {
         record('A', 'A7_preview_button', false, { err: String(err?.message || err) })
@@ -846,7 +889,7 @@ export async function runProbeClipboard(browser, baseUrl, fixtures, ctx) {
           await settle(page, 240)
         }
         const r1 = page.locator(`${PANEL_SEL} ${ROW_SEL}`).first()
-        await r1.click({ button: 'right', timeout: 2000 })
+        await r1.click({ button: 'right', position: { x: 40, y: 20 }, timeout: 2000 })
         await settle(page, 160)
         await focusList(page, PANEL_SEL)
         await page.keyboard.press('Escape')

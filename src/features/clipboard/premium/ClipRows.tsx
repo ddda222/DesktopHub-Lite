@@ -3,7 +3,7 @@
  * 行高与 clipModel.CLIP_ROW_HEIGHTS / SNIPPET_ROW_HEIGHTS 一致（见 clip-rows.css 顶部换算）。
  */
 import './clip-rows.css'
-import type { ReactNode } from 'react'
+import { memo, type ReactNode } from 'react'
 import { Icon } from '@/components/Icon'
 import type { IconName } from '@/components/icon-data'
 import {
@@ -213,7 +213,7 @@ function ImageThumb({
   )
 }
 
-export function ClipHistoryRow(props: ClipHistoryRowProps) {
+export const ClipHistoryRow = memo(function ClipHistoryRow(props: ClipHistoryRowProps) {
   const { view, copiedAt, favorite = false, ariaLabel, onOpenImage, now, clipId, ...common } = props
   const flags = favorite ? <Flag icon="bookmark" label="已收藏" /> : null
   let lead: ReactNode = null
@@ -320,7 +320,7 @@ export function ClipHistoryRow(props: ClipHistoryRowProps) {
       scrollGroup={formatScrollDateGroup(copiedAt, now)}
     />
   )
-}
+})
 
 /* ------------------------------------------------------------------ */
 /* 短语 / 账号                                                         */
@@ -330,7 +330,7 @@ function normalizeForCompare(text: string): string {
   return flattenText(text).toLowerCase()
 }
 
-export function SnippetRow({ snippet, ...common }: SnippetRowProps) {
+export const SnippetRow = memo(function SnippetRow({ snippet, ...common }: SnippetRowProps) {
   const title = flattenText(snippet.title) || '未命名短语'
   const body = flattenText(snippet.content)
   const nt = normalizeForCompare(snippet.title)
@@ -353,9 +353,9 @@ export function SnippetRow({ snippet, ...common }: SnippetRowProps) {
       }
     />
   )
-}
+})
 
-export function AccountRow({
+export const AccountRow = memo(function AccountRow({
   snippet,
   url,
   onCopyAccount,
@@ -437,8 +437,8 @@ export function AccountRow({
       fixedTrail={fields}
     />
   )
-}
+})
 
-export function ClipSectionLabel({ children }: ClipSectionLabelProps) {
+export const ClipSectionLabel = memo(function ClipSectionLabel({ children }: ClipSectionLabelProps) {
   return <QuietSectionLabel className="clip-section-label">{children}</QuietSectionLabel>
-}
+})

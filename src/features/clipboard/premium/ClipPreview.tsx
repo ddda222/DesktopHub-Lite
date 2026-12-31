@@ -40,6 +40,7 @@ export function ClipPreviewLayout({ mode, open, reducedMotion, list, preview, cl
       reducedMotion={reducedMotion}
       list={list}
       preview={preview}
+      splitBehavior={mode === 'split' ? 'drawer' : undefined}
       className={['clip-pv-layout', className].filter(Boolean).join(' ')}
       dataAttrs={{ 'data-dhl-part': 'clip-preview-layout' }}
     />

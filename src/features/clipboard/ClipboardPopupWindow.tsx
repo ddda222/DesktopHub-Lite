@@ -5,6 +5,7 @@
  * - 列表行复用 premium 共享组件，选中项始终可见；空格开合覆盖式预览，Esc 先收预览再关窗。
  */
 import {
+  memo,
   useCallback,
   useEffect,
   useMemo,
@@ -77,6 +78,7 @@ const FILTER_OPTIONS: Array<{ value: HistoryFilter; label: string }> = [
 ]
 const PRIMARY_LABEL = '粘贴'
 const COPIED_FLASH_MS = 1200
+const EMPTY_POPUP_MENU_ITEMS: ClipMenuItem[] = []
 
 interface ThumbInfo {
   url?: string
@@ -127,6 +129,342 @@ function toClipLike(clip: ClipboardRecord, thumb: ThumbInfo | undefined): ClipLi
   return like
 }
 
+interface MemoPopupRowProps {
+  row: PopupRow
+  index: number
+  selected: boolean
+  previewOpen: boolean
+  deleting: boolean
+  justCopied: boolean
+  ocrBusy: boolean
+  copiedField: 'account' | 'password' | null
+  menuOpen: boolean
+  menuAnchor: { x: number; y: number } | null
+  now: number
+  onRowRef: (idx: number, el: HTMLDivElement | null) => void
+  onActivateRow: (idx: number, row: PopupRow) => void
+  onTogglePreview: (idx: number) => void
+  onContextMenu: (event: ReactMouseEvent<HTMLElement>, idx: number, rowKey: string) => void
+  getRowMenuItems: (row: PopupRow) => ClipMenuItem[]
+  onRowMenuOpenChange: (idx: number, rowKey: string, open: boolean) => void
+  onCopyOtp: (code: string) => void
+  onOpenUrl: (url: string) => void
+  onRevealPath: (targetPath: string) => void
+  onOcrImage: (id: string) => void
+  onPinImage: (id: string) => void
+  onPreviewImage: (id: string) => void
+  onCopyAccountField: (id: string, field: 'account' | 'password') => void
+}
+
+const MemoPopupRow = memo(function MemoPopupRow({
+  row,
+  index,
+  selected,
+  previewOpen,
+  deleting,
+  justCopied,
+  ocrBusy,
+  copiedField,
+  menuOpen,
+  menuAnchor,
+  now,
+  onRowRef,
+  onActivateRow,
+  onTogglePreview,
+  onContextMenu,
+  getRowMenuItems,
+  onRowMenuOpenChange,
+  onCopyOtp,
+  onOpenUrl,
+  onRevealPath,
+  onOcrImage,
+  onPinImage,
+  onPreviewImage,
+  onCopyAccountField
+}: MemoPopupRowProps) {
+  const className = `clip-popup-row${deleting ? ' dhl-row-deleting' : ''}`
+  const menuSlot = (
+    <ClipMoreMenu
+      variant="row"
+      ariaLabel="更多操作"
+      items={menuOpen ? getRowMenuItems(row) : EMPTY_POPUP_MENU_ITEMS}
+      open={menuOpen}
+      anchorPoint={menuOpen ? menuAnchor : null}
+      onOpenChange={(open) => onRowMenuOpenChange(index, row.rowKey, open)}
+    />
+  )
+  const common = {
+    index,
+    selected,
+    previewOpen,
+    primaryLabel: PRIMARY_LABEL,
+    className,
+    rowRef: (el: HTMLDivElement | null) => onRowRef(index, el),
+    onActivate: () => onActivateRow(index, row),
+    onTogglePreview: () => onTogglePreview(index),
+    onContextMenu: (event: ReactMouseEvent<HTMLElement>) => onContextMenu(event, index, row.rowKey),
+    menuSlot,
+    justCopied
+  }
+
+  if (row.entryKind === 'clip') {
+    const { view } = row
+    let quickActions: ReactNode = null
+    if (view.kind === 'otp') {
+      const otpCode = view.code
+      quickActions = (
+        <QuietRowButton
+          icon="copy"
+          title={`复制验证码 ${otpCode}`}
+          aria-label={`复制验证码 ${otpCode}`}
+          onClick={(e) => {
+            e.stopPropagation()
+            onCopyOtp(otpCode)
+          }}
+        >
+          复制码
+        </QuietRowButton>
+      )
+    } else if (view.kind === 'link') {
+      const targetUrl = view.url
+      quickActions = (
+        <QuietRowButton
+          icon="external"
+          title="在浏览器打开链接"
+          aria-label="在浏览器打开链接"
+          onClick={(e) => {
+            e.stopPropagation()
+            onOpenUrl(targetUrl)
+          }}
+        >
+          打开
+        </QuietRowButton>
+      )
+    } else if (view.kind === 'path') {
+      const targetPath = view.fullPath
+      quickActions = (
+        <QuietRowButton
+          icon="folder"
+          title="在资源管理器定位"
+          aria-label="在资源管理器定位路径"
+          onClick={(e) => {
+            e.stopPropagation()
+            onRevealPath(targetPath)
+          }}
+        >
+          定位
+        </QuietRowButton>
+      )
+    } else if (view.kind === 'image') {
+      const missing = view.missing
+      quickActions = (
+        <>
+          <QuietRowButton
+            disabled={missing || ocrBusy}
+            icon="scan-text"
+            title="识别文字并复制"
+            aria-label="识别图片文字并复制"
+            onClick={(e) => {
+              e.stopPropagation()
+              onOcrImage(row.id)
+            }}
+          >
+            {ocrBusy ? '识别中…' : 'OCR'}
+          </QuietRowButton>
+          <QuietRowButton
+            disabled={missing}
+            icon="pin"
+            title="贴图到桌面最前"
+            aria-label="贴图到桌面最前"
+            onClick={(e) => {
+              e.stopPropagation()
+              onPinImage(row.id)
+            }}
+          >
+            贴图
+          </QuietRowButton>
+          <QuietRowButton
+            icon="image"
+            iconOnly
+            className="clip-popup-thumb-btn"
+            disabled={missing}
+            title="大图预览"
+            aria-label="打开图片预览窗口"
+            onClick={(e) => {
+              e.stopPropagation()
+              onPreviewImage(row.id)
+            }}
+          />
+        </>
+      )
+    }
+    return (
+      <ClipHistoryRow
+        {...common}
+        clipId={row.id}
+        view={row.view}
+        copiedAt={row.clip.copiedAt}
+        favorite={Boolean(row.clip.favorite)}
+        now={now}
+        quickActions={quickActions}
+        onOpenImage={() => onPreviewImage(row.id)}
+      />
+    )
+  }
+
+  if (row.isAccount) {
+    return (
+      <AccountRow
+        {...common}
+        snippet={row.snippet}
+        url={row.url}
+        copiedField={copiedField}
+        onCopyAccount={() => onCopyAccountField(row.id, 'account')}
+        onCopyPassword={() => onCopyAccountField(row.id, 'password')}
+      />
+    )
+  }
+
+  return <SnippetRow {...common} snippet={row.snippet} />
+})
+
+interface MemoPopupListBodyProps {
+  loading: boolean
+  tab: PopupTab
+  query: string
+  historyFilter: HistoryFilter
+  snippetsCount: number
+  rows: readonly PopupRow[]
+  activeIndex: number
+  previewShown: boolean
+  deletingIds: ReadonlySet<string>
+  copiedRowKey: string | null
+  ocrBusyId: string | null
+  copiedField: { id: string; field: 'account' | 'password' } | null
+  rowMenu: { key: string; point: { x: number; y: number } | null } | null
+  now: number
+  onClearSearchAndFilter: () => void
+  onGoSnippets: () => void
+  onRowRef: (idx: number, el: HTMLDivElement | null) => void
+  onActivateRow: (idx: number, row: PopupRow) => void
+  onTogglePreview: (idx: number) => void
+  onContextMenu: (event: ReactMouseEvent<HTMLElement>, idx: number, rowKey: string) => void
+  getRowMenuItems: (row: PopupRow) => ClipMenuItem[]
+  onRowMenuOpenChange: (idx: number, rowKey: string, open: boolean) => void
+  onCopyOtp: (code: string) => void
+  onOpenUrl: (url: string) => void
+  onRevealPath: (targetPath: string) => void
+  onOcrImage: (id: string) => void
+  onPinImage: (id: string) => void
+  onPreviewImage: (id: string) => void
+  onCopyAccountField: (id: string, field: 'account' | 'password') => void
+}
+
+const MemoPopupListBody = memo(function MemoPopupListBody({
+  loading,
+  tab,
+  query,
+  historyFilter,
+  snippetsCount,
+  rows,
+  activeIndex,
+  previewShown,
+  deletingIds,
+  copiedRowKey,
+  ocrBusyId,
+  copiedField,
+  rowMenu,
+  now,
+  onClearSearchAndFilter,
+  onGoSnippets,
+  onRowRef,
+  onActivateRow,
+  onTogglePreview,
+  onContextMenu,
+  getRowMenuItems,
+  onRowMenuOpenChange,
+  onCopyOtp,
+  onOpenUrl,
+  onRevealPath,
+  onOcrImage,
+  onPinImage,
+  onPreviewImage,
+  onCopyAccountField
+}: MemoPopupListBodyProps) {
+  if (loading) {
+    return (
+      <div className="clip-popup-empty" role="status">
+        加载中…
+      </div>
+    )
+  }
+  if (rows.length === 0) {
+    const searching = query.trim().length > 0
+    if (tab === 'history') {
+      return searching || historyFilter !== 'all' ? (
+        <ClipEmptyState variant="search" onClearSearch={onClearSearchAndFilter} compact />
+      ) : (
+        <ClipEmptyState variant="history" onGoSnippets={onGoSnippets} compact />
+      )
+    }
+    return snippetsCount === 0 ? (
+      <ClipEmptyState variant="snippets" compact />
+    ) : (
+      <ClipEmptyState variant="search" onClearSearch={onClearSearchAndFilter} compact />
+    )
+  }
+
+  const renderItem = (row: PopupRow, idx: number) => {
+    const selected = idx === activeIndex
+    const menuOpen = rowMenu?.key === row.rowKey
+    return (
+      <MemoPopupRow
+        key={row.rowKey}
+        row={row}
+        index={idx}
+        selected={selected}
+        previewOpen={previewShown && selected}
+        deleting={deletingIds.has(row.rowKey)}
+        justCopied={copiedRowKey === row.rowKey}
+        ocrBusy={ocrBusyId === row.id}
+        copiedField={copiedField?.id === row.id ? copiedField.field : null}
+        menuOpen={menuOpen}
+        menuAnchor={menuOpen ? rowMenu.point : null}
+        now={now}
+        onRowRef={onRowRef}
+        onActivateRow={onActivateRow}
+        onTogglePreview={onTogglePreview}
+        onContextMenu={onContextMenu}
+        getRowMenuItems={getRowMenuItems}
+        onRowMenuOpenChange={onRowMenuOpenChange}
+        onCopyOtp={onCopyOtp}
+        onOpenUrl={onOpenUrl}
+        onRevealPath={onRevealPath}
+        onOcrImage={onOcrImage}
+        onPinImage={onPinImage}
+        onPreviewImage={onPreviewImage}
+        onCopyAccountField={onCopyAccountField}
+      />
+    )
+  }
+
+  if (tab === 'history') return <>{rows.map(renderItem)}</>
+
+  const nodes: ReactNode[] = []
+  let section: 'phrase' | 'account' | null = null
+  rows.forEach((row, idx) => {
+    const kind = row.entryKind === 'snippet' && row.isAccount ? 'account' : 'phrase'
+    if (kind !== section) {
+      section = kind
+      nodes.push(
+        <ClipSectionLabel key={`section:${kind}`}>{kind === 'account' ? '账号' : '短语'}</ClipSectionLabel>
+      )
+    }
+    nodes.push(renderItem(row, idx))
+  })
+  return <>{nodes}</>
+})
+
 
 export function ClipboardPopupView() {
   const reducedMotion = useHubStore((s) => s.ui.islandReducedMotion)
@@ -139,13 +477,19 @@ export function ClipboardPopupView() {
   const [openSeq, setOpenSeq] = useState(0)
   const [query, setQuery] = useState('')
   const [activeIndex, setActiveIndex] = useState(0)
+  const activeIndexRef = useRef(activeIndex)
+  activeIndexRef.current = activeIndex
   const [previewOpen, setPreviewOpen] = useState(false)
+  const previewOpenRef = useRef(previewOpen)
+  previewOpenRef.current = previewOpen
   const [rowMenu, setRowMenu] = useState<{ key: string; point: { x: number; y: number } | null } | null>(null)
   const [pinned, setPinned] = useState(false)
   const [loading, setLoading] = useState(true)
   const [errorMsg, setErrorMsg] = useState<string | null>(null)
   const [statusMsg, setStatusMsg] = useState<string | null>(null)
   const [ocrBusyId, setOcrBusyId] = useState<string | null>(null)
+  const ocrBusyIdRef = useRef(ocrBusyId)
+  ocrBusyIdRef.current = ocrBusyId
   const [copiedRowKey, setCopiedRowKey] = useState<string | null>(null)
   const [copiedField, setCopiedField] = useState<{ id: string; field: 'account' | 'password' } | null>(null)
   const [now, setNow] = useState(() => Date.now())
@@ -553,7 +897,7 @@ export function ClipboardPopupView() {
 
   const handleOcrImage = useCallback(
     async (id: string) => {
-      if (ocrBusyId) return
+      if (ocrBusyIdRef.current) return
       setOcrBusyId(id)
       try {
         setErrorMsg(null)
@@ -568,7 +912,7 @@ export function ClipboardPopupView() {
         setOcrBusyId((prev) => (prev === id ? null : prev))
       }
     },
-    [ocrBusyId, emitPopupCopySound]
+    [emitPopupCopySound]
   )
 
   const handleTogglePinEntry = useCallback(async (row: PopupRow) => {
@@ -700,17 +1044,14 @@ export function ClipboardPopupView() {
     ]
   )
 
-  const toggleRowPreview = useCallback(
-    (idx: number) => {
-      if (idx === activeIndex && previewOpen) {
-        setPreviewOpen(false)
-        return
-      }
-      setActiveIndex(idx)
-      setPreviewOpen(true)
-    },
-    [activeIndex, previewOpen]
-  )
+  const toggleRowPreview = useCallback((idx: number) => {
+    if (idx === activeIndexRef.current && previewOpenRef.current) {
+      setPreviewOpen(false)
+      return
+    }
+    setActiveIndex(idx)
+    setPreviewOpen(true)
+  }, [])
 
   const listNav = useQuietListNav({
     count: rows.length,
@@ -860,220 +1201,66 @@ export function ClipboardPopupView() {
     ]
   }
 
-  const renderQuickActions = (row: PopupRow): ReactNode => {
-    if (row.entryKind !== 'clip') return null
-    const { view } = row
-    if (view.kind === 'otp') {
-      const otpCode = view.code
-      return (
-        <QuietRowButton
-          icon="copy"
-          title={`复制验证码 ${otpCode}`}
-          aria-label={`复制验证码 ${otpCode}`}
-          onClick={(e) => {
-            e.stopPropagation()
-            void handleCopyOtp(otpCode)
-          }}
-        >
-          复制码
-        </QuietRowButton>
-      )
-    }
-    if (view.kind === 'link') {
-      const targetUrl = view.url
-      return (
-        <QuietRowButton
-          icon="external"
-          title="在浏览器打开链接"
-          aria-label="在浏览器打开链接"
-          onClick={(e) => {
-            e.stopPropagation()
-            void handleOpenUrl(targetUrl)
-          }}
-        >
-          打开
-        </QuietRowButton>
-      )
-    }
-    if (view.kind === 'path') {
-      const targetPath = view.fullPath
-      return (
-        <QuietRowButton
-          icon="folder"
-          title="在资源管理器定位"
-          aria-label="在资源管理器定位路径"
-          onClick={(e) => {
-            e.stopPropagation()
-            void handleRevealPath(targetPath)
-          }}
-        >
-          定位
-        </QuietRowButton>
-      )
-    }
-    if (view.kind === 'image') {
-      const missing = view.missing
-      return (
-        <>
-          <QuietRowButton
-            disabled={missing || ocrBusyId === row.id}
-            icon="scan-text"
-            title="识别文字并复制"
-            aria-label="识别图片文字并复制"
-            onClick={(e) => {
-              e.stopPropagation()
-              void handleOcrImage(row.id)
-            }}
-          >
-            {ocrBusyId === row.id ? '识别中…' : 'OCR'}
-          </QuietRowButton>
-          <QuietRowButton
-            disabled={missing}
-            icon="pin"
-            title="贴图到桌面最前"
-            aria-label="贴图到桌面最前"
-            onClick={(e) => {
-              e.stopPropagation()
-              void handlePinImage(row.id)
-            }}
-          >
-            贴图
-          </QuietRowButton>
-          <QuietRowButton
-            icon="image"
-            iconOnly
-            className="clip-popup-thumb-btn"
-            disabled={missing}
-            title="大图预览"
-            aria-label="打开图片预览窗口"
-            onClick={(e) => {
-              e.stopPropagation()
-              void handlePreviewImage(row.id)
-            }}
-          />
-        </>
-      )
-    }
-    return null
-  }
+  const rowMenuItemsRef = useRef(rowMenuItems)
+  rowMenuItemsRef.current = rowMenuItems
 
-  const renderRow = (row: PopupRow, idx: number): ReactNode => {
-    const selected = idx === activeIndex
-    const isPreviewed = previewOpen && selected
-    const className = `clip-popup-row${elastic.isDeleting(row.rowKey) ? ' dhl-row-deleting' : ''}`
-    const menuOpen = rowMenu?.key === row.rowKey
-    const menuSlot = (
-      <ClipMoreMenu
-        variant="row"
-        ariaLabel="更多操作"
-        items={rowMenuItems(row)}
-        open={menuOpen}
-        anchorPoint={menuOpen ? rowMenu?.point ?? null : null}
-        onOpenChange={(open) => {
-          if (open) {
-            setActiveIndex(idx)
-            setRowMenu({ key: row.rowKey, point: null })
-          } else {
-            setRowMenu((prev) => (prev?.key === row.rowKey ? null : prev))
-          }
-        }}
-      />
-    )
-    const common = {
-      index: idx,
-      selected,
-      previewOpen: isPreviewed,
-      primaryLabel: PRIMARY_LABEL,
-      className,
-      rowRef: (el: HTMLDivElement | null) => {
-        rowRefs.current[idx] = el
-        // 共享行组件不输出 data-fx-row；补上让错峰入场与异步首达补播按行采样
-        if (el && !el.hasAttribute('data-fx-row')) el.setAttribute('data-fx-row', 'item')
-      },
-      onActivate: () => {
-        setActiveIndex(idx)
-        void handlePaste(row)
-      },
-      onTogglePreview: () => toggleRowPreview(idx),
-      onContextMenu: (event: ReactMouseEvent<HTMLElement>) => {
-        event.preventDefault()
-        setActiveIndex(idx)
-        setRowMenu({ key: row.rowKey, point: { x: event.clientX, y: event.clientY } })
-      },
-      menuSlot,
-      justCopied: copiedRowKey === row.rowKey
+  const getRowMenuItems = useCallback((row: PopupRow) => rowMenuItemsRef.current(row), [])
+  const handleRowRef = useCallback((idx: number, el: HTMLDivElement | null) => {
+    rowRefs.current[idx] = el
+    // 共享行组件不输出 data-fx-row；补上让错峰入场与异步首达补播按行采样
+    if (el && !el.hasAttribute('data-fx-row')) el.setAttribute('data-fx-row', 'item')
+  }, [])
+  const handleActivateRow = useCallback(
+    (idx: number, row: PopupRow) => {
+      setActiveIndex(idx)
+      void handlePaste(row)
+    },
+    [handlePaste]
+  )
+  const handleRowContextMenu = useCallback(
+    (event: ReactMouseEvent<HTMLElement>, idx: number, rowKey: string) => {
+      event.preventDefault()
+      setActiveIndex(idx)
+      setRowMenu({ key: rowKey, point: { x: event.clientX, y: event.clientY } })
+    },
+    []
+  )
+  const handleRowMenuOpenChange = useCallback((idx: number, rowKey: string, open: boolean) => {
+    if (open) {
+      setActiveIndex(idx)
+      setRowMenu({ key: rowKey, point: null })
+    } else {
+      setRowMenu((prev) => (prev?.key === rowKey ? null : prev))
     }
-
-    if (row.entryKind === 'clip') {
-      return (
-        <ClipHistoryRow
-          key={row.rowKey}
-          {...common}
-          clipId={row.id}
-          view={row.view}
-          copiedAt={row.clip.copiedAt}
-          favorite={Boolean(row.clip.favorite)}
-          now={now}
-          quickActions={renderQuickActions(row)}
-          onOpenImage={() => void handlePreviewImage(row.id)}
-        />
-      )
-    }
-    if (row.isAccount) {
-      return (
-        <AccountRow
-          key={row.rowKey}
-          {...common}
-          snippet={row.snippet}
-          url={row.url}
-          copiedField={copiedField?.id === row.id ? copiedField.field : null}
-          onCopyAccount={() => void handleCopyAccountField(row.id, 'account')}
-          onCopyPassword={() => void handleCopyAccountField(row.id, 'password')}
-        />
-      )
-    }
-    return <SnippetRow key={row.rowKey} {...common} snippet={row.snippet} />
-  }
-
-  const renderListBody = (): ReactNode => {
-    if (loading) {
-      return (
-        <div className="clip-popup-empty" role="status">
-          加载中…
-        </div>
-      )
-    }
-    if (rows.length === 0) {
-      const searching = query.trim().length > 0
-      if (tab === 'history') {
-        return searching || historyFilter !== 'all' ? (
-          <ClipEmptyState variant="search" onClearSearch={clearSearchAndFilter} compact />
-        ) : (
-          <ClipEmptyState variant="history" onGoSnippets={() => switchTab('snippets')} compact />
-        )
-      }
-      return snippets.length === 0 ? (
-        <ClipEmptyState variant="snippets" compact />
-      ) : (
-        <ClipEmptyState variant="search" onClearSearch={clearSearchAndFilter} compact />
-      )
-    }
-    if (tab === 'history') return rows.map(renderRow)
-
-    const nodes: ReactNode[] = []
-    let section: 'phrase' | 'account' | null = null
-    rows.forEach((row, idx) => {
-      const kind = row.entryKind === 'snippet' && row.isAccount ? 'account' : 'phrase'
-      if (kind !== section) {
-        section = kind
-        nodes.push(
-          <ClipSectionLabel key={`section:${kind}`}>{kind === 'account' ? '账号' : '短语'}</ClipSectionLabel>
-        )
-      }
-      nodes.push(renderRow(row, idx))
-    })
-    return nodes
-  }
+  }, [])
+  const handleCopyOtpEvent = useCallback((code: string) => {
+    void handleCopyOtp(code)
+  }, [handleCopyOtp])
+  const handleOpenUrlEvent = useCallback((url: string) => {
+    void handleOpenUrl(url)
+  }, [handleOpenUrl])
+  const handleRevealPathEvent = useCallback((targetPath: string) => {
+    void handleRevealPath(targetPath)
+  }, [handleRevealPath])
+  const handleOcrImageEvent = useCallback((id: string) => {
+    void handleOcrImage(id)
+  }, [handleOcrImage])
+  const handlePinImageEvent = useCallback((id: string) => {
+    void handlePinImage(id)
+  }, [handlePinImage])
+  const handlePreviewImageEvent = useCallback((id: string) => {
+    void handlePreviewImage(id)
+  }, [handlePreviewImage])
+  const handleCopyAccountFieldEvent = useCallback(
+    (id: string, field: 'account' | 'password') => {
+      void handleCopyAccountField(id, field)
+    },
+    [handleCopyAccountField]
+  )
+  const handleGoSnippets = useCallback(() => {
+    switchTab('snippets')
+  }, [switchTab])
+  const previewShown = previewOpen && Boolean(subject)
 
   const filterActive = tab === 'history' && historyFilter !== 'all'
 
@@ -1150,7 +1337,7 @@ export function ClipboardPopupView() {
 
         <ClipPreviewLayout
           mode="overlay"
-          open={previewOpen && Boolean(subject)}
+          open={previewShown}
           reducedMotion={reducedMotion}
           className="clip-popup-pv-layout"
           list={
@@ -1165,7 +1352,37 @@ export function ClipboardPopupView() {
                 data-quiet-focus-root=""
                 aria-label={tab === 'history' ? '剪贴板记录' : '短语和账号'}
               >
-                {renderListBody()}
+                <MemoPopupListBody
+                  loading={loading}
+                  tab={tab}
+                  query={query}
+                  historyFilter={historyFilter}
+                  snippetsCount={snippets.length}
+                  rows={rows}
+                  activeIndex={activeIndex}
+                  previewShown={previewShown}
+                  deletingIds={elastic.deletingIds}
+                  copiedRowKey={copiedRowKey}
+                  ocrBusyId={ocrBusyId}
+                  copiedField={copiedField}
+                  rowMenu={rowMenu}
+                  now={now}
+                  onClearSearchAndFilter={clearSearchAndFilter}
+                  onGoSnippets={handleGoSnippets}
+                  onRowRef={handleRowRef}
+                  onActivateRow={handleActivateRow}
+                  onTogglePreview={toggleRowPreview}
+                  onContextMenu={handleRowContextMenu}
+                  getRowMenuItems={getRowMenuItems}
+                  onRowMenuOpenChange={handleRowMenuOpenChange}
+                  onCopyOtp={handleCopyOtpEvent}
+                  onOpenUrl={handleOpenUrlEvent}
+                  onRevealPath={handleRevealPathEvent}
+                  onOcrImage={handleOcrImageEvent}
+                  onPinImage={handlePinImageEvent}
+                  onPreviewImage={handlePreviewImageEvent}
+                  onCopyAccountField={handleCopyAccountFieldEvent}
+                />
               </div>
               <RbGradualBlur scrollRef={listRef} height={16} />
               <OverlayScrollbarRail scrollRef={listRef} compact />

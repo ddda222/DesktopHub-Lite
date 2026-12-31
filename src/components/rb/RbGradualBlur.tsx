@@ -42,6 +42,8 @@ export function RbGradualBlur({ scrollRef, height = 24, className = '' }: RbGrad
     }
 
     let settleTimer: ReturnType<typeof setTimeout> | undefined
+    let rafId: number | null = null
+    let lastFadeAttr = target.getAttribute('data-rb-fade-bottom') ?? '0'
     const update = () => {
       // 灵动岛展开/收起弹簧飞行期跳过 mask-image 状态切换，避免 WebView2 重建离屏层导致黑底闪烁穿帮
       if (target.closest('.island-hit-area.moving, .island.is-collapsing')) {
@@ -55,23 +57,34 @@ export function RbGradualBlur({ scrollRef, height = 24, className = '' }: RbGrad
       const remaining = target.scrollHeight - target.clientHeight - target.scrollTop
       const shouldFade = target.scrollHeight > target.clientHeight + 4 && remaining > 4
       const nextAttr = shouldFade ? '1' : '0'
-      if (target.getAttribute('data-rb-fade-bottom') !== nextAttr) {
+      if (nextAttr !== lastFadeAttr) {
+        lastFadeAttr = nextAttr
         target.setAttribute('data-rb-fade-bottom', nextAttr)
       }
     }
 
+    // 合并滚动/尺寸变更回调到下一帧，避免 scroll 事件内同步读布局属性触发样式重算
+    const scheduleUpdate = () => {
+      if (rafId !== null) return
+      rafId = requestAnimationFrame(() => {
+        rafId = null
+        update()
+      })
+    }
+
     update()
-    target.addEventListener('scroll', update, { passive: true })
-    window.addEventListener('resize', update)
-    const ro = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(update) : null
+    target.addEventListener('scroll', scheduleUpdate, { passive: true })
+    window.addEventListener('resize', scheduleUpdate)
+    const ro = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(scheduleUpdate) : null
     if (ro) {
       ro.observe(target)
       if (target.firstElementChild) ro.observe(target.firstElementChild)
     }
     return () => {
+      if (rafId !== null) cancelAnimationFrame(rafId)
       if (settleTimer) clearTimeout(settleTimer)
-      target.removeEventListener('scroll', update)
-      window.removeEventListener('resize', update)
+      target.removeEventListener('scroll', scheduleUpdate)
+      window.removeEventListener('resize', scheduleUpdate)
       ro?.disconnect()
       target.removeAttribute('data-dhl-gradual-blur')
       target.removeAttribute('data-rb-fade-bottom')
