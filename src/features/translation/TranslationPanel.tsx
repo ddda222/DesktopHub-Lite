@@ -13,6 +13,7 @@ import {
   useState,
   type ChangeEvent,
   type KeyboardEvent as ReactKeyboardEvent,
+  type MouseEvent as ReactMouseEvent,
   type PointerEvent as ReactPointerEvent
 } from 'react'
 import { getCurrentWindow } from '@tauri-apps/api/window'
@@ -24,9 +25,30 @@ import {
 import GsapPresence from '@/components/GsapPresence'
 import Icon from '@/components/Icon'
 import { IslandPopover, IslandPopoverItem } from '@/components/IslandPopover'
-import { PagedStrip, useContainerPageSize, usePagedItems } from '@/components/PagedStrip'
+import OverlayScrollbarRail from '@/components/OverlayScrollbar'
 import SlidingTabs from '@/components/SlidingTabs'
 import UiButton from '@/components/UiButton'
+import {
+  QuietRow,
+  QuietRowButton,
+  QuietRowGlyph,
+  QuietRowSub,
+  QuietRowSubEm,
+  QuietRowTitle,
+  QuietSwapLabel
+} from '@/components/quiet/QuietRow'
+import { QuietPreviewLayout } from '@/components/quiet/QuietPreviewLayout'
+import {
+  QuietField,
+  QuietFields,
+  QuietIconButton,
+  QuietPill,
+  QuietPillRow,
+  QuietPreviewSheet
+} from '@/components/quiet/QuietPreviewSheet'
+import { QuietCardStackArt, QuietEmptyState } from '@/components/quiet/QuietEmptyState'
+import { useQuietListNav } from '@/components/quiet/useQuietListNav'
+import type { QuietPreviewMode } from '@/components/quiet/types'
 import {
   RbGradualBlur,
   RbHoldButton,
@@ -34,6 +56,7 @@ import {
   RbThoughtLine
 } from '@/components/rb'
 import { INSTANT_TRANSITION } from '@/lib/motionPresets'
+import { useEscapeLayer } from '@/lib/escapeLayers'
 import { invokeHost } from '@/lib/desktop/desktop'
 import type { TranslateDirection } from '@/lib/desktop/types'
 import { renderSimpleMarkdownHtml } from '@/features/files/filePreviewFormat'
@@ -43,8 +66,6 @@ import {
   clearTranslationHistory,
   closePanel,
   continueAskFromTranslation,
-  copyTranslation,
-  copyTranslationText,
   deleteTranslationHistoryItem,
   loadTranslationHistory,
   openHistoryItem,
@@ -64,6 +85,18 @@ import { useWidthLock } from '@/lib/useWidthLock'
 import { preprocessStreamingMarkdown } from './streamingMarkdown'
 import { useBufferedStream } from './useBufferedStream'
 import './translation.css'
+
+/** Markdown 正文里的链接：只放行 http(s) 并交给 open_external_url，# 锚点不拦，其余一律不导航 */
+function interceptMarkdownLink(e: ReactMouseEvent<HTMLElement>, onLinkClick: (href: string) => void) {
+  const anchor = (e.target as HTMLElement | null)?.closest('a[href]') as HTMLAnchorElement | null
+  if (!anchor) return
+  const href = anchor.getAttribute('href') ?? ''
+  if (href.startsWith('#')) return
+  e.preventDefault()
+  if (/^https?:\/\//i.test(href)) {
+    onLinkClick(href)
+  }
+}
 
 /**
  * 仅对本轮新生成的最后一条快问回答启用稳速缓冲 + 轻柔焦浮现 + 未闭合 Markdown 预处理；
@@ -103,16 +136,7 @@ function StreamingAskAnswer({
       className={`ask-markdown text-ink text-body leading-[1.66] [overflow-wrap:anywhere] select-text${
         isDraining && !reducedMotion ? ' dhl-stream-chunk-in' : ''
       }`}
-      onClick={(e) => {
-        const anchor = (e.target as HTMLElement | null)?.closest('a[href]') as HTMLAnchorElement | null
-        if (!anchor) return
-        const href = anchor.getAttribute('href') ?? ''
-        if (href.startsWith('#')) return
-        e.preventDefault()
-        if (/^https?:\/\//i.test(href)) {
-          onLinkClick(href)
-        }
-      }}
+      onClick={(e) => interceptMarkdownLink(e, onLinkClick)}
       dangerouslySetInnerHTML={{ __html: renderedHtml }}
     />
   )
@@ -183,6 +207,79 @@ function summarizePreview(text: string): string {
   return single
 }
 
+/** 历史详情在预览侧板里展示（视图键沿用 history-detail） */
+const HISTORY_DETAIL_VIEW = 'history-detail'
+/** 面板宽度不足以分栏时，预览侧板改为覆盖式 */
+const SPLIT_PREVIEW_MIN_WIDTH = 420
+const COPY_DONE_MS = 1200
+
+function askFirstQuestion(item: TranslationHistoryItem): string {
+  return item.messages.find((msg) => msg.role === 'user')?.content ?? item.sourceText
+}
+
+function askLastAnswer(item: TranslationHistoryItem): string {
+  for (let i = item.messages.length - 1; i >= 0; i -= 1) {
+    if (item.messages[i].role === 'assistant') return item.messages[i].content
+  }
+  return item.resultText
+}
+
+/**
+ * 面板内复制：成功时由按钮原位换对勾（done 键 1.2s 后复原），失败仍走岛内回执说明原因。
+ */
+function useInlineCopy() {
+  const [doneKey, setDoneKey] = useState<string | null>(null)
+  const [failedKey, setFailedKey] = useState<string | null>(null)
+  const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const mountedRef = useRef(true)
+  useEffect(() => {
+    mountedRef.current = true
+    return () => {
+      mountedRef.current = false
+      if (timerRef.current) clearTimeout(timerRef.current)
+      timerRef.current = null
+    }
+  }, [])
+  const copy = useCallback(async (key: string, text: string) => {
+    if (!text) return
+    let ok = false
+    try {
+      await invokeHost('copy_translation_result', { text })
+      ok = true
+    } catch (error) {
+      pushToast(String(error), 'error')
+    }
+    if (!mountedRef.current) return
+    setDoneKey(ok ? key : null)
+    setFailedKey(ok ? null : key)
+    if (timerRef.current) clearTimeout(timerRef.current)
+    timerRef.current = setTimeout(() => {
+      timerRef.current = null
+      setDoneKey(null)
+      setFailedKey(null)
+    }, COPY_DONE_MS)
+  }, [])
+  return { doneKey, failedKey, copy }
+}
+
+/** 按面板实际宽度选分栏 / 覆盖式预览 */
+function usePreviewMode(ref: { current: HTMLElement | null }): QuietPreviewMode {
+  const [mode, setMode] = useState<QuietPreviewMode>('split')
+  useEffect(() => {
+    const el = ref.current
+    if (!el || typeof ResizeObserver === 'undefined') return
+    const apply = () => {
+      const next: QuietPreviewMode = el.clientWidth >= SPLIT_PREVIEW_MIN_WIDTH ? 'split' : 'overlay'
+      setMode((prev) => (prev === next ? prev : next))
+    }
+    apply()
+    const ro = new ResizeObserver(apply)
+    ro.observe(el)
+    return () => ro.disconnect()
+  }, [ref])
+  return mode
+}
+
 export function TranslationPanel({ standalone = false }: TranslationPanelProps) {
   const mode = useHubStore((s) => s.translation.mode)
   const source = useHubStore((s) => s.translation.source)
@@ -206,6 +303,8 @@ export function TranslationPanel({ standalone = false }: TranslationPanelProps) 
   const bodyStageRef = useRef<HTMLDivElement | null>(null)
   const historyStageRef = useRef<HTMLDivElement | null>(null)
   const langBtnRef = useRef<HTMLButtonElement | null>(null)
+  const panelRef = useRef<HTMLElement | null>(null)
+  const historySearchRef = useRef<HTMLInputElement | null>(null)
   const sourceTextareaRef = useRef<HTMLTextAreaElement | null>(null)
   const askTextareaRef = useRef<HTMLTextAreaElement | null>(null)
   const lastAskQuestionRef = useRef('')
@@ -215,9 +314,12 @@ export function TranslationPanel({ standalone = false }: TranslationPanelProps) 
   const [historyFilter, setHistoryFilter] = useState<'all' | 'translate' | 'ask'>('all')
   const [historyQuery, setHistoryQuery] = useState('')
   const [detailHistoryId, setDetailHistoryId] = useState<string | null>(null)
+  const [historySel, setHistorySel] = useState(0)
   const [, setConfirmClearHistory] = useState(false)
   const [sourceExpanded, setSourceExpanded] = useState(false)
   const [langMenuOpen, setLangMenuOpen] = useState(false)
+  const inlineCopy = useInlineCopy()
+  const previewMode = usePreviewMode(panelRef)
 
   useEffect(() => {
     if (status === 'loading' || status === 'done') {
@@ -244,8 +346,9 @@ export function TranslationPanel({ standalone = false }: TranslationPanelProps) 
   const resultText = result?.text ?? ''
   const resultMeta = useMemo(() => {
     if (!result) return ''
-    return `${result.provider} · ${result.model} · 耗时 ${(result.elapsedMs / 1000).toFixed(1)}s`
+    return `${result.model} · 耗时 ${(result.elapsedMs / 1000).toFixed(1)}s`
   }, [result])
+  const resultMetaTitle = result ? `${result.provider} · ${resultMeta}` : ''
 
   const askLoading = askStatus === 'loading'
   const showTranslateSpinner = useDelayedLoading(isLoading)
@@ -327,39 +430,35 @@ export function TranslationPanel({ standalone = false }: TranslationPanelProps) 
     })
   }, [historyItems, historyFilter, historyQuery])
 
+  // 历史为滚动列表（与剪贴板一致：全部行在 DOM 中，底部 16px 渐隐 + 悬浮细滚动条，选中变化时滚进可见区）
   const historyListRef = useRef<HTMLDivElement | null>(null)
-  const [historyListMountKey, setHistoryListMountKey] = useState(0)
-  const bindHistoryListRef = useCallback((el: HTMLDivElement | null) => {
-    if (historyListRef.current === el) return
-    historyListRef.current = el
-    if (el) setHistoryListMountKey((v) => v + 1)
-  }, [])
-  const historyPageSize = useContainerPageSize(
-    historyListRef,
-    58,
-    4,
-    standalone ? 6 : 3,
-    1,
-    10,
-    `${historyOpen ? 'open' : 'closed'}:${detailHistoryId ? 'detail' : 'list'}:${filteredHistoryItems.length}:${historyListMountKey}`,
-    true
-  )
-  const historyPager = usePagedItems(
-    filteredHistoryItems,
-    historyPageSize,
-    `${historyFilter}::${historyQuery.trim()}`
-  )
 
+  // 预览只展示当前筛选结果里的条目：被筛掉 / 删除的记录不再留在侧板里
   const detailHistoryItem = useMemo<TranslationHistoryItem | null>(() => {
     if (!detailHistoryId) return null
-    return historyItems.find((item) => item.id === detailHistoryId) ?? null
-  }, [historyItems, detailHistoryId])
+    return filteredHistoryItems.find((item) => item.id === detailHistoryId) ?? null
+  }, [filteredHistoryItems, detailHistoryId])
 
   useEffect(() => {
-    if (detailHistoryId && !historyItems.some((item) => item.id === detailHistoryId)) {
+    if (detailHistoryId && !filteredHistoryItems.some((item) => item.id === detailHistoryId)) {
       setDetailHistoryId(null)
     }
-  }, [historyItems, detailHistoryId])
+  }, [filteredHistoryItems, detailHistoryId])
+
+  // 选中行跟随筛选/搜索结果收缩；换一组内容从第 1 行看起
+  const historySelSafe = Math.max(0, Math.min(historySel, filteredHistoryItems.length - 1))
+  useEffect(() => {
+    setHistorySel(0)
+    setDetailHistoryId(null)
+    historyListRef.current?.scrollTo({ top: 0 })
+  }, [historyFilter, historyQuery])
+  // 选中变化（键盘 / 点击）时把选中行滚进可见区（block: nearest，已可见则不动；scroll-padding 让开底部渐隐）
+  useEffect(() => {
+    if (!historyOpen) return
+    historyListRef.current
+      ?.querySelector<HTMLElement>(`[data-quiet-row][data-index="${historySelSafe}"]`)
+      ?.scrollIntoView({ block: 'nearest' })
+  }, [historyOpen, historySelSafe])
 
   const latestClipText = useMemo(
     () => clips.find((item) => item.kind === 'text' && !!item.text?.trim())?.text ?? '',
@@ -369,6 +468,11 @@ export function TranslationPanel({ standalone = false }: TranslationPanelProps) 
   useEffect(() => {
     scrollAskToBottom(false)
   }, [askHistory.length, scrollAskToBottom])
+
+  // 思考中 / 出错提示追加在对话底部：停留在底部时跟随露出
+  useEffect(() => {
+    if (askStatus === 'loading' || askStatus === 'error') scrollAskToBottom(false)
+  }, [askStatus, scrollAskToBottom])
 
   const resetClearHistoryConfirm = useCallback(() => {
     if (clearHistoryTimerRef.current) {
@@ -419,12 +523,56 @@ export function TranslationPanel({ standalone = false }: TranslationPanelProps) 
     void loadTranslationHistory(true)
   }, [historyOpen, resetClearHistoryConfirm])
 
+  /**
+   * 焦点归还：预览收起（inert 后卸载）或点了会随即卸载的按钮后，焦点会掉到 body，面板 onKeyDown 收不到任何键。
+   * 历史视图交还列表（空列表交搜索框），工作区交还当前输入框，都没有时交面板根节点。
+   */
+  const historyOpenRef = useRef(historyOpen)
+  historyOpenRef.current = historyOpen
+  const isAskModeRef = useRef(isAskMode)
+  isAskModeRef.current = isAskMode
+  const restorePanelFocus = useCallback(() => {
+    const panel = panelRef.current
+    if (!panel || !panel.isConnected) return
+    const candidates: Array<HTMLElement | null> = historyOpenRef.current
+      ? [historyListRef.current, historySearchRef.current]
+      : isAskModeRef.current
+        ? [askTextareaRef.current]
+        : [sourceTextareaRef.current, translateResultRef.current]
+    const target = candidates.find((el) => el && el.isConnected && !el.closest('[inert]')) ?? panel
+    target.focus({ preventScroll: true })
+  }, [])
+  const focusAfterUnmount = useCallback(() => {
+    requestAnimationFrame(restorePanelFocus)
+  }, [restorePanelFocus])
+
+  // 兜底：面板内焦点元素被卸载 / 变 inert 后，下一帧把焦点还给面板（浮层菜单打开时不抢）
+  useEffect(() => {
+    const panel = panelRef.current
+    if (!panel) return
+    const onFocusOut = () =>
+      requestAnimationFrame(() => {
+        const ae = document.activeElement
+        if (ae && ae !== document.body && ae !== document.documentElement) return
+        if (document.querySelector('[data-island-floating-menu="true"]')) return
+        restorePanelFocus()
+      })
+    panel.addEventListener('focusout', onFocusOut)
+    return () => panel.removeEventListener('focusout', onFocusOut)
+  }, [restorePanelFocus])
+
+  const closeHistoryPreview = useCallback(() => {
+    setDetailHistoryId(null)
+    focusAfterUnmount()
+  }, [focusAfterUnmount])
+
   const onDeleteHistoryEntry = useCallback(
     async (id: string) => {
       if (detailHistoryId === id) setDetailHistoryId(null)
+      focusAfterUnmount()
       await deleteTranslationHistoryItem(id)
     },
-    [detailHistoryId]
+    [detailHistoryId, focusAfterUnmount]
   )
 
   const focusAskWorkspace = useCallback(() => {
@@ -478,6 +626,33 @@ export function TranslationPanel({ standalone = false }: TranslationPanelProps) 
     },
     [resetClearHistoryConfirm, focusAskWorkspace]
   )
+
+  const setHistoryPreviewOpen = useCallback(
+    (open: boolean) => {
+      setDetailHistoryId(open ? filteredHistoryItems[historySelSafe]?.id ?? null : null)
+      if (!open) focusAfterUnmount()
+    },
+    [filteredHistoryItems, historySelSafe, focusAfterUnmount]
+  )
+
+  const historyNav = useQuietListNav({
+    count: filteredHistoryItems.length,
+    index: historySelSafe,
+    setIndex: (next) => {
+      setHistorySel(next)
+      if (detailHistoryId) setDetailHistoryId(filteredHistoryItems[next]?.id ?? null)
+    },
+    onActivate: (index) => {
+      const item = filteredHistoryItems[index]
+      if (item) onSelectHistoryItem(item)
+    },
+    previewOpen: detailHistoryId !== null,
+    setPreviewOpen: setHistoryPreviewOpen,
+    searchRef: historySearchRef,
+    listRef: historyListRef,
+    query: historyQuery,
+    disabled: !historyOpen
+  })
 
   const liveStatus = useMemo(() => {
     if (isAskMode) {
@@ -557,12 +732,15 @@ export function TranslationPanel({ standalone = false }: TranslationPanelProps) 
   }, [onSubmit])
 
   const onCopy = useCallback(() => {
-    void copyTranslation()
-  }, [])
+    void inlineCopy.copy('result', useHubStore.getState().translation.result?.text ?? '')
+  }, [inlineCopy])
 
-  const onCopyAsk = useCallback((text: string) => {
-    void copyTranslationText(text, '回答已复制')
-  }, [])
+  const onCopyAsk = useCallback(
+    (turnId: string, text: string) => {
+      void inlineCopy.copy(`ask:${turnId}`, text)
+    },
+    [inlineCopy]
+  )
 
   const applyResultAsSource = useCallback(() => {
     if (!resultText.trim()) return
@@ -577,15 +755,55 @@ export function TranslationPanel({ standalone = false }: TranslationPanelProps) 
     (event: ReactKeyboardEvent<HTMLElement>) => {
       if (event.nativeEvent.isComposing || event.keyCode === 229) return
 
+      // 语种下拉打开时 Esc 只收起下拉，焦点回到触发钮
+      if (event.key === 'Escape' && langMenuOpen) {
+        event.preventDefault()
+        event.stopPropagation()
+        setLangMenuOpen(false)
+        langBtnRef.current?.focus({ preventScroll: true })
+        return
+      }
+
+      // 列表导航只接管焦点在搜索框 / 列表内（或已掉回面板根节点）的按键；顶栏、筛选、清空、预览侧板里的按键各归各
+      const keyTarget = event.target as HTMLElement | null
+      const inListScope =
+        keyTarget === historySearchRef.current ||
+        keyTarget === panelRef.current ||
+        Boolean(keyTarget && historyListRef.current?.contains(keyTarget))
+      const inPreview = Boolean(keyTarget?.closest('.quiet-pv'))
+
+      if (historyOpen && (event.key === 'Escape' || (inListScope && !inPreview)) && historyNav.handleKeyDown(event)) {
+        event.stopPropagation()
+        return
+      }
+
+      if (historyOpen && inListScope && (event.key === 'PageDown' || event.key === 'PageUp')) {
+        // 滚动列表：按「一屏可见行数」移动选中，选中跟随效果负责滚进可见区
+        const list = historyListRef.current
+        const total = filteredHistoryItems.length
+        if (!list || total === 0) return
+        event.preventDefault()
+        event.stopPropagation()
+        const rows = list.querySelectorAll<HTMLElement>('[data-quiet-row]')
+        const pitch = (rows[0]?.getBoundingClientRect().height ?? 54) + 2
+        // 一屏 = 列表可视高（扣底部 18px 渐隐留白）能完整放下的行数，留 1 行重叠作上下文
+        const step = Math.max(1, Math.floor((list.clientHeight - 18) / pitch) - 1)
+        const next = Math.min(total - 1, Math.max(0, historySelSafe + (event.key === 'PageDown' ? step : -step)))
+        setHistorySel(next)
+        if (detailHistoryId) setDetailHistoryId(filteredHistoryItems[next]?.id ?? null)
+        return
+      }
+
       if (event.key === 'Escape') {
         event.preventDefault()
         event.stopPropagation()
         if (historyOpen) {
           if (detailHistoryId) {
-            setDetailHistoryId(null)
+            closeHistoryPreview()
           } else {
             setHistoryOpen(false)
             resetClearHistoryConfirm()
+            focusAfterUnmount()
           }
           return
         }
@@ -601,27 +819,42 @@ export function TranslationPanel({ standalone = false }: TranslationPanelProps) 
         onSubmit()
       }
     },
-    [historyOpen, detailHistoryId, resetClearHistoryConfirm, dismiss, onSubmit]
+    [
+      langMenuOpen,
+      historyOpen,
+      historyNav,
+      filteredHistoryItems,
+      historySelSafe,
+      detailHistoryId,
+      closeHistoryPreview,
+      focusAfterUnmount,
+      resetClearHistoryConfirm,
+      dismiss,
+      onSubmit
+    ]
   )
+
+  useEscapeLayer(!standalone && historyOpen, () => {
+    if (detailHistoryId) {
+      closeHistoryPreview()
+    } else {
+      setHistoryOpen(false)
+      resetClearHistoryConfirm()
+      focusAfterUnmount()
+    }
+  })
 
   const presenceInitial = reducedMotion ? false : { opacity: 0 }
   const presenceAnimate = { opacity: 1 }
   const presenceExit = { opacity: 0 }
   const presenceTransition = reducedMotion ? INSTANT_TRANSITION : motionPreset.popTransition
 
-  const activeViewKey = historyOpen
-    ? detailHistoryId
-      ? 'history-detail'
-      : 'history'
-    : mode
+  // 历史详情改为列表旁的预览侧板：打开时列表留在原处，不再整页横切
+  const activeViewKey = historyOpen ? 'history' : mode
   const viewDir = useDirectionalTabDir(activeViewKey, TRANS_VIEW_ORDER)
   const historyFilterDir = useDirectionalTabDir(historyFilter, TRANS_HISTORY_FILTER_ORDER)
-  const historyMotion = useListDirectionalSignal(
-    historyFilter,
-    historyFilterDir,
-    historyPager.pageTurnSeq,
-    historyPager.pageTurnDir
-  )
+  // 历史错峰入场只由筛选切换与进入历史视图触发；滚动与搜索输入都不重播
+  const historyMotion = useListDirectionalSignal(historyFilter, historyFilterDir)
 
   useDirectionalStagger(bodyStageRef, {
     activeKey: activeViewKey,
@@ -632,14 +865,17 @@ export function TranslationPanel({ standalone = false }: TranslationPanelProps) 
     activeKey: historyMotion.activeKey,
     dir: historyMotion.dir,
     reducedMotion,
-    enabled: historyOpen && !detailHistoryItem,
+    enabled: historyOpen,
     animateOnMount: true,
     replayWhenReady: true
   })
 
   return (
     <section
+      ref={panelRef}
       data-dhl-part="translation-panel"
+      tabIndex={-1}
+      data-tr-view={historyOpen ? 'history' : mode}
       className={`panel translation-panel flex flex-col overflow-hidden text-ink text-base ${
         standalone ? 'w-full h-full flex-1 min-h-0' : 'w-full flex-1 min-h-0'
       }`}
@@ -656,6 +892,7 @@ export function TranslationPanel({ standalone = false }: TranslationPanelProps) 
           <SlidingTabs
             activeKey={!historyOpen ? mode : null}
             ariaLabel="翻译与快问模式切换"
+            className="tr-tabs quiet-tabs"
           >
             <button
               type="button"
@@ -709,20 +946,21 @@ export function TranslationPanel({ standalone = false }: TranslationPanelProps) 
         </div>
 
         <div className="head-actions inline-flex items-center gap-0.5 flex-none">
-          <button
-            type="button"
-            className={`history-toggle-btn dhl-btn-verb dhl-btn-verb-md h-7 min-h-7 px-1.5${historyOpen ? ' is-active' : ''}`}
+          <UiButton
+            variant="ghost"
+            size="md"
+            className={`history-toggle-btn quiet-head-btn${historyOpen ? ' is-active' : ''}`}
             aria-pressed={historyOpen}
             aria-label="翻译与快问历史记录"
             onClick={toggleHistoryView}
           >
             <span>历史</span>
             {historyCount > 0 && (
-              <span className="history-count-badge font-mono text-meta text-ink-2 tabular-nums">
+              <span className="history-count-badge font-mono text-meta text-ink-3 tabular-nums">
                 {historyCount > 99 ? '99+' : historyCount}
               </span>
             )}
-          </button>
+          </UiButton>
 
           {!standalone && (
             <>
@@ -730,7 +968,7 @@ export function TranslationPanel({ standalone = false }: TranslationPanelProps) 
                 variant="ghost"
                 size="md"
                 iconOnly
-                className="popout-btn"
+                className="popout-btn quiet-head-btn"
                 aria-label="独立窗口"
                 onClick={() => void openSeparateWindow()}
               >
@@ -740,7 +978,7 @@ export function TranslationPanel({ standalone = false }: TranslationPanelProps) 
                 variant="ghost"
                 size="md"
                 iconOnly
-                className="panel-close-btn"
+                className="panel-close-btn quiet-head-btn"
                 aria-label="关闭"
                 onClick={dismiss}
               >
@@ -786,275 +1024,321 @@ export function TranslationPanel({ standalone = false }: TranslationPanelProps) 
           <div
             key="history-view"
             ref={historyScrollRef}
-            className="content history-content flex-1 flex flex-col gap-2 min-h-0 overflow-y-auto overflow-x-hidden [scrollbar-gutter:stable] overscroll-contain pt-2 pb-1"
+            className="content history-content flex-1 flex flex-col gap-2 min-h-0 overflow-hidden pt-2 pb-1"
           >
-            {detailHistoryItem ? (
-              <>
-                <div data-fx-row="item" className="history-detail-bar flex items-center gap-2 min-w-0 border-b border-line pb-1.5">
-                  <button
-                    type="button"
-                    className="history-back-btn dhl-btn-verb flex-none px-1.5"
-                    onClick={() => setDetailHistoryId(null)}
-                  >
-                    <Icon name="back" size={13} />
-                    <span>返回</span>
-                  </button>
-                  <div className="history-detail-meta flex-1 min-w-0 inline-flex items-center gap-1.5 overflow-hidden text-meta text-ink-3">
-                    <span className="flex-none font-medium text-ink-2">翻译</span>
-                    <span className="min-w-0 truncate">{directionLabel(detailHistoryItem.direction)}</span>
-                    {detailHistoryItem.model && (
-                      <span className="min-w-0 truncate">{detailHistoryItem.model}</span>
-                    )}
-                    <span
-                      className="min-w-0 truncate tabular-nums"
-                      title={formatExactTime(detailHistoryItem.updatedAt)}
-                    >
-                      {formatRelativeTime(detailHistoryItem.updatedAt)}
-                    </span>
-                  </div>
-                  <UiButton
-                    variant="ghost"
-                    size="sm"
-                    iconOnly
-                    className="history-del-btn hover:!text-danger hover:!bg-danger-weak"
-                    title="删除"
-                    aria-label="删除这条历史记录"
-                    onClick={() => void onDeleteHistoryEntry(detailHistoryItem.id)}
-                  >
-                    <Icon name="trash" size={13} />
-                  </UiButton>
-                </div>
-
-                <div data-fx-row="item" className="result history-detail-card flex flex-col gap-1.5 border-b border-line pb-2.5 pt-1">
-                  <div className="result-head flex items-center gap-1.5">
-                    <span className="label flex-none text-meta font-medium text-ink-2">原文</span>
-                    <span className="flex-1" />
+            <div data-fx-fixed="true" className="top-bar history-top-bar flex h-7 flex-none items-center justify-between gap-2 min-w-0">
+              <SlidingTabs compact activeKey={historyFilter} ariaLabel="筛选历史类型" className="tr-tabs tr-tabs-sm quiet-tabs">
+                {(['all', 'translate', 'ask'] as const).map((filterKey) => {
+                  const label =
+                    filterKey === 'all' ? '全部' : filterKey === 'translate' ? '翻译' : '快问'
+                  const isOn = historyFilter === filterKey
+                  return (
                     <button
+                      key={filterKey}
                       type="button"
-                      className="dhl-btn-verb px-1.5"
-                      onClick={() =>
-                        void copyTranslationText(detailHistoryItem.sourceText, '原文已复制')
-                      }
+                      role="tab"
+                      aria-selected={isOn}
+                      className={`dhl-tab-text${isOn ? ' is-active is-on' : ''}`}
+                      onClick={() => setHistoryFilter(filterKey)}
                     >
-                      <Icon name="copy" size={12} />
-                      <span>复制原文</span>
+                      {label}
                     </button>
-                  </div>
-                  <p
-                    className="result-text history-detail-text max-h-[116px] m-0 overflow-y-auto overflow-x-hidden scroll-y text-ink text-body leading-[1.6] whitespace-pre-wrap [overflow-wrap:anywhere] select-text"
-                    tabIndex={0}
-                  >
-                    {detailHistoryItem.sourceText}
-                  </p>
-                </div>
+                  )
+                })}
+              </SlidingTabs>
 
-                <div data-fx-row="item" className="result history-detail-card flex flex-col gap-1.5 border-b border-line pb-2.5 pt-1">
-                  <div className="result-head flex items-center gap-1.5">
-                    <span className="label flex-none text-meta font-medium text-ink-2">译文</span>
-                    <span className="flex-1" />
-                    <button
-                      type="button"
-                      className="dhl-btn-verb px-1.5"
-                      onClick={() =>
-                        void copyTranslationText(detailHistoryItem.resultText, '译文已复制')
-                      }
-                    >
-                      <Icon name="copy" size={12} />
-                      <span>复制译文</span>
-                    </button>
-                  </div>
-                  <p
-                    className="result-text history-detail-text max-h-[124px] m-0 overflow-y-auto overflow-x-hidden scroll-y text-ink text-body leading-[1.6] whitespace-pre-wrap [overflow-wrap:anywhere] select-text"
-                    tabIndex={0}
-                  >
-                    {detailHistoryItem.resultText}
-                  </p>
-                </div>
+              {historyItems.length > 0 && (
+                <RbHoldButton
+                  holdDurationMs={700}
+                  variant="verb-danger"
+                  size="sm"
+                  ariaLabel="长按清空翻译与快问历史"
+                  onHold={() => {
+                    resetClearHistoryConfirm()
+                    setDetailHistoryId(null)
+                    focusAfterUnmount()
+                    void clearTranslationHistory()
+                  }}
+                >
+                  清空历史
+                </RbHoldButton>
+              )}
+            </div>
 
-                <div data-fx-row="item" className="history-detail-actions flex items-center justify-end gap-2 pt-0.5">
-                  <UiButton
-                    variant="secondary"
-                    size="sm"
-                    leadingIcon={<Icon name="translate" size={12} />}
-                    onClick={() => onRefillTranslationFromDetail(detailHistoryItem)}
-                  >
-                    <span>回填原文重译</span>
-                  </UiButton>
-                  <RbSpecularButton
-                    variant="primary"
-                    size="sm"
-                    pill
-                    leadingIcon={<Icon name="sparkles" size={12} />}
-                    onClick={() => onAskFollowUpFromDetail(detailHistoryItem)}
-                  >
-                    <span>转快问追问</span>
-                  </RbSpecularButton>
-                </div>
-              </>
-            ) : (
-              <>
-                <div data-fx-fixed="true" className="top-bar history-top-bar flex items-center justify-between gap-2 min-w-0">
-                  <SlidingTabs compact activeKey={historyFilter} ariaLabel="筛选历史类型">
-                    {(['all', 'translate', 'ask'] as const).map((filterKey) => {
-                      const label =
-                        filterKey === 'all' ? '全部' : filterKey === 'translate' ? '翻译' : '快问'
-                      const isOn = historyFilter === filterKey
-                      return (
-                        <button
-                          key={filterKey}
-                          type="button"
-                          role="tab"
-                          aria-selected={isOn}
-                          className={`dhl-tab-text h-6 min-h-6 !text-ctrl${isOn ? ' is-active is-on' : ''}`}
-                          onClick={() => setHistoryFilter(filterKey)}
-                        >
-                          {label}
-                        </button>
-                      )
-                    })}
-                  </SlidingTabs>
+            <div data-fx-row="item" className="history-search tr-search flex flex-none items-center gap-2 min-w-0">
+              <Icon name="search" size={14} className="tr-search-icon" />
+              <input
+                ref={historySearchRef}
+                className="dhl-bare-input tr-search-input flex-1 min-w-0"
+                value={historyQuery}
+                type="search"
+                placeholder="搜索历史…"
+                aria-label="搜索历史"
+                spellCheck={false}
+                autoComplete="off"
+                onChange={(e) => {
+                  historyNav.notifyTyping()
+                  setHistoryQuery(e.target.value)
+                }}
+              />
+              {historyQuery && (
+                <QuietRowButton
+                  icon="close"
+                  iconOnly
+                  className="history-search-clear"
+                  aria-label="清空搜索关键词"
+                  onClick={() => {
+                    setHistoryQuery('')
+                    requestAnimationFrame(() => historySearchRef.current?.focus({ preventScroll: true }))
+                  }}
+                />
+              )}
+            </div>
 
-                  {historyItems.length > 0 && (
-                    <RbHoldButton
-                      holdDurationMs={700}
-                      variant="verb-danger"
-                      size="sm"
-                      ariaLabel="长按清空翻译与快问历史"
-                      onHold={() => {
-                        resetClearHistoryConfirm()
-                        setDetailHistoryId(null)
-                        void clearTranslationHistory()
-                      }}
-                    >
-                      清空历史
-                    </RbHoldButton>
-                  )}
-                </div>
-
-                <div data-fx-row="item" className="history-search flex flex-none items-center gap-1.5 h-7 min-h-[28px] border-b border-line px-0.5 text-ink-2 focus-within:text-ink">
-                  <Icon name="search" size={13} />
-                  <input
-                    className="dhl-bare-input flex-1 min-w-0 border-0 bg-transparent text-ink text-body outline-none placeholder:text-ink-3"
-                    value={historyQuery}
-                    type="search"
-                    placeholder="搜索历史…"
-                    aria-label="搜索历史"
-                    spellCheck={false}
-                    onChange={(e) => setHistoryQuery(e.target.value)}
-                  />
-                  {historyQuery && (
-                    <UiButton
-                      variant="ghost"
-                      size="sm"
-                      iconOnly
-                      pill
-                      className="history-search-clear"
-                      aria-label="清空搜索关键词"
-                      onClick={() => setHistoryQuery('')}
-                    >
-                      <Icon name="close" size={12} />
-                    </UiButton>
-                  )}
-                </div>
-
+            <QuietPreviewLayout
+              mode={previewMode}
+              open={detailHistoryItem !== null}
+              reducedMotion={reducedMotion}
+              className="tr-pv-layout"
+              dataAttrs={{ 'data-dhl-part': 'translation-history-layout' }}
+              list={
                 <div ref={historyStageRef} className="flex min-h-0 flex-1 flex-col overflow-hidden">
-                {filteredHistoryItems.length === 0 ? (
-                  <div data-fx-row="item" className="history-empty flex flex-col items-center justify-center gap-2 px-4 py-10 text-center">
-                    <span className="history-empty-title text-sm font-medium text-ink-2">
-                      {historyItems.length === 0 ? '暂无翻译或快问历史' : '没有匹配的记录'}
-                    </span>
-                    {historyItems.length > 0 && (
-                      <button
-                        type="button"
-                        className="dhl-btn-verb"
-                        onClick={() => {
-                          setHistoryFilter('all')
-                          setHistoryQuery('')
+                  {filteredHistoryItems.length === 0 ? (
+                    historyItems.length === 0 ? (
+                      <QuietEmptyState
+                        title="暂无翻译或快问历史"
+                        art={<QuietCardStackArt cards={['A', '译', '问']} />}
+                        dataAttrs={{ 'data-fx-row': 'item', 'data-dhl-part': 'translation-history-empty' }}
+                      />
+                    ) : (
+                      <QuietEmptyState
+                        title="没有匹配的记录"
+                        art={null}
+                        action={{
+                          label: '清空筛选',
+                          onClick: () => {
+                            setHistoryFilter('all')
+                            setHistoryQuery('')
+                            focusAfterUnmount()
+                          }
                         }}
+                        dataAttrs={{ 'data-fx-row': 'item', 'data-dhl-part': 'translation-history-empty' }}
+                      />
+                    )
+                  ) : (
+                    <div className="history-list-wrap relative flex min-h-0 flex-1 flex-col overflow-hidden">
+                      <div
+                        ref={historyListRef}
+                        className="history-list quiet-list dhl-overlay-scroll-hide w-full min-h-0 flex-1"
+                        role="listbox"
+                        aria-label="翻译与快问历史列表"
+                        tabIndex={0}
+                        data-quiet-focus-root=""
                       >
-                        清空筛选
-                      </button>
-                    )}
-                  </div>
-                ) : (
-                  <div
-                    className="flex min-h-0 flex-1 flex-col gap-1 overflow-hidden"
-                    onWheel={historyPager.onWheel}
-                  >
-                    <div
-                      ref={bindHistoryListRef}
-                      className="history-list flex-1 flex flex-col min-h-0 overflow-hidden pr-0.5"
-                    >
-                      {historyPager.pageItems.map((item) => (
-                        <article
-                          key={item.id}
-                          data-fx-row="item"
-                          className="row history-item dhl-row-flat flex flex-none flex-col gap-0.5 py-2 px-1.5 cursor-pointer"
-                          role="button"
-                          tabIndex={0}
-                          aria-label={`${item.mode === 'ask' ? '快问记录' : '翻译记录'}：${item.title}`}
-                          onClick={() => onSelectHistoryItem(item)}
-                          onKeyDown={(e) => {
-                            if (e.target !== e.currentTarget) return
-                            if (e.key === 'Enter' || e.key === ' ') {
-                              e.preventDefault()
-                              onSelectHistoryItem(item)
-                            }
-                          }}
-                        >
-                          <div className="history-item-head flex items-center gap-1.5 min-w-0">
-                            <span
-                              className={`flex-none text-meta font-medium ${
-                                item.mode === 'ask' ? 'text-success' : 'text-ink-2'
-                              }`}
-                            >
-                              {item.mode === 'ask' ? `快问·${askTurnCount(item)}轮` : '翻译'}
-                            </span>
-                            <strong className="history-item-title flex-1 min-w-0 truncate text-body font-medium text-ink">
-                              {item.title}
-                            </strong>
-                            <span
-                              className="history-item-time flex-none text-meta text-ink-3 tabular-nums"
-                              title={formatExactTime(item.updatedAt)}
-                            >
-                              {formatRelativeTime(item.updatedAt)}
-                            </span>
-                            <span className="dhl-row-hover-actions">
-                              <UiButton
-                                variant="ghost"
-                                size="sm"
-                                iconOnly
-                                className="history-item-del hover:!text-danger hover:!bg-danger-weak"
-                                title="删除"
-                                aria-label="删除该条记录"
-                                onClick={(e) => {
-                                  e.stopPropagation()
-                                  void onDeleteHistoryEntry(item.id)
-                                }}
-                                onKeyDown={(e) => e.stopPropagation()}
-                              >
-                                <Icon name="trash" size={12} />
-                              </UiButton>
-                            </span>
-                          </div>
-                          <p className="history-item-preview m-0 text-ink-3 text-ctrl leading-[1.45] line-clamp-1 [overflow-wrap:anywhere]">
-                            {summarizePreview(item.resultText)}
-                          </p>
-                        </article>
-                      ))}
+                        {filteredHistoryItems.map((item, index) => {
+                          const isAsk = item.mode === 'ask'
+                          const copyKey = `row:${item.id}`
+                          const previewing = detailHistoryId === item.id
+                          return (
+                            <QuietRow
+                              key={item.id}
+                              index={index}
+                              selected={index === historySelSafe}
+                              className="history-item"
+                              compact={previewMode === 'split' && detailHistoryItem !== null}
+                              lead={<QuietRowGlyph icon={isAsk ? 'sparkles' : 'translate'} />}
+                              main={
+                                <>
+                                  <QuietRowTitle>{item.title}</QuietRowTitle>
+                                  <QuietRowSub>
+                                    {isAsk ? (
+                                      <>
+                                        <QuietRowSubEm>{askTurnCount(item)} 轮</QuietRowSubEm>
+                                        {' · '}
+                                      </>
+                                    ) : null}
+                                    {summarizePreview(item.resultText)}
+                                  </QuietRowSub>
+                                </>
+                              }
+                              meta={
+                                <span title={formatExactTime(item.updatedAt)}>
+                                  {formatRelativeTime(item.updatedAt)}
+                                </span>
+                              }
+                              primaryLabel={isAsk ? '继续' : '查看'}
+                              onActivate={() => onSelectHistoryItem(item)}
+                              onSelect={
+                                isAsk
+                                  ? undefined
+                                  : () => {
+                                      setHistorySel(index)
+                                      setDetailHistoryId(item.id)
+                                    }
+                              }
+                              onTogglePreview={() => {
+                                setHistorySel(index)
+                                setDetailHistoryId(previewing ? null : item.id)
+                              }}
+                              previewOpen={previewing}
+                              actions={
+                                <>
+                                  <QuietRowButton
+                                    icon="copy"
+                                    iconOnly
+                                    done={inlineCopy.doneKey === copyKey}
+                                    aria-label={isAsk ? '复制回答' : '复制译文'}
+                                    title={isAsk ? '复制回答' : '复制译文'}
+                                    onClick={(e) => {
+                                      e.stopPropagation()
+                                      void inlineCopy.copy(copyKey, isAsk ? askLastAnswer(item) : item.resultText)
+                                    }}
+                                  />
+                                  <QuietRowButton
+                                    icon="trash"
+                                    iconOnly
+                                    className="history-item-del"
+                                    aria-label="删除该条记录"
+                                    title="删除"
+                                    onClick={(e) => {
+                                      e.stopPropagation()
+                                      void onDeleteHistoryEntry(item.id)
+                                    }}
+                                  />
+                                </>
+                              }
+                              ariaLabel={`${isAsk ? '快问记录' : '翻译记录'}：${item.title}`}
+                              dataAttrs={{
+                                'data-fx-row': 'item',
+                                'data-dhl-part': 'translation-history-row',
+                                'data-tr-mode': item.mode
+                              }}
+                            />
+                          )
+                        })}
+                      </div>
+                      <OverlayScrollbarRail scrollRef={historyListRef} compact />
                     </div>
-                    <PagedStrip
-                      page={historyPager.page}
-                      totalPages={historyPager.totalPages}
-                      totalItems={filteredHistoryItems.length}
-                      onPageChange={historyPager.setPage}
-                      ariaLabel="历史记录分页导航"
-                    />
-                  </div>
-                )}
+                  )}
                 </div>
-              </>
-            )}
+              }
+              preview={
+                detailHistoryItem ? (
+                  <QuietPreviewSheet
+                    mode={previewMode}
+                    title={detailHistoryItem.mode === 'ask' ? '快问记录' : '翻译记录'}
+                    contentKey={`${HISTORY_DETAIL_VIEW}:${detailHistoryItem.id}`}
+                    onClose={closeHistoryPreview}
+                    footMeta={
+                      <span title={formatExactTime(detailHistoryItem.updatedAt)}>
+                        {formatRelativeTime(detailHistoryItem.updatedAt)}
+                      </span>
+                    }
+                    status={
+                      inlineCopy.doneKey?.startsWith('pv:')
+                        ? '已复制'
+                        : inlineCopy.failedKey?.startsWith('pv:')
+                          ? '复制失败'
+                          : null
+                    }
+                    primary={
+                      detailHistoryItem.mode === 'ask'
+                        ? { label: '继续对话', icon: 'sparkles', onClick: () => onSelectHistoryItem(detailHistoryItem) }
+                        : {
+                            label: '回填原文重译',
+                            icon: 'translate',
+                            onClick: () => onRefillTranslationFromDetail(detailHistoryItem)
+                          }
+                    }
+                    dataAttrs={{ 'data-dhl-part': 'translation-history-preview', 'data-view': HISTORY_DETAIL_VIEW }}
+                  >
+                    {/* 内容区可聚焦（tabIndex=-1）：点正文后焦点留在侧板内，方向键 / 空格 / PageDown 归侧板滚动而不是列表导航 */}
+                    <div className="tr-pv-content" tabIndex={-1}>
+                    {detailHistoryItem.mode === 'ask' ? (
+                      <>
+                        <QuietFields className="tr-pv-fields">
+                          <QuietField label="轮数" value={askTurnCount(detailHistoryItem)} variant="num" />
+                          {detailHistoryItem.model && (
+                            <QuietField label="模型" value={detailHistoryItem.model} variant="dim" />
+                          )}
+                          <QuietField label="时间" value={formatExactTime(detailHistoryItem.updatedAt)} variant="num" />
+                        </QuietFields>
+                        <div className="tr-pv-block">
+                          <div className="tr-pv-block-head">
+                            <span className="tr-pv-label">问</span>
+                          </div>
+                          <p className="tr-pv-text history-detail-text">{askFirstQuestion(detailHistoryItem)}</p>
+                        </div>
+                        <div className="tr-pv-block">
+                          <div className="tr-pv-block-head">
+                            <span className="tr-pv-label">答</span>
+                            <QuietIconButton
+                              icon="copy"
+                              label="复制回答"
+                              done={inlineCopy.doneKey === 'pv:answer'}
+                              onClick={() => void inlineCopy.copy('pv:answer', askLastAnswer(detailHistoryItem))}
+                            />
+                          </div>
+                          <div
+                            className="tr-pv-text ask-markdown history-detail-text"
+                            onClick={(e) => interceptMarkdownLink(e, handleAskLinkClick)}
+                            dangerouslySetInnerHTML={{ __html: renderSimpleMarkdownHtml(askLastAnswer(detailHistoryItem)) }}
+                          />
+                        </div>
+                        <QuietPillRow>
+                          <QuietPill icon="trash" onClick={() => void onDeleteHistoryEntry(detailHistoryItem.id)}>
+                            删除
+                          </QuietPill>
+                        </QuietPillRow>
+                      </>
+                    ) : (
+                      <>
+                        <QuietFields className="tr-pv-fields">
+                          <QuietField label="方向" value={directionLabel(detailHistoryItem.direction)} />
+                          {detailHistoryItem.model && (
+                            <QuietField label="模型" value={detailHistoryItem.model} variant="dim" />
+                          )}
+                          <QuietField label="时间" value={formatExactTime(detailHistoryItem.updatedAt)} variant="num" />
+                        </QuietFields>
+                        <div className="tr-pv-block">
+                          <div className="tr-pv-block-head">
+                            <span className="tr-pv-label">原文</span>
+                            <QuietIconButton
+                              icon="copy"
+                              label="复制原文"
+                              done={inlineCopy.doneKey === 'pv:source'}
+                              onClick={() => void inlineCopy.copy('pv:source', detailHistoryItem.sourceText)}
+                            />
+                          </div>
+                          <p className="tr-pv-text history-detail-text">{detailHistoryItem.sourceText}</p>
+                        </div>
+                        <div className="tr-pv-block">
+                          <div className="tr-pv-block-head">
+                            <span className="tr-pv-label">译文</span>
+                            <QuietIconButton
+                              icon="copy"
+                              label="复制译文"
+                              done={inlineCopy.doneKey === 'pv:result'}
+                              onClick={() => void inlineCopy.copy('pv:result', detailHistoryItem.resultText)}
+                            />
+                          </div>
+                          <p className="tr-pv-text history-detail-text">{detailHistoryItem.resultText}</p>
+                        </div>
+                        <QuietPillRow>
+                          <QuietPill icon="sparkles" onClick={() => onAskFollowUpFromDetail(detailHistoryItem)}>
+                            转快问追问
+                          </QuietPill>
+                          <QuietPill icon="trash" onClick={() => void onDeleteHistoryEntry(detailHistoryItem.id)}>
+                            删除
+                          </QuietPill>
+                        </QuietPillRow>
+                      </>
+                    )}
+                    </div>
+                  </QuietPreviewSheet>
+                ) : null
+              }
+            />
           </div>
         ) : !isAskMode ? (
           <div
@@ -1063,24 +1347,22 @@ export function TranslationPanel({ standalone = false }: TranslationPanelProps) 
           >
             {status !== 'idle' && !sourceExpanded ? (
               <>
-                {/* 折叠态原文条：点击展开编辑，把垂直空间让给全宽译文阅读 */}
+                {/* 折叠态原文条：一行字段（标签 · 截断原文 · 行尾动词），点击展开编辑 */}
                 <button
                   type="button"
                   data-fx-row="item"
-                  className="source-collapsed-bar flex-none flex items-center gap-2 border-b border-line bg-transparent px-1 py-1.5 text-left transition-colors hover:bg-[var(--hover)] cursor-pointer rounded-control"
+                  className="source-collapsed-bar tr-source-line"
                   onClick={() => {
                     setSourceExpanded(true)
                     requestAnimationFrame(() => sourceTextareaRef.current?.focus())
                   }}
                   title="点击展开编辑原文"
                 >
-                  <span className="flex-none font-mono text-meta font-medium text-ink-2">
-                    原文
-                  </span>
-                  <span className="min-w-0 flex-1 truncate text-ctrl text-ink-2">
+                  <span className="tr-fl">原文</span>
+                  <span className="tr-source-line-text">
                     {source.replace(/\s+/g, ' ').trim() || '（空原文）'}
                   </span>
-                  <span className="flex-none text-ctrl text-ink-2">展开编辑</span>
+                  <span className="tr-source-line-verb">展开编辑</span>
                 </button>
 
                 <GsapPresence
@@ -1093,7 +1375,7 @@ export function TranslationPanel({ standalone = false }: TranslationPanelProps) 
                   <div
                     key="translation-result"
                     data-fx-row="item"
-                    className="result w-full flex-1 flex flex-col gap-1.5 min-w-0 min-h-0 pt-1"
+                    className="result w-full flex-1 flex flex-col gap-1.5 min-w-0 min-h-0"
                   >
                     <div
                       ref={translateResultRef}
@@ -1105,14 +1387,14 @@ export function TranslationPanel({ standalone = false }: TranslationPanelProps) 
                         </div>
                       ) : status === 'error' ? (
                         <div className="error flex flex-col items-start justify-center gap-2 min-h-7">
-                          <p className="error-text m-0 text-danger text-sm leading-[1.6]">{error}</p>
-                          <UiButton variant="secondary" size="sm" onClick={onRetry}>
+                          <p className="error-text m-0 text-danger text-body leading-[1.6] [overflow-wrap:anywhere]">{error}</p>
+                          <QuietPill icon="refresh" onClick={onRetry}>
                             重试
-                          </UiButton>
+                          </QuietPill>
                         </div>
                       ) : (
                         <p
-                          className="result-text model-response m-0 pr-1 overflow-x-hidden text-ink text-body leading-[1.7] whitespace-pre-wrap [overflow-wrap:anywhere] select-text"
+                          className="result-text model-response tr-reading m-0 pr-1 overflow-x-hidden select-text"
                           tabIndex={0}
                           aria-label="译文内容"
                         >
@@ -1121,19 +1403,12 @@ export function TranslationPanel({ standalone = false }: TranslationPanelProps) 
                       )}
                     </div>
 
-                    <footer className="result-foot flex flex-none items-center justify-between gap-2 border-t border-line pt-2">
+                    <footer className="result-foot tr-foot">
                       <div className="flex min-w-0 flex-1 items-center gap-1.5">
                         {status === 'done' && (
-                          <span
-                            className="h-1.5 w-1.5 flex-none rounded-full"
-                            style={{ background: 'var(--success)' }}
-                            aria-hidden="true"
-                          />
+                          <span className="tr-done-dot" aria-hidden="true" />
                         )}
-                        <span
-                          className="meta min-w-0 flex-1 truncate font-mono text-meta leading-[1.45] text-ink-3 tabular-nums"
-                          title={resultMeta}
-                        >
+                        <span className="meta tr-foot-meta" title={status === 'done' ? resultMetaTitle : undefined}>
                           {status === 'done'
                             ? resultMeta
                             : status === 'loading'
@@ -1144,26 +1419,26 @@ export function TranslationPanel({ standalone = false }: TranslationPanelProps) 
                       {status === 'done' && (
                         <div className="flex flex-none items-center gap-1">
                           {resultText.trim() && (
-                            <button
-                              type="button"
-                              className="dhl-btn-verb px-1.5"
+                            <QuietRowButton
+                              icon="refresh"
                               onClick={() => {
                                 applyResultAsSource()
                                 setSourceExpanded(true)
                               }}
                             >
                               回填原文
-                            </button>
+                            </QuietRowButton>
                           )}
                           <RbSpecularButton
                             variant="primary"
                             size="sm"
                             pill
                             className="copy"
-                            leadingIcon={<Icon name="copy" size={12} />}
+                            data-done={inlineCopy.doneKey === 'result' ? 'true' : undefined}
+                            leadingIcon={<Icon name={inlineCopy.doneKey === 'result' ? 'check' : 'copy'} size={12} />}
                             onClick={onCopy}
                           >
-                            <span>复制译文</span>
+                            <QuietSwapLabel on={inlineCopy.doneKey === 'result'} rest="复制译文" done="已复制" />
                           </RbSpecularButton>
                         </div>
                       )}
@@ -1175,21 +1450,20 @@ export function TranslationPanel({ standalone = false }: TranslationPanelProps) 
               <>
                 {/* 原文无框编辑画布（统一左基准垂线，无聚焦边缘白线） */}
                 <div data-fx-row="item" className="source relative flex flex-1 flex-col gap-1 min-w-0 min-h-0 overflow-hidden border-b border-line pb-2">
-                  <div className="flex h-5 flex-none items-center justify-between gap-2 px-0">
-                    <span className="tr-label text-meta font-medium text-ink-2">
+                  <div className="flex h-7 flex-none items-center justify-between gap-2 px-0">
+                    <span className="tr-label tr-sec-label">
                       {filledFromClip && hasSource ? '来自剪贴板' : directionLabel(direction)}
                     </span>
                     {hasSource && (
-                      <button
-                        type="button"
-                        className="dhl-btn-verb h-5 min-h-5 px-1.5"
+                      <QuietRowButton
+                        className="tr-trail-verb"
                         onClick={() => {
                           onClear()
                           setSourceExpanded(true)
                         }}
                       >
                         清空
-                      </button>
+                      </QuietRowButton>
                     )}
                   </div>
 
@@ -1206,17 +1480,12 @@ export function TranslationPanel({ standalone = false }: TranslationPanelProps) 
                       spellCheck={false}
                       onChange={onSourceInput}
                     />
-                    {/* 空态内联填入剪贴板（左缘与正文/计数严齐同一基准垂线） */}
+                    {/* 空态填入剪贴板：放在输入区下方（不压在 textarea 上），胶囊左缘与正文同一基准垂线 */}
                     {!hasSource && latestClipText && (
-                      <div className="pointer-events-none absolute inset-x-0 bottom-1.5 flex items-center justify-start">
-                        <button
-                          type="button"
-                          className="dhl-btn-verb pointer-events-auto h-6 min-h-6 pl-0 pr-1.5 text-ink-2 hover:text-ink"
-                          onClick={fillFromLatestClip}
-                        >
-                          <Icon name="clipboard" size={12} />
-                          <span>填入剪贴板</span>
-                        </button>
+                      <div className="flex flex-none items-center justify-start pb-0.5">
+                        <QuietPill icon="clipboard" className="tr-fill-pill" onClick={fillFromLatestClip}>
+                          填入剪贴板
+                        </QuietPill>
                       </div>
                     )}
                   </div>
@@ -1234,13 +1503,9 @@ export function TranslationPanel({ standalone = false }: TranslationPanelProps) 
                   </div>
                   <div className="inline-flex items-center gap-1.5">
                     {status !== 'idle' && (
-                      <button
-                        type="button"
-                        className="dhl-btn-verb px-2"
-                        onClick={() => setSourceExpanded(false)}
-                      >
+                      <QuietRowButton onClick={() => setSourceExpanded(false)}>
                         查看译文
-                      </button>
+                      </QuietRowButton>
                     )}
                     <RbSpecularButton
                       ref={translateBtnLock.ref}
@@ -1265,17 +1530,19 @@ export function TranslationPanel({ standalone = false }: TranslationPanelProps) 
             className="content ask-content flex-1 flex flex-col gap-2 min-h-0 overflow-hidden pt-1.5 pb-1"
           >
             {(askHistory.length > 0 || askInput) && (
-              <div data-fx-row="item" className="top-bar flex h-5 flex-none items-center justify-between gap-2 min-w-0">
-                <span className="label text-meta font-medium text-ink-2 tabular-nums">
+              <div data-fx-row="item" className="top-bar flex h-7 flex-none items-center justify-between gap-2 min-w-0">
+                <span className="label tr-sec-label tabular-nums">
                   {askHistory.length ? `已连续对话 ${askHistory.length} 轮` : '快问'}
                 </span>
-                <button
-                  type="button"
-                  className="dhl-btn-verb h-5 min-h-5 px-1.5"
-                  onClick={clearAskConversation}
+                <QuietRowButton
+                  className="tr-trail-verb"
+                  onClick={() => {
+                    clearAskConversation()
+                    focusAfterUnmount()
+                  }}
                 >
                   清空对话
-                </button>
+                </QuietRowButton>
               </div>
             )}
 
@@ -1285,38 +1552,21 @@ export function TranslationPanel({ standalone = false }: TranslationPanelProps) 
                 <div
                   ref={askThreadRef}
                   onScroll={handleAskScroll}
-                  className="ask-thread scroll-y flex-1 flex flex-col min-h-0 gap-2.5 overflow-y-auto overflow-x-hidden [scrollbar-gutter:stable] pr-0.5"
+                  className="ask-thread scroll-y flex-1 flex flex-col min-h-0 gap-3 overflow-y-auto overflow-x-hidden [scrollbar-gutter:stable] pr-0.5"
                 >
                   {askHistory.map((turn, idx) => {
                     const isLiveLatest =
                       idx === askHistory.length - 1 && liveAskTurnId === turn.id
+                    const copyKey = `ask:${turn.id}`
                     return (
                       <article
                         key={turn.id}
                         data-fx-row="item"
-                        className="result ask-turn flex flex-col gap-1.5 border-b border-line pb-2.5"
+                        className="result ask-turn tr-turn"
                       >
-                        <div className="ask-question flex items-start gap-2 rounded-control bg-[var(--well-bg)] px-2.5 py-1.5">
-                          <span className="ask-q-tag flex-none mt-0.5 font-mono text-meta font-medium text-ink-2">
-                            问
-                          </span>
-                          <p className="ask-q-text flex-1 min-w-0 m-0 text-ink text-body leading-[1.55] whitespace-pre-wrap [overflow-wrap:anywhere]">
-                            {turn.question}
-                          </p>
-                        </div>
-                        <div className="result-head flex items-center gap-1.5">
-                          <span className="label flex-none font-mono text-meta font-medium text-ink-2">
-                            答
-                          </span>
-                          <span className="flex-1" />
-                          <button
-                            type="button"
-                            className="dhl-btn-verb h-5 min-h-5 px-1.5"
-                            onClick={() => onCopyAsk(turn.answer)}
-                          >
-                            <Icon name="copy" size={11} />
-                            <span>复制</span>
-                          </button>
+                        <div className="ask-question tr-question">
+                          <span className="ask-q-tag tr-fl">问</span>
+                          <p className="ask-q-text tr-question-text">{turn.question}</p>
                         </div>
                         <StreamingAskAnswer
                           answer={turn.answer}
@@ -1325,10 +1575,16 @@ export function TranslationPanel({ standalone = false }: TranslationPanelProps) 
                           onProgress={() => scrollAskToBottom(false)}
                           onLinkClick={handleAskLinkClick}
                         />
-                        <footer className="result-foot flex items-center">
-                          <span className="meta flex-1 min-w-0 truncate font-mono text-meta leading-[1.45] text-ink-3 tabular-nums">
-                            {turn.provider} · {turn.model} · 耗时 {(turn.elapsedMs / 1000).toFixed(1)}s
+                        <footer className="result-foot tr-turn-foot">
+                          <span className="meta tr-foot-meta" title={`${turn.provider} · ${turn.model}`}>
+                            {turn.model} · 耗时 {(turn.elapsedMs / 1000).toFixed(1)}s
                           </span>
+                          <QuietIconButton
+                            icon="copy"
+                            label="复制回答"
+                            done={inlineCopy.doneKey === copyKey}
+                            onClick={() => onCopyAsk(turn.id, turn.answer)}
+                          />
                         </footer>
                       </article>
                     )
@@ -1340,10 +1596,10 @@ export function TranslationPanel({ standalone = false }: TranslationPanelProps) 
                     </div>
                   ) : askStatus === 'error' ? (
                     <div className="error flex flex-col items-start justify-center gap-2 py-1">
-                      <p className="error-text m-0 text-danger text-body leading-[1.6]">{askError}</p>
-                      <UiButton variant="secondary" size="sm" onClick={onRetryAsk}>
+                      <p className="error-text m-0 text-danger text-body leading-[1.6] [overflow-wrap:anywhere]">{askError}</p>
+                      <QuietPill icon="refresh" onClick={onRetryAsk}>
                         重试
-                      </UiButton>
+                      </QuietPill>
                     </div>
                   ) : null}
                 </div>
@@ -1360,18 +1616,18 @@ export function TranslationPanel({ standalone = false }: TranslationPanelProps) 
                 )}
               </div>
             ) : (
-              <div data-fx-row="item" className="flex flex-1 min-h-0 flex-col items-center justify-center gap-2 text-ink-2">
-                <span className="text-body">输入问题，支持多轮追问与 Markdown 输出</span>
-                {latestClipText && !askInput && (
-                  <button
-                    type="button"
-                    className="dhl-btn-verb h-6 bg-[var(--glass-chip-bg)] px-2"
-                    onClick={fillFromLatestClip}
-                  >
-                    <Icon name="clipboard" size={12} />
-                    <span>填入剪贴板</span>
-                  </button>
-                )}
+              <div data-fx-row="item" className="tr-ask-empty flex flex-1 min-h-0 flex-col">
+                <QuietEmptyState
+                  title="输入问题，支持多轮追问与 Markdown 输出"
+                  art={null}
+                  compact
+                  action={
+                    latestClipText && !askInput
+                      ? { label: '填入剪贴板', icon: 'clipboard', onClick: fillFromLatestClip }
+                      : undefined
+                  }
+                  dataAttrs={{ 'data-dhl-part': 'translation-ask-empty' }}
+                />
               </div>
             )}
 

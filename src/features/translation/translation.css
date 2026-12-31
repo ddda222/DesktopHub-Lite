@@ -12,22 +12,345 @@
   overflow: hidden;
 }
 
-/* 历史滚动区上下渐隐，避免内容在面板边缘硬切 */
-.translation-panel .history-content {
-  -webkit-mask-image: linear-gradient(
-    to bottom,
-    transparent 0,
-    #000 8px,
-    #000 calc(100% - 8px),
-    transparent 100%
-  );
-  mask-image: linear-gradient(
-    to bottom,
-    transparent 0,
-    #000 8px,
-    #000 calc(100% - 8px),
-    transparent 100%
-  );
+/*
+ * 历史视图不滚动（列表分页 + 侧板自带滚动），不再加上下渐隐 mask，免得把预览侧板的圆角边缘也淡掉。
+ * 以下为改版样式：视觉对齐 prototypes/clipboard-premium（安静列表 / 分栏预览），颜色只读 token。
+ */
+
+/* 顶栏页签：沿用 quiet-tabs 外观，高度收进 30px 单行顶栏 */
+.translation-panel .tr-tabs.quiet-tabs.dhl-tabs-text {
+  height: 28px;
+  gap: 16px;
+}
+
+.translation-panel .tr-tabs.quiet-tabs.dhl-tabs-text .dhl-tab-text {
+  height: 28px;
+  min-height: 28px;
+}
+
+.translation-panel .tr-tabs-sm.quiet-tabs.dhl-tabs-text .dhl-tab-text {
+  font-size: 12px;
+}
+
+/* 顶栏语种下拉与其它顶栏控件同高 28px */
+.translation-panel > header .dhl-live-trigger {
+  height: 28px;
+  min-height: 28px;
+}
+
+/* 「历史」激活态沿用 quiet 轻按钮的叠层底，不叠加 ghost 激活的强调色底 */
+.translation-panel .history-toggle-btn.quiet-head-btn.dhl-btn.is-active {
+  background: transparent;
+  color: var(--text);
+}
+
+/* 小分组标题（原型 .sec 的字形，去掉行内边距以对齐正文基准线） */
+.translation-panel .tr-sec-label {
+  font-size: calc(11.5px * var(--font-scale, 1));
+  line-height: 16px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  color: var(--text-3);
+}
+
+/* 行尾动词：quiet-qb 右缘贴齐内容右基准线 */
+.translation-panel .tr-trail-verb {
+  margin-right: -8px;
+}
+
+.translation-panel .tr-fill-pill {
+  margin-left: 0;
+}
+
+/* 字段标签（原型 .fl） */
+.translation-panel .tr-fl {
+  flex: none;
+  min-width: 28px;
+  font-size: calc(11.5px * var(--font-scale, 1));
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  color: var(--text-3);
+}
+
+/* 折叠原文：一行字段，36px，悬停只出底色 */
+.translation-panel .tr-source-line {
+  position: relative;
+  isolation: isolate;
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  height: 36px;
+  margin: 0 -8px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: 10px;
+  background: transparent;
+  color: var(--text-2);
+  text-align: left;
+  cursor: pointer;
+  outline: none;
+  transition: transform 160ms var(--quiet-ease, cubic-bezier(0.22, 1, 0.36, 1));
+}
+
+.translation-panel .tr-source-line::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  border-radius: inherit;
+  background: var(--quiet-hover, var(--hover));
+  opacity: 0;
+  transition: opacity 160ms var(--quiet-ease, cubic-bezier(0.22, 1, 0.36, 1));
+}
+
+@media (hover: hover) {
+  .translation-panel .tr-source-line:hover::before {
+    opacity: 1;
+  }
+  .translation-panel .tr-source-line:hover .tr-source-line-verb {
+    color: var(--text);
+  }
+}
+
+.translation-panel .tr-source-line:active {
+  transform: scale(0.99);
+}
+
+.translation-panel .tr-source-line:focus-visible {
+  box-shadow: 0 0 0 2px var(--quiet-ring, var(--accent-ring));
+}
+
+.translation-panel .tr-source-line-text {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  font-size: calc(13px * var(--font-scale, 1));
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.translation-panel .tr-source-line-verb {
+  flex: none;
+  font-size: calc(12px * var(--font-scale, 1));
+  font-weight: 500;
+  color: var(--text-3);
+}
+
+/* 译文阅读 */
+.translation-panel .tr-reading {
+  color: var(--text);
+  font-size: calc(14px * var(--font-scale, 1));
+  line-height: 1.7;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+/* 底栏：左元信息 / 右动作（原型 .pv 底栏气质） */
+.translation-panel .tr-foot {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-height: 36px;
+  padding-top: 6px;
+  border-top: 1px solid var(--line);
+}
+
+.translation-panel .tr-foot-meta {
+  min-width: 0;
+  flex: 1 1 auto;
+  overflow: hidden;
+  font-family: var(--font-mono);
+  font-size: calc(11.5px * var(--font-scale, 1));
+  line-height: 1.45;
+  color: var(--text-3);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+.translation-panel .tr-done-dot {
+  flex: none;
+  width: 6px;
+  height: 6px;
+  border-radius: 999px;
+  background: var(--success);
+}
+
+/* 快问：轮与轮之间只用间距 + 发丝线 */
+.translation-panel .tr-turn {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  gap: 6px;
+  padding-bottom: 6px;
+  border-bottom: 1px solid var(--line);
+}
+
+.translation-panel .tr-question {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  min-width: 0;
+}
+
+.translation-panel .tr-question-text {
+  flex: 1 1 auto;
+  min-width: 0;
+  margin: 0;
+  font-size: calc(13px * var(--font-scale, 1));
+  font-weight: 600;
+  line-height: 1.55;
+  color: var(--text);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.translation-panel .tr-turn-foot {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 28px;
+  margin-right: -6px;
+}
+
+.translation-panel .tr-ask-empty .quiet-empty {
+  padding-bottom: 8px;
+}
+
+.translation-panel .tr-ask-empty .quiet-empty-title {
+  font-size: calc(13px * var(--font-scale, 1));
+  font-weight: 500;
+  color: var(--text-2);
+}
+
+.translation-panel .tr-ask-empty .quiet-empty-action {
+  margin-top: 10px;
+}
+
+/* 历史搜索：无框，底部发丝线，28px（与顶栏控件同高） */
+.translation-panel .tr-search {
+  height: 32px;
+  border-bottom: 1px solid var(--line);
+  color: var(--text-3);
+}
+
+.translation-panel .tr-search:focus-within {
+  color: var(--text-2);
+}
+
+.translation-panel .tr-search-icon {
+  flex: none;
+}
+
+.translation-panel .tr-search-input {
+  height: 30px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--text);
+  caret-color: var(--accent);
+  font: inherit;
+  font-size: calc(13px * var(--font-scale, 1));
+  outline: none;
+}
+
+.translation-panel .tr-search-input::placeholder {
+  color: var(--text-3);
+  opacity: 1;
+}
+
+.translation-panel .tr-search-input:focus,
+.translation-panel .tr-search-input:focus-visible {
+  outline: none;
+  box-shadow: none;
+}
+
+.translation-panel .tr-search-input::-webkit-search-cancel-button {
+  display: none;
+}
+
+/* 历史列表：滚动列表（与剪贴板 .clip-list 一致：底部 16px 渐隐，原生滚动条隐藏改由 OverlayScrollbarRail 悬浮细条绘制，
+   scroll-padding 让键盘移动选中时 scrollIntoView 让开上下留白与渐隐区）；列表容器聚焦不画框（选中行自带键盘态） */
+.translation-panel .history-list-wrap {
+  isolation: isolate;
+}
+
+.translation-panel .history-list {
+  overflow-x: hidden;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 2px 0 18px;
+  scroll-padding-top: 2px;
+  scroll-padding-bottom: 18px;
+  -webkit-mask-image: linear-gradient(#000 calc(100% - 16px), transparent);
+  mask-image: linear-gradient(#000 calc(100% - 16px), transparent);
+}
+
+.translation-panel .history-list > * {
+  flex-shrink: 0;
+}
+
+.translation-panel .history-list:focus,
+.translation-panel .history-list:focus-visible {
+  outline: none;
+}
+
+/* 预览侧板内容 */
+.translation-panel .tr-pv-fields {
+  margin-top: 0;
+}
+
+.translation-panel .tr-pv-block {
+  margin-top: 14px;
+}
+
+.translation-panel .tr-pv-block-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-height: 28px;
+  margin-right: -6px;
+}
+
+.translation-panel .tr-pv-label {
+  font-size: calc(11.5px * var(--font-scale, 1));
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  color: var(--text-3);
+}
+
+.translation-panel .tr-pv-text {
+  margin: 2px 0 0;
+  font-size: calc(13.5px * var(--font-scale, 1));
+  line-height: 1.65;
+  color: var(--text);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  user-select: text;
+}
+
+.translation-panel .tr-pv-text.ask-markdown {
+  white-space: normal;
+}
+
+/* 主岛内容区不留出预览外延（列表与预览都在 16px 壳层留白之内） */
+.translation-panel .tr-pv-layout {
+  --quiet-pv-bleed: 0px;
+  --quiet-pv-list-pad: 0 6px 0 0;
+}
+
+.translation-panel .tr-pv-layout .quiet-pv[data-preview-mode='split'] {
+  margin: 0 0 4px 2px;
+}
+
+.translation-panel .tr-pv-layout .quiet-pv[data-preview-mode='overlay'] {
+  margin: 0 0 4px;
 }
 
 /* 快问 Markdown 富文本子节点排版（由 dangerouslySetInnerHTML 注入） */
@@ -87,3 +410,30 @@
   background: var(--well-bg);
   color: var(--text-2);
 }
+
+/* 面板根节点只作为焦点兜底落点（tabIndex=-1），不画焦点框 */
+.translation-panel[tabindex='-1']:focus {
+  outline: none;
+}
+
+/*
+ * 无固定高度宿主（岛收起时的 PopWindow 随内容撑开）：历史视图的列表 + 预览侧板是 flex: 1 1 0 的弹性区，
+ * 父链没有定高会塌成 0，这里给历史视图一个与主岛画布相当的确定尺寸（PopWindow 再按此 resizePop）。
+ */
+/* PopWindow 外壳不给内边距（对照剪贴板 .pop-shell .clipboard-pop 的 12px），面板自带 12px，文字不贴外壳边 */
+.pop-shell .translation-panel {
+  box-sizing: border-box;
+  padding: var(--sp-3, 12px);
+}
+
+.pop-shell .translation-panel[data-tr-view='history'] {
+  width: 496px;
+  height: 424px;
+  flex: none;
+}
+
+.translation-panel .tr-pv-content:focus {
+  outline: none;
+}
+
+
