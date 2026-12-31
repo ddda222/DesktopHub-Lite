@@ -21,9 +21,9 @@ import Icon from '@/components/Icon'
 import OverflowChipBar from '@/components/OverflowChipBar'
 import { PagedStrip, useContainerPageSize, usePagedItems } from '@/components/PagedStrip'
 import SlidingTabs from '@/components/SlidingTabs'
-import UiButton from '@/components/UiButton'
 import { RbHoldButton } from '@/components/rb'
-import { GlassSearch, LiquidSurface } from '@/components/liquid-glass'
+import { GlassSearch } from '@/components/liquid-glass'
+import { QuietCardStackArt, QuietEmptyState } from '@/components/quiet/QuietEmptyState'
 import {
   DESKTOP_FILES_VIEW_STORAGE_KEY,
   normalizeDesktopFilesViewMode,
@@ -38,6 +38,7 @@ import { useWidthLock } from '@/lib/useWidthLock'
 import type { AppDragState } from '../composables/useAppDragReorder'
 import type { DesktopFilesTabHandle, DesktopFilesTabProps } from './DesktopFilesTab'
 import type { FileShelfHandle, FileShelfProps, ShelfViewMode } from '@/features/files/FileShelf'
+import '@/features/files/files.css'
 import '../styles/island-subcomponents.css'
 
 export type LauncherTab = 'apps' | 'files' | 'shelf'
@@ -152,6 +153,8 @@ interface AppTileButtonProps {
   canDragApps: boolean
   appDrag: AppDragState
   categoryLabel: string
+  /** 搜索时的第一个结果（Enter 会启动它）：只加选中浮起视觉 */
+  firstHit?: boolean
   hoverPose?: GsapPose
   tapPose?: GsapPose
   onPointerDown: (event: ReactPointerEvent<HTMLElement>, app: HubApp) => void
@@ -170,6 +173,7 @@ function AppTileButton({
   canDragApps,
   appDrag,
   categoryLabel,
+  firstHit = false,
   hoverPose,
   tapPose,
   onPointerDown,
@@ -223,7 +227,8 @@ function AppTileButton({
     [hoverRef, pressRef]
   )
 
-  const classes = ['app-tile lg-glass-card relative flex flex-col items-center justify-center gap-0.5 rounded-tile p-1 text-ink select-none']
+  const classes = ['app-tile quiet-tile relative flex flex-col items-center justify-center gap-0.5 rounded-tile p-1 text-ink select-none']
+  if (firstHit) classes.push('is-first-hit')
   if (app.broken) classes.push('is-broken')
   if (canDragApps) classes.push('is-draggable')
   if (appDrag.active && appDrag.appId === app.id) classes.push('is-drag-source')
@@ -254,13 +259,13 @@ function AppTileButton({
       onClick={(e) => onClick(app.id, e)}
     >
       {categoryLabel && (
-        <span className="app-cat-badge lg-glass-chip absolute right-1 top-1 rounded-badge px-1 text-meta font-medium text-ink-2" aria-hidden="true">
+        <span className="app-cat-badge absolute right-1 top-0.5 font-medium" aria-hidden="true">
           {categoryLabel}
         </span>
       )}
       {app.broken && <span className="broken-dot absolute right-1 top-1 h-1.5 w-1.5 rounded-full bg-danger" aria-hidden="true" />}
       {!iconUrl || iconBad ? (
-        <span className="fallback inline-flex h-6 w-6 items-center justify-center rounded-inner bg-[var(--glass-chip-bg)] text-ctrl font-medium text-ink">
+        <span className="fallback inline-flex h-6 w-6 items-center justify-center rounded-inner bg-[var(--quiet-chip,var(--glass-chip-bg))] text-ctrl font-medium text-ink">
           {app.initials}
         </span>
       ) : (
@@ -769,23 +774,26 @@ const IslandAppLauncher = forwardRef<IslandAppLauncherHandle, IslandAppLauncherP
 
               <div ref={appStageRef} className="flex min-h-0 flex-1 flex-col overflow-hidden">
               {!filteredApps.length ? (
-                <LiquidSurface flat variant="card" data-fx-row="item" className="empty-guide-card flex flex-col items-center justify-center gap-2 rounded-card px-4 py-8 text-center" role="status">
-                  <span className="empty-guide-icon" aria-hidden="true">
-                    <Icon name={modelValue ? 'search' : 'grid'} size={20} />
-                  </span>
-                  <strong className="empty-guide-title">
-                    {modelValue ? '未找到匹配的应用' : '当前分类暂无应用'}
-                  </strong>
-                  <UiButton
-                    variant="primary"
-                    size="md"
-                    className="empty-guide-cta"
-                    leadingIcon={<Icon name={modelValue ? 'close' : 'plus'} size={13} />}
-                    onClick={() => (modelValue ? onUpdateModelValue('') : onOpenAppsSettings())}
-                  >
-                    <span>{modelValue ? '清空筛选' : '添加常用应用'}</span>
-                  </UiButton>
-                </LiquidSurface>
+                <QuietEmptyState
+                  art={
+                    modelValue ? null : (
+                      <QuietCardStackArt
+                        cards={[
+                          <Icon key="l" name="grid" size={18} />,
+                          <Icon key="c" name="plus" size={20} />,
+                          <Icon key="r" name="folder" size={18} />
+                        ]}
+                      />
+                    )
+                  }
+                  title={modelValue ? '未找到匹配的应用' : '当前分类暂无应用'}
+                  action={{
+                    label: modelValue ? '清空筛选' : '添加常用应用',
+                    icon: modelValue ? 'close' : 'plus',
+                    onClick: () => (modelValue ? onUpdateModelValue('') : onOpenAppsSettings())
+                  }}
+                  dataAttrs={{ 'data-fx-row': 'item', 'data-dhl-part': 'apps-empty' }}
+                />
               ) : (
                 <div
                   className="flex min-h-0 flex-1 flex-col gap-1.5 overflow-hidden"
@@ -796,7 +804,7 @@ const IslandAppLauncher = forwardRef<IslandAppLauncherHandle, IslandAppLauncherP
                     data-dhl-part="apps-grid"
                     className={`app-grid grid min-h-0 flex-1 content-start gap-1.5 px-0.5 overflow-hidden${showAppNames ? ' with-names' : ''}${appDrag.active ? ' is-reordering' : ''}`}
                   >
-                    {appPager.pageItems.map((app) => (
+                    {appPager.pageItems.map((app, offset) => (
                       <AppTileButton
                         key={app.id}
                         app={app}
@@ -805,6 +813,7 @@ const IslandAppLauncher = forwardRef<IslandAppLauncherHandle, IslandAppLauncherP
                         canDragApps={canDragApps}
                         appDrag={appDrag}
                         categoryLabel={cardCategoryLabel(app)}
+                        firstHit={isSearchActive && appPager.page === 0 && offset === 0}
                         hoverPose={actionHoverPose}
                         tapPose={tileTapPose}
                         onPointerDown={onTilePointerDown}
@@ -827,7 +836,7 @@ const IslandAppLauncher = forwardRef<IslandAppLauncherHandle, IslandAppLauncherP
               </div>
             </>
           ) : activeTab === 'files' ? (
-            <Suspense fallback={<div className="empty-guide-card df-empty lg-glass-card text-ctrl text-ink-2">正在加载桌面文件…</div>}>
+            <Suspense fallback={<QuietEmptyState compact art={null} title="正在加载桌面文件…" dataAttrs={{ 'data-dhl-part': 'df-empty' }} />}>
               <ResolvedDesktopFilesTab
                 ref={desktopFilesRef}
                 actionTapPose={actionTapPose}
@@ -839,7 +848,7 @@ const IslandAppLauncher = forwardRef<IslandAppLauncherHandle, IslandAppLauncherP
               />
             </Suspense>
           ) : (
-            <Suspense fallback={<div className="empty-guide-card lg-glass-card text-ctrl text-ink-2">正在加载文件中转…</div>}>
+            <Suspense fallback={<QuietEmptyState compact art={null} title="正在加载文件中转…" dataAttrs={{ 'data-dhl-part': 'shelf-empty' }} />}>
               <ResolvedFileShelfTab
                 ref={fileShelfRef}
                 embedded
@@ -859,14 +868,14 @@ const IslandAppLauncher = forwardRef<IslandAppLauncherHandle, IslandAppLauncherP
           appDrag.active &&
           createPortal(
             <div
-              className="app-drag-ghost lg-glass-panel pointer-events-none fixed z-[90] flex items-center gap-1.5 rounded-control px-2.5 py-1.5 text-ctrl font-medium text-ink shadow-pop"
+              className="app-drag-ghost quiet-float pointer-events-none fixed z-[90] flex items-center gap-1.5 rounded-control px-2.5 py-1.5 text-ctrl font-medium text-ink"
               style={{ left: `${appDrag.ghostX}px`, top: `${appDrag.ghostY}px` }}
               aria-hidden="true"
             >
               {resolveIcon(appDrag.appTarget) ? (
                 <img src={resolveIcon(appDrag.appTarget)} alt="" draggable={false} />
               ) : (
-                <span className="fallback inline-flex h-7 w-7 flex-none items-center justify-center rounded-tile bg-[var(--glass-chip-bg)] text-ctrl font-medium text-ink">
+                <span className="fallback inline-flex h-7 w-7 flex-none items-center justify-center rounded-tile bg-[var(--quiet-chip,var(--glass-chip-bg))] text-ctrl font-medium text-ink">
                   {appDrag.appInitials}
                 </span>
               )}
@@ -881,7 +890,7 @@ const IslandAppLauncher = forwardRef<IslandAppLauncherHandle, IslandAppLauncherP
           typeof document !== 'undefined' &&
           createPortal(
             <div
-              className="app-name-tip lg-glass-chip pointer-events-none fixed z-[95] rounded-control px-2 py-0.5 text-ctrl font-medium text-ink shadow-card"
+              className="app-name-tip quiet-float pointer-events-none fixed z-[95] rounded-control px-2 py-0.5 text-ctrl font-medium text-ink"
               style={{ left: `${appNameTip.x}px`, top: `${appNameTip.y}px` }}
               aria-hidden="true"
             >

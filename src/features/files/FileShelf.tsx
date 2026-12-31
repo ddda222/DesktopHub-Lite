@@ -11,7 +11,6 @@ import {
 } from 'react'
 import { startTransition } from 'react'
 import { useDirectionalStagger, useDirectionalTabDir } from '@/components/DirectionalPane'
-import GsapPresence from '@/components/GsapPresence'
 import Icon from '@/components/Icon'
 import { OverflowTooltip } from '@/components/OverflowTooltip'
 import { PagedStrip, useContainerPageSize, usePagedItems } from '@/components/PagedStrip'
@@ -19,11 +18,35 @@ import { smartTruncateFilename, smartTruncatePath } from '@/lib/smartTruncate'
 import { useWidthLock } from '@/lib/useWidthLock'
 import SlidingTabs from '@/components/SlidingTabs'
 import UiButton from '@/components/UiButton'
-import { RbFolder, RbHoldButton, RbSpecularButton, RbSpringCheck } from '@/components/rb'
-import { LiquidSurface } from '@/components/liquid-glass'
-import { INSTANT_TRANSITION } from '@/lib/motionPresets'
+import { RbFolder, RbHoldButton, RbSpringCheck } from '@/components/rb'
+import {
+  QuietRow,
+  QuietRowButton,
+  QuietRowSub,
+  QuietRowSubEm,
+  QuietRowTitle
+} from '@/components/quiet/QuietRow'
+import { QuietPreviewLayout } from '@/components/quiet/QuietPreviewLayout'
+import {
+  QuietField,
+  QuietFields,
+  QuietPill,
+  QuietPillRow,
+  QuietPreviewSheet
+} from '@/components/quiet/QuietPreviewSheet'
+import { QuietEmptyState } from '@/components/quiet/QuietEmptyState'
+import { useQuietListNav } from '@/components/quiet/useQuietListNav'
+import { ClipMoreMenu } from '@/features/clipboard/premium/ClipMoreMenu'
+import {
+  fileKindLabel,
+  isInsideQuietList,
+  restoreQuietListFocus,
+  useFilePeek,
+  useQuietPreviewMode
+} from '@/features/island/desktopFileUtils'
+import { useEscapeLayer } from '@/lib/escapeLayers'
 import { invokeHost } from '@/lib/desktop/desktop'
-import { useActiveMotionPreset, useHubStore } from '@/store'
+import { useHubStore } from '@/store'
 import { detectPreviewCategory, extractFileExtension } from './filePreviewFormat'
 import {
   addShelfFiles,
@@ -40,6 +63,11 @@ import './files.css'
 
 const ARCHIVE_EXTS = new Set(['zip', 'rar', '7z', 'tar', 'gz', 'tgz', 'bz2', 'xz', 'iso'])
 const SHELF_VIEW_ORDER = ['stack', 'list'] as const
+/** QuietRow regular 行高 50px + 列表 gap 2px（.quiet-list） */
+const LIST_ROW_HEIGHT = 50
+const LIST_ROW_GAP = 2
+/** 行内动作钮、主动作、勾选框、··· 不起拖 */
+const NO_DRAG_SELECTOR = '.quiet-row-actions, .quiet-row-go, .quiet-row-check, .clip-more-trigger'
 
 export type ShelfViewMode = 'stack' | 'list'
 
@@ -88,7 +116,6 @@ export const FileShelf = forwardRef<FileShelfHandle, FileShelfProps>(function Fi
   const quickLookOpen = useShelfStore((s) => s.quickLookOpen)
 
   const reducedMotion = useHubStore((s) => s.ui.islandReducedMotion)
-  const motionPreset = useActiveMotionPreset()
 
   const [internalViewMode, setInternalViewMode] = useState<ShelfViewMode>('stack')
   const viewMode = controlledViewMode ?? internalViewMode
@@ -111,8 +138,11 @@ export const FileShelf = forwardRef<FileShelfHandle, FileShelfProps>(function Fi
   const stackDeckRef = useRef<HTMLDivElement | null>(null)
   const addButtonRef = useRef<HTMLButtonElement | null>(null)
   const addBtnLock = useWidthLock(busy && activity === '选择文件中')
-  const listRef = useRef<HTMLUListElement | null>(null)
+  const listRef = useRef<HTMLDivElement | null>(null)
   const viewDir = useDirectionalTabDir(viewMode, SHELF_VIEW_ORDER)
+  const previewMode = useQuietPreviewMode(rootRef)
+  const [activeId, setActiveId] = useState<string | null>(null)
+  const [previewOpen, setPreviewOpen] = useState(false)
   useDirectionalStagger(bodyRef, {
     activeKey: viewMode,
     dir: viewDir,
@@ -121,6 +151,7 @@ export const FileShelf = forwardRef<FileShelfHandle, FileShelfProps>(function Fi
     replayWhenReady: true
   })
   const draggedRef = useRef(false)
+  const draggingOutRef = useRef(false)
   const pointerRef = useRef<{ id: string; x: number; y: number } | undefined>(undefined)
   const prefetchedIdsRef = useRef<Set<string>>(new Set())
   const selectedRef = useRef<string[]>(selected)
@@ -158,8 +189,8 @@ export const FileShelf = forwardRef<FileShelfHandle, FileShelfProps>(function Fi
 
   const listPageSize = useContainerPageSize(
     listRef,
-    52,
-    0,
+    LIST_ROW_HEIGHT,
+    LIST_ROW_GAP,
     6,
     3,
     10,
@@ -182,9 +213,8 @@ export const FileShelf = forwardRef<FileShelfHandle, FileShelfProps>(function Fi
   const entriesRef = useRef<ShelfItem[]>(entries)
   entriesRef.current = entries
 
-  // 网格视图下仅按需预拉取当前页图片缩略图，并限制并发数为 2
+  // 仅按需预拉取当前页图片缩略图（网格卡片与列表行首共用），并限制并发数为 2
   useEffect(() => {
-    if (viewMode !== 'stack') return
     let disposed = false
     const queue = shelfPager.pageItems.filter((item) => {
       if (!item.available || prefetchedIdsRef.current.has(item.id)) return false
@@ -231,7 +261,7 @@ export const FileShelf = forwardRef<FileShelfHandle, FileShelfProps>(function Fi
     return () => {
       disposed = true
     }
-  }, [shelfPager.pageItems, viewMode])
+  }, [shelfPager.pageItems])
 
   function describeStackCard(item: ShelfItem): {
     categoryLabel: string
@@ -307,7 +337,9 @@ export const FileShelf = forwardRef<FileShelfHandle, FileShelfProps>(function Fi
     if (ids.length === 0) return
     void removeShelfFiles(ids).then(() => {
       requestAnimationFrame(() => {
-        rootRef.current?.querySelector<HTMLButtonElement>('.undo-button')?.focus({ preventScroll: true })
+        const undoBtn = rootRef.current?.querySelector<HTMLButtonElement>('.undo-button')
+        if (undoBtn) undoBtn.focus({ preventScroll: true })
+        else restoreQuietListFocus(listRef.current ? listRef : rootRef, rootRef)
       })
     })
   }, [])
@@ -317,7 +349,9 @@ export const FileShelf = forwardRef<FileShelfHandle, FileShelfProps>(function Fi
   async function remove(ids: string[]): Promise<void> {
     await removeShelfFiles([...ids])
     requestAnimationFrame(() => {
-      rootRef.current?.querySelector<HTMLButtonElement>('.undo-button')?.focus({ preventScroll: true })
+      const undoBtn = rootRef.current?.querySelector<HTMLButtonElement>('.undo-button')
+      if (undoBtn) undoBtn.focus({ preventScroll: true })
+      else restoreQuietListFocus(listRef.current ? listRef : rootRef, rootRef)
     })
   }
 
@@ -338,11 +372,67 @@ export const FileShelf = forwardRef<FileShelfHandle, FileShelfProps>(function Fi
   async function undo(): Promise<void> {
     await undoShelfRemove()
     requestAnimationFrame(() => {
-      if (!useShelfStore.getState().undoCount) {
-        addButtonRef.current?.focus({ preventScroll: true })
-      }
+      if (useShelfStore.getState().undoCount) return
+      // 嵌入灵动岛时没有顶栏「添加文件」钮：撤销钮卸载后焦点交还列表（网格视图交还根节点），Ctrl+Z / 方向键继续可用
+      if (addButtonRef.current) addButtonRef.current.focus({ preventScroll: true })
+      else restoreQuietListFocus(listRef.current ? listRef : rootRef, rootRef)
     })
   }
+
+  const listView = viewMode === 'list'
+  const activeIndex = useMemo(() => {
+    const idx = entries.findIndex((e) => e.id === activeId)
+    return idx >= 0 ? idx : 0
+  }, [entries, activeId])
+  const activeItem = entries[activeIndex] ?? null
+  const panelOpen = listView && previewOpen && activeItem !== null
+  const selecting = selected.length > 0
+
+  // 切到网格、列表清空时收起侧板
+  useEffect(() => {
+    if (previewOpen && (!listView || !activeItem)) setPreviewOpen(false)
+  }, [previewOpen, listView, activeItem])
+
+  // 翻页（滚轮 / 页点）后选中项不在当前页时，选中落到当前页第一行，键盘操作作用于可见行
+  const pageStart = shelfPager.pageStartIndex
+  const pageLen = shelfPager.pageItems.length
+  const pageFirstId = shelfPager.pageItems[0]?.id ?? null
+  useEffect(() => {
+    if (!listView || !pageFirstId) return
+    if (activeIndex < pageStart || activeIndex >= pageStart + pageLen) setActiveId(pageFirstId)
+  }, [listView, activeIndex, pageStart, pageLen, pageFirstId])
+
+  /** 收起侧板；焦点若因侧板 inert / 卸载掉到 body，交还列表容器 */
+  const closePreview = useCallback(() => {
+    setPreviewOpen(false)
+    restoreQuietListFocus(listRef, rootRef)
+  }, [])
+
+  // 侧板打开：焦点不在列表时 Esc 也先收侧板（岛级 Esc 前的局部层）
+  useEscapeLayer(panelOpen, closePreview)
+  const peek = useFilePeek(activeItem, panelOpen)
+
+  const listNav = useQuietListNav({
+    count: entries.length,
+    index: activeIndex,
+    setIndex: (next) => {
+      const item = entries[next]
+      if (!item) return
+      setActiveId(item.id)
+      shelfPager.ensureIndexVisible(next)
+    },
+    onActivate: (index) => {
+      const item = entries[index]
+      if (!item) return
+      draggedRef.current = false
+      preview(item)
+    },
+    canActivate: () => !busy,
+    previewOpen: panelOpen,
+    setPreviewOpen: (open) => (open ? setPreviewOpen(true) : closePreview()),
+    listRef,
+    disabled: !listView || quickLookOpen
+  })
 
   function handleKeyDown(event: KeyboardEvent<HTMLElement>): void {
     if (event.nativeEvent.isComposing || event.repeat || quickLookOpen) return
@@ -354,15 +444,23 @@ export const FileShelf = forwardRef<FileShelfHandle, FileShelfProps>(function Fi
       void undo()
       return
     }
+    // 列表视图：↑↓ 选中、空格开合岛内预览侧板、Enter 完整预览、Esc 先收侧板。
+    // 只接管列表内（列表容器、行、行内按钮）的按键；状态行、侧板按钮上的方向键 / Enter 留给按钮自己。
+    if (listView) {
+      const inList = isInsideQuietList(event.target, listRef.current)
+      if (!inList && !(event.key === 'Escape' && panelOpen)) return
+      if (!listNav.handleKeyDown(event)) return
+      if (event.key === 'Escape') event.stopPropagation()
+      // 行内按钮上切行：旧行动作簇会隐藏，焦点先交还列表
+      if ((event.key === 'ArrowDown' || event.key === 'ArrowUp') && event.target !== listRef.current) {
+        listRef.current?.focus({ preventScroll: true })
+      }
+      return
+    }
     if (event.key === ' ') {
       // 焦点在按钮/链接/复选控件上时不劫持 Space，交给原生激活或行主按钮自身处理
       if (target.closest('button, a, [role="button"], [role="checkbox"], [role="tab"]')) return
-      const item =
-        selected.length > 0
-          ? entries.find((e) => e.id === selected[0])
-          : viewMode === 'stack'
-            ? entries[0]
-            : undefined
+      const item = selected.length > 0 ? entries.find((e) => e.id === selected[0]) : entries[0]
       if (item) {
         event.preventDefault()
         event.stopPropagation()
@@ -371,17 +469,27 @@ export const FileShelf = forwardRef<FileShelfHandle, FileShelfProps>(function Fi
     }
   }
 
-  function beginDrag(event: ReactPointerEvent<HTMLButtonElement>, item: ShelfItem): void {
+  function beginDrag(event: Pick<PointerEvent, 'button' | 'clientX' | 'clientY'>, item: ShelfItem): void {
     draggedRef.current = false
-    if (event.button !== 0 || !item.available || useShelfStore.getState().busy) return
+    if (event.button !== 0 || !item.available || useShelfStore.getState().busy || draggingOutRef.current) return
     pointerRef.current = { id: item.id, x: event.clientX, y: event.clientY }
+  }
+
+  /** 列表容器上委托 pointerdown：命中哪一行就从哪一行起拖（选中项则拖整批可用项） */
+  function onListPointerDown(event: ReactPointerEvent<HTMLDivElement>): void {
+    const target = event.target instanceof HTMLElement ? event.target : null
+    if (!target || target.closest(NO_DRAG_SELECTOR)) return
+    const row = target.closest<HTMLElement>('[data-quiet-row][data-index]')
+    if (!row) return
+    const item = entries[Number(row.dataset.index)]
+    if (item) beginDrag(event, item)
   }
 
   const releaseDrag = useCallback(() => {
     pointerRef.current = undefined
-    if (draggedRef.current) {
+    if (draggedRef.current && !draggingOutRef.current) {
       window.setTimeout(() => {
-        draggedRef.current = false
+        if (!draggingOutRef.current) draggedRef.current = false
       }, 0)
     }
   }, [])
@@ -395,8 +503,9 @@ export const FileShelf = forwardRef<FileShelfHandle, FileShelfProps>(function Fi
       }
       if (Math.hypot(event.clientX - ptr.x, event.clientY - ptr.y) < 6) return
       const id = ptr.id
+      pointerRef.current = undefined
       draggedRef.current = true
-      releaseDrag()
+      draggingOutRef.current = true
       const ids = selectedRef.current.includes(id) ? availableSelectedRef.current : [id]
       useShelfStore.setState({
         busy: true,
@@ -410,11 +519,12 @@ export const FileShelf = forwardRef<FileShelfHandle, FileShelfProps>(function Fi
       } catch (err) {
         useShelfStore.setState({ error: String(err) })
       } finally {
+        draggingOutRef.current = false
         useShelfStore.setState({ busy: false, activity: '' })
-        window.setTimeout(() => {
-          draggedRef.current = false
-        }, 0)
         await refreshShelf()
+        window.setTimeout(() => {
+          if (!draggingOutRef.current) draggedRef.current = false
+        }, 0)
       }
     },
     [releaseDrag]
@@ -431,6 +541,7 @@ export const FileShelf = forwardRef<FileShelfHandle, FileShelfProps>(function Fi
     window.addEventListener('pointerup', releaseDrag)
     window.addEventListener('pointercancel', releaseDrag)
     return () => {
+      draggingOutRef.current = false
       releaseDrag()
       closeShelfPreview()
       window.removeEventListener('pointermove', onMove)
@@ -439,30 +550,123 @@ export const FileShelf = forwardRef<FileShelfHandle, FileShelfProps>(function Fi
     }
   }, [moveDrag, releaseDrag])
 
-  function badgeTintStyle(_badge: string): { color: string; background: string; border: string } {
-    return { color: 'var(--text-2)', background: 'var(--glass-chip-bg)', border: '1px solid var(--line)' }
+  function rowMenuItems(item: ShelfItem, isChecked: boolean) {
+    return [
+      {
+        type: 'action' as const,
+        id: 'new-window',
+        label: '在新窗口预览',
+        icon: 'window-new' as const,
+        disabled: !item.available || busy,
+        onSelect: () => preview(item, true)
+      },
+      {
+        type: 'action' as const,
+        id: 'select',
+        label: isChecked ? '取消选择' : '选择',
+        icon: 'check' as const,
+        disabled: busy,
+        onSelect: () => toggleSelectCard(item.id)
+      }
+    ]
+  }
+
+  // 一条安静状态行：左侧状态文本（拖入提示 / 错误 / 进行中 / 已选 / 撤销 / 结果），右侧保留全部可用动作
+  const statusText: { kind: 'drop' | 'error' | 'undo' | 'busy' | 'sel' | 'msg'; text: string } | null =
+    dragOver && entries.length > 0
+      ? { kind: 'drop', text: '松开以暂存' }
+      : error
+        ? { kind: 'error', text: error }
+        : busy && activity
+          ? { kind: 'busy', text: activity }
+          : selected.length > 0
+            ? { kind: 'sel', text: `已选 ${selected.length} 项` }
+            : undoCount > 0
+              ? { kind: 'undo', text: `已移出 ${undoCount} 项` }
+              : message
+                ? { kind: 'msg', text: message }
+                : null
+  const statusActions: Array<'undo' | 'remove-selected' | 'clean-missing'> = []
+  if (selected.length > 0) statusActions.push('remove-selected')
+  if (undoCount > 0) statusActions.push('undo')
+  if (missingIds.length > 0) statusActions.push('clean-missing')
+  const visibleStatusActions = statusActions
+  const showStatusLine = Boolean(statusText) || visibleStatusActions.length > 0
+
+  const renderListPreview = (item: ShelfItem) => {
+    const sizeText = formatByteSize(peek.size ?? cardMetaCache[item.id]?.size)
+    return (
+      <QuietPreviewSheet
+        mode={previewMode}
+        title={fileKindLabel(item.name, item.isDir)}
+        contentKey={item.id}
+        onClose={closePreview}
+        footMeta={item.available ? formatBadgeFor(item) : '原文件已失效'}
+        primary={{ label: '完整预览', icon: 'eye', onClick: () => preview(item) }}
+        dataAttrs={{ 'data-dhl-part': 'shelf-preview' }}
+      >
+        {peek.thumb ? (
+          <div className="fp-peek-media" data-variant="image">
+            <img src={peek.thumb} alt="" decoding="async" draggable={false} />
+          </div>
+        ) : peek.text ? (
+          <div className="fp-peek-media" data-variant="text">
+            <pre className="quiet-pv-mono">{peek.text}</pre>
+          </div>
+        ) : (
+          <div className="fp-peek-media" data-variant="glyph">
+            <span className="fp-peek-glyph font-mono text-meta font-semibold uppercase" aria-hidden="true">
+              {formatBadgeFor(item)}
+            </span>
+          </div>
+        )}
+        <p className="fp-peek-name" title={item.name}>
+          {item.name}
+        </p>
+        <QuietPillRow>
+          {item.available && !busy ? (
+            <QuietPill icon="window-new" onClick={() => preview(item, true)}>
+              新窗口
+            </QuietPill>
+          ) : null}
+          {item.available && !busy ? (
+            <QuietPill icon="external" onClick={() => void reveal(item)}>
+              定位
+            </QuietPill>
+          ) : null}
+          {busy ? null : (
+            <QuietPill icon="close" onClick={() => void remove([item.id])}>
+              移出
+            </QuietPill>
+          )}
+        </QuietPillRow>
+        <QuietFields>
+          {sizeText ? <QuietField label="大小" value={sizeText} variant="num" /> : null}
+          <QuietField
+            label="位置"
+            value={<span title={item.path}>{item.available ? smartTruncatePath(item.path, 40) : '原文件已失效'}</span>}
+            variant="dim"
+          />
+        </QuietFields>
+      </QuietPreviewSheet>
+    )
   }
 
   return (
     <section
       ref={rootRef}
-      className={`file-shelf flex flex-1 h-full min-h-0 flex-col gap-2 min-w-0 text-ink${
+      tabIndex={-1}
+      className={`file-shelf flex flex-1 h-full min-h-0 flex-col gap-1.5 min-w-0 text-ink${
         dragOver
           ? ' receiving rounded-card outline outline-1 outline-dashed outline-[var(--accent)] -outline-offset-1 bg-[var(--capsule-drop-bg-active)] transition-colors'
-          : ''
+          : ' outline-none'
       }`}
       aria-label="文件中转"
+      data-selecting={selecting ? 'true' : undefined}
+      data-has-status={showStatusLine ? 'true' : undefined}
+      data-island-keep-open={panelOpen ? 'true' : undefined}
       onKeyDown={handleKeyDown}
     >
-      {error && (
-        <p
-          className="shelf-error m-0 px-3 py-2 rounded-control bg-danger-weak text-danger text-sm font-medium border border-danger/20"
-          role="alert"
-        >
-          {error}
-        </p>
-      )}
-
       {!embedded ? (
       <header data-fx-fixed="true" className="shelf-tools dhl-page-toolbar justify-between gap-2 min-w-0 text-sm">
         <div className="shelf-count-wrap inline-flex items-center gap-1.5 min-w-0">
@@ -573,124 +777,79 @@ export const FileShelf = forwardRef<FileShelfHandle, FileShelfProps>(function Fi
           </div>
         </div>
       </header>
-      ) : (missingIds.length > 0 || selected.length > 0 || (busy && activity)) ? (
-        <div
-          data-fx-fixed="true"
-          className="shelf-context-bar flex items-center justify-between gap-2 min-w-0 px-0.5 text-xs"
-        >
-          <div className="inline-flex items-center gap-1.5 min-w-0">
-            {busy && activity && (
+      ) : null}
+
+      {showStatusLine ? (
+        <div data-fx-fixed="true" className="shelf-status shelf-context-bar">
+          <span
+            className={`shelf-status-text${statusText?.kind === 'error' ? ' is-error shelf-error' : ''}${
+              statusText?.kind === 'drop' ? ' is-drop shelf-drop-banner' : ''
+            }${statusText?.kind === 'msg' ? ' shelf-message' : ''}`}
+            role={statusText?.kind === 'error' ? 'alert' : 'status'}
+            title={statusText?.text}
+          >
+            {statusText?.kind === 'busy' ? (
               <span
-                className="shelf-activity-pill lg-glass-selected inline-flex items-center gap-1.5 h-5 px-2 rounded-pill text-xs font-medium text-ink"
-                role="status"
-              >
-                <span
-                  className="shelf-activity-dot w-1.5 h-1.5 rounded-full bg-accent animate-[shelf-dot-pulse_1.1s_ease-in-out_infinite]"
-                  aria-hidden="true"
-                />
-                <span>{activity}</span>
-              </span>
-            )}
-            {selected.length > 0 && (
-              <span className="text-ink-2 tabular-nums">已选 {selected.length} 项</span>
-            )}
-          </div>
-          <div className="inline-flex items-center gap-1 flex-none">
-            {missingIds.length > 0 && (
-              <button
-                type="button"
-                className="dhl-btn-verb dhl-btn-verb-sm is-danger px-1.5 text-[var(--danger-text,var(--danger))]"
-                disabled={busy}
-                onClick={() => void remove(missingIds)}
-              >
-                清理失效 ({missingIds.length})
-              </button>
-            )}
-            {selected.length > 0 && (
-              <button
-                type="button"
-                className="dhl-btn-verb dhl-btn-verb-sm px-1.5"
-                disabled={busy}
-                onClick={() => void remove(selected)}
-              >
-                移出所选
-              </button>
-            )}
-          </div>
+                className="shelf-activity-dot inline-block w-1.5 h-1.5 flex-none rounded-full bg-accent animate-[shelf-dot-pulse_1.1s_ease-in-out_infinite]"
+                aria-hidden="true"
+              />
+            ) : null}
+            <span>{statusText?.text ?? ''}</span>
+          </span>
+          {visibleStatusActions.length > 0 ? (
+            <span className="shelf-status-acts">
+              {visibleStatusActions.map((kind) =>
+                kind === 'undo' ? (
+                  <QuietRowButton
+                    key={kind}
+                    className="undo-button"
+                    disabled={busy}
+                    title="撤销上次移出（Ctrl+Z）"
+                    onClick={() => void undo()}
+                  >
+                    撤销
+                  </QuietRowButton>
+                ) : kind === 'remove-selected' ? (
+                  <QuietRowButton key={kind} icon="close" disabled={busy} onClick={() => void remove(selected)}>
+                    移出所选
+                  </QuietRowButton>
+                ) : (
+                  <QuietRowButton
+                    key={kind}
+                    icon="trash"
+                    className="is-danger"
+                    disabled={busy}
+                    onClick={() => void remove(missingIds)}
+                  >
+                    清理失效 ({missingIds.length})
+                  </QuietRowButton>
+                )
+              )}
+            </span>
+          ) : null}
         </div>
       ) : null}
 
-      <GsapPresence
-        presentKey={undoCount ? 'shelf-undo' : null}
-        initial={reducedMotion ? false : { opacity: 0, y: -4 }}
-        animate={{ opacity: 1, y: 0 }}
-        exit={reducedMotion ? { opacity: 0 } : { opacity: 0, y: -4 }}
-        transition={reducedMotion ? INSTANT_TRANSITION : motionPreset.popTransition}
-      >
-        {undoCount > 0 ? (
-          <div
-            key="shelf-undo"
-            className="shelf-undo lg-glass-card flex items-center justify-between gap-2 px-3 py-2 rounded-card text-sm text-ink-2"
-          >
-            <span role="status" className="tabular-nums">已移出 {undoCount} 项</span>
-            <UiButton
-              variant="secondary"
-              size="sm"
-              className="undo-button"
-              disabled={busy}
-              title="撤销上次移出（Ctrl+Z）"
-              onClick={() => void undo()}
-            >
-              撤销
-            </UiButton>
-          </div>
-        ) : null}
-      </GsapPresence>
-
-      {dragOver && entries.length > 0 && (
-        <p
-          className="shelf-drop-banner lg-glass-chip m-0 px-3 py-2 rounded-card border border-dashed border-[var(--capsule-drop-border)] text-sm font-medium text-ink text-center"
-          role="status"
-        >
-          松开以暂存
-        </p>
-      )}
-      {!undoCount && message && (
-        <p className="shelf-message lg-glass-chip m-0 px-3 py-1.5 rounded-control text-ink-2 text-xs" role="status">
-          {message}
-        </p>
-      )}
-
       <div ref={bodyRef} className="flex flex-1 min-h-0 flex-col overflow-hidden">
       {!entries.length ? (
-        <LiquidSurface
-          flat
-          variant="card"
-          data-fx-row="item"
-          className="shelf-empty flex flex-1 flex-col items-center justify-center text-center min-h-[128px] px-4 py-3.5 gap-2 rounded-card"
-          role="status"
-        >
-          <RbFolder
-            size="md"
-            items={[]}
-            open={dragOver}
-            onClick={() => void pick()}
-            ariaLabel="选择文件放入中转"
-          />
-          <strong className="empty-guide-title text-base font-semibold text-ink">
-            {dragOver ? '松开即可暂存' : '文件中转架为空'}
-          </strong>
-          <RbSpecularButton
-            variant="primary"
-            size="md"
-            className="empty-guide-cta mt-1"
-            disabled={busy}
-            leadingIcon={<Icon name="plus" size={13} />}
-            onClick={() => void pick()}
-          >
-            <span>{busy && activity === '选择文件中' ? '选择文件中…' : '选择文件暂存'}</span>
-          </RbSpecularButton>
-        </LiquidSurface>
+        <QuietEmptyState
+          art={
+            <RbFolder
+              size="md"
+              items={[]}
+              open={dragOver}
+              onClick={() => void pick()}
+              ariaLabel="选择文件放入中转"
+            />
+          }
+          title={dragOver ? '松开即可暂存' : '文件中转架为空'}
+          action={{
+            label: busy && activity === '选择文件中' ? '选择文件中…' : '选择文件暂存',
+            icon: 'plus',
+            onClick: () => void pick()
+          }}
+          dataAttrs={{ 'data-fx-row': 'item', 'data-dhl-part': 'shelf-empty' }}
+        />
       ) : viewMode === 'stack' ? (
         <div
           className={`shelf-stack-wrap flex flex-1 min-h-0 flex-col gap-1.5 overflow-hidden${reducedMotion ? ' is-reduced' : ''}`}
@@ -701,36 +860,29 @@ export const FileShelf = forwardRef<FileShelfHandle, FileShelfProps>(function Fi
             role="list"
             aria-label="中转站平铺卡片网格"
           >
-            {/* 顶部横向虚线拖入暂存栏（避免左侧竖栏导致右侧少量文件时右下角空洞失衡） */}
+            {/* 顶部横向拖入暂存条（避免左侧竖栏导致右侧少量文件时右下角空洞失衡） */}
             <div
               data-fx-row="item"
-              className="flex h-[42px] w-full flex-none items-center justify-between gap-2.5 rounded-card border border-dashed px-3 transition-colors"
-              style={{
-                borderColor: dragOver ? 'var(--accent)' : 'var(--capsule-drop-border)',
-                background: dragOver ? 'var(--capsule-drop-bg-active)' : 'var(--well-bg)'
-              }}
+              className="shelf-drop-strip flex h-[40px] w-full flex-none items-center gap-2.5 px-3"
             >
-              <div className="flex min-w-0 items-center gap-2.5">
-                <RbFolder
-                  size="sm"
-                  open={dragOver}
-                  items={entries.slice(0, 3).map((e) => ({
-                    id: e.id,
-                    name: e.name,
-                    badge: formatBadgeFor(e)
-                  }))}
-                  onClick={() => void pick()}
-                  ariaLabel="点击添加更多文件"
-                />
-                <strong className="truncate text-ctrl font-medium text-ink">拖入文件暂存</strong>
-                <span className="truncate text-meta text-ink-3">支持多文件拖拽</span>
-              </div>
+              <RbFolder
+                size="sm"
+                open={dragOver}
+                items={entries.slice(0, 3).map((e) => ({
+                  id: e.id,
+                  name: e.name,
+                  badge: formatBadgeFor(e)
+                }))}
+                onClick={() => void pick()}
+                ariaLabel="点击添加更多文件"
+              />
+              <strong className="truncate text-ctrl font-medium">拖入文件暂存</strong>
             </div>
 
             {/* 下方全宽自适应卡片网格 */}
             <div
               ref={stackDeckRef}
-              className={`shelf-stack-deck grid min-h-0 flex-1 gap-2 overflow-x-hidden ${
+              className={`shelf-stack-deck shelf-deck grid min-h-0 flex-1 gap-2 overflow-x-hidden ${
                 shelfPager.pageItems.length <= 3 && shelfPager.pageItems.length > 0
                   ? shelfPager.pageItems.length === 1
                     ? 'grid-cols-1 grid-rows-1'
@@ -743,15 +895,14 @@ export const FileShelf = forwardRef<FileShelfHandle, FileShelfProps>(function Fi
               {shelfPager.pageItems.map((item) => {
                 const desc = describeStackCard(item)
                 const isSelected = selected.includes(item.id)
-                const tint = badgeTintStyle(desc.badge)
                 return (
                   <article
                     key={item.id}
                     data-fx-row="grid-cell"
                     role="listitem"
-                    className={`shelf-stack-card group flex h-full min-h-0 flex-col justify-between px-3 py-2.5 rounded-card text-ink transition-[box-shadow,background-color,border-color,opacity] duration-150 hover:shadow-[var(--tile-hover-shadow)] ${
-                      isSelected ? 'is-selected lg-glass-selected' : 'lg-glass-card'
-                    }${!item.available ? ' is-missing opacity-60' : ''}`}
+                    className={`shelf-stack-card fp-card group flex h-full min-h-0 flex-col justify-between px-3 py-2.5 text-ink${
+                      isSelected ? ' is-selected' : ''
+                    }${!item.available ? ' is-missing' : ''}`}
                   >
                     <div className="flex items-start justify-between gap-2">
                       <button
@@ -774,26 +925,13 @@ export const FileShelf = forwardRef<FileShelfHandle, FileShelfProps>(function Fi
                         }}
                         onClick={() => preview(item)}
                       >
-                        {desc.thumb ? (
-                          <div className="stack-thumb-box lg-glass-chip flex-none w-8 h-8 rounded-inner overflow-hidden">
-                            <img
-                              src={desc.thumb}
-                              alt=""
-                              decoding="async"
-                              draggable={false}
-                              className="w-full h-full object-cover block"
-                            />
-                          </div>
-                        ) : (
-                          <div
-                            className="stack-glyph-box flex-none w-8 h-8 rounded-inner flex items-center justify-center"
-                            style={tint}
-                          >
-                            <span className="font-mono text-meta font-medium tracking-[0.02em] uppercase">
-                              {desc.badge}
-                            </span>
-                          </div>
-                        )}
+                        <span className="stack-thumb-box fp-badge flex-none" aria-hidden="true">
+                          {desc.thumb ? (
+                            <img src={desc.thumb} alt="" decoding="async" draggable={false} />
+                          ) : (
+                            desc.badge
+                          )}
+                        </span>
                       </button>
                       <RbSpringCheck
                         boxOnly
@@ -801,7 +939,7 @@ export const FileShelf = forwardRef<FileShelfHandle, FileShelfProps>(function Fi
                         checked={isSelected}
                         disabled={busy}
                         ariaLabel={isSelected ? `取消选择 ${item.name}` : `选择 ${item.name}`}
-                        className="stack-select-chip flex-none"
+                        className="stack-select-chip fp-card-check flex-none"
                         onChange={() => toggleSelectCard(item.id)}
                       />
                     </div>
@@ -824,11 +962,11 @@ export const FileShelf = forwardRef<FileShelfHandle, FileShelfProps>(function Fi
                         />
                       </button>
                       <div className="flex items-center justify-between gap-1 mt-1">
-                        <small className="stack-card-sub min-w-0 flex-1 font-mono text-meta leading-none text-ink-3 truncate tabular-nums">
+                        <small className="stack-card-sub min-w-0 flex-1 text-meta leading-none text-ink-3 truncate tabular-nums">
                           {desc.metaLine}
                         </small>
                         <div
-                          className="stack-card-actions inline-flex flex-none items-center gap-0.5 opacity-65 transition-opacity group-hover:opacity-100 group-focus-within:opacity-100"
+                          className="stack-card-actions fp-card-acts inline-flex flex-none items-center gap-0.5"
                           onClick={(e) => e.stopPropagation()}
                         >
                           <UiButton
@@ -884,136 +1022,128 @@ export const FileShelf = forwardRef<FileShelfHandle, FileShelfProps>(function Fi
           />
         </div>
       ) : (
-        <div
-          className="flex flex-1 min-h-0 flex-col gap-1.5 overflow-hidden"
-          onWheel={shelfPager.onWheel}
-        >
-          <ul ref={listRef} className="shelf-list list-none flex flex-1 min-h-0 flex-col m-0 p-0 overflow-hidden">
-            {shelfPager.pageItems.map((item) => {
-            const isSelected = selected.includes(item.id)
-            return (
-              <li
-                key={item.id}
-                data-fx-row="item"
-                className={`shelf-row dhl-row-flat group flex flex-none items-center gap-2 py-2 px-1.5 ${
-                  isSelected
-                    ? 'is-selected is-menu-open bg-[var(--glass-selected-bg)]'
-                    : ''
-                }${!item.available ? ' missing opacity-65' : ''}`}
+        <QuietPreviewLayout
+          mode={previewMode}
+          open={panelOpen}
+          reducedMotion={reducedMotion}
+          className="shelf-pv-layout"
+          dataAttrs={{ 'data-dhl-part': 'shelf-preview-layout' }}
+          list={
+            <div
+              className="flex flex-1 min-h-0 flex-col gap-1.5 overflow-hidden"
+              onWheel={shelfPager.onWheel}
+            >
+              <div
+                ref={listRef}
+                className="shelf-list fp-list quiet-list flex-1 min-h-0 overflow-hidden"
+                role="listbox"
+                aria-label="文件中转列表"
+                aria-multiselectable={selecting || undefined}
+                tabIndex={0}
+                data-quiet-focus-root=""
+                onPointerDown={onListPointerDown}
+                onDragStart={(e) => e.preventDefault()}
               >
-                <RbSpringCheck
-                  boxOnly
-                  size={16}
-                  checked={isSelected}
-                  disabled={busy}
-                  ariaLabel={isSelected ? `取消选择 ${item.name}` : `选择 ${item.name}`}
-                  className="shelf-checkbox flex-none"
-                  onChange={() => toggleSelectCard(item.id)}
-                />
-                <button
-                  className="file-main flex-1 min-w-0 flex items-center gap-3 p-0 bg-transparent border-0 text-left cursor-pointer rounded-chip disabled:cursor-not-allowed"
-                  type="button"
-                  data-id={item.id}
-                  title={`${item.name}\n${item.path}`}
-                  disabled={busy}
-                  aria-label={`快速预览 ${item.name}`}
-                  onPointerDown={(e) => beginDrag(e, item)}
-                  onDragStart={(e) => e.preventDefault()}
-                  onKeyDown={(e) => {
-                    if (e.key === ' ') {
-                      e.preventDefault()
-                      draggedRef.current = false
-                      preview(item)
-                    } else if (e.key === 'Enter') {
-                      draggedRef.current = false
-                    }
-                  }}
-                  onClick={() => preview(item)}
-                >
-                  <span className="file-ext-pill lg-glass-chip flex-none inline-flex items-center justify-center w-[34px] h-[34px] px-0.5 overflow-hidden rounded-inner text-ink-2 font-mono text-meta font-medium tracking-normal uppercase">
-                    {formatBadgeFor(item)}
-                  </span>
-                  <span className="file-meta flex-1 min-w-0 flex flex-col">
-                    <OverflowTooltip
-                      as="strong"
-                      text={item.name}
-                      displayText={smartTruncateFilename(item.name, 30)}
-                      group="file-shelf-list"
-                      className="text-body font-medium leading-[1.35] text-ink truncate"
+                {shelfPager.pageItems.map((item, offset) => {
+                  const index = shelfPager.pageStartIndex + offset
+                  const isChecked = selected.includes(item.id)
+                  const isActive = index === activeIndex
+                  const thumb = cardMetaCache[item.id]?.thumb ?? null
+                  return (
+                    <QuietRow
+                      key={item.id}
+                      index={index}
+                      selected={isActive}
+                      compact={previewMode === 'split' && panelOpen}
+                      className={`shelf-row dhl-row-flat${!item.available ? ' missing' : ''}`}
+                      lead={
+                        <span className="file-ext-pill fp-badge" aria-hidden="true">
+                          {thumb ? <img src={thumb} alt="" decoding="async" draggable={false} /> : formatBadgeFor(item)}
+                        </span>
+                      }
+                      main={
+                        <>
+                          <QuietRowTitle>{item.name}</QuietRowTitle>
+                          <QuietRowSub>
+                            {item.available ? (
+                              <span title={item.path}>{smartTruncatePath(item.path, 42)}</span>
+                            ) : (
+                              <QuietRowSubEm>原文件已失效</QuietRowSubEm>
+                            )}
+                          </QuietRowSub>
+                        </>
+                      }
+                      primaryLabel="预览"
+                      primaryDisabled={busy}
+                      onSelect={() => {
+                        if (draggedRef.current) return
+                        setActiveId(item.id)
+                      }}
+                      onActivate={() => preview(item)}
+                      onTogglePreview={() => {
+                        setActiveId(item.id)
+                        if (panelOpen && isActive) closePreview()
+                        else setPreviewOpen(true)
+                      }}
+                      previewOpen={panelOpen && isActive}
+                      selecting={selecting}
+                      batchSelected={isChecked}
+                      onToggleBatch={() => {
+                        if (draggedRef.current || busy) return
+                        toggleSelectCard(item.id)
+                      }}
+                      dimmed={!item.available}
+                      actions={
+                        <>
+                          <QuietRowButton
+                            icon="external"
+                            iconOnly
+                            disabled={!item.available || busy}
+                            aria-label={`定位 ${item.name}`}
+                            title="打开所在位置"
+                            onClick={(e) => {
+                              e.stopPropagation()
+                              void reveal(item)
+                            }}
+                          />
+                          <QuietRowButton
+                            icon="close"
+                            iconOnly
+                            className="is-danger"
+                            disabled={busy}
+                            aria-label={`移出 ${item.name}`}
+                            title="移出中转"
+                            onClick={(e) => {
+                              e.stopPropagation()
+                              void remove([item.id])
+                            }}
+                          />
+                        </>
+                      }
+                      menuSlot={
+                        <ClipMoreMenu
+                          variant="row"
+                          ariaLabel={`更多操作：${item.name}`}
+                          items={rowMenuItems(item, isChecked)}
+                        />
+                      }
+                      ariaLabel={item.available ? item.name : `${item.name}（原文件已失效）`}
+                      dataAttrs={{ 'data-fx-row': 'item', 'data-dhl-part': 'shelf-row', 'data-id': item.id }}
                     />
-                    <OverflowTooltip
-                      as="small"
-                      text={item.available ? item.path : '原文件已失效'}
-                      displayText={item.available ? smartTruncatePath(item.path, 42) : '原文件已失效'}
-                      group="file-shelf-list"
-                      className="mt-0.5 text-ink-3 font-mono text-meta leading-[1.4] truncate"
-                    />
-                  </span>
-                </button>
-                <div
-                  className="row-actions dhl-row-hover-actions flex-none inline-flex items-center gap-0.5"
-                >
-                  <UiButton
-                    variant="ghost"
-                    size="sm"
-                    iconOnly
-                    className="row-action"
-                    disabled={busy}
-                    title="快速预览 (Space)"
-                    aria-label={`快速预览 ${item.name}`}
-                    onClick={() => preview(item)}
-                  >
-                    <Icon name="eye" size={13} />
-                  </UiButton>
-                  <UiButton
-                    variant="ghost"
-                    size="sm"
-                    iconOnly
-                    className="row-action"
-                    disabled={!item.available || busy}
-                    title="在新窗口预览"
-                    aria-label={`在新窗口预览 ${item.name}`}
-                    onClick={() => preview(item, true)}
-                  >
-                    <Icon name="window-new" size={13} />
-                  </UiButton>
-                  <UiButton
-                    variant="ghost"
-                    size="sm"
-                    iconOnly
-                    className="row-action"
-                    disabled={!item.available || busy}
-                    title="打开所在位置"
-                    aria-label={`定位 ${item.name}`}
-                    onClick={() => void reveal(item)}
-                  >
-                    <Icon name="external" size={13} />
-                  </UiButton>
-                  <UiButton
-                    variant="ghost"
-                    size="sm"
-                    iconOnly
-                    className="row-action hover:!bg-danger-weak hover:!text-danger"
-                    disabled={busy}
-                    title="移出中转"
-                    aria-label={`移出 ${item.name}`}
-                    onClick={() => void remove([item.id])}
-                  >
-                    <Icon name="close" size={13} />
-                  </UiButton>
-                </div>
-              </li>
-            )
-          })}
-          </ul>
-          <PagedStrip
-            page={shelfPager.page}
-            totalPages={shelfPager.totalPages}
-            totalItems={entries.length}
-            onPageChange={shelfPager.setPage}
-            ariaLabel="文件中转列表分页导航"
-          />
-        </div>
+                  )
+                })}
+              </div>
+              <PagedStrip
+                page={shelfPager.page}
+                totalPages={shelfPager.totalPages}
+                totalItems={entries.length}
+                onPageChange={shelfPager.setPage}
+                ariaLabel="文件中转列表分页导航"
+              />
+            </div>
+          }
+          preview={panelOpen && activeItem ? renderListPreview(activeItem) : null}
+        />
       )}
       </div>
     </section>

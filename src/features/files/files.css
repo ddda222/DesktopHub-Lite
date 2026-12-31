@@ -18,6 +18,377 @@
   border-color: var(--text-3);
 }
 
+/*
+ * 应用页安静气质（应用网格 / 桌面文件 / 文件中转），对齐 prototypes/clipboard-premium：
+ * 无框、留白分层、轻选中；颜色只读 --quiet-* 与语义 token，动效只动 transform / opacity。
+ * 应用网格用 :where() 压低优先级，island-base.css 的拖拽源 / 插入位样式照常生效。
+ */
+
+/* ---------- 应用网格 ---------- */
+:where(.island .applications .app-grid) .app-tile.quiet-tile {
+  border: 1px solid transparent;
+  background: transparent;
+  box-shadow: none;
+  outline: none;
+  transition:
+    background-color 160ms var(--quiet-ease, cubic-bezier(0.22, 1, 0.36, 1)),
+    box-shadow 160ms var(--quiet-ease, cubic-bezier(0.22, 1, 0.36, 1)),
+    opacity 160ms var(--quiet-ease, cubic-bezier(0.22, 1, 0.36, 1));
+}
+
+@media (hover: hover) {
+  :where(.island .applications .app-grid) .app-tile.quiet-tile:hover {
+    background: var(--quiet-hover, var(--hover));
+  }
+}
+
+/* 搜索时第一个结果（Enter 会启动它）与键盘焦点：选中浮起 */
+:where(.island .applications .app-grid) .app-tile.quiet-tile.is-first-hit,
+:where(.island .applications .app-grid) .app-tile.quiet-tile:focus-visible {
+  background: var(--quiet-sel-bg, var(--surface));
+  box-shadow: var(--quiet-sel-shadow, none);
+}
+
+:where(.island .applications .app-grid) .app-tile.quiet-tile:focus-visible {
+  box-shadow:
+    var(--quiet-sel-shadow, none),
+    0 0 0 1px var(--quiet-ring, var(--accent-ring)),
+    0 0 0 3px var(--quiet-glow, var(--accent-weak));
+}
+
+.applications .app-tile .app-cat-badge {
+  max-width: calc(100% - 8px);
+  overflow: hidden;
+  font-size: var(--fs-2xs, 10px);
+  line-height: 1.2;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--text-3);
+}
+
+/* 拖拽幽灵卡、无名称模式悬停名签：浮起面板，与预览侧板同一层级 */
+.quiet-float {
+  border: 0;
+  background: var(--quiet-sheet, var(--surface));
+  box-shadow: var(--quiet-sheet-shadow, var(--shadow-pop));
+  color: var(--text);
+}
+
+/* ---------- 桌面文件 / 文件中转：列表、侧板 ---------- */
+.desktop-files .quiet-pv-layout,
+.file-shelf .quiet-pv-layout {
+  --quiet-pv-list-w: 232px;
+}
+
+.applications .desktop-files .fp-list {
+  padding: 2px 12px 8px 0;
+}
+
+.applications .file-shelf .fp-list {
+  padding: 0;
+}
+
+/* 扩展名徽标（PDF / XLSX / DIR）与列表缩略图 */
+.applications .fp-badge {
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  overflow: hidden;
+  border-radius: 10px;
+  background: var(--quiet-chip, var(--glass-chip-bg));
+  color: var(--text-2);
+  font: 600 var(--fs-2xs, 10px) / 1 var(--font-mono);
+  letter-spacing: 0.02em;
+  text-transform: uppercase;
+}
+
+.applications .fp-badge > img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.applications .quiet-row[data-compact='true'] .fp-badge {
+  width: 24px;
+  height: 24px;
+  border-radius: 6px;
+  font-size: 8px;
+}
+
+/* 侧板内容：缩略图 / 文本摘要 / 大图标 + 文件名 */
+.fp-peek-media {
+  display: grid;
+  place-items: center;
+  height: 112px;
+  overflow: hidden;
+  border-radius: 10px;
+  background: var(--quiet-chip, var(--glass-chip-bg));
+}
+
+.fp-peek-media > img {
+  display: block;
+  max-width: 100%;
+  max-height: 112px;
+  object-fit: contain;
+}
+
+.fp-peek-media > .fp-peek-glyph {
+  display: grid;
+  place-items: center;
+  width: 48px;
+  height: 48px;
+  border-radius: 14px;
+  background: var(--quiet-sel-bg, var(--surface));
+  box-shadow: var(--quiet-sel-shadow, none);
+  color: var(--text-2);
+}
+
+.fp-peek-media[data-variant='text'] {
+  place-items: start stretch;
+  padding: 10px 12px;
+}
+
+.fp-peek-media[data-variant='text'] > .quiet-pv-mono {
+  font-size: calc(11.5px * var(--font-scale, 1));
+  line-height: 1.55;
+  color: var(--text-2);
+  -webkit-mask-image: linear-gradient(to bottom, #000 70%, transparent);
+  mask-image: linear-gradient(to bottom, #000 70%, transparent);
+}
+
+.fp-peek-name {
+  display: -webkit-box;
+  margin: 12px 0 0;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+  font-size: calc(14px * var(--font-scale, 1));
+  font-weight: 600;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+  color: var(--text);
+}
+
+.fp-peek-name + .quiet-fields {
+  margin-top: 6px;
+}
+
+/* 文件中转预览侧板紧凑布局：状态行出现时动作胶囊仍完整可见 */
+.file-shelf .quiet-pv-body {
+  padding: 12px 14px 10px;
+}
+
+.file-shelf .fp-peek-media {
+  height: 84px;
+}
+
+.file-shelf .fp-peek-media > img {
+  max-height: 84px;
+}
+
+.file-shelf[data-has-status='true'] .fp-peek-media {
+  height: 74px;
+}
+
+.file-shelf[data-has-status='true'] .fp-peek-media > img {
+  max-height: 74px;
+}
+
+.file-shelf .fp-peek-name {
+  margin-top: 8px;
+}
+
+.file-shelf .quiet-pill-row {
+  margin-top: 10px;
+}
+
+.file-shelf .quiet-pill-row + .quiet-fields {
+  margin-top: 10px;
+}
+
+/* ---------- 网格卡（原型 C 卡片）---------- */
+.applications .fp-card {
+  position: relative;
+  isolation: isolate;
+  border: 0;
+  border-radius: var(--r-card, 12px);
+  background: var(--quiet-card, var(--surface));
+  box-shadow: none;
+  outline: none;
+  transition:
+    transform 220ms var(--quiet-ease, cubic-bezier(0.22, 1, 0.36, 1)),
+    opacity 160ms var(--quiet-ease, cubic-bezier(0.22, 1, 0.36, 1));
+}
+
+.applications .fp-card::before,
+.applications .fp-card::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  border-radius: inherit;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 200ms var(--quiet-ease, cubic-bezier(0.22, 1, 0.36, 1));
+}
+
+.applications .fp-card::before {
+  box-shadow: var(--quiet-card-shadow-up, var(--shadow-pop));
+}
+
+.applications .fp-card::after {
+  z-index: 0;
+  box-shadow:
+    0 0 0 1.5px var(--quiet-ring, var(--accent-ring)),
+    0 0 0 4px var(--quiet-glow, var(--accent-weak));
+}
+
+@media (hover: hover) {
+  .applications .fp-card:hover {
+    transform: translate3d(0, -2px, 0);
+  }
+
+  .applications .fp-card:hover::before {
+    opacity: 0.7;
+  }
+}
+
+.applications .fp-card:focus-visible::after,
+.applications .fp-card:has(:focus-visible)::after {
+  opacity: 0.8;
+}
+
+.applications .fp-card.is-selected {
+  background: color-mix(in srgb, var(--quiet-glow, var(--accent-weak)) 70%, var(--quiet-card, var(--surface)));
+}
+
+.applications .fp-card.is-selected::after {
+  opacity: 0.55;
+}
+
+.applications .fp-card.is-missing > * {
+  opacity: 0.55;
+}
+
+/* 卡片动作簇、勾选框：悬停 / 键盘聚焦 / 已勾选时才出现 */
+.applications .fp-card .fp-card-acts,
+.applications .fp-card .fp-card-check {
+  opacity: 0;
+  transition: opacity 160ms var(--quiet-ease, cubic-bezier(0.22, 1, 0.36, 1));
+}
+
+.applications .fp-card:is(:hover, :focus-within) :is(.fp-card-acts, .fp-card-check),
+.applications .fp-card.is-selected .fp-card-check,
+.applications .file-shelf[data-selecting='true'] .fp-card .fp-card-check {
+  opacity: 1;
+}
+
+.applications .fp-card .fp-card-acts .dhl-btn {
+  background: transparent;
+  box-shadow: none;
+}
+
+:root[data-reduced-motion='1'] .applications .fp-card,
+:root[data-reduced-motion='1'] .applications .fp-card:hover {
+  transform: none;
+  transition-property: opacity;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .applications .fp-card,
+  .applications .fp-card:hover {
+    transform: none;
+    transition-property: opacity;
+  }
+}
+
+/* 中转投放条：一句话 + 文件夹插画，无框，拖入时转为强调色 */
+.applications .shelf-drop-strip {
+  border-radius: var(--r-card, 12px);
+  background: var(--quiet-chip, var(--well-bg));
+  color: var(--text-2);
+  transition: background-color 160ms var(--quiet-ease, cubic-bezier(0.22, 1, 0.36, 1));
+}
+
+.applications .file-shelf.receiving .shelf-drop-strip {
+  background: var(--capsule-drop-bg-active, var(--accent-weak));
+  color: var(--text);
+}
+
+/* ---------- 中转状态行（拖入提示 / 错误 / 撤销 / 已选 / 进行中，一行） ---------- */
+.applications .shelf-status {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-width: 0;
+  height: 28px;
+  padding: 0 2px 0 8px;
+  font-size: calc(12px * var(--font-scale, 1));
+  color: var(--text-2);
+  font-variant-numeric: tabular-nums;
+}
+
+.applications .shelf-status-text {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.applications .shelf-status-text > span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.applications .shelf-status-text.is-error {
+  color: color-mix(in srgb, var(--quiet-danger, var(--danger)) 55%, var(--text));
+}
+
+.applications .shelf-status-text.is-drop {
+  color: var(--text);
+  font-weight: 600;
+}
+
+.applications .shelf-status-acts {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 2px;
+  white-space: nowrap;
+}
+
+.applications .shelf-status .quiet-qb::before {
+  opacity: 0.55;
+}
+
+.applications .shelf-status .quiet-qb.is-danger,
+.applications .quiet-row .quiet-qb.is-danger:hover:not(:disabled),
+.applications .quiet-row .quiet-qb.is-danger:hover:not(:disabled) > svg {
+  color: color-mix(in srgb, var(--quiet-danger, var(--danger)) 55%, var(--text));
+}
+
+/* 行内提示（桌面文件拖出结果 / 操作失败），侧板关闭时显示在列表上方 */
+.applications .df-inline-notice {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  height: 28px;
+  padding: 0 8px;
+  font-size: calc(12px * var(--font-scale, 1));
+  color: var(--text-2);
+}
+
 @keyframes shelf-dot-pulse {
   0%,
   100% {
