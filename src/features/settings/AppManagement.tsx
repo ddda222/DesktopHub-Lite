@@ -34,6 +34,8 @@ import {
 
 export interface AppManagementProps {
   onDirtyChange?: (value: boolean) => void
+  active?: boolean
+  lastWindowAuditAt?: number
 }
 
 const INITIAL_RENDER_BATCH = 8
@@ -53,7 +55,11 @@ function formatDiscoveredTime(ms: number): string {
   return `${date.getMonth() + 1}/${date.getDate()} ${hh}:${mm}`
 }
 
-export default function AppManagement({ onDirtyChange }: AppManagementProps) {
+export default function AppManagement({
+  onDirtyChange,
+  active = true,
+  lastWindowAuditAt = 0,
+}: AppManagementProps) {
   const apps = useHubStore((s) => s.apps)
   const rawCategories = useHubStore((s) => s.categories)
   const discovery = useHubStore((s) => s.discovery)
@@ -62,10 +68,11 @@ export default function AppManagement({ onDirtyChange }: AppManagementProps) {
 
   // 打开设置「应用与快捷键」时按需水合应用图标
   useEffect(() => {
+    if (!active) return
     if (apps.length > 0) {
       void ensureAppIconsHydrated()
     }
-  }, [apps.length])
+  }, [active, apps.length])
 
   // null 代表「全部」，'__hidden__' 代表「仅看已隐藏应用」，'__broken__' 代表「仅看失效应用」，'all' 沿用未分类标记。
   const [filter, setFilter] = useState<string | null>(null)
@@ -217,7 +224,7 @@ export default function AppManagement({ onDirtyChange }: AppManagementProps) {
   const remainingCount = Math.max(0, visible.length - renderedCount)
 
   useEffect(() => {
-    if (remainingCount <= 0) return
+    if (!active || remainingCount <= 0) return
     const target = loadMoreRef.current
     if (!target || typeof IntersectionObserver === 'undefined') return
     // 以最近的可滚动容器（设置窗 .content.scroll-y）为观察根，避免以整窗视口为根时哨兵在首帧即命中
@@ -233,7 +240,7 @@ export default function AppManagement({ onDirtyChange }: AppManagementProps) {
     )
     observer.observe(target)
     return () => observer.disconnect()
-  }, [remainingCount, renderedCount])
+  }, [active, remainingCount, renderedCount])
 
   const groupIds = useCallback(
     (app: HubApp) => visible.filter((item) => categoryKey(item) === categoryKey(app)).map((item) => item.id),
@@ -248,14 +255,16 @@ export default function AppManagement({ onDirtyChange }: AppManagementProps) {
     [groupIds],
   )
 
-  // 延迟发起发现/审计 IPC，避免切入「应用与快捷键」首帧立刻触发二次重渲染导致长帧
+  // 仅在分区可见且距窗口级最近一次扫描超过 5s 时补刷发现/审计 IPC，避免切入首屏后立刻触发二次重排
   useEffect(() => {
+    if (!active) return
+    if (lastWindowAuditAt > 0 && Date.now() - lastWindowAuditAt <= 5000) return
     const timer = window.setTimeout(() => {
       void refreshDiscoveredApps()
       void auditApplications()
-    }, 150)
+    }, 450)
     return () => window.clearTimeout(timer)
-  }, [])
+  }, [active, lastWindowAuditAt])
 
   useEffect(() => {
     if (hiddenApps.length === 0) {

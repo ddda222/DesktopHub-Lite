@@ -1615,6 +1615,57 @@ export async function runProbeLayout(browser, baseUrl, fixtures, ctx) {
           await page.waitForTimeout(80)
         }
       }
+      // 设置分区首次访问后应保留本地草稿；隐藏分区必须退出焦点顺序并停止活动副作用。
+      const clickSettingsSection = async (name) => {
+        await page.evaluate((label) => {
+          const button = Array.from(document.querySelectorAll('nav[aria-label="设置分区"] button.nav-item'))
+            .find((node) => (node.textContent || '').trim() === label)
+          button?.click()
+        }, name)
+        await page.waitForTimeout(360)
+        await waitRafs(page, 2)
+      }
+      await clickSettingsSection('应用与快捷键')
+      await page.locator('#app-search').fill('状态保留校验')
+      const addAppButton = page.getByRole('button', { name: /添加应用/ }).first()
+      await addAppButton.click()
+      await page.getByLabel('网址').fill('https://state-preserve.example')
+      await page.getByLabel('显示名称（可选）').fill('状态保留应用')
+      await clickSettingsSection('外观')
+      const hiddenState = await page.evaluate(() => {
+        const panel = document.querySelector('[data-section="apps"]')
+        if (!(panel instanceof HTMLElement)) return null
+        const focusable = Array.from(panel.querySelectorAll('button, input, select, textarea, [tabindex]'))
+          .filter((node) => node instanceof HTMLElement && !node.hasAttribute('disabled') && node.tabIndex >= 0 && node.getClientRects().length > 0)
+        return {
+          hidden: panel.hidden,
+          inert: panel.inert,
+          ariaHidden: panel.getAttribute('aria-hidden'),
+          focusable: focusable.length,
+        }
+      })
+      await clickSettingsSection('应用与快捷键')
+      const restoredDraft = await page.evaluate(() => ({
+        query: document.querySelector('#app-search')?.value ?? null,
+        linkTarget: document.querySelector('#add-app-options input[type="url"]')?.value ?? null,
+        linkName: document.querySelector('#add-app-options label:nth-of-type(2) input')?.value ?? null,
+        panelHidden: document.querySelector('[data-section="apps"]')?.hidden ?? null,
+      }))
+      const draftPass =
+        hiddenState?.hidden === true &&
+        hiddenState?.inert === true &&
+        hiddenState?.ariaHidden === 'true' &&
+        hiddenState?.focusable === 0 &&
+        restoredDraft.query === '状态保留校验' &&
+        restoredDraft.linkTarget === 'https://state-preserve.example' &&
+        restoredDraft.linkName === '状态保留应用' &&
+        restoredDraft.panelHidden === false
+      audits.push({ label: 'settings_section_draft_preserved', hiddenState, restoredDraft })
+      if (!draftPass) {
+        const shot = await saveShot(page, ctx, 'E_layout_settings_draft_lost')
+        issues.push(makeIssue('layout', 'L1', 'settings-section-draft-lost', '设置分区切换后应用搜索或添加链接草稿丢失', JSON.stringify({ hiddenState, restoredDraft }), { shot }))
+      }
+
       errors.forEach((e, i) => issues.push(makeIssue('layout', 'L2', `layout-settings-err-${i}`, 'settings 运行时错误', e)))
       for (const cmd of await readUnhandled()) unhandledCommands.add(`settings:${cmd}`)
     } finally {

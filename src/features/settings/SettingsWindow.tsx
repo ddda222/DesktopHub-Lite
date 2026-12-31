@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
+import { startTransition, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import { useShallow } from 'zustand/react/shallow'
 import type { KeyboardEvent as ReactKeyboardEvent } from 'react'
 import GsapPresence from '@/components/GsapPresence'
@@ -176,7 +176,9 @@ export default function SettingsWindow({ standalone = false }: SettingsWindowPro
   const shortcutDeckRef = useRef<ShortcutDeckHandle | null>(null)
   const dataStorageRef = useRef<DataStorageSettingsHandle | null>(null)
   const returnFocusRef = useRef<HTMLElement | null>(null)
-  const sectionTlRef = useRef<gsap.core.Timeline | null>(null)
+  const sectionAnimRef = useRef<Animation | null>(null)
+  const contentScrolledRef = useRef(false)
+  const windowAppAuditAtRef = useRef(Date.now())
 
   const translationSavedTimerRef = useRef<number | null>(null)
   const shortcutsSavedTimerRef = useRef<number | null>(null)
@@ -202,11 +204,14 @@ export default function SettingsWindow({ standalone = false }: SettingsWindowPro
   const prevSectionRef = useRef<WorkbenchSectionId>(activeSection)
   const prevLayoutSectionRef = useRef<WorkbenchSectionId | null>(null)
 
-  const [appsVisited, setAppsVisited] = useState(activeSection === 'apps')
-  const [appsShortcutReady, setAppsShortcutReady] = useState(activeSection === 'apps')
   const [notificationsVisited, setNotificationsVisited] = useState(
     activeSection === 'notifications',
   )
+  const [notificationsStage, setNotificationsStage] = useState<0 | 1 | 2 | 3>(() =>
+    activeSection === 'notifications' ? 1 : 0,
+  )
+  const [appsVisited, setAppsVisited] = useState(activeSection === 'apps')
+  const [appsShortcutReady, setAppsShortcutReady] = useState(false)
 
   const windowDrag = useWindowDrag(windowElRef, {
     onError: (error) => pushToast(`无法拖动设置：${String(error)}`, 'error'),
@@ -245,6 +250,11 @@ export default function SettingsWindow({ standalone = false }: SettingsWindowPro
           orcaWechatRef.current?.flushPendingSync()
         }
       }
+      if (id === 'notifications') {
+        setNotificationsVisited(true)
+        setNotificationsStage((stage) => (stage < 1 ? 1 : stage))
+      }
+      if (id === 'apps') setAppsVisited(true)
       useHubStore.setState((s) => ({ ui: { ...s.ui, settingsSection: id } }))
       void emitHost('settings-section-changed', id)
     },
@@ -259,57 +269,88 @@ export default function SettingsWindow({ standalone = false }: SettingsWindowPro
     })
   }
 
-  // 右侧分区切换：在首帧绘制前同步落好初始态，彻底消除首帧 100% 闪白
+  // 记录主区是否离开顶部，切换分区时避免在 scrollTop=0 的情况下无条件调用 scrollTo 触发同步全量布局
+  useEffect(() => {
+    const el = contentElRef.current
+    if (!el) return
+    contentScrolledRef.current = el.scrollTop > 0
+    const onScroll = () => {
+      contentScrolledRef.current = el.scrollTop > 0
+    }
+    el.addEventListener('scroll', onScroll, { passive: true })
+    return () => el.removeEventListener('scroll', onScroll)
+  }, [])
+
+  // 右侧分区切换：采用合成线程 WAAPI（opacity + transform 130ms）避免主线程补间叠加布局峰值
   useLayoutEffect(() => {
     const prev = prevLayoutSectionRef.current
     prevLayoutSectionRef.current = activeSection
-    contentElRef.current?.scrollTo({ top: 0 })
+    if (contentScrolledRef.current && contentElRef.current) {
+      contentElRef.current.scrollTop = 0
+      contentScrolledRef.current = false
+    }
     if (!prev || prev === activeSection || ui.islandReducedMotion) return
     const activePanel = contentElRef.current?.querySelector<HTMLElement>(
       `:scope > .panel[data-section="${activeSection}"]`,
     )
     if (!activePanel) return
-    if (sectionTlRef.current) {
-      sectionTlRef.current.progress(1).kill()
-      sectionTlRef.current = null
+    if (sectionAnimRef.current) {
+      sectionAnimRef.current.cancel()
+      sectionAnimRef.current = null
     }
-    gsap.set(activePanel, { opacity: 0, y: 4 })
-    const tl = gsap.timeline({
-      onComplete: () => {
-        sectionTlRef.current = null
-      },
-    })
-    tl.to(activePanel, {
-      opacity: 1,
-      y: 0,
-      duration: 0.13,
-      ease: 'power3.out',
-      clearProps: 'transform,opacity',
-    })
-    sectionTlRef.current = tl
+    if (typeof activePanel.animate !== 'function') return
+    const anim = activePanel.animate(
+      [
+        { opacity: 0, transform: 'translate3d(0, 4px, 0)' },
+        { opacity: 1, transform: 'translate3d(0, 0, 0)' },
+      ],
+      { duration: 130, easing: 'cubic-bezier(0.22, 1, 0.36, 1)' },
+    )
+    sectionAnimRef.current = anim
+    anim.onfinish = () => {
+      if (sectionAnimRef.current === anim) sectionAnimRef.current = null
+    }
+    anim.oncancel = () => {
+      if (sectionAnimRef.current === anim) sectionAnimRef.current = null
+    }
   }, [activeSection, ui.islandReducedMotion])
 
-  // Section switch side effects + visit tracking
+  // 切换分区时的停录与宿主同步，以及重型分区的渐进挂载
   useEffect(() => {
     const prev = prevSectionRef.current
     prevSectionRef.current = activeSection
     if (prev === 'apps' && activeSection !== 'apps') {
       shortcutDeckRef.current?.stopRecording()
     }
-    if (activeSection === 'apps') setAppsVisited(true)
-    if (activeSection === 'notifications') setNotificationsVisited(true)
     void emitHost('settings-section-changed', activeSection)
 
-    let shortcutTimer: number | undefined
-    if (activeSection === 'apps' && !appsShortcutReady) {
-      // 将屏外 800px 的全局快捷键模块错帧挂载，避免与 AppManagement 首帧叠加引发单帧掉帧
-      shortcutTimer = window.setTimeout(() => setAppsShortcutReady(true), 60)
+    let timer: number | undefined
+    if (activeSection === 'notifications') {
+      if (!notificationsVisited) setNotificationsVisited(true)
+      if (notificationsStage === 0) {
+        setNotificationsStage(1)
+      } else if (notificationsStage === 1) {
+        timer = window.setTimeout(() => {
+          startTransition(() => setNotificationsStage((prevStage) => (prevStage < 2 ? 2 : prevStage)))
+        }, 180)
+      } else if (notificationsStage === 2) {
+        timer = window.setTimeout(() => {
+          startTransition(() => setNotificationsStage((prevStage) => (prevStage < 3 ? 3 : prevStage)))
+        }, 140)
+      }
+    } else if (activeSection === 'apps') {
+      if (!appsVisited) {
+        setAppsVisited(true)
+      } else if (!appsShortcutReady) {
+        timer = window.setTimeout(() => {
+          startTransition(() => setAppsShortcutReady(true))
+        }, 280)
+      }
     }
-
     return () => {
-      if (shortcutTimer !== undefined) window.clearTimeout(shortcutTimer)
+      if (timer !== undefined) window.clearTimeout(timer)
     }
-  }, [activeSection, appsShortcutReady])
+  }, [activeSection, appsShortcutReady, appsVisited, notificationsStage, notificationsVisited])
 
   /* ---------- 剪贴板与短语 ---------- */
   const [historyLimitDraft, setHistoryLimitDraft] = useState<number | null>(null)
@@ -620,7 +661,26 @@ export default function SettingsWindow({ standalone = false }: SettingsWindowPro
       windowElRef.current?.querySelectorAll<HTMLElement>(
         'button:not(:disabled), input:not(:disabled), select:not(:disabled), textarea:not(:disabled), summary, [tabindex="0"]',
       ) ?? [],
-    ).filter((node) => node.getClientRects().length > 0)
+    ).filter((node) => {
+      if (node.closest('[inert], [aria-hidden="true"]')) return false
+      const checkVisibility = (
+        node as HTMLElement & {
+          checkVisibility?: (options?: { checkVisibilityCSS?: boolean }) => boolean
+        }
+      ).checkVisibility
+      if (typeof checkVisibility === 'function') {
+        return checkVisibility.call(node, { checkVisibilityCSS: true })
+      }
+      if (node.getClientRects().length === 0) return false
+      for (let current: HTMLElement | null = node; current; current = current.parentElement) {
+        const style = getComputedStyle(current)
+        if (style.display === 'none' || style.visibility === 'hidden' || style.contentVisibility === 'hidden') {
+          return false
+        }
+      }
+      const panel = node.closest<HTMLElement>('.panel[data-section]')
+      return !panel || panel.dataset.section === activeSection
+    })
     const first = nodes[0]
     const last = nodes.at(-1)
     if (!first || !last) return
@@ -668,6 +728,7 @@ export default function SettingsWindow({ standalone = false }: SettingsWindowPro
     returnFocusRef.current =
       document.activeElement instanceof HTMLElement ? document.activeElement : null
     overlayElRef.current?.focus({ preventScroll: true })
+    windowAppAuditAtRef.current = Date.now()
     void refreshDiscoveredApps()
     void scanDiscoveredApps(false)
     void auditApplications()
@@ -691,7 +752,8 @@ export default function SettingsWindow({ standalone = false }: SettingsWindowPro
     return () => {
       shortcutDeckRef.current?.stopRecording()
       flushAllPendingSettings(false)
-      sectionTlRef.current?.kill()
+      sectionAnimRef.current?.cancel()
+      sectionAnimRef.current = null
       if (translationSavedTimerRef.current !== null) {
         window.clearTimeout(translationSavedTimerRef.current)
       }
@@ -713,6 +775,7 @@ export default function SettingsWindow({ standalone = false }: SettingsWindowPro
       if (windowElRef.current.contains(document.activeElement)) return
       overlayElRef.current?.focus({ preventScroll: true })
     })
+    windowAppAuditAtRef.current = Date.now()
     void refreshDiscoveredApps()
     void scanDiscoveredApps(false)
     void auditApplications()
@@ -1026,28 +1089,33 @@ export default function SettingsWindow({ standalone = false }: SettingsWindowPro
             </div>
 
             {/* 2. 通知与智能体 */}
-            {(notificationsVisited || activeSection === 'notifications') && (
+            {(notificationsVisited || activeSection === 'notifications') && notificationsStage > 0 && (
               <div
                 data-section="notifications"
                 className="panel notifications-hub pt-4 px-5 pb-6 flex flex-col gap-4"
+                hidden={activeSection !== 'notifications'}
+                inert={activeSection !== 'notifications'}
+                aria-hidden={activeSection !== 'notifications'}
                 style={{ display: activeSection === 'notifications' ? undefined : 'none' }}
               >
                 <div data-setting-anchor="system-notifications" className="embedded-module">
-                  {ui.settingsOpen && <SystemNotificationSettings />}
+                  {ui.settingsOpen && notificationsStage >= 1 && <SystemNotificationSettings />}
                 </div>
 
                 <div data-setting-anchor="sound-preferences" className="embedded-module">
-                  {ui.settingsOpen && <SoundSettingsCard />}
+                  {ui.settingsOpen && notificationsStage >= 1 && <SoundSettingsCard />}
                 </div>
 
                 <div data-setting-anchor="approval-agents" className="embedded-module">
-                  {ui.settingsOpen && <ApprovalSettings />}
+                  {ui.settingsOpen && notificationsStage >= 2 && <ApprovalSettings />}
                 </div>
 
-                <OrcaWechatPanel ref={orcaWechatRef} />
+                {(notificationsStage >= 2 || (!ui.settingsOpen && notificationsStage >= 1)) && (
+                  <OrcaWechatPanel ref={orcaWechatRef} />
+                )}
 
                 <div data-setting-anchor="mail-notices" className="embedded-module">
-                  {ui.settingsOpen && <MailSettings />}
+                  {ui.settingsOpen && notificationsStage >= 3 && <MailSettings />}
                 </div>
               </div>
             )}
@@ -1066,10 +1134,17 @@ export default function SettingsWindow({ standalone = false }: SettingsWindowPro
               <div
                 data-section="apps"
                 className="panel apps-shortcuts-hub pt-4 px-5 pb-6 flex flex-col gap-4"
+                hidden={activeSection !== 'apps'}
+                inert={activeSection !== 'apps'}
+                aria-hidden={activeSection !== 'apps'}
                 style={{ display: activeSection === 'apps' ? undefined : 'none' }}
               >
                 <div data-setting-anchor="apps-manager" className="embedded-module">
-                  <AppManagement onDirtyChange={setAppsDraftPending} />
+                  <AppManagement
+                    onDirtyChange={setAppsDraftPending}
+                    active={activeSection === 'apps'}
+                    lastWindowAuditAt={windowAppAuditAtRef.current}
+                  />
                 </div>
 
                 <section

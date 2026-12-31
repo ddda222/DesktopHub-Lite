@@ -69,6 +69,19 @@ test('SettingsWindow.tsx 挂载全部核心配置分区', () => {
   assert.ok(!/邮件链接|复制链接|打开网页/.test(mailPanel), 'MailSettings 不得残留邮件链接提取或打开文案')
 })
 
+test('设置重型分区首次访问后保留本地草稿，隐藏时退出焦点与副作用', () => {
+  const sw = fs.readFileSync(path.join(settingsDir, 'SettingsWindow.tsx'), 'utf8')
+  const apps = fs.readFileSync(path.join(settingsDir, 'AppManagement.tsx'), 'utf8')
+
+  assert.ok(sw.includes("notificationsVisited || activeSection === 'notifications'"), '通知分区首次访问后应保留实例')
+  assert.ok(sw.includes("appsVisited || activeSection === 'apps'"), '应用分区首次访问后应保留实例')
+  assert.ok(sw.includes("hidden={activeSection !== 'apps'}") && sw.includes("inert={activeSection !== 'apps'}"), '隐藏应用分区必须脱离布局与焦点顺序')
+  assert.ok(sw.includes("display: activeSection === 'apps' ? undefined : 'none'"), '隐藏应用分区必须显式 display:none，避免样式覆盖 hidden 属性')
+  assert.ok(sw.includes("aria-hidden={activeSection !== 'apps'}"), '隐藏应用分区必须从无障碍树移除')
+  assert.ok(sw.includes("active={activeSection === 'apps' && ui.settingsOpen}"), '隐藏应用分区必须暂停子模块副作用')
+  assert.ok(apps.includes('if (!active) return') && apps.includes('[active, apps.length]'), 'AppManagement 隐藏时不得水合图标或启动分页观察')
+})
+
 test('DesktopFeatures.tsx 已删除日常微粒/动效节奏/进阶微调，并完整保留灵动岛行为与开机汇聚动画', () => {
   const df = fs.readFileSync(path.join(settingsDir, 'DesktopFeatures.tsx'), 'utf8')
   const sw = fs.readFileSync(path.join(settingsDir, 'SettingsWindow.tsx'), 'utf8')

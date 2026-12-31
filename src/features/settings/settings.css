@@ -78,6 +78,15 @@
 }
 .settings-ui .embedded-module .panel,
 .settings-ui .embedded-module-wrap .panel { padding: 0; }
+/* 限制分区切换的布局边界，避免每次切页波及整份文档重新布局 */
+.settings-ui .content { contain: strict; }
+.settings-ui .notifications-hub > [data-setting-anchor='approval-agents'],
+.settings-ui .notifications-hub > [data-setting-anchor='orca-accounts'],
+.settings-ui .notifications-hub > [data-setting-anchor='mail-notices'],
+.settings-ui .apps-shortcuts-hub > [data-setting-anchor='shortcuts-recorder'] {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 280px;
+}
 
 /* 列表盒相邻项分隔线与内嵌元素 */
 .settings-ui .list-box > .set-row + .set-row,
