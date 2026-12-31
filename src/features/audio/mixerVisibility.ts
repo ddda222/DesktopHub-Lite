@@ -15,6 +15,17 @@ function normalizeAudioDeviceLabel(name: string): string {
   return name.replace(/\s+/g, ' ').replace(/\s+\)/g, ')').trim()
 }
 
+/**
+ * 应用显隐字典的键：有 appKey 用 appKey；后端拿不到进程标识（appKey 为 null）时退回按名称归档（`name:<名称>`），
+ * 否则这类会话既永远显示、又进不了管理抽屉。名称也为空时返回 null（无法管理，始终显示）。
+ */
+export function resolveMixerAppKey(row: Pick<AudioSession, 'appKey' | 'name'>): string | null {
+  const key = (row.appKey ?? '').trim()
+  if (key) return key
+  const name = row.name.trim()
+  return name ? `name:${name}` : null
+}
+
 function isSystemSoundsSession(row: AudioSession): boolean {
   const key = (row.appKey ?? '').trim().toLowerCase()
   const name = row.name.trim()
@@ -52,11 +63,11 @@ export function selectVisibleAudioSessions(
 ): VisibleAudioSessionEntry[] {
   const hiddenDevices = visibility.devices ?? {}
   const hiddenApps = visibility.apps ?? {}
-  const filtered = sessions.filter(
-    (row) =>
-      !Object.hasOwn(hiddenDevices, row.deviceId) &&
-      (row.appKey === null || !Object.hasOwn(hiddenApps, row.appKey))
-  )
+  const filtered = sessions.filter((row) => {
+    if (Object.hasOwn(hiddenDevices, row.deviceId)) return false
+    const appKey = resolveMixerAppKey(row)
+    return appKey === null || !Object.hasOwn(hiddenApps, appKey)
+  })
 
   const defaultDeviceId = devices.find((dev) => dev.isDefault)?.id ?? null
   let preferredSystemSession: AudioSession | null = null
@@ -159,9 +170,10 @@ export function buildMixerVisibilitySummary(
   visibility: MixerVisibility
 ): MixerVisibilitySummary {
   const detectedDevices = snapshot?.devices ?? []
-  const detectedApps = (snapshot?.sessions ?? []).flatMap(row =>
-    row.appKey ? [{ id: row.appKey, name: row.name }] : []
-  )
+  const detectedApps = (snapshot?.sessions ?? []).flatMap(row => {
+    const id = resolveMixerAppKey(row)
+    return id ? [{ id, name: row.name }] : []
+  })
   const hasSnapshot = snapshot !== null
   const devices = buildRows('devices', detectedDevices, visibility, hasSnapshot)
   const apps = buildRows('apps', detectedApps, visibility, hasSnapshot)

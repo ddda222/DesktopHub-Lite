@@ -4,18 +4,30 @@ import {
   useMemo,
   useRef,
   useState,
-  type ButtonHTMLAttributes
+  type ButtonHTMLAttributes,
+  type FocusEvent as ReactFocusEvent,
+  type KeyboardEvent as ReactKeyboardEvent,
+  type ReactNode
 } from 'react'
 import { setIslandPageStatus } from '../island/pageStatus'
 import { DirectionalPane, useDirectionalStagger } from '@/components/DirectionalPane'
 import GsapPresence from '@/components/GsapPresence'
 import Icon from '@/components/Icon'
+import type { IconName } from '@/components/icon-data'
 import { PagedStrip, useContainerPageSize, usePagedItems } from '@/components/PagedStrip'
 import { ThemedSelect } from '@/components/ThemedSelect'
-import { UiButton } from '@/components/UiButton'
 import { RbElasticSlider, RbSpecularButton } from '@/components/rb'
-import { LiquidSurface } from '@/components/liquid-glass'
 import MotionSwitch from '@/components/MotionSwitch'
+import {
+  QuietRow,
+  QuietRowButton,
+  QuietRowGlyph,
+  QuietRowMono,
+  QuietRowSub,
+  QuietRowTitle,
+  QuietSectionLabel
+} from '@/components/quiet/QuietRow'
+import { QuietEmptyState } from '@/components/quiet/QuietEmptyState'
 import { useEscapeLayer } from '@/lib/escapeLayers'
 import { attachGsapPress } from '@/lib/gsapMotion'
 import { INSTANT_TRANSITION, type GsapPose } from '@/lib/motionPresets'
@@ -146,6 +158,51 @@ function sessionInitialChar(name: string): string {
   return Array.from(clean)[0]?.toUpperCase() || '♪'
 }
 
+/** 首字母徽标按名称稳定取一种分类色（--chart-1..8），同一应用每次长相一致。 */
+function sessionMonoHue(name: string): string {
+  let hash = 0
+  for (const ch of name) hash = (hash * 31 + (ch.codePointAt(0) ?? 0)) >>> 0
+  return `var(--chart-${(hash % 7) + 1})`
+}
+
+function isSystemSoundSession(session: Session): boolean {
+  const key = (session.appKey ?? '').trim().toLowerCase()
+  return key === 'system-sounds' || key === 'system' || session.name.trim() === '系统声音'
+}
+
+/** 连接抽屉与空状态共用的单图标插画位（替代默认三卡插画）。 */
+function AudioEmptyArt({ icon }: { icon: IconName }) {
+  return (
+    <span className="audio-empty-art" aria-hidden="true">
+      <Icon name={icon} size={20} />
+    </span>
+  )
+}
+
+/** 连接抽屉列表的方向键选择 / Enter 激活（焦点在列表容器上时生效）。 */
+function handleConnListKeyDown(
+  event: ReactKeyboardEvent<HTMLElement>,
+  count: number,
+  index: number,
+  setIndex: (next: number) => void,
+  activate: (index: number) => void
+): void {
+  if (count <= 0) return
+  const target = event.target as HTMLElement
+  const onList = target === event.currentTarget
+  if (!onList && target.closest('input, textarea, form')) return
+  if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+    event.preventDefault()
+    const step = event.key === 'ArrowDown' ? 1 : -1
+    setIndex(Math.max(0, Math.min(count - 1, index + step)))
+    // 焦点在行内按钮上时换行后收回列表容器，选中态与焦点一致
+    if (!onList) event.currentTarget.focus({ preventScroll: true })
+  } else if (event.key === 'Enter' && onList) {
+    event.preventDefault()
+    activate(Math.max(0, Math.min(count - 1, index)))
+  }
+}
+
 interface SlimVolumeSliderProps {
   value: number
   min?: number
@@ -205,19 +262,21 @@ function SlimVolumeSlider({
 function WifiSignalGlyph({
   available,
   enabled,
-  level
+  level,
+  size = 14
 }: {
   available: boolean
   enabled: boolean
   level: 0 | 1 | 2 | 3
+  size?: number
 }) {
   if (!available || !enabled || level === 0) {
-    return <Icon name="wifi-off" size={14} />
+    return <Icon name="wifi-off" size={size} />
   }
   return (
     <svg
-      width={14}
-      height={14}
+      width={size}
+      height={size}
       viewBox="0 0 24 24"
       fill="none"
       stroke="currentColor"
@@ -258,6 +317,8 @@ export function AudioMixer({ active = true }: AudioMixerProps) {
   const [btScanning, setBtScanning] = useState(false)
   const [btListError, setBtListError] = useState('')
   const [btBusyId, setBtBusyId] = useState<string | null>(null)
+  const [wifiSelIndex, setWifiSelIndex] = useState(0)
+  const [btSelIndex, setBtSelIndex] = useState(0)
 
   // 系统主音量状态
   const [masterReady, setMasterReady] = useState(false)
@@ -269,6 +330,7 @@ export function AudioMixer({ active = true }: AudioMixerProps) {
   // 输出设备与应用混音会话状态
   const [devices, setDevices] = useState<AudioDevice[]>([])
   const [sessions, setSessions] = useState<Session[]>([])
+  const [sessionsLoaded, setSessionsLoaded] = useState(false)
   const [warnings, setWarnings] = useState<string[]>([])
   const [switchingDeviceId, setSwitchingDeviceId] = useState('')
   const [notice, setNotice] = useState('')
@@ -287,11 +349,50 @@ export function AudioMixer({ active = true }: AudioMixerProps) {
     if (!visibilitySaving) setVisibilityDrawerOpen(false)
   })
 
+  // 抽屉焦点管理：Esc 由岛根 onKeyDown 分发，焦点一旦掉到 body（按钮被禁用 / 被卸载），Esc 与键盘导航全部失效。
+  // 规则：抽屉打开期间焦点必须留在抽屉里（优先列表容器）；抽屉关闭后焦点还给打开它的按钮。
+  const mixerRef = useRef<HTMLElement | null>(null)
+  const connDrawerRef = useRef<HTMLDivElement | null>(null)
+  const visibilityDrawerRef = useRef<HTMLDivElement | null>(null)
+  const returnFocusRef = useRef<HTMLElement | null>(null)
+  const lastToggledVisibilityRef = useRef<string | null>(null)
+  const focusDrawer = useCallback((el: HTMLElement | null) => {
+    if (!el) return
+    const list = el.querySelector<HTMLElement>('[data-quiet-focus-root]')
+    ;(list ?? el).focus({ preventScroll: true })
+  }, [])
+
+  /** 焦点是否已「丢失」：落在 body、落在被禁用的控件上，或停在本页抽屉之外但仍在本页内（被抽屉盖住的控件）。 */
+  const isFocusLostFor = useCallback((drawer: HTMLElement): boolean => {
+    const ae = document.activeElement
+    if (!ae || ae === document.body) return true
+    if (ae instanceof HTMLElement && ae.matches(':disabled')) return true
+    if (drawer.contains(ae)) return false
+    const root = mixerRef.current
+    return Boolean(root && root.contains(ae))
+  }, [])
+
+  /** 记住打开抽屉的控件，关闭后把焦点还给它；没有可用控件时退回 fallbackSelector。 */
+  const rememberReturnFocus = useCallback((fallbackSelector: string) => {
+    const root = mixerRef.current
+    const ae = document.activeElement
+    returnFocusRef.current =
+      ae instanceof HTMLElement && root?.contains(ae) && !ae.closest('.audio-drawer')
+        ? ae
+        : (root?.querySelector<HTMLElement>(fallbackSelector) ?? null)
+  }, [])
+
+  const openVisibilityDrawer = useCallback(() => {
+    rememberReturnFocus('button.audio-manage-btn')
+    setVisibilityDrawerOpen(true)
+  }, [rememberReturnFocus])
+
   useEscapeLayer(Boolean(connDrawer), () => {
     if (wifiPasswordSsid) {
       setWifiPasswordSsid(null)
       setWifiPasswordDraft('')
       setWifiPasswordVisible(false)
+      requestAnimationFrame(() => focusDrawer(connDrawerRef.current))
       return
     }
     setConnDrawer(null)
@@ -373,10 +474,11 @@ export function AudioMixer({ active = true }: AudioMixerProps) {
   )
 
   const hasVisibleSessions = visibleSessionEntries.length > 0
+  // 行高 = QuietRow dense 44px，行距 = .quiet-list gap 2px（逐行实测，参数只作兜底）
   const sessionPageSize = useContainerPageSize(
     soundListRef,
-    40,
-    0,
+    44,
+    2,
     4,
     2,
     8,
@@ -516,11 +618,13 @@ export function AudioMixer({ active = true }: AudioMixerProps) {
         setSessions(snapshot.sessions)
         setWarnings(snapshot.warnings)
         setReadError('')
+        setSessionsLoaded(true)
       }
     } catch (e) {
       if (!disposedRef.current && ticket === sequenceRef.current) {
         setReadError(String(e))
         setSessions([])
+        setSessionsLoaded(true)
       }
     }
   }, [])
@@ -817,12 +921,19 @@ export function AudioMixer({ active = true }: AudioMixerProps) {
   }, [])
 
   function openConnDrawer(kind: 'wifi' | 'bluetooth'): void {
+    if (connDrawer !== kind) {
+      rememberReturnFocus(
+        kind === 'wifi' ? 'button[aria-label="展开 Wi-Fi 网络列表"]' : 'button[aria-label="展开蓝牙设备列表"]'
+      )
+    }
     setVisibilityDrawerOpen(false)
     setWifiListError('')
     setBtListError('')
     setWifiPasswordSsid(null)
     setWifiPasswordDraft('')
     setWifiPasswordVisible(false)
+    setWifiSelIndex(0)
+    setBtSelIndex(0)
     setConnDrawer((prev) => {
       const next = prev === kind ? null : kind
       if (next === 'wifi' && connectivity.wifi.enabled) {
@@ -984,6 +1095,7 @@ export function AudioMixer({ active = true }: AudioMixerProps) {
     visible: boolean
   ): Promise<void> {
     if (visibilitySaving) return
+    lastToggledVisibilityRef.current = item.id
     setVisibilityError('')
     setVisibilitySaving(true)
     try {
@@ -1142,10 +1254,185 @@ export function AudioMixer({ active = true }: AudioMixerProps) {
             ? 'bt:loading'
             : 'bt:empty'
 
+  const wifiSelected = Math.max(0, Math.min(wifiNetworks.length - 1, wifiSelIndex))
+  const btSelected = Math.max(0, Math.min(btDevices.length - 1, btSelIndex))
+  const anyDrawerOpen = visibilityDrawerOpen || connDrawer !== null
+
+  // 连接抽屉：打开、阶段切换（扫描 → 列表 / 关闭态 → 列表）、连接 / 断开 / 开启进行中与结束、密码行收起后，
+  // 只要焦点丢了就收回到抽屉（列表出现时优先列表容器，方向键与 Enter 才有效）。
+  useEffect(() => {
+    if (!connDrawer || !active) return
+    const id = requestAnimationFrame(() => {
+      const el = connDrawerRef.current
+      if (!el) return
+      const ae = document.activeElement
+      const onShell = ae === el && Boolean(el.querySelector('[data-quiet-focus-root]'))
+      if (onShell || isFocusLostFor(el)) focusDrawer(el)
+    })
+    return () => cancelAnimationFrame(id)
+  }, [
+    active,
+    connDrawer,
+    connStageKey,
+    wifiBusySsid,
+    btBusyId,
+    togglingWifi,
+    togglingBt,
+    wifiPasswordSsid,
+    wifiScanning,
+    btScanning,
+    focusDrawer,
+    isFocusLostFor
+  ])
+
+  // 显示项抽屉：打开时、保存开关结束后（开关保存期间被禁用会失焦）把焦点放回刚切换的开关或抽屉本身。
+  useEffect(() => {
+    if (!visibilityDrawerOpen || !active) return
+    const id = requestAnimationFrame(() => {
+      const el = visibilityDrawerRef.current
+      if (!el || !isFocusLostFor(el)) return
+      const lastId = lastToggledVisibilityRef.current
+      const sw =
+        !visibilitySaving && lastId
+          ? Array.from(el.querySelectorAll<HTMLElement>('[data-visibility-id]'))
+              .find((row) => row.getAttribute('data-visibility-id') === lastId)
+              ?.querySelector<HTMLElement>('[role="switch"]:not(:disabled)')
+          : null
+      ;(sw ?? el).focus({ preventScroll: true })
+    })
+    return () => cancelAnimationFrame(id)
+  }, [active, visibilityDrawerOpen, visibilitySaving, isFocusLostFor])
+
+  // 抽屉全部关闭后，焦点还给打开它的控件（抽屉退场期间焦点仍在抽屉里或已掉到 body）。
+  const drawerWasOpenRef = useRef(false)
+  useEffect(() => {
+    const wasOpen = drawerWasOpenRef.current
+    drawerWasOpenRef.current = anyDrawerOpen
+    if (anyDrawerOpen) return
+    lastToggledVisibilityRef.current = null
+    if (!wasOpen || !active) return
+    const id = requestAnimationFrame(() => {
+      const root = mixerRef.current
+      const ae = document.activeElement
+      const lost =
+        !ae ||
+        ae === document.body ||
+        (ae instanceof HTMLElement && (ae.matches(':disabled') || Boolean(ae.closest('.audio-drawer'))))
+      if (!root || !lost) return
+      const saved = returnFocusRef.current
+      const target =
+        saved && saved.isConnected && root.contains(saved) && !saved.matches(':disabled')
+          ? saved
+          : root.querySelector<HTMLElement>('button.audio-manage-btn')
+      target?.focus({ preventScroll: true })
+      returnFocusRef.current = null
+    })
+    return () => cancelAnimationFrame(id)
+  }, [active, anyDrawerOpen])
+
+  // 键盘换行时把选中行滚进可视区
+  useEffect(() => {
+    if (connDrawer !== 'wifi' && connDrawer !== 'bluetooth') return
+    const index = connDrawer === 'wifi' ? wifiSelected : btSelected
+    const list = connDrawerRef.current?.querySelector<HTMLElement>('.conn-drawer-list')
+    const row = list?.querySelector<HTMLElement>(`.quiet-row[data-index="${index}"]`)
+    row?.scrollIntoView({ block: 'nearest' })
+  }, [connDrawer, wifiSelected, btSelected])
+
+  /** 抽屉里的焦点丢失兜底：被禁用的控件失焦（relatedTarget 为空）时下一帧收回 */
+  const handleMixerBlur = (event: ReactFocusEvent<HTMLElement>) => {
+    if (!anyDrawerOpen || event.relatedTarget) return
+    requestAnimationFrame(() => {
+      const el = connDrawer ? connDrawerRef.current : visibilityDrawerRef.current
+      if (el && isFocusLostFor(el)) focusDrawer(el)
+    })
+  }
+  const hiddenCount = visibilitySummary.totalHiddenCount
+
+  const renderVisibilityRows = (
+    group: MixerVisibilityGroup,
+    rows: typeof visibilitySummary.devices,
+    missingText: string,
+    labelPrefix: string
+  ): ReactNode =>
+    rows.map((row, index) => {
+      const sub = [row.sameName ? row.id : '', row.missing ? missingText : ''].filter(Boolean).join(' · ')
+      return (
+        <QuietRow
+          key={`${group}-${row.id}`}
+          index={index}
+          selected={false}
+          size="dense"
+          clickBehavior="none"
+          onActivate={() => undefined}
+          ariaLabel={`${labelPrefix}：${row.name}`}
+          className="audio-quiet-row"
+          dataAttrs={{ 'data-fx-row': 'item', 'data-dhl-part': 'row', 'data-visibility-id': row.id }}
+          main={
+            <>
+              <QuietRowTitle>
+                <span title={row.name}>{row.name}</span>
+              </QuietRowTitle>
+              {sub ? <QuietRowSub>{sub}</QuietRowSub> : null}
+            </>
+          }
+          fixedTrail={
+            <span data-quiet-interactive="" className="inline-flex items-center">
+              <MotionSwitch
+                checked={row.visible}
+                disabled={visibilitySaving}
+                label={`${labelPrefix}：${row.name}`}
+                onToggle={() => void toggleVisibilityItem(group, row, !row.visible)}
+              />
+            </span>
+          }
+        />
+      )
+    })
+
+  const renderConnEmpty = (
+    icon: IconName,
+    title: string,
+    action?: { label: string; onClick: () => void; disabled?: boolean }
+  ): ReactNode => (
+    <div data-fx-row="item" className="audio-conn-empty flex-1 min-h-0 flex">
+      <QuietEmptyState
+        compact
+        art={<AudioEmptyArt icon={icon} />}
+        title={title}
+        action={
+          action
+            ? {
+                label: action.label,
+                // 进行中保留按钮（显示「开启中…」），只拦截重复点击：卸载按钮会让焦点掉到 body
+                onClick: () => {
+                  if (!action.disabled) action.onClick()
+                },
+                dataAttrs: { 'data-busy': action.disabled ? 'true' : undefined }
+              }
+            : undefined
+        }
+        dataAttrs={{ 'data-dhl-part': 'audio-conn-empty' }}
+      />
+    </div>
+  )
+
+  const renderConnStatus = (text: string): ReactNode => (
+    <div
+      data-fx-row="item"
+      className="audio-conn-status flex-1 min-h-0 flex items-center justify-center"
+      role="status"
+    >
+      {text}
+    </div>
+  )
+
   return (
     <section
+      ref={mixerRef}
+      onBlur={handleMixerBlur}
       data-dhl-part="audio-mixer"
-      className="audio-mixer relative flex flex-1 h-full min-h-0 flex-col gap-3 overflow-hidden text-ink text-body"
+      className="audio-mixer relative flex flex-1 h-full min-h-0 flex-col gap-2 overflow-hidden text-ink text-body"
       aria-label="控制中心与调音台"
     >
       {/* 管理显示项抽屉浮层：覆盖整个面板，不挤压下方布局 */}
@@ -1159,27 +1446,21 @@ export function AudioMixer({ active = true }: AudioMixerProps) {
         transition={reducedMotion ? INSTANT_TRANSITION : { duration: 0.17, ease: 'power3.out' }}
       >
         <div
+          ref={visibilityDrawerRef}
+          tabIndex={-1}
           data-fx-ignore="true"
-          className="visibility-drawer lg-glass-panel scroll-y h-full w-full overflow-x-hidden overflow-y-auto overscroll-contain px-3 pt-2 pb-5 rounded-card flex flex-col gap-2"
+          className="visibility-drawer audio-drawer scroll-y h-full w-full overflow-x-hidden overflow-y-auto overscroll-contain flex flex-col"
           role="region"
           aria-label="管理调音台显示项"
         >
-          <div className="drawer-head flex items-center justify-between gap-2 pb-2 border-b border-line text-body text-ink">
-            <span className="font-semibold">管理显示项</span>
-            <UiButton
-              variant="secondary"
-              size="sm"
-              className="drawer-close"
-              onClick={() => setVisibilityDrawerOpen(false)}
-            >
+          <div className="audio-drawer-head drawer-head">
+            <span className="audio-drawer-title">管理显示项</span>
+            <QuietRowButton className="drawer-close" onClick={() => setVisibilityDrawerOpen(false)}>
               完成
-            </UiButton>
+            </QuietRowButton>
           </div>
           {visibilityError && (
-            <p
-              className="mixer-error shrink-0 text-danger text-meta leading-[1.5] m-0"
-              role="alert"
-            >
+            <p className="mixer-error audio-drawer-error" role="alert">
               {visibilityError}
             </p>
           )}
@@ -1188,84 +1469,30 @@ export function AudioMixer({ active = true }: AudioMixerProps) {
             activeKey="visibility-list"
             dir={1}
             reducedMotion={reducedMotion}
-            className="flex flex-col gap-2"
+            className="flex flex-col gap-1 pb-2"
           >
-          <div className="drawer-group flex flex-col gap-0.5 pt-1">
-            <div data-fx-row="item" className="drawer-group-title text-ctrl font-medium text-ink-2 pb-1">
-              输出设备
+            <div data-fx-row="item">
+              <QuietSectionLabel className="audio-sec">输出设备</QuietSectionLabel>
             </div>
-            {visibilitySummary.devices.map((row) => (
-              <div
-                key={`dev-${row.id}`}
-                data-fx-row="item"
-                data-dhl-part="row"
-                className="drawer-row dhl-row-flat flex items-center justify-between gap-2 px-1 py-2"
-              >
-                <span className="drawer-row-text flex-1 min-w-0 flex flex-col gap-0.5">
-                  <span className="drawer-row-name text-body font-medium text-ink [overflow-wrap:anywhere]">
-                    {row.name}
-                  </span>
-                  {row.sameName && (
-                    <small className="drawer-row-meta text-meta text-ink-3 [overflow-wrap:anywhere]">
-                      {row.id}
-                    </small>
-                  )}
-                  {row.missing && (
-                    <small className="drawer-row-meta text-meta text-ink-3 [overflow-wrap:anywhere]">
-                      当前未检测到
-                    </small>
-                  )}
-                </span>
-                <MotionSwitch
-                  checked={row.visible}
-                  disabled={visibilitySaving}
-                  label={`显示输出设备：${row.name}`}
-                  onToggle={() => void toggleVisibilityItem('devices', row, !row.visible)}
-                />
-              </div>
-            ))}
+            <div className="drawer-group quiet-list" role="listbox" aria-label="输出设备显示项">
+              {renderVisibilityRows('devices', visibilitySummary.devices, '当前未检测到', '显示输出设备')}
+            </div>
             {!visibilitySummary.devices.length && (
-              <p data-fx-row="item" className="drawer-empty mt-1 mb-0 text-ctrl text-ink-2">暂无可用的输出设备。</p>
+              <p data-fx-row="item" className="drawer-empty audio-drawer-empty">
+                暂无可用的输出设备。
+              </p>
             )}
-          </div>
-          <div className="drawer-group flex flex-col gap-0.5 pt-2">
-            <div data-fx-row="item" className="drawer-group-title text-ctrl font-medium text-ink-2 pb-1">
-              应用会话
+            <div data-fx-row="item">
+              <QuietSectionLabel className="audio-sec">应用会话</QuietSectionLabel>
             </div>
-            {visibilitySummary.apps.map((row) => (
-              <div
-                key={`app-${row.id}`}
-                data-fx-row="item"
-                data-dhl-part="row"
-                className="drawer-row dhl-row-flat flex items-center justify-between gap-2 px-1 py-2"
-              >
-                <span className="drawer-row-text flex-1 min-w-0 flex flex-col gap-0.5">
-                  <span className="drawer-row-name text-body font-medium text-ink [overflow-wrap:anywhere]">
-                    {row.name}
-                  </span>
-                  {row.sameName && (
-                    <small className="drawer-row-meta text-meta text-ink-3 [overflow-wrap:anywhere]">
-                      {row.id}
-                    </small>
-                  )}
-                  {row.missing && (
-                    <small className="drawer-row-meta text-meta text-ink-3 [overflow-wrap:anywhere]">
-                      当前没有声音会话
-                    </small>
-                  )}
-                </span>
-                <MotionSwitch
-                  checked={row.visible}
-                  disabled={visibilitySaving}
-                  label={`显示应用：${row.name}`}
-                  onToggle={() => void toggleVisibilityItem('apps', row, !row.visible)}
-                />
-              </div>
-            ))}
+            <div className="drawer-group quiet-list" role="listbox" aria-label="应用会话显示项">
+              {renderVisibilityRows('apps', visibilitySummary.apps, '当前没有声音会话', '显示应用')}
+            </div>
             {!visibilitySummary.apps.length && (
-              <p data-fx-row="item" className="drawer-empty mt-1 mb-0 text-ctrl text-ink-2">暂无可识别的应用。</p>
+              <p data-fx-row="item" className="drawer-empty audio-drawer-empty">
+                暂无可识别的应用。
+              </p>
             )}
-          </div>
           </DirectionalPane>
         </div>
       </GsapPresence>
@@ -1281,22 +1508,23 @@ export function AudioMixer({ active = true }: AudioMixerProps) {
         transition={reducedMotion ? INSTANT_TRANSITION : { duration: 0.17, ease: 'power3.out' }}
       >
         <div
+          ref={connDrawerRef}
+          tabIndex={-1}
           data-island-keep-open="true"
           data-fx-ignore="true"
-          className="conn-drawer lg-glass-panel flex h-full w-full flex-col overflow-hidden rounded-card px-3 py-2"
+          className="conn-drawer audio-drawer flex h-full w-full flex-col overflow-hidden"
           role="region"
           aria-label={connDrawer === 'wifi' ? 'Wi-Fi 网络选择' : '蓝牙设备选择'}
         >
-          <div className="conn-drawer-head flex-none flex items-center justify-between gap-2 pb-2 border-b border-line">
-            <span className="inline-flex items-center gap-1.5 text-body font-semibold text-ink">
+          <div className="audio-drawer-head conn-drawer-head">
+            <span className="audio-drawer-title inline-flex items-center gap-1.5">
               <Icon name={connDrawer === 'wifi' ? 'wifi' : 'bluetooth'} size={14} />
               <span>{connDrawer === 'wifi' ? 'Wi-Fi' : '蓝牙'}</span>
             </span>
             <div className="inline-flex items-center gap-1">
-              <UiButton
-                variant="ghost"
-                size="sm"
+              <QuietRowButton
                 iconOnly
+                icon="refresh"
                 className={`mixer-icon-btn${
                   (connDrawer === 'wifi' ? wifiScanning : btScanning) ? ' is-scanning' : ''
                 }`}
@@ -1310,24 +1538,19 @@ export function AudioMixer({ active = true }: AudioMixerProps) {
                   if (connDrawer === 'wifi') void loadWifiList(true)
                   else void loadBluetoothList()
                 }}
-              >
-                <Icon name="refresh" size={13} />
-              </UiButton>
-              <UiButton
-                variant="ghost"
-                size="sm"
+              />
+              <QuietRowButton
                 iconOnly
+                icon="close"
                 className="mixer-icon-btn"
                 aria-label="关闭"
                 onClick={closeConnDrawer}
-              >
-                <Icon name="close" size={14} />
-              </UiButton>
+              />
             </div>
           </div>
 
           {(connDrawer === 'wifi' ? wifiListError : btListError) && (
-            <p className="conn-drawer-error flex-none m-0 mt-1.5 px-2 py-1 rounded-control bg-danger-weak text-danger text-meta leading-snug" role="alert">
+            <p className="conn-drawer-error audio-drawer-error" role="alert">
               {connDrawer === 'wifi' ? wifiListError : btListError}
             </p>
           )}
@@ -1341,34 +1564,36 @@ export function AudioMixer({ active = true }: AudioMixerProps) {
           >
           {connDrawer === 'wifi' ? (
             !connectivity.wifi.enabled ? (
-              <div data-fx-row="item" className="flex-1 min-h-0 flex flex-col items-center justify-center gap-2.5 text-center">
-                <Icon name="wifi-off" size={20} className="text-ink-3" />
-                <span className="text-ctrl text-ink-2">
-                  {connectivity.wifi.available ? 'Wi-Fi 已关闭' : connectivity.wifi.statusText}
-                </span>
-                {connectivity.wifi.available && (
-                  <RbSpecularButton
-                    variant="primary"
-                    size="md"
-                    className="conn-action-btn"
-                    disabled={togglingWifi}
-                    onClick={() => void handleEnableWifiFromDrawer()}
-                  >
-                    {togglingWifi ? '开启中…' : '开启 Wi-Fi'}
-                  </RbSpecularButton>
-                )}
-              </div>
+              renderConnEmpty(
+                'wifi-off',
+                connectivity.wifi.available ? 'Wi-Fi 已关闭' : connectivity.wifi.statusText,
+                connectivity.wifi.available
+                  ? {
+                      label: togglingWifi ? '开启中…' : '开启 Wi-Fi',
+                      onClick: () => void handleEnableWifiFromDrawer(),
+                      disabled: togglingWifi
+                    }
+                  : undefined
+              )
             ) : wifiScanning && !wifiNetworks.length ? (
-              <div data-fx-row="item" className="flex-1 min-h-0 flex items-center justify-center text-ctrl text-ink-2" role="status">
-                扫描中…
-              </div>
+              renderConnStatus('扫描中…')
             ) : !wifiNetworks.length ? (
-              <div data-fx-row="item" className="flex-1 min-h-0 flex items-center justify-center text-ctrl text-ink-2" role="status">
-                暂无可用网络
-              </div>
+              renderConnEmpty('wifi', '暂无可用网络')
             ) : (
-              <ul className="conn-drawer-list scroll-y flex-1 min-h-0 m-0 mt-1.5 p-0 pr-0.5 list-none overflow-y-auto overflow-x-hidden flex flex-col gap-0">
-                {wifiNetworks.map((net) => {
+              <div
+                className="conn-drawer-list quiet-list scroll-y flex-1 min-h-0 overflow-y-auto overflow-x-hidden"
+                role="listbox"
+                aria-label="Wi-Fi 网络"
+                tabIndex={0}
+                data-quiet-focus-root=""
+                onKeyDown={(event) =>
+                  handleConnListKeyDown(event, wifiNetworks.length, wifiSelected, setWifiSelIndex, (i) => {
+                    const net = wifiNetworks[i]
+                    if (net) handleWifiActionClick(net)
+                  })
+                }
+              >
+                {wifiNetworks.map((net, index) => {
                   const isBusy = wifiBusySsid === net.ssid
                   const isExpandedPwd = wifiPasswordSsid === net.ssid
                   const sigLevel = resolveWifiSignalLevel({
@@ -1377,52 +1602,48 @@ export function AudioMixer({ active = true }: AudioMixerProps) {
                     connected: net.connected,
                     signalQuality: net.signalQuality
                   })
+                  const label = isBusy
+                    ? net.connected
+                      ? '断开中…'
+                      : '连接中…'
+                    : net.connected
+                      ? '断开'
+                      : '连接'
                   return (
-                    <li
-                      key={net.ssid}
-                      data-fx-row="item"
-                      className={`conn-list-row dhl-row-flat flex flex-col px-2 py-2${
-                        net.connected ? ' is-connected' : ''
-                      }`}
-                    >
-                      <div className="flex items-center gap-2 min-w-0">
-                        <span className="flex-none text-ink-2 inline-flex items-center justify-center w-4 h-4">
-                          <WifiSignalGlyph available enabled level={sigLevel} />
-                        </span>
-                        <span className="flex-1 min-w-0 flex items-center gap-1.5">
-                          <span className="truncate text-body font-medium text-ink" title={net.ssid}>
-                            {net.ssid}
+                    <div key={net.ssid} className="audio-conn-slot flex flex-col">
+                      <QuietRow
+                        index={index}
+                        selected={index === wifiSelected}
+                        size="dense"
+                        onSelect={() => setWifiSelIndex(index)}
+                        onActivate={() => handleWifiActionClick(net)}
+                        primaryLabel={label}
+                        busy={isBusy}
+                        primaryDisabled={Boolean(wifiBusySsid) && !isBusy}
+                        ariaLabel={`${net.ssid}${net.connected ? '，已连接' : ''}${net.secured ? '，加密' : ''}`}
+                        className={`audio-quiet-row${net.connected ? ' is-connected' : ''}`}
+                        dataAttrs={{ 'data-fx-row': 'item', 'data-ssid': net.ssid }}
+                        lead={
+                          <span className="audio-conn-glyph">
+                            <WifiSignalGlyph available enabled level={sigLevel} size={18} />
                           </span>
-                          {net.connected && (
-                            <span
-                              className="flex-none w-1.5 h-1.5 rounded-full bg-success"
-                              aria-label="已连接"
-                            />
-                          )}
-                          {net.secured && (
-                            <Icon name="lock" size={11} className="flex-none text-ink-3" />
-                          )}
-                        </span>
-                        <UiButton
-                          variant={net.connected ? 'ghost' : 'secondary'}
-                          size="sm"
-                          className="flex-none whitespace-nowrap"
-                          disabled={Boolean(wifiBusySsid)}
-                          onClick={() => handleWifiActionClick(net)}
-                        >
-                          {isBusy
-                            ? net.connected
-                              ? '断开中…'
-                              : '连接中…'
-                            : net.connected
-                              ? '断开'
-                              : '连接'}
-                        </UiButton>
-                      </div>
-
+                        }
+                        main={
+                          <QuietRowTitle
+                            trailing={
+                              <span className="audio-title-marks">
+                                {net.connected && <span className="audio-dot" aria-hidden="true" />}
+                                {net.secured && <Icon name="lock" size={11} className="audio-lock" />}
+                              </span>
+                            }
+                          >
+                            <span title={net.ssid}>{net.ssid}</span>
+                          </QuietRowTitle>
+                        }
+                      />
                       {isExpandedPwd && (
                         <form
-                          className="conn-pwd-row flex items-center gap-1.5 mt-1.5 pt-1.5 border-t border-line"
+                          className="conn-pwd-row audio-pwd-row"
                           onSubmit={(e) => {
                             e.preventDefault()
                             if (wifiPasswordDraft) {
@@ -1430,126 +1651,127 @@ export function AudioMixer({ active = true }: AudioMixerProps) {
                             }
                           }}
                         >
-                          <div className="relative flex-1 min-w-0 flex items-center">
+                          <div className="audio-pwd-field">
                             <input
                               ref={wifiPasswordInputRef}
                               type={wifiPasswordVisible ? 'text' : 'password'}
                               value={wifiPasswordDraft}
                               onChange={(e) => setWifiPasswordDraft(e.target.value)}
-                              className="lg-glass-input w-full h-7 pl-2 pr-7 rounded-control text-body text-ink placeholder:text-ink-3"
+                              className="audio-pwd-input dhl-bare-input"
                               placeholder="输入密码"
                               aria-label={`${net.ssid} 密码`}
                               autoComplete="off"
                               spellCheck={false}
                               disabled={isBusy}
                             />
-                            <button
-                              type="button"
-                              className="absolute right-1 w-5 h-5 inline-flex items-center justify-center rounded-inner border-0 bg-transparent text-ink-2 hover:text-ink cursor-pointer"
+                            <QuietRowButton
+                              iconOnly
+                              icon={wifiPasswordVisible ? 'eye-off' : 'eye'}
+                              className="audio-pwd-eye"
                               aria-label={wifiPasswordVisible ? '隐藏密码' : '显示密码'}
                               onClick={() => setWifiPasswordVisible((v) => !v)}
-                            >
-                              <Icon name={wifiPasswordVisible ? 'eye-off' : 'eye'} size={12} />
-                            </button>
+                            />
                           </div>
-                          <UiButton
+                          <RbSpecularButton
                             type="submit"
                             variant="primary"
-                            size="sm"
-                            className="flex-none"
+                            size="md"
+                            className="audio-pwd-submit flex-none"
                             disabled={isBusy || wifiPasswordDraft.length < 8}
                           >
                             {isBusy ? '连接中…' : '连接'}
-                          </UiButton>
+                          </RbSpecularButton>
                         </form>
                       )}
-                    </li>
+                    </div>
                   )
                 })}
-              </ul>
+              </div>
             )
           ) : !connectivity.bluetooth.enabled ? (
-            <div data-fx-row="item" className="flex-1 min-h-0 flex flex-col items-center justify-center gap-2.5 text-center">
-              <Icon name="bluetooth-off" size={20} className="text-ink-3" />
-              <span className="text-ctrl text-ink-2">
-                {connectivity.bluetooth.available ? '蓝牙已关闭' : connectivity.bluetooth.statusText}
-              </span>
-              {connectivity.bluetooth.available && (
-                <RbSpecularButton
-                  variant="primary"
-                  size="md"
-                  className="conn-action-btn"
-                  disabled={togglingBt}
-                  onClick={() => void handleEnableBtFromDrawer()}
-                >
-                  {togglingBt ? '开启中…' : '开启蓝牙'}
-                </RbSpecularButton>
-              )}
-            </div>
+            renderConnEmpty(
+              'bluetooth-off',
+              connectivity.bluetooth.available ? '蓝牙已关闭' : connectivity.bluetooth.statusText,
+              connectivity.bluetooth.available
+                ? {
+                    label: togglingBt ? '开启中…' : '开启蓝牙',
+                    onClick: () => void handleEnableBtFromDrawer(),
+                    disabled: togglingBt
+                  }
+                : undefined
+            )
           ) : btScanning && !btDevices.length ? (
-            <div data-fx-row="item" className="flex-1 min-h-0 flex items-center justify-center text-ctrl text-ink-2" role="status">
-              读取中…
-            </div>
+            renderConnStatus('读取中…')
           ) : !btDevices.length ? (
-            <div data-fx-row="item" className="flex-1 min-h-0 flex items-center justify-center text-ctrl text-ink-2" role="status">
-              暂无已配对设备
-            </div>
+            renderConnEmpty('bluetooth', '暂无已配对设备')
           ) : (
-            <ul className="conn-drawer-list scroll-y flex-1 min-h-0 m-0 mt-1.5 p-0 pr-0.5 list-none overflow-y-auto overflow-x-hidden flex flex-col gap-0">
-              {btDevices.map((dev) => {
+            <div
+              className="conn-drawer-list quiet-list scroll-y flex-1 min-h-0 overflow-y-auto overflow-x-hidden"
+              role="listbox"
+              aria-label="已配对蓝牙设备"
+              tabIndex={0}
+              data-quiet-focus-root=""
+              onKeyDown={(event) =>
+                handleConnListKeyDown(event, btDevices.length, btSelected, setBtSelIndex, (i) => {
+                  const dev = btDevices[i]
+                  if (dev) void handleBtActionClick(dev)
+                })
+              }
+            >
+              {btDevices.map((dev, index) => {
                 const isBusy = btBusyId === dev.id
+                const label = isBusy
+                  ? dev.connected
+                    ? '断开中…'
+                    : '连接中…'
+                  : dev.connected
+                    ? '断开'
+                    : '连接'
                 return (
-                  <li
+                  <QuietRow
                     key={dev.id}
-                    data-fx-row="item"
-                    className={`conn-list-row dhl-row-flat flex items-center gap-2 px-2 py-2${
-                      dev.connected ? ' is-connected' : ''
+                    index={index}
+                    selected={index === btSelected}
+                    size="dense"
+                    onSelect={() => setBtSelIndex(index)}
+                    onActivate={() => void handleBtActionClick(dev)}
+                    primaryLabel={label}
+                    busy={isBusy}
+                    primaryDisabled={Boolean(btBusyId) && !isBusy}
+                    ariaLabel={`${dev.name}${dev.connected ? '，已连接' : ''}${
+                      typeof dev.battery === 'number' ? `，电量 ${dev.battery}%` : ''
                     }`}
-                  >
-                    <span className="flex-none text-ink-2 inline-flex items-center justify-center w-4 h-4">
-                      <Icon name={resolveBluetoothCategoryIcon(dev.category)} size={14} />
-                    </span>
-                    <span className="flex-1 min-w-0 flex items-center gap-1.5">
-                      <span className="truncate text-body font-medium text-ink" title={dev.name}>
-                        {dev.name}
-                      </span>
-                      {dev.connected && (
-                        <span
-                          className="flex-none w-1.5 h-1.5 rounded-full bg-success"
-                          aria-label="已连接"
-                        />
-                      )}
-                      {typeof dev.battery === 'number' && (
-                        <span className="flex-none font-mono text-meta text-ink-2 tabular-nums">
-                          {dev.battery}%
-                        </span>
-                      )}
-                    </span>
-                    <UiButton
-                      variant={dev.connected ? 'ghost' : 'secondary'}
-                      size="sm"
-                      className="flex-none whitespace-nowrap"
-                      disabled={Boolean(btBusyId)}
-                      onClick={() => void handleBtActionClick(dev)}
-                    >
-                      {isBusy
-                        ? dev.connected
-                          ? '断开中…'
-                          : '连接中…'
-                        : dev.connected
-                          ? '断开'
-                          : '连接'}
-                    </UiButton>
-                  </li>
+                    className={`audio-quiet-row${dev.connected ? ' is-connected' : ''}`}
+                    dataAttrs={{ 'data-fx-row': 'item', 'data-bt-id': dev.id }}
+                    lead={<QuietRowGlyph icon={resolveBluetoothCategoryIcon(dev.category)} />}
+                    main={
+                      <QuietRowTitle
+                        trailing={
+                          dev.connected ? (
+                            <span className="audio-title-marks">
+                              <span className="audio-dot" aria-hidden="true" />
+                            </span>
+                          ) : undefined
+                        }
+                      >
+                        <span title={dev.name}>{dev.name}</span>
+                      </QuietRowTitle>
+                    }
+                    meta={
+                      typeof dev.battery === 'number' ? (
+                        <span className="audio-num">{dev.battery}%</span>
+                      ) : undefined
+                    }
+                  />
                 )
               })}
-            </ul>
+            </div>
           )}
           </DirectionalPane>
         </div>
       </GsapPresence>
 
-      {/* 第一段：macOS Control Center 风格无线连接双磁贴（Wi-Fi / 蓝牙） */}
+      {/* 第一段：Wi-Fi / 蓝牙双磁贴 */}
       <div
         data-fx-row="item"
         className="conn-tiles grid grid-cols-2 gap-2 shrink-0 h-[56px]"
@@ -1557,14 +1779,14 @@ export function AudioMixer({ active = true }: AudioMixerProps) {
         aria-label="无线连接快捷开关"
       >
         <div
-          className={`conn-tile flex items-center h-full min-w-0 rounded-card overflow-hidden${
+          className={`conn-tile flex items-center h-full min-w-0 overflow-hidden${
             wifi.available && wifi.enabled ? ' is-on' : ''
           }${!wifi.available ? ' is-unavailable' : ''}${togglingWifi ? ' is-toggling' : ''}`}
         >
           <MixerPressButton
             pressPose={plainButtonTap}
             type="button"
-            className="conn-tile-main flex-1 min-w-0 h-full flex items-center gap-2.5 pl-2.5 pr-1 text-left"
+            className="conn-tile-main flex-1 min-w-0 h-full flex items-center gap-2.5 pl-3 pr-1 text-left"
             disabled={!wifi.available || togglingWifi}
             aria-pressed={wifi.enabled}
             aria-label={buildConnectivityToggleAriaLabel('wifi', wifi)}
@@ -1578,15 +1800,10 @@ export function AudioMixer({ active = true }: AudioMixerProps) {
               />
             </span>
             <span className="flex-1 min-w-0 flex flex-col justify-center gap-0.5">
-              <span className="conn-tile-title text-body font-medium leading-[17px] truncate">
-                Wi-Fi
-              </span>
-              <span className="conn-tile-sub flex items-center gap-1 min-w-0 text-ctrl leading-[15px]">
+              <span className="conn-tile-title truncate">Wi-Fi</span>
+              <span className="conn-tile-sub flex items-center gap-1 min-w-0">
                 {wifi.enabled && wifi.connected && !togglingWifi && (
-                  <span
-                    className="flex-none w-1.5 h-1.5 rounded-full bg-success"
-                    aria-hidden="true"
-                  />
+                  <span className="audio-dot flex-none" aria-hidden="true" />
                 )}
                 <span className="min-w-0 truncate">{wifiSubtext}</span>
               </span>
@@ -1594,7 +1811,7 @@ export function AudioMixer({ active = true }: AudioMixerProps) {
           </MixerPressButton>
           <button
             type="button"
-            className="conn-tile-settings flex-none mr-1 w-7 h-9 rounded-control inline-flex items-center justify-center"
+            className="conn-tile-settings flex-none mr-2 w-7 h-7 inline-flex items-center justify-center"
             aria-label="展开 Wi-Fi 网络列表"
             aria-expanded={connDrawer === 'wifi'}
             onClick={(e) => {
@@ -1607,14 +1824,14 @@ export function AudioMixer({ active = true }: AudioMixerProps) {
         </div>
 
         <div
-          className={`conn-tile flex items-center h-full min-w-0 rounded-card overflow-hidden${
+          className={`conn-tile flex items-center h-full min-w-0 overflow-hidden${
             bt.available && bt.enabled ? ' is-on' : ''
           }${!bt.available ? ' is-unavailable' : ''}${togglingBt ? ' is-toggling' : ''}`}
         >
           <MixerPressButton
             pressPose={plainButtonTap}
             type="button"
-            className="conn-tile-main flex-1 min-w-0 h-full flex items-center gap-2.5 pl-2.5 pr-1 text-left"
+            className="conn-tile-main flex-1 min-w-0 h-full flex items-center gap-2.5 pl-3 pr-1 text-left"
             disabled={!bt.available || togglingBt}
             aria-pressed={bt.enabled}
             aria-label={buildConnectivityToggleAriaLabel('bluetooth', bt)}
@@ -1624,15 +1841,10 @@ export function AudioMixer({ active = true }: AudioMixerProps) {
               <Icon name={bt.available && bt.enabled ? 'bluetooth' : 'bluetooth-off'} size={15} />
             </span>
             <span className="flex-1 min-w-0 flex flex-col justify-center gap-0.5">
-              <span className="conn-tile-title text-body font-medium leading-[17px] truncate">
-                蓝牙
-              </span>
-              <span className="conn-tile-sub flex items-center gap-1 min-w-0 text-ctrl leading-[15px]">
+              <span className="conn-tile-title truncate">蓝牙</span>
+              <span className="conn-tile-sub flex items-center gap-1 min-w-0">
                 {bt.enabled && bt.connectedDevices.length > 0 && !togglingBt && (
-                  <span
-                    className="flex-none w-1.5 h-1.5 rounded-full bg-success"
-                    aria-hidden="true"
-                  />
+                  <span className="audio-dot flex-none" aria-hidden="true" />
                 )}
                 <span className="min-w-0 truncate">{btSubtext}</span>
               </span>
@@ -1640,7 +1852,7 @@ export function AudioMixer({ active = true }: AudioMixerProps) {
           </MixerPressButton>
           <button
             type="button"
-            className="conn-tile-settings flex-none mr-1 w-7 h-9 rounded-control inline-flex items-center justify-center"
+            className="conn-tile-settings flex-none mr-2 w-7 h-7 inline-flex items-center justify-center"
             aria-label="展开蓝牙设备列表"
             aria-expanded={connDrawer === 'bluetooth'}
             onClick={(e) => {
@@ -1653,19 +1865,19 @@ export function AudioMixer({ active = true }: AudioMixerProps) {
         </div>
       </div>
 
-      {/* 第二段：系统主声音控区（输出设备选择 + 静默管理/刷新 + 36px 嵌入式横向主音量轨道） */}
+      {/* 第二段：主音量卡（输出设备 + 管理 / 刷新 + 系统主音量） */}
       <div
         data-fx-row="item"
-        className="master-audio-strip shrink-0 flex flex-col gap-2"
+        className="master-audio-strip audio-master-card shrink-0 flex flex-col gap-1"
         role="group"
         aria-label="系统声音主控"
       >
-        <div className="dhl-page-toolbar justify-between gap-1.5 h-7 min-w-0">
+        <div className="audio-master-head flex h-7 items-center justify-between gap-1 min-w-0">
           {visibleDevices.length > 0 ? (
             <ThemedSelect
               variant="ghost"
               size="sm"
-              className={`min-w-0 flex-1 w-full !text-body font-medium${switchingDeviceId ? ' opacity-65' : ''}`}
+              className={`audio-device-select min-w-0 flex-1 w-full${switchingDeviceId ? ' opacity-65' : ''}`}
               ariaLabel="选择默认音频输出设备"
               disabled={busy || Boolean(switchingDeviceId)}
               value={visibleDevices.find((d) => d.isDefault)?.id ?? visibleDevices[0]?.id ?? ''}
@@ -1679,55 +1891,48 @@ export function AudioMixer({ active = true }: AudioMixerProps) {
               }}
             />
           ) : (
-            <span className="flex-1 min-w-0 truncate text-body text-ink-3 px-1">
-              无可用输出设备
-            </span>
+            <span className="audio-device-none flex-1 min-w-0 truncate">无可用输出设备</span>
           )}
 
           <div className="flex flex-none items-center gap-0.5">
-            <button
-              type="button"
-              className={`mixer-icon-btn dhl-btn-verb dhl-btn-verb-md px-2${visibilityDrawerOpen ? ' is-active' : ''}`}
+            <QuietRowButton
+              icon="sliders"
+              pressed={visibilityDrawerOpen}
+              className="audio-manage-btn"
               aria-label="管理调音台显示项"
               aria-expanded={visibilityDrawerOpen}
+              dataAttrs={{ 'data-hidden-count': String(hiddenCount) }}
               onClick={() => {
                 closeConnDrawer()
-                setVisibilityDrawerOpen((v) => !v)
+                if (visibilityDrawerOpen) setVisibilityDrawerOpen(false)
+                else openVisibilityDrawer()
               }}
             >
-              <Icon name="sliders" size={13} />
-              <span className="tabular-nums">
-                {visibilitySummary.totalHiddenCount > 0
-                  ? `管理 (${visibilitySummary.totalHiddenCount})`
-                  : '管理'}
-              </span>
-            </button>
+              <span>管理</span>
+              {hiddenCount > 0 ? <span className="audio-count-badge">{hiddenCount}</span> : null}
+            </QuietRowButton>
 
-            <button
-              type="button"
-              className="mixer-icon-btn dhl-btn-verb dhl-btn-verb-md w-7 px-0"
+            <QuietRowButton
+              iconOnly
+              icon="refresh"
+              className="audio-refresh-btn"
               disabled={busy}
               aria-label="刷新音频与无线连接状态"
               onClick={() => void refreshAll()}
-            >
-              <Icon name="refresh" size={14} />
-            </button>
+            />
           </div>
         </div>
 
-        <div className="audio-master-row flex h-7 items-center gap-2.5 px-1">
-          <button
-            type="button"
-            className={`audio-embed-mute master-mute-btn inline-flex h-6 w-6 flex-none items-center justify-center rounded-control border-0 bg-transparent cursor-pointer${
-              isMasterEffectivelyMuted ? ' is-muted text-danger' : ' text-ink'
-            }`}
+        <div className="audio-master-row flex h-7 items-center gap-2">
+          <QuietRowButton
+            iconOnly
+            icon={isMasterEffectivelyMuted ? 'volume-mute' : 'volume'}
+            className={`master-mute-btn audio-mute-btn${isMasterEffectivelyMuted ? ' is-muted' : ''}`}
             disabled={!masterReady || masterMuteBusy}
-            aria-pressed={masterMuted}
+            pressed={masterMuted}
             aria-label={masterMuted ? '取消系统静音' : '系统静音'}
             onClick={() => void handleToggleMasterMute()}
-          >
-            <Icon name={isMasterEffectivelyMuted ? 'volume-mute' : 'volume'} size={15} />
-          </button>
+          />
           <SlimVolumeSlider
             variant="master"
             className="flex-1 min-w-0"
@@ -1752,64 +1957,42 @@ export function AudioMixer({ active = true }: AudioMixerProps) {
         </div>
       </div>
 
-      {/* 第三段：单应用清爽无框混音行（40px 行高 + 发丝底线 + 右侧纤细横向滑轨） */}
+      {/* 第三段：分应用混音（安静列表行，静音 + 滑杆 + 百分比常驻行尾） */}
       <div className="audio-body relative flex flex-1 min-h-0 flex-col overflow-hidden">
-        {!sessions.length ? (
-          <LiquidSurface
-            flat
-            variant="card"
-            data-fx-row="item"
-            className="mixer-empty-card flex-1 min-h-0 flex flex-col items-center justify-center gap-1.5 px-3 py-3 rounded-card text-center"
-            role="status"
-          >
-            <span
-              className="empty-guide-icon lg-glass-chip grid place-items-center w-8 h-8 mb-0.5 rounded-control text-ink-2"
-              aria-hidden="true"
-            >
-              <Icon name="volume" size={18} />
-            </span>
-            <strong className="empty-guide-title text-body font-semibold text-ink">
-              {readError ? '暂时无法读取音频会话' : '暂无音频会话'}
-            </strong>
-            {readError && (
-              <RbSpecularButton
-                variant="primary"
-                size="md"
-                className="empty-guide-cta mt-1"
-                leadingIcon={<Icon name="refresh" size={12} />}
-                disabled={busy}
-                onClick={() => void refresh()}
-              >
-                <span>重新读取</span>
-              </RbSpecularButton>
-            )}
-          </LiquidSurface>
+        {!sessionsLoaded && !readError ? (
+          <div className="audio-skeleton quiet-list flex-1 min-h-0" role="status" aria-label="正在读取音频会话">
+            {[0, 1, 2].map((i) => (
+              <div key={i} className="audio-skel-row" aria-hidden="true">
+                <span className="audio-skel-lead" />
+                <span className="audio-skel-line" />
+                <span className="audio-skel-bar" />
+              </div>
+            ))}
+          </div>
+        ) : !sessions.length ? (
+          <div data-fx-row="item" className="audio-empty-slot flex-1 min-h-0 flex">
+            <QuietEmptyState
+              compact
+              art={<AudioEmptyArt icon="volume" />}
+              title={readError ? '暂时无法读取音频会话' : '暂无音频会话'}
+              action={
+                readError && !busy
+                  ? { label: '重新读取', icon: 'refresh', onClick: () => void refresh() }
+                  : undefined
+              }
+              dataAttrs={{ 'data-dhl-part': 'audio-empty', 'data-empty-kind': readError ? 'error' : 'none' }}
+            />
+          </div>
         ) : !visibleSessionEntries.length ? (
-          <LiquidSurface
-            flat
-            variant="card"
-            data-fx-row="item"
-            className="mixer-empty-card flex-1 min-h-0 flex flex-col items-center justify-center gap-1.5 px-3 py-3 rounded-card text-center"
-            role="status"
-          >
-            <span
-              className="empty-guide-icon lg-glass-chip grid place-items-center w-8 h-8 mb-0.5 rounded-control text-ink-2"
-              aria-hidden="true"
-            >
-              <Icon name="eye-off" size={18} />
-            </span>
-            <strong className="empty-guide-title text-body font-semibold text-ink">
-              当前音频条目均已隐藏
-            </strong>
-            <RbSpecularButton
-              variant="primary"
-              size="md"
-              className="empty-guide-cta mt-1"
-              onClick={() => setVisibilityDrawerOpen(true)}
-            >
-              <span>打开管理显示项</span>
-            </RbSpecularButton>
-          </LiquidSurface>
+          <div data-fx-row="item" className="audio-empty-slot flex-1 min-h-0 flex">
+            <QuietEmptyState
+              compact
+              art={<AudioEmptyArt icon="eye-off" />}
+              title="当前音频条目均已隐藏"
+              action={{ label: '打开管理显示项', onClick: openVisibilityDrawer }}
+              dataAttrs={{ 'data-dhl-part': 'audio-empty', 'data-empty-kind': 'hidden' }}
+            />
+          </div>
         ) : (
           <div
             className="flex flex-1 min-h-0 flex-col gap-1 overflow-hidden"
@@ -1817,102 +2000,104 @@ export function AudioMixer({ active = true }: AudioMixerProps) {
           >
             <div
               ref={soundListRef}
-              className={`sound-list flex-1 min-h-0 overflow-hidden flex flex-col bg-transparent${
+              role="listbox"
+              aria-label="应用音量"
+              className={`sound-list quiet-list flex-1 min-h-0 overflow-hidden${
                 hasScrollTop ? ' has-scroll-top' : ''
               }${hasScrollBottom ? ' has-scroll-bottom' : ''}`}
             >
-              {sessionPager.pageItems.map(({ session, deviceHint }) => {
+              {sessionPager.pageItems.map(({ session, deviceHint }, index) => {
                 const vol = displayedVolume(session)
                 const isActive = Boolean(session.active && !session.muted)
                 const appIcon = resolveSessionAppIcon(session, hubApps, hubIcons)
                 const fullDevHint = tidyDeviceName(session.deviceName)
+                const lead = appIcon ? (
+                  <span className="audio-app-icon">
+                    <img src={appIcon} alt="" draggable={false} />
+                  </span>
+                ) : isSystemSoundSession(session) ? (
+                  <QuietRowGlyph icon="volume" />
+                ) : (
+                  <QuietRowMono letter={sessionInitialChar(session.name)} hue={sessionMonoHue(session.name)} />
+                )
                 return (
-                  <div
+                  <QuietRow
                     key={session.id}
-                    data-fx-row="item"
-                    className={`audio-app-row dhl-row-flat sound-channel shrink-0 flex h-[40px] items-center gap-2 px-1.5${
-                      session.muted ? ' muted' : ''
+                    index={sessionPager.pageStartIndex + index}
+                    selected={false}
+                    size="dense"
+                    clickBehavior="none"
+                    onActivate={() => undefined}
+                    ariaLabel={`${session.name}${deviceHint ? `（${deviceHint}）` : ''}，音量 ${vol}%${
+                      session.muted ? '，已静音' : ''
                     }`}
-                  >
-                    <div className="flex min-w-0 flex-1 items-center gap-2">
-                      <span className="audio-app-icon flex-none inline-flex h-[22px] w-[22px] items-center justify-center rounded-inner overflow-hidden">
-                        {appIcon ? (
-                          <img
-                            src={appIcon}
-                            alt=""
-                            draggable={false}
-                            className="h-[16px] w-[16px] object-contain"
-                          />
-                        ) : (
-                          <span className="text-meta font-medium text-ink-2">
-                            {sessionInitialChar(session.name)}
-                          </span>
-                        )}
-                      </span>
-                      <div className="flex min-w-0 flex-1 items-center gap-1.5">
-                        <span
-                          className={`min-w-0 truncate text-body font-medium ${
-                            session.muted ? 'text-ink-2' : 'text-ink'
-                          }`}
-                          title={fullDevHint ? `${session.name} · ${fullDevHint}` : session.name}
+                    className={`audio-quiet-row audio-session-row${session.muted ? ' is-muted' : ''}`}
+                    dataAttrs={{
+                      'data-fx-row': 'item',
+                      'data-dhl-part': 'audio-session',
+                      'data-session-id': session.id
+                    }}
+                    lead={lead}
+                    main={
+                      <>
+                        <QuietRowTitle
+                          trailing={
+                            isActive ? (
+                              <span className="audio-live-bars" aria-hidden="true">
+                                <span />
+                                <span />
+                                <span />
+                              </span>
+                            ) : undefined
+                          }
                         >
-                          {session.name}
-                        </span>
-                        {deviceHint && (
-                          <span className="max-w-[76px] flex-none truncate text-meta text-ink-3" title={fullDevHint}>
-                            {deviceHint}
+                          <span title={fullDevHint ? `${session.name} · ${fullDevHint}` : session.name}>
+                            {session.name}
                           </span>
-                        )}
-                        {isActive && (
-                          <span
-                            className="audio-live-bars inline-flex items-end gap-[2px] h-2.5 flex-none"
-                            aria-hidden="true"
-                          >
-                            <span className="w-[2px] h-1 rounded-full bg-accent opacity-75" />
-                            <span className="w-[2px] h-2.5 rounded-full bg-accent" />
-                            <span className="w-[2px] h-1.5 rounded-full bg-accent opacity-85" />
-                          </span>
-                        )}
-                      </div>
-                    </div>
-
-                    <div className="flex flex-none items-center gap-1.5">
-                      <button
-                        type="button"
-                        className={`audio-embed-mute mute inline-flex h-6 w-6 flex-none items-center justify-center rounded-inner border-0 bg-transparent cursor-pointer${
-                          session.muted ? ' is-active text-danger' : ' text-ink-2 hover:text-ink'
-                        }`}
-                        disabled={busy}
-                        aria-pressed={session.muted}
-                        aria-label={`${session.muted ? '取消' : ''}静音${session.name}`}
-                        onClick={(e) => {
-                          e.stopPropagation()
-                          void updateSession(session, undefined, !session.muted)
-                        }}
-                      >
-                        <Icon name={session.muted ? 'volume-mute' : 'volume'} size={13} />
-                      </button>
-                      <SlimVolumeSlider
-                        variant="app"
-                        className="w-[116px] flex-none"
-                        value={vol}
-                        disabled={exclusive}
-                        muted={session.muted}
-                        ariaLabel={`${session.name}音量`}
-                        ariaValuetext={`${vol}%${session.muted ? '，已静音' : ''}`}
-                        onChange={(nextVol) => draftVolumeValue(session.id, nextVol)}
-                        onCommit={(nextVol) => void updateSession(session, nextVol)}
-                      />
-                      <output
-                        className={`w-9 flex-none text-right font-mono text-ctrl font-medium tabular-nums ${
-                          session.muted ? 'text-ink-3' : 'text-ink-2'
-                        }`}
-                        aria-hidden="true"
-                      >
-                        {vol}%
-                      </output>
-                    </div>
-                  </div>
+                        </QuietRowTitle>
+                        {deviceHint ? (
+                          <QuietRowSub>
+                            <span title={fullDevHint}>{deviceHint}</span>
+                          </QuietRowSub>
+                        ) : null}
+                      </>
+                    }
+                    fixedTrail={
+                      <span data-quiet-interactive="" className="audio-session-trail">
+                        <QuietRowButton
+                          iconOnly
+                          icon={session.muted ? 'volume-mute' : 'volume'}
+                          className={`audio-mute-btn${session.muted ? ' is-muted' : ''}`}
+                          disabled={busy}
+                          pressed={session.muted}
+                          aria-label={`${session.muted ? '取消' : ''}静音${session.name}`}
+                          onClick={(e) => {
+                            e.stopPropagation()
+                            void updateSession(session, undefined, !session.muted)
+                          }}
+                        />
+                        <SlimVolumeSlider
+                          variant="app"
+                          className="audio-session-slider flex-none"
+                          value={vol}
+                          disabled={exclusive}
+                          muted={session.muted}
+                          ariaLabel={`${session.name}音量`}
+                          ariaValuetext={`${vol}%${session.muted ? '，已静音' : ''}`}
+                          onChange={(nextVol) => draftVolumeValue(session.id, nextVol)}
+                          onCommit={(nextVol) => void updateSession(session, nextVol)}
+                        />
+                        <output
+                          className={`w-9 flex-none text-right font-mono text-ctrl font-medium tabular-nums ${
+                            session.muted ? 'text-ink-3' : 'text-ink-2'
+                          }`}
+                          aria-hidden="true"
+                        >
+                          {vol}%
+                        </output>
+                      </span>
+                    }
+                  />
                 )
               })}
             </div>
@@ -1927,25 +2112,22 @@ export function AudioMixer({ active = true }: AudioMixerProps) {
         )}
 
         {feedbackText && (
-          <div className="mixer-feedback-stack shrink-0 flex items-center justify-between gap-2 px-1 max-h-[28px] overflow-hidden">
+          <div className="mixer-feedback-stack audio-feedback shrink-0 flex items-center justify-between gap-2">
             <p
-              className={`min-w-0 flex-1 truncate text-meta leading-[18px] m-0 ${
-                isFeedbackError ? 'mixer-error text-danger' : 'mixer-feedback text-ink-2'
-              }`}
+              className={`min-w-0 flex-1 truncate m-0 ${isFeedbackError ? 'mixer-error is-error' : 'mixer-feedback'}`}
               role={isFeedbackError ? 'alert' : 'status'}
+              aria-live="polite"
             >
               {feedbackText}
             </p>
             {showOpenRadiosAction && (
-              <UiButton
-                variant="secondary"
-                size="sm"
-                className="flex-none"
+              <QuietRowButton
+                className="audio-feedback-action flex-none"
                 aria-label="打开系统无线电隐私设置"
                 onClick={() => void handleOpenConnectivitySettings('radios')}
               >
                 去开启
-              </UiButton>
+              </QuietRowButton>
             )}
           </div>
         )}
