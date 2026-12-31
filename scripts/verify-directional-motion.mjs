@@ -292,7 +292,7 @@ test('横向抖动 P0/P1 回归守卫：零字重挤跳、SlidingTabs 防打断�
   assert.ok(chartView.includes('min-w-[74px] text-right font-semibold text-success'))
   const packConsole = read('src/features/pack/PackConsole.tsx')
   assert.ok(packConsole.includes('overflow-x-hidden overflow-y-auto scroll-y [scrollbar-gutter:stable]'))
-  assert.ok(packConsole.includes('run-time tnum min-w-[92px] text-right whitespace-nowrap'))
+  assert.ok(packConsole.includes('pack-run-time tnum min-w-[92px] text-right whitespace-nowrap'))
   const settingsWin = read('src/features/settings/SettingsWindow.tsx')
   assert.equal(
     (settingsWin.match(/\[scrollbar-gutter:stable\]/g) ?? []).length,
@@ -302,7 +302,17 @@ test('横向抖动 P0/P1 回归守卫：零字重挤跳、SlidingTabs 防打断�
   const stickyView = read('src/features/sticky/StickyNotesView.tsx')
   assert.equal((stickyView.match(/\[scrollbar-gutter:stable\]/g) ?? []).length, 2)
   const transPanel = read('src/features/translation/TranslationPanel.tsx')
-  assert.equal((transPanel.match(/\[scrollbar-gutter:stable\]/g) ?? []).length, 3)
+  assert.equal((transPanel.match(/\[scrollbar-gutter:stable\]/g) ?? []).length, 2, '翻译页译文、快问对话两个原生滚动区必须齐备 [scrollbar-gutter:stable]；历史列表与剪贴板一致改用悬浮细滚动条（不占行宽）')
+  assert.ok(
+    transPanel.includes('result-body flex flex-col flex-1 min-h-0 overflow-y-auto overflow-x-hidden [scrollbar-gutter:stable]') &&
+      transPanel.includes('ask-thread scroll-y flex-1 flex flex-col min-h-0 gap-3 overflow-y-auto overflow-x-hidden [scrollbar-gutter:stable]'),
+    '翻译页译文区与快问对话区必须各自带 [scrollbar-gutter:stable]'
+  )
+  assert.ok(!/history-content[^"]*overflow-y-auto/.test(transPanel), '翻译历史视图外层不得再嵌套滚动容器（只由 .history-list 滚动）')
+  assert.ok(
+    transPanel.includes('history-list quiet-list dhl-overlay-scroll-hide') && transPanel.includes('<OverlayScrollbarRail scrollRef={historyListRef}'),
+    '翻译历史列表必须为隐藏原生条 + OverlayScrollbarRail 悬浮细滚动条的滚动列表'
+  )
   const cascadePicker = read('src/features/routing/OutletCascadePicker.tsx')
   assert.equal((cascadePicker.match(/overflow-x-hidden overflow-y-auto scroll-y \[scrollbar-gutter:stable\]/g) ?? []).length, 2)
 
@@ -454,9 +464,11 @@ test('OverflowChipBar 无框选中态统一与全仓九大页逐行错峰查缺�
       expSrc.includes('<div data-fx-row="item" className="flex h-[22px] items-center justify-between')
   )
 
-  // 翻译页：历史详情与历史翻页
   const transSrc = read('src/features/translation/TranslationPanel.tsx')
-  assert.ok(transSrc.includes("'history-detail'") && transSrc.includes('historyPager.pageTurnSeq'))
+  // 翻译页：历史详情（预览侧板视图键）与历史错峰（滚动列表无翻页，改由筛选切换 / 进入历史触发）
+  assert.ok(transSrc.includes("'history-detail'") && transSrc.includes('useListDirectionalSignal(historyFilter, historyFilterDir)'))
+  assert.ok(!transSrc.includes('<PagedStrip') && !transSrc.includes('usePagedItems'), '翻译历史改为滚动列表后不得残留页码条与分页 Hook')
+  assert.ok(transSrc.includes("event.key === 'PageDown' || event.key === 'PageUp'"), '翻译历史滚动列表必须支持 PageUp/PageDown 按一屏移动选中')
 
   // 便签页：切换类别触发错峰
   const stickySrc = read('src/features/sticky/StickyNotesView.tsx')
@@ -466,7 +478,14 @@ test('OverflowChipBar 无框选中态统一与全仓九大页逐行错峰查缺�
   const packSrc = read('src/features/pack/PackConsole.tsx')
   assert.ok(
     packSrc.includes('scriptPager.pageTurnSeq') &&
-      packSrc.includes('<p data-fx-row="item" className="empty-hint m-0 py-5 text-center text-xs text-ink-2">暂无脚本</p>')
+      (() => {
+        // 空态改为 QuietEmptyState：文案「暂无脚本」不变，且仍是错峰行（data-fx-row="item"）
+        const at = packSrc.indexOf('title="暂无脚本"')
+        if (at < 0) return false
+        const head = packSrc.lastIndexOf('<QuietEmptyState', at)
+        const tail = packSrc.indexOf('/>', packSrc.indexOf('dataAttrs=', at))
+        return head >= 0 && at - head < 200 && tail > at && packSrc.slice(at, tail).includes("'data-fx-row': 'item'")
+      })()
   )
   const portSrc = read('src/features/pack/PortSentinel.tsx')
   assert.ok(portSrc.includes('portPager.pageTurnSeq') && portSrc.includes('useListDirectionalSignal'))
@@ -514,14 +533,16 @@ test('ClipboardPopover 内嵌态使用 region 语义，全 9 大展开页均不�
     'src/features/translation/TranslationPanel.tsx',
     'src/features/audio/AudioMixer.tsx',
     'src/features/pack/PackConsole.tsx',
-    'src/features/routing/QuickRoutingTab.tsx',
-    'src/features/routing/RulesManagementTab.tsx',
-    'src/features/routing/ProxyPoolsTab.tsx',
     'src/features/routing/TrafficChartView.tsx',
     'src/features/sticky/StickyNotesView.tsx',
     'src/features/expenses/ExpensesPanel.tsx'
   ]
   for (const rel of staggerHostFiles) {
     assert.ok(read(rel).includes('data-fx-row='), `${rel} 必须具备真实 data-fx-row 错峰目标`)
+  }
+  // 分流三个列表改用 QuietRow：错峰目标经 dataAttrs 透传到每一行根节点
+  for (const rel of ['src/features/routing/QuickRoutingTab.tsx', 'src/features/routing/RulesManagementTab.tsx', 'src/features/routing/ProxyPoolsTab.tsx']) {
+    const src = read(rel)
+    assert.ok(src.includes('<QuietRow') && /dataAttrs=\{\{[^}]*'data-fx-row': 'item'/.test(src), `${rel} 的 QuietRow 行必须经 dataAttrs 带上 data-fx-row="item" 错峰目标`)
   }
 })

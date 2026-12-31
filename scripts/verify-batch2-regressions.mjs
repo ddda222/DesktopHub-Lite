@@ -369,7 +369,11 @@ test('控制台不忽略脚本、分流弹窗重排、去重按钮、搜索框�
   assert.ok(appEditIdx > 0 && appSwitchIdx > appEditIdx, '应用规则编辑/删除必须位于开关左侧')
 
   const modal = read('src/features/routing/RuleEditorModal.tsx')
-  assert.ok(modal.includes('createPortal'))
+  // 规则编辑由 body Portal 居中模态改为面板内 overlay 侧板：须挂在 QuietPreviewLayout 覆盖层内、级联选择器打开时暂停 Esc
+  assert.ok(modal.includes('<QuietPreviewSheet') && modal.includes('mode="overlay"'))
+  assert.ok(modal.includes('useEscapeLayer(open && !suspended'))
+  const routingPanel = read('src/features/routing/FlClashRoutingPanel.tsx')
+  assert.ok(routingPanel.includes('<QuietPreviewLayout') && routingPanel.includes('suspended={Boolean(vm.pickerState)}'))
   assert.ok(modal.includes('data-island-floating-menu="true"'))
 
   // 去重按钮

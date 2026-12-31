@@ -126,9 +126,10 @@ test('3. 展开页主/子页签保留 SlidingTabs 且各业务模块接入契约
     ['src/features/routing/FlClashRoutingPanel.tsx', ['RbGradualBlur']],
     ['src/features/pack/PackConsole.tsx', ['RbStatusMark']],
     ['src/features/pack/PortSentinel.tsx', ['RbStatusMark']],
-    ['src/features/notifications/NotificationsCenter.tsx', ['RbCodeSlots', 'RbBellToggle', 'RbHoldButton', 'RbGradualBlur', 'RbSpecularButton']],
+    ['src/features/notifications/NotificationsCenter.tsx', ['RbBellToggle', 'RbHoldButton', 'RbGradualBlur', 'QuietEmptyState', 'setEnableSystemNotifications(true)', 'NotificationPreview']],
+    ['src/features/notifications/NotificationPreview.tsx', ['RbCodeSlots']],
     ['src/features/island/ApprovalPrompt.tsx', ['RbAgentGateAction']],
-    ['src/features/files/FileShelf.tsx', ['RbFolder', 'RbSpringCheck', 'RbHoldButton', 'RbSpecularButton']],
+    ['src/features/files/FileShelf.tsx', ['RbFolder', 'RbSpringCheck', 'RbHoldButton', 'QuietEmptyState']],
     ['src/features/translation/TranslationPanel.tsx', ['RbThoughtLine', 'RbSpecularButton', 'RbHoldButton', 'RbGradualBlur']],
     ['src/features/sticky/StickyNotesView.tsx', ['RbSpringCheck', 'RbGradualBlur']],
     ['src/features/clipboard/ClipboardPopover.tsx', ['RbSpringCheck', 'RbHoldButton', 'RbSpecularButton', 'RbGradualBlur']]
@@ -228,4 +229,23 @@ test('5. SegmentedControl 与 RbRubberSegment 多选项网格分流与克隆层�
   assert.equal(shouldUseGridSegmented({ optionsCount: 4 }), false)
   assert.equal(shouldUseGridSegmented({ optionsCount: 3, layout: 'grid' }), true)
   assert.equal(shouldUseGridSegmented({ optionsCount: 3, columns: 3 }), true)
+})
+
+test('RbHoldButton 减弱动效：只关填充动画，蓄力计时照常（短按不触发）', async () => {
+  const ts = (await import('typescript')).default
+  const src = read('src/components/rb/rbHoldTiming.ts')
+  const out = ts.transpileModule(src, { compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 } }).outputText
+  const T = await import(`data:text/javascript;base64,${Buffer.from(out, 'utf8').toString('base64')}`)
+  // 蓄力（0 → 1）：正常动画；减弱动效下不立即完成，交给计时器
+  assert.equal(T.planHoldDrive(false, 0, 1), 'animate')
+  assert.equal(T.planHoldDrive(true, 0, 1), 'defer')
+  // 回退 / 复位（→ 0）：减弱动效下立即落位
+  assert.equal(T.planHoldDrive(true, 0.4, 0), 'instant')
+  assert.equal(T.planHoldDrive(true, 1, 0), 'instant')
+  assert.equal(T.holdCompleteDelayMs(true, 700), 700)
+  assert.equal(T.holdCompleteDelayMs(false, 700), 790)
+  const btn = read('src/components/rb/RbHoldButton.tsx')
+  assert.match(btn, /const plan = planHoldDrive\(isRbReducedMotionNow\(\), m\.p, to\)\s*if \(plan === 'defer'\) return/)
+  assert.match(btn, /window\.setTimeout\(complete, holdCompleteDelayMs\(isRbReducedMotionNow\(\), holdDurationMs\)\)/)
+  assert.doesNotMatch(btn, /if \(isRbReducedMotionNow\(\)\) \{\s*m\.p = to/, '减弱动效不得直接跳到完成')
 })

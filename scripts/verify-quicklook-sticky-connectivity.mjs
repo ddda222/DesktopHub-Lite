@@ -281,7 +281,7 @@ test('StickyNotes 样式与交互保护契约：Flex 滚动链与防误收起属
     'IslandPopover 需接入 Esc 分层关闭'
   )
   assert.ok(stickyTsx.includes('items-card scroll-y flex flex-1 min-h-0 flex-col overflow-y-auto'), '待办列表区应独立滚动')
-  assert.ok(stickyTsx.includes('addrow lg-glass-input flex-none'), '新建条目表单应固定贴底不随滚动移出')
+  assert.ok(stickyTsx.includes('addrow sticky-quick-add flex-none') && stickyTsx.includes('data-dhl-part="sticky-quick-add"'), '新建条目栏应固定贴底（flex-none）、带精确探针钩子 data-dhl-part="sticky-quick-add"，不得移出')
   assert.ok(!stickyTsx.includes('usePagedItems'), '便签页应改用内部平滑滚动而非硬分页截断')
   assert.ok(stickyCss.includes('height: 100%;'), 'sticky.css 需锁定 Flex 高度链')
   assert.ok(interactionTs.includes('[data-island-floating-menu="true"]'), 'useIslandInteraction 应识别 Portal 浮层菜单')

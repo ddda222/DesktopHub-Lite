@@ -694,6 +694,7 @@ export function createTranslationHistory() {
   ]
 }
 
+/** 会话音量与主音量的量纲与真实后端一致：0–100（src-tauri/src/audio.rs）。 */
 export function createAudioSnapshot() {
   const devices = [
     { id: 'out-1', name: '扬声器 (Realtek High Definition Audio)', isDefault: true },
@@ -701,12 +702,12 @@ export function createAudioSnapshot() {
     { id: 'out-3', name: '显示器音频 (DELL U2723QE)', isDefault: false }
   ]
   const sessions = [
-    { id: 'ses-1', name: 'Edge 浏览器', deviceId: 'out-1', deviceName: devices[0].name, appKey: 'msedge.exe', pid: 4100, volume: 0.72, muted: false, active: true },
-    { id: 'ses-2', name: '网易云音乐', deviceId: 'out-1', deviceName: devices[0].name, appKey: 'cloudmusic.exe', pid: 5220, volume: 0.56, muted: false, active: true },
-    { id: 'ses-3', name: '微信', deviceId: 'out-1', deviceName: devices[0].name, appKey: 'wechat.exe', pid: 6312, volume: 0.85, muted: false, active: false },
-    { id: 'ses-4', name: 'VS Code', deviceId: 'out-2', deviceName: devices[1].name, appKey: 'code.exe', pid: 7810, volume: 0.4, muted: true, active: false },
-    { id: 'ses-5', name: 'PotPlayer', deviceId: 'out-1', deviceName: devices[0].name, appKey: 'potplayer.exe', pid: 8914, volume: 0.9, muted: false, active: false },
-    { id: 'ses-6', name: '系统提示音', deviceId: 'out-1', deviceName: devices[0].name, appKey: 'system', pid: 4, volume: 0.5, muted: false, active: false }
+    { id: 'ses-1', name: 'Edge 浏览器', deviceId: 'out-1', deviceName: devices[0].name, appKey: 'msedge.exe', pid: 4100, volume: 72, muted: false, active: true },
+    { id: 'ses-2', name: '网易云音乐', deviceId: 'out-1', deviceName: devices[0].name, appKey: 'cloudmusic.exe', pid: 5220, volume: 56, muted: false, active: true },
+    { id: 'ses-3', name: '微信', deviceId: 'out-1', deviceName: devices[0].name, appKey: 'wechat.exe', pid: 6312, volume: 85, muted: false, active: false },
+    { id: 'ses-4', name: 'VS Code', deviceId: 'out-2', deviceName: devices[1].name, appKey: 'code.exe', pid: 7810, volume: 40, muted: true, active: false },
+    { id: 'ses-5', name: 'PotPlayer', deviceId: 'out-1', deviceName: devices[0].name, appKey: 'potplayer.exe', pid: 8914, volume: 90, muted: false, active: false },
+    { id: 'ses-6', name: '系统提示音', deviceId: 'out-1', deviceName: devices[0].name, appKey: 'system', pid: 4, volume: 50, muted: false, active: false }
   ]
   return { devices, sessions, warnings: [] }
 }
@@ -1201,6 +1202,64 @@ export function createExpenseSnapshot() {
   // 故意让预算低于本月总支出，触发超支态视觉校验
   const monthlyBudgetCents = Math.max(100_000, Math.round(totalSpent * 0.72))
 
+  // 两条特殊记录（追加在预算计算之后，不改变既有超支态）：
+  // - exp-fx-1：外币（USD 19.99）邮件账单，人民币按后端估算汇率 7.25 预估、尚未校准，可测 expense_calibrate_fx；
+  // - exp-uncat-1：未分类的手动补记，可测改分类 / 编辑 / 删除。
+  const todayStr = formatYmd(new Date(year, month, todayDay))
+  // 放在最前（今天、时间最晚），不打乱既有 30 条的顺序
+  records.unshift(
+    {
+      id: 'exp-fx-1',
+      date: todayStr,
+      time: '21:42',
+      currency: 'USD',
+      amountCents: 1999,
+      cnyCents: Math.round(1999 * 7.25),
+      cnyEstimated: true,
+      isRefund: false,
+      cardLast4: '8848',
+      txType: '消费',
+      merchant: 'GitHub Copilot',
+      rawSummary: 'GITHUB *COPILOT 消费',
+      category: '数码软件',
+      categoryLocked: false,
+      categorySource: 'ai',
+      source: 'mail',
+      sourceFolder: 'INBOX',
+      sourceUid: 2100,
+      channel: '银行卡',
+      note: null,
+      settledCnyCents: null,
+      fxCalibrated: false,
+      createdAtMs: BASE_NOW_MS - 20 * MIN
+    },
+    {
+      id: 'exp-uncat-1',
+      date: todayStr,
+      time: '21:15',
+      currency: 'CNY',
+      amountCents: 1680,
+      cnyCents: 1680,
+      cnyEstimated: false,
+      isRefund: false,
+      cardLast4: '',
+      txType: '消费',
+      merchant: '楼下打印店',
+      rawSummary: '楼下打印店',
+      category: null,
+      categoryLocked: false,
+      categorySource: null,
+      source: 'manual',
+      sourceFolder: null,
+      sourceUid: null,
+      channel: '其他',
+      note: null,
+      settledCnyCents: null,
+      fxCalibrated: false,
+      createdAtMs: BASE_NOW_MS - 25 * MIN
+    }
+  )
+
   const nextMonthDate = formatYmd(new Date(year, month + 1, 15))
   const subscriptions = {
     lastScannedAtMs: BASE_NOW_MS - 30 * MIN,
@@ -1222,7 +1281,7 @@ export function createExpenseSnapshot() {
       matchedEmailCount: 24,
       lastAddedCount: 3,
       totalRecordCount: records.length,
-      uncategorizedCount: 0,
+      uncategorizedCount: records.filter((r) => !r.category || !String(r.category).trim()).length,
       windowNote: '本月账单（确定性测试夹具）',
       lastError: null
     },

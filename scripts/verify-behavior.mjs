@@ -1028,6 +1028,17 @@ test('selectVisibleAudioSessions: 跨设备折叠系统声音并为多设备同�
   const edgeRows = entries.filter((e) => e.session.appKey === 'msedge.exe')
   assert.equal(edgeRows.length, 2, '多设备同名非系统应用保留各自通道')
   assert.ok(edgeRows[0].deviceHint && edgeRows[1].deviceHint, '多设备同名应用必须携带 deviceHint 区分来源')
+
+  // appKey 为 null 的会话按名称归档：能出现在管理抽屉里，也能被隐藏
+  const { buildMixerVisibilitySummary, resolveMixerAppKey } = await loadTsModule('src/features/audio/mixerVisibility.ts')
+  const anon = { id: 'anon-1', name: '未知播放器', deviceId: 'd-default', deviceName: devices[0].name, appKey: null, pid: 202, volume: 30, muted: false, active: true }
+  assert.equal(resolveMixerAppKey(anon), 'name:未知播放器')
+  const withAnon = [...sessions, anon]
+  const summary = buildMixerVisibilitySummary({ devices, sessions: withAnon, warnings: [] }, { devices: {}, apps: {} })
+  assert.ok(summary.apps.some((row) => row.id === 'name:未知播放器'), 'appKey 为 null 的会话必须出现在管理抽屉')
+  const hiddenAnon = selectVisibleAudioSessions(withAnon, devices, { devices: {}, apps: { 'name:未知播放器': '未知播放器' } })
+  assert.equal(hiddenAnon.some((e) => e.session.id === 'anon-1'), false, 'appKey 为 null 的会话隐藏后不得再显示')
+  assert.equal(hiddenAnon.length, entries.length, '隐藏匿名会话不影响其它行')
 })
 
 test('resolveSubscriptionCharges: 按真实记录关联排序并兼容历史日期回退', async () => {
