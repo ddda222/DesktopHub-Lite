@@ -1,5 +1,5 @@
 /*
- * 消费面板样式（安静列表改版）。颜色只读主题 token（--quiet-* / --chart-* / 通用语义色），
+ * 消费面板样式（素净排版）。颜色只读主题 token（--quiet-* / --chart-* / 通用语义色），
  * 不写裸色值、不用 transition: all；动效只动 transform / opacity，并尊重减弱动效。
  */
 
@@ -9,26 +9,27 @@
   --exp-ease: var(--quiet-ease, cubic-bezier(0.22, 1, 0.36, 1));
 }
 
-/* ---------------- 顶栏 ---------------- */
+/* ---------------- 页头与抬头 ---------------- */
 
-/* 页签沿用剪贴板的纯字 quiet-tabs，但顶栏保持 28px 控件行高（消费页纵向预算紧） */
-.expenses-panel .quiet-tabs.dhl-tabs-text.expenses-tabs {
-  height: 28px;
-  gap: 16px;
+/* 页头、抬头、图表与行共用 24px 左边线：外壳留白 16px + 8px */
+.expenses-panel .calm-head {
+  padding-left: 8px;
 }
 
-.expenses-panel .quiet-tabs.dhl-tabs-text.expenses-tabs .dhl-tab-text {
-  height: 28px;
-  min-height: 28px;
-  gap: 4px;
+/* 四个页签的抬头行同高同位 */
+.expenses-panel .expenses-hero {
+  padding-left: 8px;
 }
 
-/* ---------------- 抬头 ---------------- */
+.expenses-panel .expenses-hero-row {
+  height: 32px;
+}
 
 .expenses-panel .dhl-hero-num.expenses-hero-num {
-  font-size: calc(20px * var(--font-scale, 1));
+  font-size: calc(22px * var(--font-scale, 1));
+  font-weight: 600;
   line-height: 1.2;
-  letter-spacing: -0.02em;
+  letter-spacing: -0.01em;
 }
 
 .expenses-hero-delta {
@@ -78,13 +79,14 @@
 /* ---------------- 月预算细线 ---------------- */
 
 .expenses-budget-line {
+  box-sizing: border-box;
   display: flex;
   align-items: center;
   gap: 8px;
   width: 100%;
   height: 16px;
   margin: 0;
-  padding: 0;
+  padding: 0 8px 0 0;
   border: 0;
   border-radius: var(--r-badge, 4px);
   background: transparent;
@@ -101,7 +103,7 @@
   position: relative;
   flex: 1 1 auto;
   min-width: 0;
-  height: 2px;
+  height: 1px;
   border-radius: var(--r-pill, 9999px);
   background: var(--chart-track, var(--glass-chip-bg));
   overflow: hidden;
@@ -115,12 +117,9 @@
   transition: transform 220ms var(--exp-ease);
 }
 
-.expenses-budget-fill.is-normal {
-  background: var(--accent);
-}
-
+.expenses-budget-fill.is-normal,
 .expenses-budget-fill.is-warning {
-  background: var(--warning);
+  background: var(--text-3);
 }
 
 .expenses-budget-fill.is-over {
@@ -134,23 +133,13 @@
   white-space: nowrap;
 }
 
-.expenses-budget-line[data-status='warning'] .expenses-budget-text {
-  color: var(--warning);
-}
-
 .expenses-budget-line[data-status='over'] .expenses-budget-text {
   color: var(--danger-text, var(--danger));
 }
 
-.expenses-budget-edit-icon {
-  flex: none;
-  color: var(--text-3);
-  opacity: 0;
-  transition: opacity 160ms var(--exp-ease);
-}
-
-.expenses-budget-line:is(:hover, :focus-visible) .expenses-budget-edit-icon {
-  opacity: 1;
+.expenses-budget-line:hover .expenses-budget-text {
+  text-decoration: underline;
+  text-underline-offset: 3px;
 }
 
 .expenses-budget-edit {
@@ -229,6 +218,8 @@
  * 收起：图表 120ms 先淡出，列表随后才升到图表原位置。
  */
 .expenses-chart-stage {
+  box-sizing: border-box;
+  padding: 0 8px;
   height: 100%;
   opacity: 1;
   transform: none;
@@ -282,6 +273,26 @@
   width: 216px;
 }
 
+/* 环心文字收小，落在内圈里，不压放射刻度；全页同一套字体 */
+.expenses-panel .expenses-donut .rb-cm-ring__center {
+  padding-inline: 16px;
+}
+
+.expenses-panel .expenses-donut .rb-cm-ring__center > span {
+  max-width: 100%;
+  font-family: var(--quiet-font, var(--font-sans));
+  font-size: calc(10.5px * var(--font-scale, 1));
+  font-weight: 400;
+}
+
+.expenses-panel .expenses-chart-stage .rb-dbr .font-mono {
+  font-family: var(--quiet-font, var(--font-sans));
+}
+
+.expenses-panel .expenses-chart-stage .rb-dbr .font-medium {
+  font-weight: 400;
+}
+
 .expenses-legend-item {
   position: relative;
   isolation: isolate;
@@ -299,7 +310,7 @@
   color: var(--text-2);
   font: inherit;
   font-size: calc(11.5px * var(--font-scale, 1));
-  font-weight: 500;
+  font-weight: 400;
   text-align: left;
   cursor: pointer;
   outline: none;
@@ -373,7 +384,7 @@
 }
 
 .expenses-day-head {
-  padding: 0 12px 0 10px;
+  padding: 0 12px 0 8px;
 }
 
 .expenses-panel .quiet-sec.expenses-day-sec {
@@ -393,9 +404,14 @@
   color: var(--success);
 }
 
+.expenses-panel .quiet-list .quiet-row[data-size] {
+  padding-left: 8px;
+}
+
 .expenses-row-amount {
   font-size: calc(13px * var(--font-scale, 1));
-  font-weight: 600;
+  font-weight: 400;
+  font-variant-numeric: tabular-nums;
   color: var(--text);
   white-space: nowrap;
 }
@@ -406,7 +422,6 @@
 
 .expenses-row-amount.is-dim {
   font-size: calc(12px * var(--font-scale, 1));
-  font-weight: 500;
   color: var(--text-3);
 }
 
@@ -420,32 +435,18 @@
 .expenses-row-tag {
   flex: none;
   font-size: calc(11px * var(--font-scale, 1));
-  font-weight: 600;
   line-height: 1;
   color: var(--text-3);
-}
-
-.expenses-row-tag[data-tone='success'] {
-  color: var(--success);
 }
 
 .expenses-sub-warn {
   color: color-mix(in srgb, var(--warning) 78%, var(--text));
 }
 
-.expenses-row-confirm,
 .expenses-pv-delete {
   display: inline-flex;
   align-items: center;
   gap: 2px;
-}
-
-/* 紧凑档行首 28px：首字母徽标同步收到 28px（同心圆角 8） */
-.expenses-panel .quiet-row[data-size='dense']:not([data-compact='true']) .quiet-row-mono {
-  width: 28px;
-  height: 28px;
-  border-radius: 8px;
-  font-size: calc(12.5px * var(--font-scale, 1));
 }
 
 .expenses-panel .quiet-qb.expenses-qb-danger,
@@ -458,16 +459,6 @@
   opacity: 1;
 }
 
-.expenses-qb-spin > svg {
-  animation: expenses-spin 0.85s linear infinite;
-}
-
-@keyframes expenses-spin {
-  to {
-    transform: rotate(360deg);
-  }
-}
-
 .expenses-sec-toggle {
   display: flex;
   align-items: center;
@@ -475,14 +466,13 @@
   gap: 8px;
   width: 100%;
   margin: 0;
-  padding: 12px 12px 6px 10px;
+  padding: 12px 8px 6px;
   border: 0;
   border-radius: var(--r-inner, 6px);
   background: transparent;
   font-family: var(--quiet-font, var(--font-sans));
   font-size: calc(11.5px * var(--font-scale, 1));
-  font-weight: 600;
-  letter-spacing: 0.04em;
+  font-weight: 400;
   line-height: 16px;
   color: var(--text-3);
   text-align: left;
@@ -571,10 +561,9 @@
 
 .expenses-pv-amount {
   margin-top: 2px;
-  font-size: calc(20px * var(--font-scale, 1));
+  font-size: calc(16px * var(--font-scale, 1));
   font-weight: 600;
-  line-height: 1.2;
-  letter-spacing: -0.01em;
+  line-height: 1.3;
   color: var(--text);
   white-space: nowrap;
 }
@@ -747,7 +736,6 @@
 
 :root[data-reduced-motion='1'] .expenses-trend-bar,
 :root[data-reduced-motion='1'] .expenses-budget-fill,
-:root[data-reduced-motion='1'] .expenses-qb-spin > svg,
 :root[data-reduced-motion='1'] .expenses-list-region,
 :root[data-reduced-motion='1'] .expenses-chart-collapsible .expenses-chart-stage,
 :root[data-reduced-motion='1'] .quiet-row.expense-row-jump-highlight::after {
@@ -767,7 +755,6 @@
 @media (prefers-reduced-motion: reduce) {
   .expenses-trend-bar,
   .expenses-budget-fill,
-  .expenses-qb-spin > svg,
   .expenses-list-region,
   .expenses-chart-collapsible .expenses-chart-stage,
   .quiet-row.expense-row-jump-highlight::after {

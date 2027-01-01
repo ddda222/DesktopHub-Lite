@@ -1,8 +1,8 @@
 /**
  * 控制台内嵌「本地端口哨兵」视图（安静列表 + 预览侧板）：
  * - 实时扫描本机 TCP LISTEN 监听端口，支持「仅开发服务 / 全部端口」切换与搜索；
- * - 行：等宽端口 + 进程名 + 系统/授权标记，行尾 PID · 内存；↵ 在浏览器打开，悬停出复制地址与长按结束进程；
- * - 单击只选中；空格 / 预览钮打开详情侧板（地址、PID、内存、权限、命令行）；
+ * - 行：端口 + 进程名 + 系统/授权标记，行尾 PID · 内存；↵ 在浏览器打开，复制地址与结束进程（二次确认）在行尾 ···；
+ * - 单击只选中；空格 / ··· 打开详情侧板（地址、PID、内存、权限、命令行）；
  * - 所有反馈都在面板内（列表上方一行或侧板底栏），绝不弹阻塞弹窗或独立 Toast。
  */
 import {
@@ -17,12 +17,11 @@ import {
 } from 'react'
 import {
   useDirectionalStagger,
-  useDirectionalTabDir,
-  useListDirectionalSignal
+  useDirectionalTabDir
 } from '@/components/DirectionalPane'
-import Icon from '@/components/Icon'
-import { PagedStrip, useContainerPageSize, usePagedItems } from '@/components/PagedStrip'
+import OverlayScrollbarRail from '@/components/OverlayScrollbar'
 import { QuietCardStackArt, QuietEmptyState } from '@/components/quiet/QuietEmptyState'
+import { QuietMoreMenu } from '@/components/quiet/QuietMoreMenu'
 import { QuietPreviewLayout } from '@/components/quiet/QuietPreviewLayout'
 import {
   QuietField,
@@ -31,7 +30,7 @@ import {
   QuietPreviewSheet
 } from '@/components/quiet/QuietPreviewSheet'
 import { QuietRow, QuietRowButton, QuietRowTitle } from '@/components/quiet/QuietRow'
-import type { QuietPreviewMode } from '@/components/quiet/types'
+import type { QuietMenuItem, QuietPreviewMode } from '@/components/quiet/types'
 import { useQuietListNav } from '@/components/quiet/useQuietListNav'
 import { RbHoldButton, RbStatusMark } from '@/components/rb'
 import { invokeHost } from '@/lib/desktop/desktop'
@@ -49,9 +48,6 @@ import './pack.css'
 const PORT_SCOPE_ORDER = ['dev', 'all'] as const
 /** 列表宽度够放分栏侧板时用 split，否则覆盖式 */
 const SPLIT_PREVIEW_MIN_WIDTH = 420
-/** mini 行 32px + 列表行距 2px */
-const PORT_ROW_HEIGHT = 32
-const PORT_ROW_GAP = 2
 
 type StatusTone = 'info' | 'success' | 'error'
 
@@ -152,26 +148,9 @@ export const PortSentinel = forwardRef<PortSentinelHandle, PortSentinelProps>(
     const previewOpen = detailEntry !== null
     const compactRows = previewMode === 'split' && previewOpen
 
-    const portPageSize = useContainerPageSize(
-      portListRef,
-      PORT_ROW_HEIGHT,
-      PORT_ROW_GAP,
-      8,
-      4,
-      12,
-      `${devOnly}:${query}:${filteredPorts.length > 0}:${Boolean(inlineStatus && !previewOpen)}`,
-      true
-    )
-    const portPager = usePagedItems(filteredPorts, portPageSize, `${devOnly}::${query}`)
-    const portMotion = useListDirectionalSignal(
-      scopeKey,
-      scopeDir,
-      portPager.pageTurnSeq,
-      portPager.pageTurnDir
-    )
     useDirectionalStagger(portBodyRef, {
-      activeKey: portMotion.activeKey,
-      dir: portMotion.dir,
+      activeKey: scopeKey,
+      dir: scopeDir,
       reducedMotion,
       animateOnMount: true,
       replayWhenReady: true
@@ -181,6 +160,7 @@ export const PortSentinel = forwardRef<PortSentinelHandle, PortSentinelProps>(
     useEffect(() => {
       setSel(0)
       setDetailKey(null)
+      if (portListRef.current) portListRef.current.scrollTop = 0
     }, [devOnly, query])
 
     useEffect(() => {
@@ -334,7 +314,7 @@ export const PortSentinel = forwardRef<PortSentinelHandle, PortSentinelProps>(
       killingPidRef.current = entry.pid
       // 禁用按钮前先将焦点迁回列表，避免禁用/刷新期间焦点瞬态跌落至 body
       const ae = document.activeElement
-      if (ae?.closest?.('.port-kill, .port-kill-sheet')) {
+      if (ae?.closest?.('.clip-more-trigger, .port-kill-sheet')) {
         portListRef.current?.focus({ preventScroll: true })
       }
       setKillingPid(entry.pid)
@@ -420,7 +400,10 @@ export const PortSentinel = forwardRef<PortSentinelHandle, PortSentinelProps>(
     searchRef,
     listRef: portListRef,
     query,
-    onIndexChangeByKey: (next) => portPager.ensureIndexVisible(next)
+    onIndexChangeByKey: (next) =>
+      portListRef.current
+        ?.querySelector(`.quiet-row[data-index="${next}"]`)
+        ?.scrollIntoView({ block: 'nearest' })
   })
 
   useImperativeHandle(
@@ -456,6 +439,41 @@ export const PortSentinel = forwardRef<PortSentinelHandle, PortSentinelProps>(
     const inList = Boolean(target && listEl?.contains(target))
     if (!inList && target !== searchRef?.current) return
     if (nav.handleKeyDown(event)) event.stopPropagation()
+  }
+
+  const portRowMenu = (item: ListeningPortEntry, index: number): QuietMenuItem[] => {
+    const key = portKey(item)
+    const items: QuietMenuItem[] = [
+      {
+        type: 'action',
+        id: 'preview',
+        label: detailKey === key ? '收起详情' : '详情',
+        icon: 'eye',
+        onSelect: () => {
+          setSel(index)
+          // 分栏后行会变窄、··· 随之卸载，先把焦点交还列表
+          portListRef.current?.focus({ preventScroll: true })
+          setDetailKey(detailKey === key ? null : key)
+        }
+      },
+      { type: 'action', id: 'copy', label: '复制地址', icon: 'copy', onSelect: () => copyPortUrl(item.port) }
+    ]
+    if (!item.protected) {
+      items.push(
+        { type: 'separator', id: 'sep-danger' },
+        {
+          type: 'action',
+          id: 'kill',
+          label: item.requiresElevation ? '结束进程（需授权）' : '结束进程',
+          icon: 'stop',
+          danger: true,
+          disabled: killingPid !== null,
+          confirmLabel: '再点一次确认结束',
+          onSelect: () => requestKill(item)
+        }
+      )
+    }
+    return items
   }
 
   const listStatus = previewOpen ? null : inlineStatus
@@ -494,19 +512,17 @@ export const PortSentinel = forwardRef<PortSentinelHandle, PortSentinelProps>(
         )
       ) : (
         <div
-          className="flex flex-1 min-h-0 flex-col gap-1 overflow-hidden"
-          onWheel={portPager.onWheel}
+          className="relative isolate flex flex-1 min-h-0 flex-col overflow-hidden"
         >
           <div
             ref={portListRef}
-            className="port-list quiet-list flex-1 min-h-0 overflow-hidden"
+            className="port-list quiet-list calm-scroll dhl-overlay-scroll-hide flex-1 min-h-0"
             role="listbox"
             aria-label="监听端口列表"
             tabIndex={0}
             data-quiet-focus-root=""
           >
-            {portPager.pageItems.map((item, offset) => {
-              const index = portPager.pageStartIndex + offset
+            {filteredPorts.map((item, index) => {
               const key = portKey(item)
               const address = formatListenAddress(item.addr, item.port)
               const killing = killingPid === item.pid
@@ -535,12 +551,12 @@ export const PortSentinel = forwardRef<PortSentinelHandle, PortSentinelProps>(
                         ) : undefined
                       }
                     >
-                      <span className="font-mono tabular-nums">:{item.port}</span>
-                      <span className="pack-row-proc text-ink-2 font-medium"> {item.processName}</span>
+                      <span className="tabular-nums">:{item.port}</span>
+                      <span className="pack-row-proc text-ink-2"> {item.processName}</span>
                     </QuietRowTitle>
                   }
                   meta={
-                    <span className="font-mono tabular-nums">
+                    <span className="tabular-nums">
                       PID {item.pid} · {formatMemoryMb(item.memoryMb)}
                     </span>
                   }
@@ -557,35 +573,28 @@ export const PortSentinel = forwardRef<PortSentinelHandle, PortSentinelProps>(
                   }}
                   previewOpen={previewing}
                   busy={killing}
+                  previewInMenu
+                  stackedTrail={!compactRows && !killing}
                   actions={
-                    <>
-                      <QuietRowButton
-                        icon="copy"
-                        iconOnly
-                        done={copiedKey === `url:${item.port}`}
-                        title={`复制 ${buildLocalPortUrl(item.port)}`}
-                        aria-label={`复制端口 ${item.port} 地址`}
-                        onClick={(event) => {
-                          event.stopPropagation()
-                          copyPortUrl(item.port)
-                        }}
-                      />
-                      {item.protected ? null : (
-                        <RbHoldButton
-                          iconOnly
-                          stopPropagation
-                          variant="verb-danger"
-                          doneLabel="已结束"
-                          disabled={killing}
-                          className="port-kill"
-                          title={killTitle(item)}
-                          ariaLabel={`结束进程 ${item.processName}`}
-                          onHold={() => requestKill(item)}
-                        >
-                          <Icon name="stop" size={13} />
-                        </RbHoldButton>
-                      )}
-                    </>
+                    <QuietRowButton
+                      className="calm-primary"
+                      disabled={killing}
+                      aria-label={`在浏览器打开端口 ${item.port}`}
+                      onClick={(event) => {
+                        event.stopPropagation()
+                        setSel(index)
+                        void openInBrowser(item.port)
+                      }}
+                    >
+                      打开
+                    </QuietRowButton>
+                  }
+                  menuSlot={
+                    <QuietMoreMenu
+                      variant="row"
+                      ariaLabel={`端口 ${item.port} 更多操作`}
+                      items={portRowMenu(item, index)}
+                    />
                   }
                   ariaLabel={`端口 ${item.port}：${item.processName}（${address}）`}
                   dataAttrs={{
@@ -598,13 +607,7 @@ export const PortSentinel = forwardRef<PortSentinelHandle, PortSentinelProps>(
               )
             })}
           </div>
-          <PagedStrip
-            page={portPager.page}
-            totalPages={portPager.totalPages}
-            totalItems={filteredPorts.length}
-            onPageChange={portPager.setPage}
-            ariaLabel="端口列表分页导航"
-          />
+          <OverlayScrollbarRail scrollRef={portListRef} compact />
         </div>
       )}
     </div>

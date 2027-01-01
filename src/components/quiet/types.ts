@@ -40,6 +40,8 @@ export interface QuietRowProps {
   onTogglePreview?: () => void
   previewOpen?: boolean
   previewButtonAttrs?: QuietDataAttrs
+  /** 预览入口已收进行尾 ··· 菜单：整宽行不再画预览钮（窄列表没有 ···，仍保留） */
+  previewInMenu?: boolean
   /** 行尾 ··· 插槽 */
   menuSlot?: ReactNode
   /** 窄列表（分栏预览打开后）：隐藏 actions 与 menuSlot，主动作只留图标 */

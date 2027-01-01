@@ -1,13 +1,12 @@
 /**
- * FlClash 分流面板「订阅」视图：订阅分组标题（全部测速 / 全部更新）+ 安静订阅行（↵ 选节点，悬停设默认 / 免打扰）
- * + 出口槽位紧凑字段行。
+ * FlClash 分流面板「订阅」视图：安静订阅行（↵ 选节点；悬停「选节点」+ ···：设默认 / 免打扰）+ 出口槽位紧凑字段行。
+ * 全部测速 / 全部更新的入口在页头，文案与忙碌态由 poolBatchState 提供。
  */
 import { QuietEmptyState } from '@/components/quiet/QuietEmptyState'
-import { QuietRow, QuietRowButton, QuietRowSub, QuietRowTitle } from '@/components/quiet/QuietRow'
-import { RbBellToggle, RbStatusMark } from '@/components/rb'
-import { useDelayedLoading } from '@/lib/useDelayedLoading'
-import { useWidthLock } from '@/lib/useWidthLock'
-import { RoutingEmptyArt, RoutingSectionRow } from './RoutingQuietParts'
+import { QuietMoreMenu } from '@/components/quiet/QuietMoreMenu'
+import { QuietRow, QuietRowButton, QuietRowSub, QuietRowTitle, QuietSectionLabel } from '@/components/quiet/QuietRow'
+import { RbStatusMark } from '@/components/rb'
+import { RoutingEmptyArt } from './RoutingQuietParts'
 import { formatExpiryBadge, formatOutletShortLabel, formatProfileRemaining } from './routingHealth'
 import type { FlClashProfileCatalogItem, RouteOutletSpec, SlotAssignmentInfo } from './types'
 import { useRoutingListNav } from './useRoutingListNav'
@@ -26,9 +25,20 @@ export interface ProxyPoolsTabProps {
   }) => void | Promise<unknown>
   onSetDefaultOutlet: (outlet: RouteOutletSpec) => void | Promise<unknown>
   onOpenProfilePicker: (profile: FlClashProfileCatalogItem) => void
-  onTestProfileDelay: (profileId?: string | null) => void | Promise<unknown>
-  onUpdateProfileSubscription: (profileId?: string | null) => void | Promise<unknown>
   onRefresh: () => void
+}
+
+/** 页头「全部更新」与 ··· 里「全部测速」共用的批量忙碌态与文案。 */
+export function poolBatchState(busyKeys: ReadonlySet<string>) {
+  const delayBusy = busyKeys.has('delay:all')
+  const updateBusy = busyKeys.has('update:all')
+  return {
+    delayBusy,
+    updateBusy,
+    disabled: delayBusy || updateBusy,
+    delayLabel: delayBusy ? '测速中…' : '全部测速',
+    updateLabel: updateBusy ? '更新中…' : '全部更新'
+  }
 }
 
 function delayTone(ms: number): 'success' | 'warning' | 'danger' {
@@ -47,16 +57,9 @@ export function ProxyPoolsTab({
   onToggleProfileMuted,
   onSetDefaultOutlet,
   onOpenProfilePicker,
-  onTestProfileDelay,
-  onUpdateProfileSubscription,
   onRefresh
 }: ProxyPoolsTabProps) {
-  const batchDelayBusy = busyKeys.has('delay:all')
-  const batchUpdateBusy = busyKeys.has('update:all')
-  const showDelaySpin = useDelayedLoading(batchDelayBusy)
-  const showUpdateSpin = useDelayedLoading(batchUpdateBusy)
-  const delayLock = useWidthLock(showDelaySpin)
-  const updateLock = useWidthLock(showUpdateSpin)
+  const { delayBusy: batchDelayBusy, updateBusy: batchUpdateBusy } = poolBatchState(busyKeys)
 
   const nav = useRoutingListNav({
     count: profiles.length,
@@ -72,40 +75,6 @@ export function ProxyPoolsTab({
     <div className="routing-view flex flex-col pb-2">
       {profiles.length > 0 ? (
         <>
-          <RoutingSectionRow
-            label={
-              <>
-                订阅 · <span className="tabular-nums">{profiles.length}</span>
-              </>
-            }
-            trailing={
-              <>
-                <QuietRowButton
-                  ref={delayLock.ref}
-                  style={delayLock.style}
-                  icon={showDelaySpin ? undefined : 'swap'}
-                  disabled={batchDelayBusy || batchUpdateBusy}
-                  title="并发测试全部订阅节点延迟"
-                  onClick={() => void onTestProfileDelay(null)}
-                >
-                  {showDelaySpin ? <RbStatusMark status="running" size={12} /> : null}
-                  <span>{showDelaySpin ? '测速中…' : '全部测速'}</span>
-                </QuietRowButton>
-                <QuietRowButton
-                  ref={updateLock.ref}
-                  style={updateLock.style}
-                  icon={showUpdateSpin ? undefined : 'refresh'}
-                  disabled={batchUpdateBusy || batchDelayBusy}
-                  title="拉取全部远程订阅最新节点与余量"
-                  onClick={() => void onUpdateProfileSubscription(null)}
-                >
-                  {showUpdateSpin ? <RbStatusMark status="running" size={12} /> : null}
-                  <span>{showUpdateSpin ? '更新中…' : '全部更新'}</span>
-                </QuietRowButton>
-              </>
-            }
-          />
-
           <div
             ref={nav.listRef}
             className="routing-list quiet-list"
@@ -154,20 +123,11 @@ export function ProxyPoolsTab({
                   lead={<RbStatusMark status={statusKind} size={12} />}
                   main={
                     <>
-                      <QuietRowTitle
-                        trailing={
-                          prof.isActive || isDef || isMuted ? (
-                            <>
-                              {prof.isActive ? <span className="routing-badge">当前</span> : null}
-                              {isDef ? <span className="routing-badge">默认</span> : null}
-                              {isMuted ? <span className="routing-badge">免打扰</span> : null}
-                            </>
-                          ) : undefined
-                        }
-                      >
-                        {name}
-                      </QuietRowTitle>
-                      <QuietRowSub className="font-mono tabular-nums">
+                      <QuietRowTitle>{name}</QuietRowTitle>
+                      <QuietRowSub className="tabular-nums">
+                        {prof.isActive ? '当前 · ' : null}
+                        {isDef ? '默认 · ' : null}
+                        {isMuted ? '免打扰 · ' : null}
                         {nodesText}
                         {minDelay !== null ? (
                           <>
@@ -182,49 +142,55 @@ export function ProxyPoolsTab({
                       </QuietRowSub>
                     </>
                   }
-                  primaryLabel="选节点"
                   onSelect={() => nav.setIndex(idx)}
                   onActivate={() => onOpenProfilePicker(prof)}
+                  stackedTrail
                   actions={
-                    <>
-                      <QuietRowButton
-                        className="min-w-[48px]"
-                        pressed={isDef}
-                        disabled={busyKeys.has('mode-switch') || isDef}
-                        aria-label={isDef ? `${name} 已是默认出口` : `将 ${name} 设为默认出口`}
-                        onClick={(e) => {
-                          e.stopPropagation()
-                          void onSetDefaultOutlet({
-                            kind: 'profile_auto',
-                            profileId: prof.profileId,
-                            profileLabel: prof.label
-                          })
-                        }}
-                      >
-                        {isDef ? '默认' : '设默认'}
-                      </QuietRowButton>
-                      <span
-                        data-quiet-interactive=""
-                        className="inline-flex"
-                        onClick={(e) => e.stopPropagation()}
-                      >
-                        <RbBellToggle
-                          compact
-                          pressed={isMuted}
-                          disabled={muteBusy}
-                          className="routing-bell"
-                          title={isMuted ? '恢复告警提醒' : '设为免打扰'}
-                          ariaLabel={isMuted ? `恢复 ${name} 提醒` : `${name} 免打扰`}
-                          onChange={() =>
+                    <QuietRowButton
+                      className="calm-primary"
+                      aria-label={`${name} 选节点`}
+                      onClick={(e) => {
+                        e.stopPropagation()
+                        onOpenProfilePicker(prof)
+                      }}
+                    >
+                      选节点
+                    </QuietRowButton>
+                  }
+                  menuSlot={
+                    <QuietMoreMenu
+                      variant="row"
+                      ariaLabel={`${name} 更多操作`}
+                      items={[
+                        {
+                          type: 'action',
+                          id: 'default',
+                          label: isDef ? '已是默认出口' : '设为默认出口',
+                          icon: 'check',
+                          disabled: busyKeys.has('mode-switch') || isDef,
+                          onSelect: () =>
+                            void onSetDefaultOutlet({
+                              kind: 'profile_auto',
+                              profileId: prof.profileId,
+                              profileLabel: prof.label
+                            })
+                        },
+                        {
+                          type: 'toggle',
+                          id: 'mute',
+                          label: '免打扰',
+                          icon: 'bell',
+                          checked: isMuted,
+                          disabled: muteBusy,
+                          onToggle: (muted) =>
                             void onToggleProfileMuted({
                               profileId: prof.profileId,
                               targetName: prof.label,
-                              muted: !isMuted
+                              muted
                             })
-                          }
-                        />
-                      </span>
-                    </>
+                        }
+                      ]}
+                    />
                   }
                   dataAttrs={{ 'data-dhl-part': 'routing-row', 'data-row-kind': 'profile', 'data-fx-row': 'item' }}
                 />
@@ -244,17 +210,7 @@ export function ProxyPoolsTab({
 
       {slotAssignments.length > 0 ? (
         <>
-          <RoutingSectionRow
-            className="is-spaced"
-            label={
-              <>
-                出口槽位 ·{' '}
-                <span className={`tabular-nums${slotAssignments.length > slotCapacity ? ' text-warning' : ''}`}>
-                  {slotAssignments.length}/{slotCapacity}
-                </span>
-              </>
-            }
-          />
+          <QuietSectionLabel className="routing-slot-label">出口槽位</QuietSectionLabel>
           <div className="routing-slot-list" role="list" aria-label="活跃出口槽位">
             {slotAssignments.map((slot) => (
               <div key={slot.slotName} role="listitem" data-fx-row="item" className="routing-slot-row">

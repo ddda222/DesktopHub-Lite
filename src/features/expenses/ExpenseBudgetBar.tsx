@@ -1,10 +1,9 @@
 /**
- * 月度预算细线（抬头大数字下方 2px 进度线 + 行尾百分比 / 剩余或超支）与就地单行编辑：
- * - <85% 强调色、85%–100% 琥珀、>100% 危险色；点击整行进入编辑；
+ * 月度预算细线（抬头总额下方 1px 进度线 + 行尾百分比 / 剩余或超支）与就地单行编辑：
+ * - 未超支用中性灰、超支才用危险色；点击整行进入编辑；
  * - 编辑态为一条字段行：「月预算 [元] 保存 · 清空 ×」，Enter 保存、Esc 取消（阻止冒泡，不关灵动岛）。
  */
 import { useEffect, useRef, useState, type FormEvent } from 'react'
-import Icon from '@/components/Icon'
 import { QuietRowButton } from '@/components/quiet/QuietRow'
 import {
   computeBudgetProgress,
@@ -181,7 +180,6 @@ export default function ExpenseBudgetBar({
       <span className="expenses-budget-text tabular-nums">
         {progress.percent.toFixed(0)}% · {tail}
       </span>
-      <Icon name="edit" size={11} className="expenses-budget-edit-icon" />
     </button>
   )
 }

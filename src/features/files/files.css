@@ -1,5 +1,137 @@
 /* files 模块辅助样式（布局/颜色/间距已迁入 TSX Tailwind 工具类） */
 
+/* ---------- 应用页素净排版（quiet-calm 局部补充） ---------- */
+.applications.quiet-calm .calm-head {
+  padding-left: 8px;
+  padding-right: 0;
+}
+
+/* 分类芯片文字左边线与页签「应用」对齐：页头 8px + 页签 2px = 芯片行 2px + 芯片内边距 8px */
+.applications.quiet-calm .app-filter-row {
+  padding-left: 2px;
+  min-width: 0;
+}
+
+.applications.quiet-calm .desktop-files .fp-list {
+  padding: 2px 0 8px;
+}
+
+.applications.quiet-calm .file-shelf .fp-list {
+  padding: 0 0 8px;
+}
+
+.applications.quiet-calm .quiet-row {
+  padding-left: 8px;
+}
+
+.applications .shelf-drop-strip {
+  flex: none;
+  height: 32px;
+  padding-left: 8px;
+  padding-right: 8px;
+  gap: 8px;
+  border-radius: 8px;
+  color: var(--text-2);
+  transition: background-color 160ms var(--quiet-ease, cubic-bezier(0.22, 1, 0.36, 1));
+}
+
+.applications .shelf-drop-strip .shelf-drop-strip-icon {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  color: var(--text-2);
+}
+
+.applications .shelf-drop-strip strong {
+  min-width: 0;
+  font-size: calc(13px * var(--font-scale, 1));
+  font-weight: 500;
+  color: var(--text);
+}
+
+.applications .file-shelf.receiving .shelf-drop-strip {
+  color: var(--text);
+}
+
+.applications .shelf-status.shelf-context-bar {
+  height: 28px;
+  padding: 0 8px;
+  background: transparent;
+  border-radius: 0;
+}
+
+.applications .shelf-status.shelf-context-bar .shelf-status-text {
+  color: var(--text-3);
+  font-weight: 400;
+}
+
+.applications .shelf-status.shelf-context-bar .shelf-status-text.is-drop {
+  font-weight: 500;
+  color: var(--text);
+}
+
+.applications .shelf-status.shelf-context-bar .shelf-activity-dot {
+  animation: none;
+  opacity: 0.55;
+}
+
+/* 安静列表行上的 dhl-row-flat：悬停底交还给 ::before / ::after，避免比选中行更亮 */
+.applications.quiet-calm .quiet-row.dhl-row-flat,
+.applications.quiet-calm .quiet-row.dhl-row-flat:hover,
+.applications.quiet-calm .quiet-row.dhl-row-flat:focus-within,
+.applications.quiet-calm .quiet-row.dhl-row-flat.is-menu-open {
+  border-width: 0;
+  border-color: transparent;
+  background: transparent;
+  box-shadow: none;
+}
+
+/* 叠放行尾：悬停时「主动作 + ···」横排，不与时戳叠在同格（避免 ··· 挡住主动作） */
+.applications.quiet-calm .quiet-row[data-stacked-trail='true'] .quiet-row-end {
+  display: inline-flex;
+  flex-direction: row;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 0;
+}
+
+.applications.quiet-calm .quiet-row[data-stacked-trail='true'] .quiet-row-end > * {
+  grid-area: unset;
+  position: relative;
+}
+
+.applications.quiet-calm .quiet-row[data-stacked-trail='true'] .quiet-row-trail {
+  order: 1;
+}
+
+.applications.quiet-calm .quiet-row[data-stacked-trail='true'] .quiet-row-actions {
+  order: 2;
+}
+
+@media (hover: hover) {
+  .applications.quiet-calm .quiet-row[data-stacked-trail='true']:hover .quiet-row-trail {
+    opacity: 1;
+  }
+
+  .applications.quiet-calm .quiet-row[data-stacked-trail='true']:hover .quiet-row-time {
+    opacity: 0;
+    transform: translateX(-6px);
+  }
+
+  .applications.quiet-calm .quiet-row[data-stacked-trail='true']:not([data-selected='true']):hover .quiet-row-go {
+    opacity: 1;
+    transform: none;
+    pointer-events: auto;
+  }
+}
+
+.applications.quiet-calm .quiet-row[data-stacked-trail='true']:is(:hover, :focus-within) .quiet-row-go {
+  pointer-events: auto;
+}
+
 /* 文件页父容器：让 .file-shelf 撑满 feature-pane 高度并在内部滚动（:has 在 WebView2/Chromium 支持） */
 .island .feature-pane:has(> .file-shelf) {
   display: flex;
@@ -78,14 +210,6 @@
 .desktop-files .quiet-pv-layout,
 .file-shelf .quiet-pv-layout {
   --quiet-pv-list-w: 232px;
-}
-
-.applications .desktop-files .fp-list {
-  padding: 2px 12px 8px 0;
-}
-
-.applications .file-shelf .fp-list {
-  padding: 0;
 }
 
 /* 扩展名徽标（PDF / XLSX / DIR）与列表缩略图 */
@@ -210,12 +334,57 @@
 }
 
 /* ---------- 网格卡（原型 C 卡片）---------- */
+.applications .shelf-stack-grid {
+  padding: 0 8px 8px 0;
+}
+
+.applications .shelf-stack-card {
+  height: 80px;
+  min-height: 80px;
+  max-height: 80px;
+}
+
+.applications .shelf-stack-card .stack-card-body-row {
+  display: flex;
+  min-width: 0;
+  flex: 1;
+  align-items: center;
+  gap: 10px;
+  padding-right: 28px;
+}
+
+.applications .shelf-stack-card .stack-thumb-box {
+  width: 40px;
+  height: 40px;
+  border-radius: 10px;
+  font-size: 10px;
+}
+
+.applications .shelf-stack-card .stack-thumb-box > img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  border-radius: inherit;
+}
+
+.applications .shelf-stack-card .stack-card-actions {
+  position: absolute;
+  right: 8px;
+  bottom: 8px;
+}
+
+.applications .shelf-stack-card .stack-select-chip {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+}
+
 .applications .fp-card {
   position: relative;
   isolation: isolate;
   border: 0;
   border-radius: var(--r-card, 12px);
-  background: var(--quiet-card, var(--surface));
+  background: color-mix(in srgb, var(--quiet-card, var(--surface)) 42%, transparent);
   box-shadow: none;
   outline: none;
   transition:
@@ -247,11 +416,19 @@
 }
 
 @media (hover: hover) {
-  .applications .fp-card:hover {
+  .applications .shelf-stack-card.fp-card:hover {
+    transform: none;
+  }
+
+  .applications .shelf-stack-card.fp-card:hover::before {
+    opacity: 0;
+  }
+
+  .applications .fp-card:not(.shelf-stack-card):hover {
     transform: translate3d(0, -2px, 0);
   }
 
-  .applications .fp-card:hover::before {
+  .applications .fp-card:not(.shelf-stack-card):hover::before {
     opacity: 0.7;
   }
 }
@@ -305,17 +482,13 @@
   }
 }
 
-/* 中转投放条：一句话 + 文件夹插画，无框，拖入时转为强调色 */
+/* 中转投放条：拖入时转为强调色（高亮反馈保留） */
 .applications .shelf-drop-strip {
-  border-radius: var(--r-card, 12px);
   background: var(--quiet-chip, var(--well-bg));
-  color: var(--text-2);
-  transition: background-color 160ms var(--quiet-ease, cubic-bezier(0.22, 1, 0.36, 1));
 }
 
 .applications .file-shelf.receiving .shelf-drop-strip {
   background: var(--capsule-drop-bg-active, var(--accent-weak));
-  color: var(--text);
 }
 
 /* ---------- 中转状态行（拖入提示 / 错误 / 撤销 / 已选 / 进行中，一行） ---------- */
@@ -326,10 +499,7 @@
   justify-content: space-between;
   gap: 8px;
   min-width: 0;
-  height: 28px;
-  padding: 0 2px 0 8px;
   font-size: calc(12px * var(--font-scale, 1));
-  color: var(--text-2);
   font-variant-numeric: tabular-nums;
 }
 

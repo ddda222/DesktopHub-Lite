@@ -5,18 +5,19 @@
  * P0 活动任务：运行中的那一行常驻读数 + 行内进度发丝线；完整流水线 / 进度 / 摘要 / 日志在任务侧板
  * P1 脚本清单：安静列表，单击只选中，↵ / 行尾「运行」才执行；正式远程云打包先在侧板里确认
  * P2 ADB 设备行：状态点 + 设备 + 端口映射
- * P3 底部配置页脚：自动装机开关 + 摘要直达「设置 → 打包与联调」
+ * 低频项（重新检测手机 / 自动装机 / 打包配置、端口范围 / 刷新）收在页签同一行的「···」里
  * 所有反馈都写在面板内（侧板底栏或列表上方一行），不弹独立提示。
  */
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent as ReactKeyboardEvent } from 'react'
 import { useDirectionalStagger, useDirectionalTabDir } from '@/components/DirectionalPane'
 import Icon from '@/components/Icon'
-import { PagedStrip, useContainerPageSize, usePagedItems } from '@/components/PagedStrip'
+import OverlayScrollbarRail from '@/components/OverlayScrollbar'
 import SlidingTabs from '@/components/SlidingTabs'
 import { GlassSearch } from '@/components/liquid-glass'
-import MotionSwitch from '@/components/MotionSwitch'
 import ThemedSelect from '@/components/ThemedSelect'
+import UiButton from '@/components/UiButton'
 import { QuietCardStackArt, QuietEmptyState } from '@/components/quiet/QuietEmptyState'
+import { QuietMoreMenu } from '@/components/quiet/QuietMoreMenu'
 import { QuietPreviewLayout } from '@/components/quiet/QuietPreviewLayout'
 import {
   QuietField,
@@ -34,6 +35,7 @@ import {
   QuietRowTitle,
   QuietSwapLabel
 } from '@/components/quiet/QuietRow'
+import type { QuietMenuItem } from '@/components/quiet/types'
 import { useQuietListNav } from '@/components/quiet/useQuietListNav'
 import { RbCounter, RbHoldButton, RbStatusMark } from '@/components/rb'
 import type { RbStatusKind } from '@/components/rb/RbStatusMark'
@@ -70,6 +72,7 @@ import {
   type ScriptEnv,
   type ScriptKind
 } from './types'
+import '@/components/quiet/quiet-calm.css'
 import './pack.css'
 
 const SCRIPT_ENV_OPTIONS = [
@@ -82,9 +85,6 @@ const SCRIPT_KIND_OPTIONS = [
   { value: 'pack', label: '云打包长任务' }
 ] as const
 const PACK_SUBTAB_ORDER = ['scripts', 'ports'] as const
-/** dense 行 44px + 列表行距 2px */
-const SCRIPT_ROW_HEIGHT = 44
-const SCRIPT_ROW_GAP = 2
 /** 云打包停止的二次确认窗口 */
 const STOP_CONFIRM_MS = 3000
 
@@ -93,7 +93,7 @@ type SheetState = { kind: 'task' } | { kind: 'script'; id: string } | { kind: 'e
 
 function estimateText(script: PackScript): string {
   const seconds = estimateSeconds(script)
-  if (seconds === null) return '首次'
+  if (seconds === null) return '还没运行过'
   const prefix = script.history.length ? '约 ' : '预 '
   if (seconds < 10) return `${prefix}${seconds.toFixed(1)}s`
   return `${prefix}${clock(seconds * 1000)}`
@@ -231,20 +231,9 @@ export function PackConsole() {
     sheet?.kind === 'task' ? task.stage !== 'idle' : sheet?.kind === 'edit' ? editing !== null : sheetScript !== null
   const compactRows = previewMode === 'split' && sheetOpen
 
-  const scriptPageSize = useContainerPageSize(
-    scriptListRef,
-    SCRIPT_ROW_HEIGHT,
-    SCRIPT_ROW_GAP,
-    5,
-    2,
-    10,
-    `${scripts.length > 0}:${Boolean(status && !sheetOpen)}`,
-    true
-  )
-  const scriptPager = usePagedItems(scripts, scriptPageSize, 'scripts')
   useDirectionalStagger(scriptListRef, {
-    activeKey: scriptPager.pageTurnSeq,
-    dir: scriptPager.pageTurnDir,
+    activeKey: 'scripts',
+    dir: subTabDir,
     reducedMotion: reduced,
     enabled: subTab === 'scripts' && scripts.length > 0,
     animateOnMount: true,
@@ -390,32 +379,8 @@ export function PackConsole() {
   }, [packIslandStatus, packIslandStatusShort])
 
   const autoInstall = settings?.autoInstall ?? false
-  const displayPort = useMemo(() => {
-    const port = Math.trunc(Number(reversePort))
-    return Number.isInteger(port) && port >= 1 && port <= 65535 ? port : DEFAULT_REVERSE_PORT
-  }, [reversePort])
-
   const packConfigured = Boolean(settings?.project && settings?.packagename && settings?.outputDir)
   const remoteIgnoreFiles = useMemo(() => settings?.remoteIgnoreFiles ?? [], [settings?.remoteIgnoreFiles])
-
-  const projectShortName = useMemo(() => {
-    const raw = settings?.project?.trim() ?? ''
-    if (!raw) return ''
-    const parts = raw.split(/[\\/]+/).filter(Boolean)
-    return parts[parts.length - 1] ?? raw
-  }, [settings?.project])
-
-  const configTooltip = useMemo(() => {
-    const s = settings
-    return [
-      `项目：${s?.project || '未配置'}`,
-      `包名：${s?.packagename || '未配置'}`,
-      `输出：${s?.outputDir || '未配置'}`,
-      `端口：${displayPort}`,
-      `远程忽略：${s?.remoteIgnoreFiles?.length ?? 0} 个文件`,
-      '点击前往「设置 → 打包与联调」'
-    ].join('\n')
-  }, [settings, displayPort])
 
   const applyPackSettings = useCallback((next: PackSettings) => {
     const normalized: PackSettings = {
@@ -830,6 +795,75 @@ export function PackConsole() {
     openSettings('pack')
   }, [])
 
+  /* ---------- 本页「···」 ---------- */
+
+  const pageMenuItems = useMemo<QuietMenuItem[]>(
+    () =>
+      subTab === 'scripts'
+        ? [
+            {
+              type: 'action',
+              id: 'adb-refresh',
+              label: adbBusy ? '正在检测手机…' : '重新检测手机',
+              icon: 'refresh',
+              disabled: adbBusy,
+              onSelect: () => void loadAdb()
+            },
+            {
+              type: 'toggle',
+              id: 'auto-install',
+              label: '打包后自动装机',
+              icon: 'download',
+              checked: autoInstall,
+              disabled: savingSettings || !settings,
+              onToggle: () => void toggleAutoInstall()
+            },
+            { type: 'separator', id: 'sep-config' },
+            {
+              type: 'action',
+              id: 'pack-settings',
+              label: packConfigured ? '打包配置' : '打包配置（未配置）',
+              icon: 'settings',
+              onSelect: openPackSettings
+            }
+          ]
+        : [
+            {
+              type: 'radio-group',
+              id: 'scope',
+              label: '显示范围',
+              value: portDevOnly ? 'dev' : 'all',
+              options: [
+                { value: 'dev', label: `仅开发服务 · ${portCounts.devCount}` },
+                { value: 'all', label: `全部端口 · ${portCounts.totalCount}` }
+              ],
+              onChange: (value) => setPortDevOnly(value === 'dev')
+            },
+            { type: 'separator', id: 'sep-refresh' },
+            {
+              type: 'action',
+              id: 'ports-refresh',
+              label: portCounts.loading ? '正在扫描…' : '刷新列表',
+              icon: 'refresh',
+              disabled: portCounts.loading,
+              onSelect: () => void portSentinelRef.current?.refresh()
+            }
+          ],
+    [
+      subTab,
+      adbBusy,
+      loadAdb,
+      autoInstall,
+      savingSettings,
+      settings,
+      toggleAutoInstall,
+      packConfigured,
+      openPackSettings,
+      portDevOnly,
+      portCounts
+    ]
+  )
+
   /* ---------- 键盘 ---------- */
 
   const setScriptPreviewOpen = useCallback(
@@ -860,7 +894,10 @@ export function PackConsole() {
     previewOpen: sheetOpen,
     setPreviewOpen: setScriptPreviewOpen,
     listRef: scriptListRef,
-    onIndexChangeByKey: (next) => scriptPager.ensureIndexVisible(next),
+    onIndexChangeByKey: (next) =>
+      scriptListRef.current
+        ?.querySelector(`.quiet-row[data-index="${next}"]`)
+        ?.scrollIntoView({ block: 'nearest' }),
     disabled: subTab !== 'scripts' || sheet?.kind === 'edit'
   })
 
@@ -885,8 +922,37 @@ export function PackConsole() {
 
   /* ---------- 渲染：脚本行 ---------- */
 
-  const renderScriptRow = (script: PackScript, offset: number) => {
-    const index = scriptPager.pageStartIndex + offset
+  const scriptRowMenu = (script: PackScript, index: number): QuietMenuItem[] => [
+    {
+      type: 'action',
+      id: 'preview',
+      label: isSheetOf(script) ? '收起详情' : '详情',
+      icon: 'eye',
+      onSelect: () => {
+        setScriptSel(index)
+        if (isSheetOf(script)) {
+          closeSheet()
+          return
+        }
+        // 分栏后行会变窄、··· 随之卸载，先把焦点交还列表
+        scriptListRef.current?.focus({ preventScroll: true })
+        setSheet(sheetFor(script))
+      }
+    },
+    { type: 'action', id: 'edit', label: '编辑', icon: 'edit', onSelect: () => editScript(script) },
+    { type: 'separator', id: 'sep-danger' },
+    {
+      type: 'action',
+      id: 'delete',
+      label: '删除',
+      icon: 'trash',
+      danger: true,
+      confirmLabel: '再点一次确认删除',
+      onSelect: () => void removeScript(script.id)
+    }
+  ]
+
+  const renderScriptRow = (script: PackScript, index: number) => {
     const taskRow = isTaskRow(script)
     const runningRow = taskRow && running
     const remotePack = script.env === 'remote' && script.kind === 'pack'
@@ -898,7 +964,7 @@ export function PackConsole() {
     const sub =
       script.kind === 'pack' ? (
         <QuietRowSub>
-          云打包 ·{' '}
+          {script.env === 'remote' ? '正式 · ' : null}
           {script.env === 'local'
             ? '按当前工作区'
             : script.skipRemoteIgnore
@@ -909,6 +975,7 @@ export function PackConsole() {
         </QuietRowSub>
       ) : (
         <QuietRowSub>
+          {script.env === 'remote' ? '正式 · ' : null}
           {script.command || script.scriptPath ? (
             <span className="pack-row-sub-mono">{script.command || script.scriptPath}</span>
           ) : (
@@ -936,15 +1003,7 @@ export function PackConsole() {
         main={
           <>
             <div title={scriptMetaTitle(script)}>
-              <QuietRowTitle
-                trailing={
-                  script.env === 'remote' ? (
-                    <span className="pack-tag risk-tag" data-tone="warning">正式</span>
-                  ) : undefined
-                }
-              >
-                {script.name}
-              </QuietRowTitle>
+              <QuietRowTitle>{script.name}</QuietRowTitle>
               {sub}
             </div>
             {taskRow ? (
@@ -966,7 +1025,7 @@ export function PackConsole() {
               {task.stage === 'done' ? `完成 · ${doneDurationText}` : heroStatusText}
             </span>
           ) : (
-            <span className="font-mono tabular-nums">{estimateText(script)}</span>
+            <span className="tabular-nums">{estimateText(script)}</span>
           )
         }
         fixedTrail={
@@ -1004,32 +1063,27 @@ export function PackConsole() {
           else setSheet(sheetFor(script))
         }}
         previewOpen={isSheetOf(script)}
+        previewInMenu={!runningRow}
+        stackedTrail={!runningRow && !compactRows}
         actions={
           runningRow ? undefined : (
-            <>
-              <QuietRowButton
-                icon="edit"
-                iconOnly
-                title="编辑"
-                aria-label={`编辑 ${script.name}`}
-                onClick={(event) => {
-                  event.stopPropagation()
-                  editScript(script)
-                }}
-              />
-              <RbHoldButton
-                iconOnly
-                stopPropagation
-                variant="verb-danger"
-                doneLabel="已删除"
-                className="script-delete"
-                title={`按住删除「${script.name}」`}
-                ariaLabel={`删除 ${script.name}`}
-                onHold={() => void removeScript(script.id)}
-              >
-                <Icon name="trash" size={13} />
-              </RbHoldButton>
-            </>
+            <QuietRowButton
+              className="calm-primary"
+              disabled={running || runner.busy}
+              aria-label={`运行 ${script.name}`}
+              onClick={(event) => {
+                event.stopPropagation()
+                setScriptSel(index)
+                startScript(script)
+              }}
+            >
+              {remotePack ? '运行…' : '运行'}
+            </QuietRowButton>
+          )
+        }
+        menuSlot={
+          runningRow ? undefined : (
+            <QuietMoreMenu variant="row" ariaLabel={`${script.name} 更多操作`} items={scriptRowMenu(script, index)} />
           )
         }
         ariaLabel={`${ENV_LABEL[script.env]}${kindLabel(script.kind)}：${script.name}`}
@@ -1479,12 +1533,12 @@ export function PackConsole() {
   const listStatus = sheetOpen ? null : status
 
   return (
-    <div data-dhl-part="console-panel" className="pack-console flex flex-1 h-full min-h-0 flex-col gap-2 min-w-0 overflow-hidden text-ink">
-      <div data-fx-fixed="true" className="dhl-page-toolbar justify-between gap-2 min-w-0">
+    <div data-dhl-part="console-panel" className="pack-console quiet-calm flex flex-1 h-full min-h-0 flex-col min-w-0 overflow-hidden text-ink">
+      <div data-fx-fixed="true" className="dhl-page-toolbar calm-head">
         <SlidingTabs
           activeKey={subTab}
           ariaLabel="控制台视图"
-          className="console-subtabs gap-2.5"
+          className="console-subtabs quiet-tabs"
         >
           <button
             type="button"
@@ -1510,49 +1564,21 @@ export function PackConsole() {
           </button>
         </SlidingTabs>
 
-        {subTab === 'scripts' ? (
-          <button
-            type="button"
-            className="add-script dhl-btn-verb dhl-btn-verb-md px-1.5"
-            title="新增脚本"
-            aria-label="新增脚本"
-            onClick={newScript}
-          >
-            <Icon name="plus" size={13} />
-            <span>新增脚本</span>
-          </button>
-        ) : (
-          <div className="flex min-w-0 flex-1 items-center justify-end gap-1">
-            <SlidingTabs
-              compact
-              role="group"
-              activeKey={portDevOnly ? 'dev' : 'all'}
-              ariaLabel="端口范围"
-              className="filter-pills"
-              measureKey={`${portCounts.devCount}:${portCounts.totalCount}`}
+        <div className="calm-head-end">
+          {subTab === 'scripts' ? (
+            <UiButton
+              variant="ghost"
+              size="md"
+              className="add-script quiet-head-btn"
+              aria-label="新增脚本"
+              leadingIcon={<Icon name="plus" size={14} />}
+              onClick={newScript}
             >
-              <button
-                type="button"
-                aria-pressed={portDevOnly}
-                className={`pill-btn dhl-tab-text px-1${portDevOnly ? ' is-active is-on' : ''}`}
-                onClick={() => setPortDevOnly(true)}
-              >
-                <span>仅开发</span>
-                <span className="dhl-tab-count">{portCounts.devCount}</span>
-              </button>
-              <button
-                type="button"
-                aria-pressed={!portDevOnly}
-                className={`pill-btn dhl-tab-text px-1${!portDevOnly ? ' is-active is-on' : ''}`}
-                onClick={() => setPortDevOnly(false)}
-              >
-                <span>全部</span>
-                <span className="dhl-tab-count">{portCounts.totalCount}</span>
-              </button>
-            </SlidingTabs>
-
+              <span>新增</span>
+            </UiButton>
+          ) : (
             <GlassSearch
-              className="search-box min-w-[80px] flex-1 max-w-[152px]"
+              className="search-box min-w-[80px] flex-1 max-w-[200px]"
               value={portQuery}
               placeholder="端口 / 进程…"
               ariaLabel="筛选端口或进程"
@@ -1566,19 +1592,15 @@ export function PackConsole() {
                 if (portSentinelRef.current?.handleKeyDown(event)) event.stopPropagation()
               }}
             />
-
-            <button
-              type="button"
-              className="refresh-btn dhl-btn-verb dhl-btn-verb-md w-7 px-0"
-              disabled={portCounts.loading}
-              title="刷新本地监听端口"
-              aria-label="刷新端口列表"
-              onClick={() => void portSentinelRef.current?.refresh()}
-            >
-              <Icon name="refresh" size={14} className={portCounts.loading ? 'spin' : undefined} />
-            </button>
-          </div>
-        )}
+          )}
+          <QuietMoreMenu
+            variant="toolbar"
+            className="quiet-head-btn"
+            ariaLabel={subTab === 'scripts' ? '脚本任务更多操作' : '端口哨兵更多操作'}
+            items={pageMenuItems}
+            active={subTab === 'ports' && !portDevOnly}
+          />
+        </div>
       </div>
 
       <div ref={bodyRef} className="flex flex-1 min-h-0 flex-col gap-1 overflow-hidden">
@@ -1603,50 +1625,32 @@ export function PackConsole() {
             role="group"
             aria-label="设备连接状态"
           >
-            <span className="pack-device-lead">
-              <RbStatusMark
-                status={
-                  adbBusy
-                    ? 'running'
-                    : adbStateTone === 'is-on'
-                      ? 'success'
-                      : adbStateTone === 'is-err'
-                        ? 'error'
-                        : 'idle'
-                }
-                size={14}
-                className={`status-dot flex-none${adbStateTone ? ` ${adbStateTone}` : ''}`}
-              />
-            </span>
-            <div className="pack-device-main">
-              {adbReady && (adb?.devices.length ?? 0) > 1 ? (
-                <ThemedSelect
-                  className="device-select"
-                  variant="ghost"
-                  size="sm"
-                  value={adb?.serial ?? ''}
-                  options={adbDeviceOptions}
-                  ariaLabel="选择调试设备"
-                  onChange={(val) => void chooseDevice(String(val))}
-                />
-              ) : (
-                <span className="pack-device-name" title={adbReady ? adb?.serial : undefined}>
-                  {adbReady ? connectedDeviceLabel : '未连接设备'}
-                </span>
-              )}
-              {statusNote ? (
-                <span
-                  className="pack-device-note status-note"
-                  data-tone={adb?.error ? 'error' : undefined}
-                  title={statusNote}
-                >
-                  {statusNote}
-                </span>
-              ) : null}
-            </div>
-            <div className="pack-device-end">
-              {adbReady ? (
-                <>
+            <span
+              className={`pack-device-dot status-dot${adbStateTone ? ` ${adbStateTone}` : ''}`}
+              data-busy={adbBusy ? 'true' : undefined}
+              aria-hidden="true"
+            />
+            {adbReady ? (
+              <>
+                <div className="pack-device-main">
+                  {(adb?.devices.length ?? 0) > 1 ? (
+                    <ThemedSelect
+                      className="device-select"
+                      variant="ghost"
+                      size="sm"
+                      value={adb?.serial ?? ''}
+                      options={adbDeviceOptions}
+                      ariaLabel="选择调试设备"
+                      onChange={(val) => void chooseDevice(String(val))}
+                    />
+                  ) : (
+                    <span className="pack-device-name" title={adb?.serial}>{connectedDeviceLabel}</span>
+                  )}
+                  {statusNote ? (
+                    <span className="pack-device-note status-note" title={statusNote}>{statusNote}</span>
+                  ) : null}
+                </div>
+                <div className="pack-device-end">
                   <label className="pack-port-box port-box" title="本地反向转发端口（1～65535）">
                     <span>:</span>
                     <input
@@ -1669,18 +1673,13 @@ export function PackConsole() {
                   <QuietRowButton disabled={adbBusy} onClick={() => void reversePortNow()}>
                     转发
                   </QuietRowButton>
-                </>
-              ) : null}
-              <QuietRowButton
-                icon="refresh"
-                iconOnly
-                className={`status-refresh${adbBusy ? ' is-spinning' : ''}`}
-                disabled={adbBusy}
-                title="重新检测设备"
-                aria-label="重新检测设备"
-                onClick={() => void loadAdb()}
-              />
-            </div>
+                </div>
+              </>
+            ) : (
+              <span className="pack-device-note status-note" title={statusNote || undefined}>
+                {adbBusy && !adb ? '正在检测手机…' : statusNote || '手机未连接'}
+              </span>
+            )}
           </div>
 
           {listStatus ? (
@@ -1740,24 +1739,18 @@ export function PackConsole() {
                       dataAttrs={{ 'data-fx-row': 'item', 'data-dhl-part': 'console-empty' }}
                     />
                   ) : (
-                    <div className="flex flex-1 min-h-0 flex-col gap-1 overflow-hidden" onWheel={scriptPager.onWheel}>
+                    <div className="relative isolate flex flex-1 min-h-0 flex-col overflow-hidden">
                       <div
                         ref={scriptListRef}
-                        className="script-list quiet-list flex-1 min-h-0 overflow-hidden"
+                        className="script-list quiet-list calm-scroll dhl-overlay-scroll-hide flex-1 min-h-0"
                         role="listbox"
                         aria-label="脚本列表"
                         tabIndex={0}
                         data-quiet-focus-root=""
                       >
-                        {scriptPager.pageItems.map(renderScriptRow)}
+                        {scripts.map(renderScriptRow)}
                       </div>
-                      <PagedStrip
-                        page={scriptPager.page}
-                        totalPages={scriptPager.totalPages}
-                        totalItems={scripts.length}
-                        onPageChange={scriptPager.setPage}
-                        ariaLabel="脚本分页导航"
-                      />
+                      <OverlayScrollbarRail scrollRef={scriptListRef} compact />
                     </div>
                   )}
                 </div>
@@ -1766,44 +1759,6 @@ export function PackConsole() {
             />
           </div>
 
-          <footer
-            data-fx-row="item"
-            className="pack-footer shrink-0 flex items-center justify-between gap-2 px-3 pt-1 text-ctrl text-ink-2"
-            aria-label="打包配置摘要"
-          >
-            <button
-              className="toggle inline-flex items-center gap-1.5 bg-transparent border-0 p-0 text-ctrl text-ink-2 hover:text-ink disabled:opacity-50"
-              type="button"
-              aria-pressed={autoInstall}
-              disabled={savingSettings}
-              title="关闭时只保存 APK 到输出目录，不覆盖手机上已安装的应用"
-              onClick={() => void toggleAutoInstall()}
-            >
-              <MotionSwitch checked={autoInstall} asDecorative size="compact" />
-              <span>自动装机</span>
-            </button>
-
-            <button
-              className={`config-link inline-flex items-center gap-1 min-w-0 bg-transparent border-0 p-0 text-ctrl transition-colors hover:text-ink ${
-                !packConfigured ? 'is-missing text-warning font-medium' : 'text-ink-2'
-              }`}
-              type="button"
-              title={configTooltip}
-              onClick={openPackSettings}
-            >
-              <span className="config-summary truncate text-ctrl">
-                {packConfigured ? (
-                  <>
-                    <span className="font-sans">{projectShortName}</span>
-                    <span className="font-mono tnum"> · {displayPort}</span>
-                  </>
-                ) : (
-                  '未配置 · 配置'
-                )}
-              </span>
-              <Icon name="settings" size={12} className="flex-none" />
-            </button>
-          </footer>
         </>
       )}
       </div>

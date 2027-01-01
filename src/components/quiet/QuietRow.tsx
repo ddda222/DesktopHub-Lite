@@ -220,6 +220,7 @@ export const QuietRow = memo(function QuietRow({
   onTogglePreview,
   previewOpen = false,
   previewButtonAttrs,
+  previewInMenu = false,
   menuSlot,
   compact = false,
   selecting = false,
@@ -301,11 +302,12 @@ export const QuietRow = memo(function QuietRow({
 
   const showActions = !compact && Boolean(actions)
   const showMenu = !compact && Boolean(menuSlot)
+  const showPreview = Boolean(onTogglePreview) && (compact || !previewInMenu)
   const cluster =
-    selecting || (!onTogglePreview && !showActions && !showMenu) ? null : (
+    selecting || (!showPreview && !showActions && !showMenu) ? null : (
       <div className="quiet-row-actions dhl-row-hover-actions">
         {showActions ? actions : null}
-        {onTogglePreview ? (
+        {showPreview ? (
           <QuietRowButton
             icon="eye"
             iconOnly
@@ -316,7 +318,7 @@ export const QuietRow = memo(function QuietRow({
             title={previewOpen ? '收起预览' : '预览'}
             onClick={(event) => {
               event.stopPropagation()
-              onTogglePreview()
+              onTogglePreview?.()
             }}
           />
         ) : null}

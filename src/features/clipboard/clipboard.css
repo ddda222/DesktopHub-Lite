@@ -37,7 +37,7 @@
   gap: 0;
 }
 
-/* ---------------- 顶栏 .head ---------------- */
+/* ---------------- 页头（页签靠左，搜索 / 新建 / ··· 靠右） ---------------- */
 
 .clipboard-pop .clip-head {
   position: relative;
@@ -45,45 +45,38 @@
   display: flex;
   flex: none;
   align-items: center;
-  gap: 12px;
+  gap: 4px;
   min-width: 0;
-  height: 52px;
+  height: 44px;
   margin-inline: calc(-1 * var(--clip-gutter));
-  padding: 0 22px 0 24px;
-}
-
-/* 原型 .head 的 border-bottom 1px --hair（画成伪元素：自定义主题会清掉顶栏 border） */
-.clipboard-pop .clip-head::after {
-  content: '';
-  position: absolute;
-  left: 0;
-  right: 0;
-  bottom: 0;
-  height: 1px;
-  background: var(--line);
-  pointer-events: none;
+  padding: 0 18px 0 24px;
 }
 
 .clipboard-pop .clip-search-box {
   display: flex;
-  flex: 1 1 auto;
+  flex: 0 1 200px;
   align-items: center;
-  gap: 12px;
+  gap: 8px;
+  box-sizing: border-box;
   min-width: 0;
-  height: 40px;
+  height: 28px;
+  margin-left: auto;
+  padding: 0 2px 0 8px;
+  border-radius: 8px;
+  background: var(--well-bg);
 }
 
 .clipboard-pop .clip-head-search-icon {
   flex: none;
-  width: 18px;
-  height: 18px;
+  width: 14px;
+  height: 14px;
   color: var(--text-3);
 }
 
 .clipboard-pop .clip-search-box .clip-head-input {
   flex: 1 1 auto;
   min-width: 0;
-  height: 40px;
+  height: 28px;
   margin: 0;
   padding: 0;
   border: 0;
@@ -91,8 +84,7 @@
   color: var(--text);
   caret-color: var(--accent);
   font-family: inherit;
-  font-size: 17px;
-  letter-spacing: -0.005em;
+  font-size: calc(13px * var(--font-scale, 1));
   outline: none;
 }
 
@@ -109,6 +101,22 @@
 
 .clipboard-pop .clip-head-clear {
   flex: none;
+  width: 24px;
+  height: 24px;
+}
+
+/* 素净档里的剪贴板专属行：验证码不再放大，截图缩略图收小 */
+.clipboard-pop.quiet-calm .clip-otp {
+  gap: 6px;
+  font: 400 calc(14px * var(--font-scale, 1))/1.35 var(--quiet-font, var(--font-sans));
+  letter-spacing: 0.04em;
+}
+
+.clipboard-pop.quiet-calm .clip-shot {
+  width: 80px;
+  height: 45px;
+  border-radius: 6px;
+  box-shadow: 0 0 0 0.5px var(--quiet-shot-ring, var(--line-strong));
 }
 
 /* ---------------- 列表区 ---------------- */

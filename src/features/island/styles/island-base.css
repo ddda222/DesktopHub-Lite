@@ -154,7 +154,8 @@
   .island .mode-selection, .island .categories .selected { box-shadow: inset 0 0 0 2px var(--accent); }
 }
 
-/* 剪贴板页（安静列表改版）：按原型去掉底部 Home Indicator 横条与其 22px 留白；收起手势热区保留但不可见 */
-.island.expanded:has(.feature-pane[data-page='clipboard']) > .island-body-shell > .expanded-content { padding-bottom: 8px; }
-.island.expanded:has(.feature-pane[data-page='clipboard']) .dismiss-pill { opacity: 0 !important; }
-.island.expanded:has(.feature-pane[data-page='clipboard']) .dismiss-handle { height: 10px; }
+/* 剪贴板页（安静列表改版）：按原型去掉底部 Home Indicator 横条与其 22px 留白；收起手势热区保留但不可见。
+   .island 上不要写 :has()：页面内任意节点增删都会让整座岛重算样式，改读根节点的 data-island-page */
+.island.expanded[data-island-page='clipboard'] > .island-body-shell > .expanded-content { padding-bottom: 8px; }
+.island.expanded[data-island-page='clipboard'] .dismiss-pill { opacity: 0 !important; }
+.island.expanded[data-island-page='clipboard'] .dismiss-handle { height: 10px; }

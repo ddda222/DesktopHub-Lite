@@ -14,7 +14,8 @@ import {
   type KeyboardEvent as ReactKeyboardEvent,
   type MouseEvent as ReactMouseEvent,
   type PointerEvent as ReactPointerEvent,
-  type ReactNode
+  type ReactNode,
+  type RefObject
 } from 'react'
 import { getCurrentWindow } from '@tauri-apps/api/window'
 import { useDirectionalStagger } from '@/components/DirectionalPane'
@@ -60,6 +61,7 @@ import type { ClipboardRecord, SnippetItem, SnippetPayload } from '@/lib/desktop
 import { syncThemeCustomVarsForTheme } from '@/lib/theme-custom/presetStore'
 import { normalizeThemeMode } from '@/lib/themes'
 import { useElasticDelete } from '@/lib/useElasticDelete'
+import { useProgressiveRows } from '@/lib/useProgressiveRows'
 import { useHubStore } from '@/store'
 import './clipboard-popup.css'
 
@@ -337,6 +339,9 @@ interface MemoPopupListBodyProps {
   rows: readonly PopupRow[]
   activeIndex: number
   previewShown: boolean
+  /** 滚动容器与筛选签名：行分批挂载用 */
+  scrollRef: RefObject<HTMLDivElement | null>
+  scopeKey: string
   deletingIds: ReadonlySet<string>
   copiedRowKey: string | null
   ocrBusyId: string | null
@@ -369,6 +374,8 @@ const MemoPopupListBody = memo(function MemoPopupListBody({
   rows,
   activeIndex,
   previewShown,
+  scrollRef,
+  scopeKey,
   deletingIds,
   copiedRowKey,
   ocrBusyId,
@@ -391,6 +398,7 @@ const MemoPopupListBody = memo(function MemoPopupListBody({
   onPreviewImage,
   onCopyAccountField
 }: MemoPopupListBodyProps) {
+  const rowLimit = useProgressiveRows(scrollRef, { count: rows.length, activeIndex, resetKey: scopeKey })
   if (loading) {
     return (
       <div className="clip-popup-empty" role="status">
@@ -448,7 +456,7 @@ const MemoPopupListBody = memo(function MemoPopupListBody({
     )
   }
 
-  if (tab === 'history') return <>{rows.map(renderItem)}</>
+  if (tab === 'history') return <>{rows.slice(0, rowLimit).map(renderItem)}</>
 
   const nodes: ReactNode[] = []
   let section: 'phrase' | 'account' | null = null
@@ -1361,6 +1369,8 @@ export function ClipboardPopupView() {
                   rows={rows}
                   activeIndex={activeIndex}
                   previewShown={previewShown}
+                  scrollRef={listRef}
+                  scopeKey={`${openSeq}|${tab}|${historyFilter}|${query}`}
                   deletingIds={elastic.deletingIds}
                   copiedRowKey={copiedRowKey}
                   ocrBusyId={ocrBusyId}

@@ -120,6 +120,8 @@ function ClipRowShell({
   rowRef,
   onActivate,
   onTogglePreview,
+  previewInMenu,
+  stackedTrail,
   onContextMenu,
   onPointerEnter,
   onPointerLeave,
@@ -146,6 +148,8 @@ function ClipRowShell({
       onTogglePreview={onTogglePreview}
       previewOpen={previewOpen}
       previewButtonAttrs={{ 'data-clip-action': 'preview' }}
+      previewInMenu={previewInMenu}
+      stackedTrail={stackedTrail}
       menuSlot={menuSlot}
       compact={compact}
       selecting={selecting}

@@ -1,5 +1,5 @@
 /**
- * 分流流量统计双栏交互式图表视图（无框纯字维度切换 + 高速下载条 + 原生 SVG 环形图 + 发丝线图例排行）。
+ * 分流流量统计双栏交互式图表视图（高速下载行 + 采样读数行 + 原生 SVG 环形图 + 图例排行）；维度子页签由页头次级行挂载。
  */
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useDirectionalStagger, useDirectionalTabDir } from '@/components/DirectionalPane'
@@ -12,7 +12,6 @@ import {
   type TrafficChartDimension
 } from './trafficChart'
 import {
-  formatCompactTrafficBytes,
   formatDownloadSpeed,
   formatTargetLabel,
   formatTrafficBytes,
@@ -23,7 +22,6 @@ import {
 export interface TrafficChartViewProps {
   traffic: FlClashTrafficSnapshot
   trafficDim: TrafficChartDimension
-  onChangeDim: (dim: TrafficChartDimension) => void
   activeDownloads: FlClashActiveDownloadApp[]
   currentDownloadBps: number
   peakDownloadBps?: number
@@ -40,10 +38,37 @@ const DIM_TABS: ReadonlyArray<readonly [TrafficChartDimension, string]> = [
 
 const TRAFFIC_DIM_ORDER = ['outlets', 'domains', 'apps'] as const
 
+export function TrafficDimTabs({
+  value,
+  onChange
+}: {
+  value: TrafficChartDimension
+  onChange: (dim: TrafficChartDimension) => void
+}) {
+  return (
+    <SlidingTabs compact activeKey={value} ariaLabel="流量统计维度" className="routing-subtabs quiet-tabs">
+      {DIM_TABS.map(([dim, label]) => {
+        const selected = value === dim
+        return (
+          <button
+            key={dim}
+            type="button"
+            role="tab"
+            aria-selected={selected}
+            className={`traffic-dim-btn routing-subtab dhl-tab-text${selected ? ' is-active is-on' : ''}`}
+            onClick={() => onChange(dim)}
+          >
+            {label}
+          </button>
+        )
+      })}
+    </SlidingTabs>
+  )
+}
+
 export function TrafficChartView({
   traffic,
   trafficDim,
-  onChangeDim,
   activeDownloads,
   currentDownloadBps,
   peakDownloadBps = 0,
@@ -105,93 +130,61 @@ export function TrafficChartView({
   return (
     <div className="routing-view traffic-chart-view flex flex-1 min-h-0 flex-col gap-2 overflow-hidden">
       {visibleDownloads.length > 0 && (
-        <div
-          className="traffic-dl-strip flex h-7 flex-none items-center gap-2 overflow-hidden px-1"
-        >
-          <div className="flex flex-none items-center gap-1.5 whitespace-nowrap">
-            <span
-              className={`traffic-dl-pulse h-1.5 w-1.5 flex-none rounded-full bg-success${motionReduced ? ' is-reduced' : ''}`}
-              aria-hidden="true"
-            />
-            <span className="quiet-sec traffic-dl-label">高速下载</span>
-          </div>
-          <div className="flex min-w-0 flex-1 items-center gap-2 overflow-hidden">
-            {visibleDownloads.map((app) => {
-              const isDirect = app.exitTarget === 'DIRECT'
-              const exitLabel = formatTargetLabel(app.exitTarget)
-              const tip = `${app.processName} · 下载 ${formatDownloadSpeed(app.downloadBytesPerSec)} · 上传 ${formatDownloadSpeed(app.uploadBytesPerSec)} · 出口 ${exitLabel}`
-              return (
-                <div
-                  key={`${app.processName}|${app.exitTarget}`}
-                  className="traffic-dl-chip inline-flex h-6 min-w-0 max-w-[196px] flex-none items-center gap-1.5 px-2 text-meta"
-                  title={tip}
-                >
-                  <span className="max-w-[64px] truncate font-medium text-ink">
-                    {app.displayName}
-                  </span>
-                  <span className="min-w-[58px] flex-none text-right font-mono font-medium text-success tabular-nums">
-                    {(() => {
-                      const spd = splitSpeedMetric(app.downloadBytesPerSec, false)
-                      return (
-                        <RbCounter
-                          prefix="↓"
-                          value={spd.value}
-                          decimals={spd.decimals}
-                          suffix={spd.suffix}
-                          formatSignature={spd.formatSignature}
-                          compact
-                          throttleMs={220}
-                        />
-                      )
-                    })()}
-                  </span>
-                  <span
-                    className="routing-badge max-w-[56px] flex-none truncate"
-                    data-tone={isDirect ? 'success' : undefined}
-                  >
-                    {exitLabel}
-                  </span>
-                </div>
-              )
-            })}
-          </div>
+        <div className="traffic-dl-strip flex h-5 flex-none items-center gap-3 overflow-hidden whitespace-nowrap">
+          <span className="flex-none">高速下载</span>
+          {visibleDownloads.map((app) => {
+            const exitLabel = formatTargetLabel(app.exitTarget)
+            const tip = `${app.processName} · 下载 ${formatDownloadSpeed(app.downloadBytesPerSec)} · 上传 ${formatDownloadSpeed(app.uploadBytesPerSec)} · 出口 ${exitLabel}`
+            const spd = splitSpeedMetric(app.downloadBytesPerSec, false)
+            return (
+              <span key={`${app.processName}|${app.exitTarget}`} className="flex min-w-0 items-center gap-1.5" title={tip}>
+                <span className="max-w-[72px] truncate">{app.displayName}</span>
+                <span className="min-w-[52px] flex-none text-ink tabular-nums">
+                  <RbCounter
+                    prefix="↓"
+                    value={spd.value}
+                    decimals={spd.decimals}
+                    suffix={spd.suffix}
+                    formatSignature={spd.formatSignature}
+                    compact
+                    throttleMs={220}
+                  />
+                </span>
+                <span className="max-w-[56px] truncate">{exitLabel}</span>
+              </span>
+            )
+          })}
         </div>
       )}
 
-      {/* 无框三维纯字切换栏 */}
-      <div data-fx-fixed="true" className="traffic-dim-bar flex h-7 flex-none items-center justify-between gap-2 px-0.5">
-        <SlidingTabs compact activeKey={trafficDim} ariaLabel="流量统计维度">
-          {DIM_TABS.map(([dim, label]) => {
-            const selected = trafficDim === dim
+      {/* 采样状态、上下行累计与实时速度 */}
+      <div data-fx-fixed="true" className="traffic-stat-line flex h-5 flex-none items-center justify-between gap-2 tabular-nums">
+        <div className="flex min-w-0 items-center gap-3 whitespace-nowrap">
+          <span>{traffic.recording ? '采样中' : '已暂停'}</span>
+          {[
+            ['↓', traffic.totalDownloadBytes],
+            ['↑', traffic.totalUploadBytes]
+          ].map(([arrow, bytes]) => {
+            const part = splitBytesForRolling(bytes as number)
             return (
-              <button
-                key={dim}
-                type="button"
-                role="tab"
-                aria-selected={selected}
-                className={`traffic-dim-btn dhl-tab-text h-7 !text-ctrl${
-                  selected ? ' is-active is-on' : ''
-                }`}
-                onClick={() => onChangeDim(dim)}
-              >
-                {label}
-              </button>
+              <span key={arrow}>
+                <RbCounter
+                  prefix={arrow as string}
+                  value={part.value}
+                  decimals={part.decimals}
+                  suffix={part.suffix}
+                  formatSignature={part.formatSignature}
+                  compact
+                  throttleMs={220}
+                />
+              </span>
             )
           })}
-        </SlidingTabs>
+        </div>
 
-        <div className="flex flex-none items-center gap-1.5 font-mono text-meta text-ink-2 tabular-nums">
-          <span
-            className="h-1.5 w-1.5 flex-none rounded-full"
-            style={{ background: traffic.recording ? 'var(--success)' : 'var(--text-3)' }}
-            aria-hidden="true"
-          />
-          <span>{traffic.recording ? '采样中' : '已暂停'}</span>
+        <div className="flex flex-none items-center gap-2">
           {peakDownloadBps > 0 ? (
-            <span
-              className="flex-none text-ink-3 tabular-nums"
-              title={`会话峰值下行 ${formatDownloadSpeed(peakDownloadBps)}`}
-            >
+            <span className="flex-none" title={`会话峰值下行 ${formatDownloadSpeed(peakDownloadBps)}`}>
               {(() => {
                 const peak = splitSpeedMetric(peakDownloadBps, false)
                 return (
@@ -209,10 +202,11 @@ export function TrafficChartView({
             </span>
           ) : null}
           <span
-            className={`min-w-[74px] text-right font-semibold text-success tabular-nums transition-opacity duration-150 ${
+            className={`min-w-[74px] text-right text-success tabular-nums transition-opacity duration-150 ${
               currentDownloadBps > 0 ? 'opacity-100' : 'opacity-0'
             }`}
             aria-hidden={currentDownloadBps <= 0}
+            title={`实时下行 ${formatDownloadSpeed(currentDownloadBps)}`}
           >
             {(() => {
               const live = splitSpeedMetric(currentDownloadBps > 0 ? currentDownloadBps : 0, true)
@@ -255,7 +249,7 @@ export function TrafficChartView({
         </div>
       ) : (
         <div
-          className="flex flex-1 min-h-0 items-stretch gap-3 overflow-hidden pt-1"
+          className="traffic-chart-stage flex flex-1 min-h-0 items-center gap-3 overflow-hidden"
           onMouseLeave={() => setHoveredKey(null)}
         >
           {/* 左栏：纯原生 SVG 环形占比图 */}
@@ -300,14 +294,14 @@ export function TrafficChartView({
             </svg>
 
             {/* 环心摘要（悬停联动切换） */}
-            <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center px-3.5 text-center">
+            <div className="traffic-donut-center pointer-events-none absolute inset-0 flex flex-col items-center justify-center px-3.5 text-center">
               {hoveredLegend || hoveredSlice ? (
                 <>
-                  <span className="max-w-[82px] truncate text-meta font-medium leading-tight text-ink-2">
+                  <span className="max-w-[82px] truncate leading-tight text-ink-2">
                     {hoveredLegend ? hoveredLegend.label : hoveredSlice!.label}
                   </span>
                   <span
-                    className={`mt-0.5 font-mono text-body font-semibold leading-tight tabular-nums ${
+                    className={`mt-0.5 leading-tight tabular-nums ${
                       (hoveredLegend?.isDirect && trafficDim === 'outlets') || hoveredSlice?.isDirect
                         ? 'text-success'
                         : 'text-ink'
@@ -321,7 +315,7 @@ export function TrafficChartView({
                       throttleMs={180}
                     />
                   </span>
-                  <span className="mt-0.5 font-mono text-meta leading-tight text-ink-3 tabular-nums">
+                  <span className="mt-0.5 leading-tight text-ink-3 tabular-nums">
                     {model.metricMode === 'bytes' ? (
                       (() => {
                         const targetBytes = hoveredLegend
@@ -348,7 +342,7 @@ export function TrafficChartView({
                 </>
               ) : (
                 <>
-                  <span className="font-mono text-body font-semibold leading-tight text-ink tabular-nums">
+                  <span className="leading-tight text-ink tabular-nums">
                     {model.metricMode === 'bytes' ? (
                       (() => {
                         const totalPart = splitBytesForRolling(model.totalBytes)
@@ -367,24 +361,12 @@ export function TrafficChartView({
                       <RbCounter value={model.totalConnections} decimals={0} compact throttleMs={220} />
                     )}
                   </span>
-                  <span className="mt-0.5 max-w-[88px] truncate font-mono text-meta leading-tight text-ink-3 tabular-nums" title={`↑${formatCompactTrafficBytes(model.totalUploadBytes)} · ↓${formatCompactTrafficBytes(model.totalDownloadBytes)}`}>
-                    {(() => {
-                      const downPart = splitBytesForRolling(model.totalDownloadBytes, true)
-                      return (
-                        <RbCounter
-                          prefix="↓"
-                          value={downPart.value}
-                          decimals={downPart.decimals}
-                          suffix={downPart.suffix}
-                          formatSignature={downPart.formatSignature}
-                          compact
-                          throttleMs={220}
-                        />
-                      )
-                    })()}
-                  </span>
-                  <span className="mt-0.5 font-mono text-meta leading-tight text-ink-2 tabular-nums">
-                    <RbCounter value={model.totalConnections} decimals={0} suffix=" 连接" compact throttleMs={220} />
+                  <span className="mt-0.5 leading-tight text-ink-3 tabular-nums">
+                    {model.metricMode === 'bytes' ? (
+                      <RbCounter value={model.totalConnections} decimals={0} suffix=" 连接" compact throttleMs={220} />
+                    ) : (
+                      '连接'
+                    )}
                   </span>
                 </>
               )}
@@ -392,7 +374,7 @@ export function TrafficChartView({
           </div>
 
           {/* 右栏：无框发丝线交互图例排行 */}
-          <div className="flex min-w-0 flex-1 flex-col overflow-x-hidden overflow-y-auto scroll-y [scrollbar-gutter:stable] pr-0.5">
+          <div className="flex max-h-full min-w-0 flex-1 flex-col overflow-x-hidden overflow-y-auto scroll-y [scrollbar-gutter:stable]">
             {model.legend.map((item) => {
               const isActive =
                 hoveredKey === item.key ||
@@ -414,12 +396,12 @@ export function TrafficChartView({
                       style={{ background: item.color }}
                       aria-hidden="true"
                     />
-                    <span className="min-w-0 truncate text-ctrl font-medium text-ink">
+                    <span className="min-w-0 truncate text-ink">
                       {item.label}
                     </span>
                     {item.subLabel && (
                       <span
-                        className={`max-w-[54px] flex-none truncate text-meta font-medium ${
+                        className={`max-w-[54px] flex-none truncate ${
                           item.isDirect
                             ? 'text-success'
                             : item.isReject
@@ -432,11 +414,11 @@ export function TrafficChartView({
                     )}
                   </div>
 
-                  <div className="flex flex-none items-center gap-1.5 font-mono text-meta tabular-nums">
+                  <div className="flex flex-none items-center gap-1.5 tabular-nums">
                     <span className="w-[42px] text-right text-ink-3">
                       <RbCounter value={item.sharePercent} decimals={1} suffix="%" compact throttleMs={220} />
                     </span>
-                    <span className="min-w-[52px] text-right font-semibold text-ink">
+                    <span className="min-w-[52px] text-right text-ink">
                       {(() => {
                         const rowBytes = splitBytesForRolling(item.totalBytes)
                         return (

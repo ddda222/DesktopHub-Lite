@@ -28,6 +28,7 @@ import { IslandPopover, IslandPopoverItem } from '@/components/IslandPopover'
 import OverlayScrollbarRail from '@/components/OverlayScrollbar'
 import SlidingTabs from '@/components/SlidingTabs'
 import UiButton from '@/components/UiButton'
+import { QuietMoreMenu } from '@/components/quiet/QuietMoreMenu'
 import {
   QuietRow,
   QuietRowButton,
@@ -37,6 +38,8 @@ import {
   QuietRowTitle,
   QuietSwapLabel
 } from '@/components/quiet/QuietRow'
+import type { QuietMenuItem } from '@/components/quiet/types'
+import '@/components/quiet/quiet-calm.css'
 import { QuietPreviewLayout } from '@/components/quiet/QuietPreviewLayout'
 import {
   QuietField,
@@ -49,12 +52,7 @@ import {
 import { QuietCardStackArt, QuietEmptyState } from '@/components/quiet/QuietEmptyState'
 import { useQuietListNav } from '@/components/quiet/useQuietListNav'
 import type { QuietPreviewMode } from '@/components/quiet/types'
-import {
-  RbGradualBlur,
-  RbHoldButton,
-  RbSpecularButton,
-  RbThoughtLine
-} from '@/components/rb'
+import { RbGradualBlur, RbSpecularButton, RbThoughtLine } from '@/components/rb'
 import { INSTANT_TRANSITION } from '@/lib/motionPresets'
 import { useEscapeLayer } from '@/lib/escapeLayers'
 import { invokeHost } from '@/lib/desktop/desktop'
@@ -870,85 +868,154 @@ export function TranslationPanel({ standalone = false }: TranslationPanelProps) 
     replayWhenReady: true
   })
 
+  const pageMenuItems = useMemo<QuietMenuItem[]>(() => {
+    const items: QuietMenuItem[] = []
+    if (historyOpen && historyItems.length > 0) {
+      items.push({
+        type: 'action',
+        id: 'clear-history',
+        label: '清空翻译与快问历史',
+        icon: 'trash',
+        danger: true,
+        confirmLabel: '再点一次确认清空',
+        onSelect: () => {
+          resetClearHistoryConfirm()
+          setDetailHistoryId(null)
+          focusAfterUnmount()
+          void clearTranslationHistory()
+        }
+      })
+    }
+    if (!standalone) {
+      if (items.length) items.push({ type: 'separator', id: 'sep-island' })
+      items.push(
+        {
+          type: 'action',
+          id: 'popout',
+          label: '在独立窗口打开',
+          icon: 'external',
+          onSelect: () => void openSeparateWindow()
+        },
+        {
+          type: 'action',
+          id: 'close-panel',
+          label: '关闭翻译面板',
+          icon: 'close',
+          onSelect: () => dismiss()
+        }
+      )
+    }
+    return items
+  }, [
+    standalone,
+    historyOpen,
+    historyItems.length,
+    openSeparateWindow,
+    dismiss,
+    resetClearHistoryConfirm,
+    focusAfterUnmount
+  ])
+
+  const buildHistoryRowMenu = useCallback(
+    (item: TranslationHistoryItem, index: number): QuietMenuItem[] => [
+      {
+        type: 'action',
+        id: 'preview',
+        label: '预览',
+        icon: 'eye',
+        onSelect: () => {
+          setHistorySel(index)
+          setDetailHistoryId(item.id)
+        }
+      },
+      {
+        type: 'action',
+        id: 'delete',
+        label: '删除该条记录',
+        icon: 'trash',
+        danger: true,
+        onSelect: () => void onDeleteHistoryEntry(item.id)
+      }
+    ],
+    [onDeleteHistoryEntry]
+  )
+
   return (
     <section
       ref={panelRef}
       data-dhl-part="translation-panel"
       tabIndex={-1}
       data-tr-view={historyOpen ? 'history' : mode}
-      className={`panel translation-panel flex flex-col overflow-hidden text-ink text-base ${
-        standalone ? 'w-full h-full flex-1 min-h-0' : 'w-full flex-1 min-h-0'
-      }`}
+      className={`panel translation-panel flex flex-col overflow-hidden text-ink text-base${
+        !standalone ? ' quiet-calm' : ''
+      } ${standalone ? 'w-full h-full flex-1 min-h-0' : 'w-full flex-1 min-h-0'}`}
       aria-label={historyOpen ? '翻译与快问历史' : isAskMode ? 'AI 快问面板' : '翻译面板'}
       onKeyDown={onPanelKeydown}
     >
-      {/* 合并为 1 行 28–30px 顶栏：纯字翻译/快问 + 活体语种下拉 + 历史/独立窗/关闭 */}
       <header
         data-fx-fixed="true"
-        className={`head dhl-page-toolbar relative flex-none justify-between h-[30px] border-b border-line pb-0.5 ${standalone ? 'select-none' : ''}`}
+        className={`head dhl-page-toolbar relative flex-none ${standalone ? 'tr-standalone-head select-none' : 'calm-head'}`}
         onPointerDown={onHeaderPointerDown}
       >
-        <div className="head-left flex-1 flex items-center gap-2.5 min-w-0">
-          <SlidingTabs
-            activeKey={!historyOpen ? mode : null}
-            ariaLabel="翻译与快问模式切换"
-            className="tr-tabs quiet-tabs"
+        <SlidingTabs
+          activeKey={!historyOpen ? mode : null}
+          ariaLabel="翻译与快问模式切换"
+          className="tr-tabs quiet-tabs"
+        >
+          <button
+            type="button"
+            role="tab"
+            data-dhl-part="tab-item"
+            data-active={!historyOpen && !isAskMode ? 'true' : 'false'}
+            className={`mode-tab dhl-tab-text h-7 min-h-7 pl-0 pr-1.5${!historyOpen && !isAskMode ? ' is-active is-on' : ''}`}
+            aria-selected={!historyOpen && !isAskMode}
+            onClick={() => {
+              setHistoryOpen(false)
+              setDetailHistoryId(null)
+              resetClearHistoryConfirm()
+              setTranslationMode('translate')
+            }}
           >
-            <button
-              type="button"
-              role="tab"
-              data-dhl-part="tab-item"
-              data-active={!historyOpen && !isAskMode ? 'true' : 'false'}
-              className={`mode-tab dhl-tab-text h-7 min-h-7 pl-0 pr-1.5${!historyOpen && !isAskMode ? ' is-active is-on' : ''}`}
-              aria-selected={!historyOpen && !isAskMode}
-              onClick={() => {
-                setHistoryOpen(false)
-                setDetailHistoryId(null)
-                resetClearHistoryConfirm()
-                setTranslationMode('translate')
-              }}
-            >
-              <span>翻译</span>
-            </button>
-            <button
-              type="button"
-              role="tab"
-              data-dhl-part="tab-item"
-              data-active={!historyOpen && isAskMode ? 'true' : 'false'}
-              className={`mode-tab dhl-tab-text h-7 min-h-7 px-1.5${!historyOpen && isAskMode ? ' is-active is-on' : ''}`}
-              aria-selected={!historyOpen && isAskMode}
-              onClick={() => {
-                setLangMenuOpen(false)
-                setHistoryOpen(false)
-                setDetailHistoryId(null)
-                resetClearHistoryConfirm()
-                setTranslationMode('ask')
-              }}
-            >
-              <span>快问</span>
-            </button>
-          </SlidingTabs>
+            <span>翻译</span>
+          </button>
+          <button
+            type="button"
+            role="tab"
+            data-dhl-part="tab-item"
+            data-active={!historyOpen && isAskMode ? 'true' : 'false'}
+            className={`mode-tab dhl-tab-text h-7 min-h-7 px-1.5${!historyOpen && isAskMode ? ' is-active is-on' : ''}`}
+            aria-selected={!historyOpen && isAskMode}
+            onClick={() => {
+              setLangMenuOpen(false)
+              setHistoryOpen(false)
+              setDetailHistoryId(null)
+              resetClearHistoryConfirm()
+              setTranslationMode('ask')
+            }}
+          >
+            <span>快问</span>
+          </button>
+        </SlidingTabs>
 
-          {!historyOpen && !isAskMode && (
-            <button
-              ref={langBtnRef}
-              type="button"
-              className={`dhl-live-trigger m-0 inline-flex h-7 min-h-7 items-center gap-1${langMenuOpen ? ' is-open' : ''}`}
-              aria-haspopup="menu"
-              aria-expanded={langMenuOpen}
-              aria-label="选择目标语言"
-              onClick={() => setLangMenuOpen((prev) => !prev)}
-            >
-              <span>{directionShort(direction)}</span>
-              <Icon name="chevron-down" size={11} className="opacity-65" />
-            </button>
-          )}
-        </div>
+        {!historyOpen && !isAskMode && (
+          <button
+            ref={langBtnRef}
+            type="button"
+            className={`dhl-live-trigger m-0 inline-flex h-7 min-h-7 items-center gap-1${langMenuOpen ? ' is-open' : ''}`}
+            aria-haspopup="menu"
+            aria-expanded={langMenuOpen}
+            aria-label="选择目标语言"
+            onClick={() => setLangMenuOpen((prev) => !prev)}
+          >
+            <span>{directionShort(direction)}</span>
+            <Icon name="chevron-down" size={11} className="opacity-65" />
+          </button>
+        )}
 
-        <div className="head-actions inline-flex items-center gap-0.5 flex-none">
+        <div className={standalone ? 'tr-standalone-head-end' : 'calm-head-end'}>
           <UiButton
-            variant="ghost"
-            size="md"
+            variant={standalone ? 'ghost' : 'primary'}
+            size={standalone ? 'md' : 'sm'}
             className={`history-toggle-btn quiet-head-btn${historyOpen ? ' is-active' : ''}`}
             aria-pressed={historyOpen}
             aria-label="翻译与快问历史记录"
@@ -956,35 +1023,19 @@ export function TranslationPanel({ standalone = false }: TranslationPanelProps) 
           >
             <span>历史</span>
             {historyCount > 0 && (
-              <span className="history-count-badge font-mono text-meta text-ink-3 tabular-nums">
+              <span className="history-count-badge font-mono text-meta tabular-nums">
                 {historyCount > 99 ? '99+' : historyCount}
               </span>
             )}
           </UiButton>
-
-          {!standalone && (
-            <>
-              <UiButton
-                variant="ghost"
-                size="md"
-                iconOnly
-                className="popout-btn quiet-head-btn"
-                aria-label="独立窗口"
-                onClick={() => void openSeparateWindow()}
-              >
-                <Icon name="external" size={13} stroke={1.75} />
-              </UiButton>
-              <UiButton
-                variant="ghost"
-                size="md"
-                iconOnly
-                className="panel-close-btn quiet-head-btn"
-                aria-label="关闭"
-                onClick={dismiss}
-              >
-                <Icon name="close" size={14} />
-              </UiButton>
-            </>
+          {pageMenuItems.length > 0 && (
+            <QuietMoreMenu
+              variant="toolbar"
+              className="quiet-head-btn tr-page-menu"
+              ariaLabel="翻译与快问更多操作"
+              items={pageMenuItems}
+              active={historyOpen}
+            />
           )}
         </div>
       </header>
@@ -1047,22 +1098,6 @@ export function TranslationPanel({ standalone = false }: TranslationPanelProps) 
                 })}
               </SlidingTabs>
 
-              {historyItems.length > 0 && (
-                <RbHoldButton
-                  holdDurationMs={700}
-                  variant="verb-danger"
-                  size="sm"
-                  ariaLabel="长按清空翻译与快问历史"
-                  onHold={() => {
-                    resetClearHistoryConfirm()
-                    setDetailHistoryId(null)
-                    focusAfterUnmount()
-                    void clearTranslationHistory()
-                  }}
-                >
-                  清空历史
-                </RbHoldButton>
-              )}
             </div>
 
             <div data-fx-row="item" className="history-search tr-search flex flex-none items-center gap-2 min-w-0">
@@ -1146,6 +1181,8 @@ export function TranslationPanel({ standalone = false }: TranslationPanelProps) 
                               selected={index === historySelSafe}
                               className="history-item"
                               compact={previewMode === 'split' && detailHistoryItem !== null}
+                              stackedTrail={!(previewMode === 'split' && detailHistoryItem !== null)}
+                              previewInMenu
                               lead={<QuietRowGlyph icon={isAsk ? 'sparkles' : 'translate'} />}
                               main={
                                 <>
@@ -1182,30 +1219,29 @@ export function TranslationPanel({ standalone = false }: TranslationPanelProps) 
                               }}
                               previewOpen={previewing}
                               actions={
-                                <>
-                                  <QuietRowButton
-                                    icon="copy"
-                                    iconOnly
-                                    done={inlineCopy.doneKey === copyKey}
-                                    aria-label={isAsk ? '复制回答' : '复制译文'}
-                                    title={isAsk ? '复制回答' : '复制译文'}
-                                    onClick={(e) => {
-                                      e.stopPropagation()
-                                      void inlineCopy.copy(copyKey, isAsk ? askLastAnswer(item) : item.resultText)
-                                    }}
+                                <QuietRowButton
+                                  className="calm-primary"
+                                  done={inlineCopy.doneKey === copyKey}
+                                  aria-label={isAsk ? '复制回答' : '复制译文'}
+                                  title={isAsk ? '复制回答' : '复制译文'}
+                                  onClick={(e) => {
+                                    e.stopPropagation()
+                                    void inlineCopy.copy(copyKey, isAsk ? askLastAnswer(item) : item.resultText)
+                                  }}
+                                >
+                                  <QuietSwapLabel
+                                    on={inlineCopy.doneKey === copyKey}
+                                    rest="复制"
+                                    done="已复制"
                                   />
-                                  <QuietRowButton
-                                    icon="trash"
-                                    iconOnly
-                                    className="history-item-del"
-                                    aria-label="删除该条记录"
-                                    title="删除"
-                                    onClick={(e) => {
-                                      e.stopPropagation()
-                                      void onDeleteHistoryEntry(item.id)
-                                    }}
-                                  />
-                                </>
+                                </QuietRowButton>
+                              }
+                              menuSlot={
+                                <QuietMoreMenu
+                                  variant="row"
+                                  ariaLabel={`${item.title} 更多操作`}
+                                  items={buildHistoryRowMenu(item, index)}
+                                />
                               }
                               ariaLabel={`${isAsk ? '快问记录' : '翻译记录'}：${item.title}`}
                               dataAttrs={{
@@ -1404,42 +1440,43 @@ export function TranslationPanel({ standalone = false }: TranslationPanelProps) 
                     </div>
 
                     <footer className="result-foot tr-foot">
-                      <div className="flex min-w-0 flex-1 items-center gap-1.5">
-                        {status === 'done' && (
-                          <span className="tr-done-dot" aria-hidden="true" />
-                        )}
-                        <span className="meta tr-foot-meta" title={status === 'done' ? resultMetaTitle : undefined}>
-                          {status === 'done'
-                            ? resultMeta
-                            : status === 'loading'
-                              ? '模型生成中…'
-                              : '翻译失败'}
-                        </span>
-                      </div>
+                      <span className="meta tr-foot-meta" title={status === 'done' ? resultMetaTitle : undefined}>
+                        {status === 'done'
+                          ? resultMeta
+                          : status === 'loading'
+                            ? '模型生成中…'
+                            : '翻译失败'}
+                      </span>
                       {status === 'done' && (
-                        <div className="flex flex-none items-center gap-1">
-                          {resultText.trim() && (
-                            <QuietRowButton
-                              icon="refresh"
-                              onClick={() => {
-                                applyResultAsSource()
-                                setSourceExpanded(true)
-                              }}
-                            >
-                              回填原文
-                            </QuietRowButton>
-                          )}
-                          <RbSpecularButton
-                            variant="primary"
-                            size="sm"
-                            pill
-                            className="copy"
+                        <div className="tr-foot-actions flex flex-none items-center gap-0.5">
+                          <QuietRowButton
+                            className="copy calm-primary"
+                            icon="copy"
                             data-done={inlineCopy.doneKey === 'result' ? 'true' : undefined}
-                            leadingIcon={<Icon name={inlineCopy.doneKey === 'result' ? 'check' : 'copy'} size={12} />}
+                            aria-label="复制译文"
                             onClick={onCopy}
                           >
                             <QuietSwapLabel on={inlineCopy.doneKey === 'result'} rest="复制译文" done="已复制" />
-                          </RbSpecularButton>
+                          </QuietRowButton>
+                          {resultText.trim() ? (
+                            <QuietMoreMenu
+                              variant="row"
+                              className="tr-result-menu"
+                              ariaLabel="译文更多操作"
+                              items={[
+                                {
+                                  type: 'action',
+                                  id: 'refill',
+                                  label: '回填原文',
+                                  icon: 'refresh',
+                                  onSelect: () => {
+                                    applyResultAsSource()
+                                    setSourceExpanded(true)
+                                  }
+                                }
+                              ]}
+                            />
+                          ) : null}
                         </div>
                       )}
                     </footer>
@@ -1483,17 +1520,17 @@ export function TranslationPanel({ standalone = false }: TranslationPanelProps) 
                     {/* 空态填入剪贴板：放在输入区下方（不压在 textarea 上），胶囊左缘与正文同一基准垂线 */}
                     {!hasSource && latestClipText && (
                       <div className="flex flex-none items-center justify-start pb-0.5">
-                        <QuietPill icon="clipboard" className="tr-fill-pill" onClick={fillFromLatestClip}>
+                        <QuietRowButton className="tr-fill-clip" onClick={fillFromLatestClip}>
                           填入剪贴板
-                        </QuietPill>
+                        </QuietRowButton>
                       </div>
                     )}
                   </div>
                 </div>
 
                 {/* 底部简洁提交栏 */}
-                <div data-fx-row="item" className="actions flex-none flex items-center justify-between gap-2 min-w-0">
-                  <div className="flex items-center gap-2 font-mono text-meta tabular-nums">
+                <div data-fx-row="item" className="actions tr-submit-row flex-none flex items-center justify-between gap-2 min-w-0">
+                  <div className="flex items-center gap-2 text-meta tabular-nums">
                     <span className={nearLimit ? 'text-danger' : 'text-ink-3'}>
                       {count} / {MAX_CHARS}
                     </span>
@@ -1511,8 +1548,9 @@ export function TranslationPanel({ standalone = false }: TranslationPanelProps) 
                       ref={translateBtnLock.ref}
                       style={translateBtnLock.style}
                       variant="primary"
-                      size="md"
+                      size="sm"
                       pill
+                      className="tr-submit-btn"
                       loading={showTranslateSpinner}
                       disabled={isLoading}
                       onClick={onSubmit}
@@ -1623,7 +1661,7 @@ export function TranslationPanel({ standalone = false }: TranslationPanelProps) 
                   compact
                   action={
                     latestClipText && !askInput
-                      ? { label: '填入剪贴板', icon: 'clipboard', onClick: fillFromLatestClip }
+                      ? { label: '填入剪贴板', onClick: fillFromLatestClip }
                       : undefined
                   }
                   dataAttrs={{ 'data-dhl-part': 'translation-ask-empty' }}
@@ -1632,13 +1670,13 @@ export function TranslationPanel({ standalone = false }: TranslationPanelProps) 
             )}
 
             {/* 底部快问输入框与主钮 */}
-            <div data-fx-row="item" className="source flex-none flex flex-col gap-1.5 border-t border-line pt-2">
+            <div data-fx-row="item" className="source tr-ask-compose flex-none flex flex-col gap-1.5">
               <div className="field lg-glass-trough relative rounded-control">
                 <textarea
                   ref={askTextareaRef}
                   data-dhl-part="textarea"
                   maxLength={MAX_CHARS}
-                  className="dhl-bare-textarea textarea block w-full h-[64px] min-h-[58px] pt-2 px-2.5 pb-5 border-0 bg-transparent shadow-none text-ink font-sans text-body leading-[1.58] resize-none placeholder:text-ink-3 outline-none"
+                  className="dhl-bare-textarea textarea block w-full h-[64px] min-h-[58px] pt-2 px-2.5 pb-2 border-0 bg-transparent shadow-none text-ink font-sans text-body leading-[1.58] resize-none placeholder:text-ink-3 outline-none"
                   value={askInput}
                   rows={2}
                   placeholder={askHistory.length ? '继续追问…' : '问点什么…'}
@@ -1646,26 +1684,21 @@ export function TranslationPanel({ standalone = false }: TranslationPanelProps) 
                   spellCheck={false}
                   onChange={onAskInputChange}
                 />
-                {askAtLimit && (
-                  <span className="limit-note absolute left-2.5 bottom-1.5 text-meta text-danger pointer-events-none">
-                    已到 {MAX_CHARS} 字上限
-                  </span>
-                )}
-                <span
-                  className={`counter absolute right-2.5 bottom-1.5 font-mono text-meta tabular-nums pointer-events-none ${
-                    askNearLimit ? 'text-danger' : 'text-ink-3'
-                  }`}
-                >
-                  {askCount} / {MAX_CHARS}
-                </span>
               </div>
-              <div className="actions flex items-center justify-end gap-2 min-w-0">
+              <div className="actions tr-submit-row flex items-center justify-between gap-2 min-w-0">
+                <div className="flex items-center gap-2 text-meta tabular-nums">
+                  <span className={askNearLimit ? 'text-danger' : 'text-ink-3'}>
+                    {askCount} / {MAX_CHARS}
+                  </span>
+                  {askAtLimit && <span className="font-sans text-danger">已到字数上限</span>}
+                </div>
                 <RbSpecularButton
                   ref={askBtnLock.ref}
                   style={askBtnLock.style}
                   variant="primary"
-                  size="md"
+                  size="sm"
                   pill
+                  className="tr-submit-btn"
                   loading={showAskSpinner}
                   disabled={askLoading}
                   onClick={onSubmit}

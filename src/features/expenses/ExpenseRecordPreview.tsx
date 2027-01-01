@@ -118,7 +118,7 @@ export default function ExpenseRecordPreview({
             {record.merchant}
           </div>
           <div
-            className="expenses-pv-amount font-mono tabular-nums"
+            className="expenses-pv-amount tabular-nums"
             data-tone={cny.cents < 0 ? 'refund' : undefined}
           >
             {cny.text}

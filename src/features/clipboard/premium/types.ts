@@ -37,6 +37,10 @@ export interface ClipRowCommonProps {
   onActivate: () => void
   /** 点击行尾预览钮 */
   onTogglePreview: () => void
+  /** 预览入口已收进行尾 ··· 菜单，不再画预览钮 */
+  previewInMenu?: boolean
+  /** 行尾动作与时间戳同格叠放，悬停时正文不重排 */
+  stackedTrail?: boolean
   onContextMenu?: (event: ReactMouseEvent<HTMLElement>) => void
   onPointerEnter?: () => void
   onPointerLeave?: () => void

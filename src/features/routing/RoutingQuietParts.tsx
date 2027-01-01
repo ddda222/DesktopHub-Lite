@@ -1,5 +1,5 @@
 /**
- * 分流面板内共用的安静小件：加载骨架、分类色推导、带禁用态的胶囊按钮、带右侧动作的分组标题、侧板内分组。
+ * 分流面板内共用的安静小件：加载骨架、分类色推导、带禁用态的胶囊按钮、侧板内分组。
  * 视觉沿用 quiet 组件族的 class（quiet-pill / quiet-sec / quiet-fld），只在本页补禁用态与布局。
  */
 import type { ReactNode } from 'react'
@@ -70,24 +70,6 @@ export function RoutingPill({
       {icon ? <Icon name={icon} size={14} className={iconClassName} /> : null}
       <span>{children}</span>
     </button>
-  )
-}
-
-/** 分组标题 + 右侧动作（QuietSectionLabel 暂无 trailing 插槽）。 */
-export function RoutingSectionRow({
-  label,
-  trailing,
-  className
-}: {
-  label: ReactNode
-  trailing?: ReactNode
-  className?: string
-}) {
-  return (
-    <div className={`routing-sec-row${className ? ` ${className}` : ''}`} data-fx-row="item">
-      <span className="quiet-sec routing-sec-label">{label}</span>
-      {trailing ? <span className="routing-sec-trail">{trailing}</span> : null}
-    </div>
   )
 }
 

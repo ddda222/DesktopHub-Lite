@@ -1,18 +1,20 @@
 /**
  * FlClash 分流面板「规则」视图：安静列表行（QuietRow dense）+ 键盘导航。
- * 行尾常驻出口触发器与启停开关；悬停出现编辑 / 删除（位于开关左侧）；↵ 或空格打开编辑侧板。
- * 冲突 / 优先 / 失效徽标挂在标题后，关联域名改在编辑侧板里查看。
+ * 行尾常驻出口触发器与启停开关；编辑 / 删除收进行尾 ···（悬停出现、位置预留）；↵ 或空格打开编辑侧板。
+ * 冲突 / 优先 / 失效提示挂在标题后，关联域名改在编辑侧板里查看。
  */
+import type { RefObject } from 'react'
 import MotionSwitch from '@/components/MotionSwitch'
 import ThemedSelect, { type SelectOption } from '@/components/ThemedSelect'
 import { QuietEmptyState } from '@/components/quiet/QuietEmptyState'
+import { QuietMoreMenu } from '@/components/quiet/QuietMoreMenu'
 import {
   QuietRow,
-  QuietRowButton,
   QuietRowGlyph,
   QuietRowSub,
   QuietRowTitle
 } from '@/components/quiet/QuietRow'
+import { useProgressiveRows } from '@/lib/useProgressiveRows'
 import { OutletTriggerButton } from './OutletCascadePicker'
 import { outletToTargetMirror, resolveOutletStatus, resolveRuleOutlet } from './routingHealth'
 import { type CascadePickerState, type RulesKind } from './routingPanelTypes'
@@ -38,6 +40,7 @@ export interface RulesManagementTabProps {
   filteredAppRules: FlClashAppRule[]
   busyKeys: Set<string>
   listDisabled?: boolean
+  scrollRef: RefObject<HTMLDivElement | null>
   onOpenOutletPicker: (state: CascadePickerState) => void
   onSaveDomainRule: (rule: FlClashDomainRule) => void | Promise<boolean>
   onEditDomainRule: (rule: FlClashDomainRule) => void
@@ -70,6 +73,7 @@ export function RulesManagementTab({
   filteredAppRules,
   busyKeys,
   listDisabled = false,
+  scrollRef,
   onOpenOutletPicker,
   onSaveDomainRule,
   onEditDomainRule,
@@ -107,6 +111,8 @@ export function RulesManagementTab({
     },
     disabled: listDisabled
   })
+
+  const limit = useProgressiveRows(scrollRef, { count, activeIndex: nav.index, resetKey: `${rulesKind}|${ruleQuery}` })
 
   if (count === 0) {
     const filtering = ruleQuery.trim().length > 0
@@ -149,7 +155,7 @@ export function RulesManagementTab({
       onPointerMove={nav.onPointerMove}
     >
       {isDomains
-        ? filteredDomainRules.map((rule, idx) => {
+        ? filteredDomainRules.slice(0, limit).map((rule, idx) => {
             const isExact = rule.matchType === 'DOMAIN'
             const ruleOutlet = resolveRuleOutlet(rule)
             const overlap = domainOverlaps.get(rule.id)
@@ -196,33 +202,6 @@ export function RulesManagementTab({
             const subParts = [isExact ? '精确' : '后缀']
             if (rule.label && rule.label !== rule.pattern) subParts.push(rule.pattern)
             if (rule.extraDomains.length) subParts.push(`+${rule.extraDomains.length} 关联`)
-            const editActions = (
-              <>
-                <QuietRowButton
-                  icon="edit"
-                  iconOnly
-                  disabled={rowBusy}
-                  aria-label={`编辑 ${rule.pattern}`}
-                  title="编辑"
-                  onClick={(event) => {
-                    event.stopPropagation()
-                    onEditDomainRule(rule)
-                  }}
-                />
-                <QuietRowButton
-                  icon="trash"
-                  iconOnly
-                  className="routing-qb-danger"
-                  disabled={rowBusy}
-                  aria-label={`删除 ${rule.pattern}`}
-                  title="删除"
-                  onClick={(event) => {
-                    event.stopPropagation()
-                    void onRemoveDomainRule(rule)
-                  }}
-                />
-              </>
-            )
             return (
               <QuietRow
                 key={rule.id}
@@ -236,12 +215,11 @@ export function RulesManagementTab({
                 main={
                   <div className="routing-rule-info min-w-0">
                     <QuietRowTitle trailing={hasBadge ? badges : undefined}>{title}</QuietRowTitle>
-                    <QuietRowSub className="font-mono">{subParts.join(' · ')}</QuietRowSub>
+                    <QuietRowSub>{subParts.join(' · ')}</QuietRowSub>
                   </div>
                 }
                 onSelect={() => nav.setIndex(idx)}
                 onActivate={() => onEditDomainRule(rule)}
-                actions={editActions}
                 fixedTrail={
                   <>
                     {profiles.length > 0 ? (
@@ -291,44 +269,42 @@ export function RulesManagementTab({
                         onToggle={() => void onSaveDomainRule({ ...rule, enabled: !rule.enabled })}
                       />
                     </span>
+                    <span className="quiet-row-menu" data-quiet-interactive="">
+                      <QuietMoreMenu
+                        variant="row"
+                        ariaLabel={`${rule.pattern} 更多操作`}
+                        items={[
+                          {
+                            type: 'action',
+                            id: 'edit',
+                            label: '编辑',
+                            icon: 'edit',
+                            disabled: rowBusy,
+                            onSelect: () => onEditDomainRule(rule)
+                          },
+                          {
+                            type: 'action',
+                            id: 'delete',
+                            label: '删除',
+                            icon: 'trash',
+                            danger: true,
+                            disabled: rowBusy,
+                            onSelect: () => void onRemoveDomainRule(rule)
+                          }
+                        ]}
+                      />
+                    </span>
                   </>
                 }
                 dataAttrs={{ 'data-dhl-part': 'routing-row', 'data-row-kind': 'domain-rule', 'data-fx-row': 'item' }}
               />
             )
           })
-        : filteredAppRules.map((rule, idx) => {
+        : filteredAppRules.slice(0, limit).map((rule, idx) => {
             const ruleOutlet = resolveRuleOutlet(rule)
             const st = resolveOutletStatus(ruleOutlet, profiles)
             const rowBusy = busyKeys.has(`save-app:${rule.id}`) || busyKeys.has(`del-app:${rule.id}`)
             const hasBadge = st.kind === 'profile_missing' || st.kind === 'profile_error'
-            const editActions = (
-              <>
-                <QuietRowButton
-                  icon="edit"
-                  iconOnly
-                  disabled={rowBusy}
-                  aria-label={`编辑 ${rule.processName}`}
-                  title="编辑"
-                  onClick={(event) => {
-                    event.stopPropagation()
-                    onEditAppRule(rule)
-                  }}
-                />
-                <QuietRowButton
-                  icon="trash"
-                  iconOnly
-                  className="routing-qb-danger"
-                  disabled={rowBusy}
-                  aria-label={`删除 ${rule.processName}`}
-                  title="删除"
-                  onClick={(event) => {
-                    event.stopPropagation()
-                    void onRemoveAppRule(rule)
-                  }}
-                />
-              </>
-            )
             return (
               <QuietRow
                 key={rule.id}
@@ -342,7 +318,6 @@ export function RulesManagementTab({
                 main={
                   <div className="routing-rule-info min-w-0">
                     <QuietRowTitle
-                      mono
                       trailing={hasBadge ? <Badge tone="danger">{st.label}</Badge> : undefined}
                     >
                       {rule.processName}
@@ -352,7 +327,6 @@ export function RulesManagementTab({
                 }
                 onSelect={() => nav.setIndex(idx)}
                 onActivate={() => onEditAppRule(rule)}
-                actions={editActions}
                 fixedTrail={
                   <>
                     {profiles.length > 0 ? (
@@ -400,6 +374,31 @@ export function RulesManagementTab({
                         size="compact"
                         label={`启停 ${rule.processName}`}
                         onToggle={() => void onSaveAppRule({ ...rule, enabled: !rule.enabled })}
+                      />
+                    </span>
+                    <span className="quiet-row-menu" data-quiet-interactive="">
+                      <QuietMoreMenu
+                        variant="row"
+                        ariaLabel={`${rule.processName} 更多操作`}
+                        items={[
+                          {
+                            type: 'action',
+                            id: 'edit',
+                            label: '编辑',
+                            icon: 'edit',
+                            disabled: rowBusy,
+                            onSelect: () => onEditAppRule(rule)
+                          },
+                          {
+                            type: 'action',
+                            id: 'delete',
+                            label: '删除',
+                            icon: 'trash',
+                            danger: true,
+                            disabled: rowBusy,
+                            onSelect: () => void onRemoveAppRule(rule)
+                          }
+                        ]}
                       />
                     </span>
                   </>

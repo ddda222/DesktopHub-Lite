@@ -169,6 +169,8 @@ export function useDirectionalStagger(
       prevKeyRef.current = activeKey
       return
     }
+    // 独立窗口的「减少动画」设置晚于首帧到达：到达时立即停掉已起步的滑入
+    if (effectiveReduced) cancelDirectionalStagger(el)
     if (prevKeyRef.current === activeKey && el === lastElRef.current) return
     prevKeyRef.current = activeKey
     // 若目标容器处于 loading 条件分支暂未挂载到 DOM，保留待播标记，待挂载提交后立即补播

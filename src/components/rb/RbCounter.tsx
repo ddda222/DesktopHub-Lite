@@ -51,9 +51,15 @@ interface EngineItem {
   natural: number
   el: HTMLElement | null
   numerals: HTMLElement[] | null
+  /** 紧凑模式待播放的滚动格数（播放后清零） */
+  roll: number
+  rollAnim: Animation | null
 }
 
 const TAU = Math.PI * 2
+/** 紧凑读数常驻屏幕且每秒刷新：单次短滚动交给合成器，不逐帧改写 DOM */
+const COMPACT_ROLL_MS = 240
+const COMPACT_ROLL_EASE = 'cubic-bezier(0.22, 1, 0.36, 1)'
 const NUMERIC_PARTS = new Set(['integer', 'group', 'decimal', 'fraction'])
 const useIsoLayoutEffect = typeof window === 'undefined' ? useEffect : useLayoutEffect
 
@@ -143,7 +149,9 @@ function makeItem(slot: CounterSlot, position: number, shown: number): EngineIte
     exiting: false,
     natural: 0,
     el: null,
-    numerals: null
+    numerals: null,
+    roll: 0,
+    rollAnim: null
   }
 }
 
@@ -373,6 +381,8 @@ export function RbCounter({
       slots.forEach((slot) => e.items.set(slot.key, makeItem(slot, slot.kind === 'digit' ? slot.digit : 0, 1)))
       e.ready = true
       e.value = displayValue
+      // 单位/格式切换会清空引擎：数位列表必须同步换新，否则旧数字会顶着新单位停留到下次刷新
+      setList(slots)
       return
     }
     const previous = e.value
@@ -394,7 +404,22 @@ export function RbCounter({
       item.exiting = false
       item.shownTarget = 1
       item.rank = slot.rank
-      if (slot.kind !== 'digit') return
+      if (slot.kind !== 'digit') {
+        if (s.compact) item.shown = 1
+        return
+      }
+      if (s.compact) {
+        // 最短路径保证旧数字始终落在 ±5 格的数字带内；新出现的数位直接到位
+        const from = mod(Math.round(item.target), 10)
+        item.roll = item.shown >= 1 ? stepBetween(from, slot.digit, 'shortest') : 0
+        item.target = slot.digit
+        item.pos = slot.digit
+        item.vel = 0
+        item.shown = 1
+        item.shownVel = 0
+        item.wait = 0
+        return
+      }
       const step = stepBetween(mod(Math.round(item.target), 10), slot.digit, trend)
       if (step !== 0 || item.shown < 1) {
         item.target += step
@@ -405,6 +430,7 @@ export function RbCounter({
       if (nextKeys.has(key) || item.exiting) return
       if (s.compact) {
         // 紧凑锁宽模式下立即卸下多余旧位，确保位数缩减时不留幽灵空隙且零扩宽重排
+        item.rollAnim?.cancel()
         e.items.delete(key)
         return
       }
@@ -443,7 +469,7 @@ export function RbCounter({
         )
       return same ? prev : merged
     })
-    kick()
+    if (!s.compact) kick()
   }, [slots])
 
   useIsoLayoutEffect(() => {
@@ -460,6 +486,17 @@ export function RbCounter({
         item.natural = el.firstElementChild?.getBoundingClientRect().width ?? 0
       }
       paint(item)
+      if (item.roll === 0) return
+      const step = item.roll
+      item.roll = 0
+      item.rollAnim?.cancel()
+      item.rollAnim = null
+      const strip = el.querySelector<HTMLElement>('.rb-counter__strip')
+      if (!strip || typeof strip.animate !== 'function' || isRbReducedMotionNow()) return
+      item.rollAnim = strip.animate(
+        [{ transform: `translateY(${step * 100}%)` }, { transform: 'translateY(0)' }],
+        { duration: COMPACT_ROLL_MS, easing: COMPACT_ROLL_EASE }
+      )
     })
   }, [list])
 

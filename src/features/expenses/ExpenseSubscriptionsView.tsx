@@ -1,10 +1,11 @@
 /**
- * 周期订阅视图：与消费抬头同一行式的月均摘要 + 安静列表订阅行 + 可折叠「已忽略」分组；
+ * 周期订阅视图：安静列表订阅行 + 可折叠「已忽略」分组；月均摘要（ExpenseSubscriptionsSummary）由面板放进抬头行；
  * 订阅详情（周期 / 月均 / 下次扣款 / 识别来源 / 建议 / 扣款日期胶囊）放进预览侧板（ExpenseSubscriptionPreview）。
  */
 import { useMemo, useState } from 'react'
 import Icon from '@/components/Icon'
 import { QuietEmptyState } from '@/components/quiet/QuietEmptyState'
+import { QuietMoreMenu } from '@/components/quiet/QuietMoreMenu'
 import { QuietRow, QuietRowButton, QuietRowMono, QuietRowSub, QuietRowTitle } from '@/components/quiet/QuietRow'
 import {
   QuietField,
@@ -13,14 +14,15 @@ import {
   QuietPill,
   QuietPillRow
 } from '@/components/quiet/QuietPreviewSheet'
+import type { QuietMenuItem } from '@/components/quiet/types'
 import { RbCounter, RbThoughtLine } from '@/components/rb'
-import { useDelayedLoading } from '@/lib/useDelayedLoading'
-import { useWidthLock } from '@/lib/useWidthLock'
 import {
+  addDays,
   computeSubscriptionStats,
   formatCny,
   formatOriginalCurrency,
   formatSubscriptionCadence,
+  getTodayDateKey,
   resolveSubscriptionCharges
 } from './expenseAnalytics'
 import { merchantInitial } from './ExpenseRecordPreview'
@@ -32,6 +34,8 @@ import type {
 } from './types'
 
 const SUB_HUE = 'var(--chart-4, var(--tint-violet))'
+/** 预计扣款日在这么多天以内（含已过期未扣）才用警示色 */
+const DUE_SOON_DAYS = 3
 
 export interface ExpenseSubscriptionsViewProps {
   subscriptions: ExpenseSubscriptionsDoc
@@ -59,6 +63,27 @@ export function listActiveSubscriptions(items: ReadonlyArray<SubscriptionItem>):
   return items.filter((item) => item.status !== 'dismissed')
 }
 
+/** 抬头行左侧：订阅月均合计与项数。 */
+export function ExpenseSubscriptionsSummary({ subscriptions }: { subscriptions: ExpenseSubscriptionsDoc }) {
+  const stats = computeSubscriptionStats(subscriptions.items)
+  const hasAiItem = listActiveSubscriptions(subscriptions.items).some((s) => s.source === 'ai')
+  return (
+    <div className="flex min-w-0 items-baseline gap-2 whitespace-nowrap">
+      <span className="dhl-hero-num expenses-hero-num">
+        <RbCounter
+          prefix={stats.monthlyTotalCents < 0 ? '-¥' : '¥'}
+          value={Math.abs(stats.monthlyTotalCents) / 100}
+          decimals={2}
+        />
+      </span>
+      <span className="dhl-hero-sub expenses-hero-sub tabular-nums truncate">
+        /月 · {stats.activeCount} 项
+        {subscriptions.lastScannedAtMs > 0 ? ` · ${hasAiItem ? 'AI 复核' : '本地识别'}` : ''}
+      </span>
+    </div>
+  )
+}
+
 export default function ExpenseSubscriptionsView({
   subscriptions,
   records,
@@ -73,57 +98,17 @@ export default function ExpenseSubscriptionsView({
   onOpenSub
 }: ExpenseSubscriptionsViewProps) {
   const [showDismissed, setShowDismissed] = useState(false)
-  const showScanSpinner = useDelayedLoading(scanning)
-  const scanBtnLock = useWidthLock(showScanSpinner)
-
-  const stats = useMemo(
-    () => computeSubscriptionStats(subscriptions.items),
-    [subscriptions.items]
-  )
-
   const { activeItems, dismissedItems } = useMemo(() => {
     const active = listActiveSubscriptions(subscriptions.items)
     const dismissed = subscriptions.items.filter((item) => item.status === 'dismissed')
     return { activeItems: active, dismissedItems: dismissed }
   }, [subscriptions.items])
 
-  const hasAiItem = useMemo(
-    () => activeItems.some((s) => s.source === 'ai'),
-    [activeItems]
-  )
   const neverScanned = subscriptions.lastScannedAtMs === 0
+  const dueSoonKey = addDays(getTodayDateKey(), DUE_SOON_DAYS)
 
   return (
     <div className="flex flex-col gap-1.5">
-      {/* 摘要行：与消费抬头同一行式 */}
-      <div data-fx-row="item" className="expenses-hero-row flex min-h-[28px] flex-none items-center justify-between gap-2 min-w-0">
-        <div className="flex min-w-0 items-baseline gap-2 whitespace-nowrap">
-          <span className="dhl-hero-num expenses-hero-num">
-            <RbCounter
-              prefix={stats.monthlyTotalCents < 0 ? '-¥' : '¥'}
-              value={Math.abs(stats.monthlyTotalCents) / 100}
-              decimals={2}
-            />
-          </span>
-          <span className="dhl-hero-sub expenses-hero-sub truncate">
-            /月 · {stats.activeCount} 项
-            {subscriptions.lastScannedAtMs > 0 ? ` · ${hasAiItem ? 'AI 复核' : '本地识别'}` : ''}
-          </span>
-        </div>
-        {!(activeItems.length === 0 && !scanning && neverScanned) && (
-          <QuietRowButton
-            ref={scanBtnLock.ref}
-            style={scanBtnLock.style}
-            icon="refresh"
-            className={showScanSpinner ? 'expenses-qb-spin' : undefined}
-            disabled={scanning}
-            onClick={() => void onScan()}
-          >
-            {showScanSpinner ? '扫描中…' : neverScanned ? '扫描订阅' : '重新扫描'}
-          </QuietRowButton>
-        )}
-      </div>
-
       {activeItems.length === 0 ? (
         <div data-fx-row="item" className="flex min-h-[176px] flex-col">
           {scanning ? (
@@ -156,6 +141,39 @@ export default function ExpenseSubscriptionsView({
             const charges = resolveSubscriptionCharges(sub, records)
             const latestCharge = charges[0]
             const selected = selectedId === sub.id
+            const dueSoon = Boolean(sub.nextExpectedDate) && sub.nextExpectedDate <= dueSoonKey
+            const toggleConfirmed = () => void onSetStatus(sub.id, isConfirmed ? 'candidate' : 'confirmed')
+            const menuItems: QuietMenuItem[] = [
+              { type: 'action', id: 'view', icon: 'eye', label: '查看详情', onSelect: () => onOpenSub(sub.id) }
+            ]
+            if (latestCharge) {
+              menuItems.push({
+                type: 'action',
+                id: 'charge',
+                icon: 'enter',
+                label: '查看最近扣款',
+                onSelect: () => onJumpToCharge(latestCharge.date, latestCharge.recordId)
+              })
+            }
+            menuItems.push(
+              {
+                type: 'action',
+                id: 'confirm',
+                icon: 'check',
+                label: isConfirmed ? '取消在用标记' : '确认在用',
+                disabled: isBusy,
+                onSelect: toggleConfirmed
+              },
+              { type: 'separator', id: 'sep-dismiss' },
+              {
+                type: 'action',
+                id: 'dismiss',
+                icon: 'eye-off',
+                label: '忽略此项',
+                disabled: isBusy,
+                onSelect: () => void onSetStatus(sub.id, 'dismissed')
+              }
+            )
             return (
               <QuietRow
                 key={sub.id}
@@ -171,13 +189,13 @@ export default function ExpenseSubscriptionsView({
                 lead={<QuietRowMono letter={merchantInitial(sub.serviceName)} hue={SUB_HUE} />}
                 main={
                   <>
-                    <QuietRowTitle
-                      trailing={isConfirmed ? <span className="expenses-row-tag" data-tone="success">在用</span> : undefined}
-                    >
-                      {sub.serviceName}
-                    </QuietRowTitle>
+                    <QuietRowTitle>{sub.serviceName}</QuietRowTitle>
                     <QuietRowSub>
-                      {formatSubscriptionCadence(sub.cadence)} · 下次 {formatShortChargeDate(sub.nextExpectedDate)}
+                      {formatSubscriptionCadence(sub.cadence)} ·{' '}
+                      <span className={dueSoon ? 'expenses-sub-warn' : undefined}>
+                        下次 {formatShortChargeDate(sub.nextExpectedDate)}
+                      </span>
+                      {isConfirmed ? ' · 在用' : ''}
                     </QuietRowSub>
                   </>
                 }
@@ -188,41 +206,33 @@ export default function ExpenseSubscriptionsView({
                   </span>
                 }
                 actions={
-                  <>
-                    {latestCharge && (
-                      <QuietRowButton
-                        title="跳到最近一次扣款"
-                        onClick={(e) => {
-                          e.stopPropagation()
-                          onJumpToCharge(latestCharge.date, latestCharge.recordId)
-                        }}
-                      >
-                        扣款
-                      </QuietRowButton>
-                    )}
+                  // 主动作：待确认的先确认，已在用的跳到最近扣款
+                  isConfirmed && latestCharge ? (
                     <QuietRowButton
-                      disabled={isBusy}
-                      pressed={isConfirmed}
-                      aria-label={isConfirmed ? '取消在用标记' : '确认在用'}
+                      className="calm-primary"
+                      title="跳到最近一次扣款"
                       onClick={(e) => {
                         e.stopPropagation()
-                        void onSetStatus(sub.id, isConfirmed ? 'candidate' : 'confirmed')
+                        onJumpToCharge(latestCharge.date, latestCharge.recordId)
                       }}
                     >
-                      {isConfirmed ? '已确认' : '确认'}
+                      扣款
                     </QuietRowButton>
+                  ) : isConfirmed ? undefined : (
                     <QuietRowButton
+                      className="calm-primary"
                       disabled={isBusy}
-                      aria-label="忽略此项"
+                      aria-label="确认在用"
                       onClick={(e) => {
                         e.stopPropagation()
-                        void onSetStatus(sub.id, 'dismissed')
+                        toggleConfirmed()
                       }}
                     >
-                      忽略
+                      确认
                     </QuietRowButton>
-                  </>
+                  )
                 }
+                menuSlot={<QuietMoreMenu variant="row" ariaLabel="更多订阅操作" title="更多" items={menuItems} />}
                 onActivate={() => onOpenSub(sub.id)}
               />
             )
@@ -308,7 +318,7 @@ export function ExpenseSubscriptionPreview({
           <div className="expenses-pv-merchant" title={sub.serviceName}>
             {sub.serviceName}
           </div>
-          <div className="expenses-pv-amount font-mono tabular-nums">
+          <div className="expenses-pv-amount tabular-nums">
             {formatCny(sub.monthlyCnyCents)}
             <span className="expenses-row-unit">/月</span>
           </div>

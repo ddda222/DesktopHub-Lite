@@ -2265,6 +2265,7 @@ export default function IslandEntry() {
         <div
           ref={panelRef}
           className={panelClassName}
+          data-island-page={shouldMountBody && displayPage !== 'applications' ? displayPage : undefined}
           data-dhl-part="island-shell"
           data-expanded={expanded ? 'true' : 'false'}
           data-motion={motionMode}

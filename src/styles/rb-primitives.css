@@ -250,6 +250,12 @@
   );
 }
 
+/* 紧凑读数常驻屏幕：逐位遮罩会让每一位单开离屏图层，改由溢出裁切 */
+.rb-counter.is-compact .rb-counter__window {
+  mask-image: none;
+  -webkit-mask-image: none;
+}
+
 .rb-counter__strip {
   position: relative;
   display: block;

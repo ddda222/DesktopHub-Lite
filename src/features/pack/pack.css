@@ -42,54 +42,77 @@
   display: inline-flex;
   align-items: center;
   height: 16px;
-  padding: 0 4px;
-  border-radius: var(--r-badge, 4px);
-  background: var(--glass-chip-bg);
-  color: var(--text-2);
-  font-size: calc(10.5px * var(--font-scale, 1));
-  font-weight: 600;
+  padding: 0 2px;
+  color: var(--text-3);
+  font-size: calc(11px * var(--font-scale, 1));
   line-height: 1;
-  letter-spacing: 0.02em;
 }
 
 .pack-console .pack-tag[data-tone='warning'] {
-  background: var(--warning-weak);
   color: color-mix(in srgb, var(--warning) 72%, var(--text));
 }
 
 /* ---------------- 设备行（ADB） ---------------- */
 
-.pack-console .pack-device {
-  display: grid;
-  grid-template-columns: 28px minmax(0, 1fr) auto;
-  column-gap: 10px;
-  align-items: center;
-  flex: none;
-  min-height: 36px;
-  padding: 4px 12px 4px 10px;
-  border-bottom: 1px solid var(--line);
-  color: var(--text);
+/* 页头与行共用 24px 左边线：外壳留白 16px + 8px */
+.pack-console .calm-head {
+  padding-left: 8px;
 }
 
-.pack-console .pack-device-lead {
-  display: grid;
-  place-items: center;
-  width: 28px;
-  height: 28px;
+.pack-console.quiet-calm .quiet-row {
+  padding-left: 8px;
+}
+
+.pack-console .calm-scroll {
+  overflow-x: hidden;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.pack-console .pack-device {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 8px;
+  min-height: 28px;
+  padding: 0 8px;
+  color: var(--text-3);
+  font-size: calc(12px * var(--font-scale, 1));
+}
+
+.pack-console .pack-device-dot {
+  flex: none;
+  width: 6px;
+  height: 6px;
+  border-radius: 999px;
+  background: var(--text-3);
+}
+
+.pack-console .pack-device-dot.is-on {
+  background: var(--success);
+}
+
+.pack-console .pack-device-dot.is-err {
+  background: var(--danger);
+}
+
+.pack-console .pack-device-dot[data-busy='true'] {
+  opacity: 0.45;
 }
 
 .pack-console .pack-device-main {
   display: flex;
+  flex: 1 1 auto;
   align-items: center;
   gap: 8px;
   min-width: 0;
 }
 
 .pack-console .pack-device-name {
-  min-width: 0;
+  flex: none;
+  max-width: 60%;
   overflow: hidden;
-  font-size: calc(13px * var(--font-scale, 1));
-  font-weight: 600;
+  color: var(--text-2);
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -97,17 +120,9 @@
 .pack-console .pack-device-note {
   min-width: 0;
   overflow: hidden;
-  font-family: var(--font-mono);
-  font-size: calc(11.5px * var(--font-scale, 1));
-  color: var(--text-3);
   font-variant-numeric: tabular-nums;
   text-overflow: ellipsis;
   white-space: nowrap;
-}
-
-.pack-console .pack-device-note[data-tone='error'] {
-  font-family: inherit;
-  color: color-mix(in srgb, var(--danger) 70%, var(--text));
 }
 
 .pack-console .pack-device-end {
@@ -166,7 +181,7 @@
   gap: 8px;
   flex: none;
   min-height: 28px;
-  padding: 0 4px 0 12px;
+  padding: 0 4px 0 8px;
   color: var(--text-2);
   font-size: calc(12px * var(--font-scale, 1));
 }
@@ -200,23 +215,6 @@
 }
 
 /* ---------------- 列表行补充 ---------------- */
-
-/* 行内长按按钮按住期间，动作簇保持可见（指针轻微移出也不隐藏） */
-.pack-console .quiet-row:has([data-phase='holding'], [data-phase='done']) .quiet-row-actions,
-.pack-console .quiet-row:has([data-phase='holding'], [data-phase='done']) .quiet-row-actions > * {
-  display: inline-flex;
-}
-
-.pack-console .quiet-row .rb-hold-btn.dhl-btn-verb {
-  height: 28px;
-  min-width: 28px;
-  justify-content: center;
-}
-
-.pack-console .quiet-row[data-size='mini'] .rb-hold-btn.dhl-btn-verb {
-  height: 24px;
-  min-width: 24px;
-}
 
 /* 运行中其它行的「运行」被禁用：未选中时与元信息一样隐去（quiet 的 :disabled 透明度会让它与时间戳叠在一起） */
 .pack-console .quiet-row:not([data-selected='true']) .quiet-row-go:disabled {
@@ -659,10 +657,4 @@
 
 .pack-console .pack-pv-actions .rb-hold-btn {
   height: 30px;
-}
-
-/* ---------------- 页脚 ---------------- */
-
-.pack-console .pack-footer {
-  min-height: 28px;
 }

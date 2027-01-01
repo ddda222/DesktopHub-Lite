@@ -7,7 +7,9 @@
  */
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { useDirectionalStagger, useDirectionalTabDir } from '@/components/DirectionalPane'
+import OverlayScrollbarRail from '@/components/OverlayScrollbar'
 import { QuietPreviewLayout } from '@/components/quiet/QuietPreviewLayout'
+import '@/components/quiet/quiet-calm.css'
 import { RbGradualBlur } from '@/components/rb'
 import { useEscapeLayer } from '@/lib/escapeLayers'
 import { AppDomainsSheet } from './AppDomainsSheet'
@@ -171,6 +173,10 @@ export function FlClashRoutingPanel({ active = true }: FlClashRoutingPanelProps)
     if (!active) setAppPreviewName(null)
   }, [active])
 
+  useEffect(() => {
+    vm.scrollRef.current?.scrollTo({ top: 0 })
+  }, [vm.topTab, vm.quickSection, vm.rulesKind, vm.scrollRef])
+
   useEscapeLayer(overlayKind === 'app' && !vm.pickerState, () => setAppPreviewName(null))
 
   // 侧板收起后焦点若落空（含流量页/空态无列表节点），交还面板内合理控件，保证键盘与 Esc 不断
@@ -304,7 +310,7 @@ export function FlClashRoutingPanel({ active = true }: FlClashRoutingPanelProps)
     <section
       ref={panelRef}
       data-dhl-part="routing-panel"
-      className="routing-panel relative flex flex-1 min-h-0 h-full flex-col gap-1 min-w-0 overflow-hidden text-ink"
+      className="routing-panel quiet-calm relative flex flex-1 min-h-0 h-full flex-col gap-1 min-w-0 overflow-hidden text-ink"
       aria-label="FlClash 分流管理"
     >
       <RoutingHeaderAndModals
@@ -326,7 +332,6 @@ export function FlClashRoutingPanel({ active = true }: FlClashRoutingPanelProps)
         slotCapacity={vm.slotCapacity}
         healthySlotCount={vm.healthySlotCount}
         healthyProfileCount={vm.healthyProfileCount}
-        liveDownloadBps={vm.liveDownloadBps}
         topTab={vm.topTab}
         topTabs={vm.topTabs}
         quickSection={vm.quickSection}
@@ -335,6 +340,10 @@ export function FlClashRoutingPanel({ active = true }: FlClashRoutingPanelProps)
         otherAppsCount={vm.otherApps.length}
         ruleQuery={vm.ruleQuery}
         refreshing={vm.refreshing}
+        trafficDim={vm.trafficDim}
+        onChangeTrafficDim={vm.setTrafficDim}
+        onTestProfileDelay={vm.testProfileDelay}
+        onUpdateProfileSubscription={vm.updateProfileSubscription}
         busyKeys={vm.busyKeys}
         statusPopoverOpen={vm.statusPopoverOpen}
         topTabDir={topTabDir}
@@ -382,97 +391,99 @@ export function FlClashRoutingPanel({ active = true }: FlClashRoutingPanelProps)
             aria-hidden={listBlocked ? true : undefined}
           >
             {/* 唯一滚动内容区：所有列表统一在此顺滑滚动，绝无双滚动条或截断 */}
-            <div
-              ref={vm.scrollRef}
-              className={`routing-scroll-area flex flex-1 min-h-0 flex-col overflow-x-hidden ${
-                vm.topTab === 'traffic' ? 'is-traffic-view overflow-hidden' : 'overflow-y-auto scroll-y'
-              }`}
-            >
-              {!vm.snapshotSettled && (vm.topTab === 'rules' || vm.topTab === 'pools') ? (
-                <RoutingListSkeleton rows={5} />
-              ) : vm.topTab === 'quick' ? (
-                <QuickRoutingTab
-                  quickSection={vm.quickSection}
-                  browserSites={vm.browserSites}
-                  otherApps={vm.otherApps}
-                  profiles={vm.profiles}
-                  quickTargets={vm.quickTargets}
-                  targetSelectOptions={vm.targetSelectOptions}
-                  busyKeys={vm.busyKeys}
-                  connected={vm.snapshot.connected}
-                  loading={vm.loading || !vm.snapshotSettled}
-                  errorText={vm.snapshot.error}
-                  appPreviewName={previewApp?.processName ?? null}
-                  listDisabled={listBlocked}
-                  onRetry={() => void vm.refreshSnapshot(false)}
-                  onOpenAppPreview={handleOpenAppPreview}
-                  onOpenOutletPicker={vm.openOutletPicker}
-                  onQuickAssignDomain={vm.quickAssignDomain}
-                  onQuickAssignDomainByHost={vm.quickAssignDomainByHost}
-                  onQuickAssignApp={vm.quickAssignApp}
-                />
-              ) : vm.topTab === 'rules' ? (
-                <RulesManagementTab
-                  rulesKind={vm.rulesKind}
-                  snapshot={vm.snapshot}
-                  profiles={vm.profiles}
-                  validGroupNames={vm.validGroupNames}
-                  targetSelectOptions={vm.targetSelectOptions}
-                  ruleQuery={vm.ruleQuery}
-                  domainOverlaps={vm.domainOverlaps}
-                  filteredDomainRules={vm.filteredDomainRules}
-                  filteredAppRules={vm.filteredAppRules}
-                  busyKeys={vm.busyKeys}
-                  listDisabled={listBlocked}
-                  onOpenOutletPicker={vm.openOutletPicker}
-                  onSaveDomainRule={vm.saveDomainRule}
-                  onEditDomainRule={vm.editDomainRule}
-                  onRemoveDomainRule={vm.removeDomainRule}
-                  onSaveAppRule={vm.saveAppRule}
-                  onEditAppRule={vm.editAppRule}
-                  onRemoveAppRule={vm.removeAppRule}
-                  onOpenNewDomainForm={vm.openNewDomainForm}
-                  onOpenNewAppForm={vm.openNewAppForm}
-                  onClearRuleQuery={() => vm.setRuleQuery('')}
-                />
-              ) : vm.topTab === 'pools' ? (
-                <ProxyPoolsTab
-                  profiles={vm.profiles}
-                  slotAssignments={vm.slotAssignments}
-                  slotCapacity={vm.slotCapacity}
-                  defaultOutletSpec={vm.defaultOutletSpec}
-                  busyKeys={vm.busyKeys}
-                  listDisabled={listBlocked}
-                  onToggleProfileMuted={vm.toggleProfileMuted}
-                  onSetDefaultOutlet={vm.setDefaultOutlet}
-                  onOpenProfilePicker={(prof) =>
-                    vm.openOutletPicker({
-                      title: vm.routingMode === 'single' ? '选择当前主出口节点' : '选择全局默认出口',
-                      current: vm.defaultOutletSpec,
-                      initialProfileId: prof.profileId,
-                      allowDefault: false,
-                      allowDirect: true,
-                      allowReject: false,
-                      onSelect: (chosen) => void vm.setDefaultOutlet(chosen)
-                    })
-                  }
-                  onTestProfileDelay={vm.testProfileDelay}
-                  onUpdateProfileSubscription={vm.updateProfileSubscription}
-                  onRefresh={() => void vm.refreshAll()}
-                />
-              ) : (
-                <TrafficChartView
-                  traffic={vm.traffic}
-                  trafficDim={vm.trafficDim}
-                  onChangeDim={vm.setTrafficDim}
-                  activeDownloads={vm.liveActiveDownloads}
-                  currentDownloadBps={vm.liveDownloadBps}
-                  peakDownloadBps={vm.peakDownloadBps}
-                  motionReduced={vm.motionReduced}
-                  recordingBusy={vm.busyKeys.has('traffic-rec')}
-                  onToggleRecording={() => void vm.toggleTrafficRecording()}
-                />
-              )}
+            <div className="relative flex flex-1 min-h-0 flex-col overflow-hidden">
+              <div
+                ref={vm.scrollRef}
+                className={`routing-scroll-area flex flex-1 min-h-0 flex-col overflow-x-hidden ${
+                  vm.topTab === 'traffic' ? 'is-traffic-view overflow-hidden' : 'dhl-overlay-scroll-hide overflow-y-auto scroll-y'
+                }`}
+              >
+                {!vm.snapshotSettled && (vm.topTab === 'rules' || vm.topTab === 'pools') ? (
+                  <RoutingListSkeleton rows={5} />
+                ) : vm.topTab === 'quick' ? (
+                  <QuickRoutingTab
+                    quickSection={vm.quickSection}
+                    browserSites={vm.browserSites}
+                    otherApps={vm.otherApps}
+                    profiles={vm.profiles}
+                    quickTargets={vm.quickTargets}
+                    targetSelectOptions={vm.targetSelectOptions}
+                    busyKeys={vm.busyKeys}
+                    connected={vm.snapshot.connected}
+                    loading={vm.loading || !vm.snapshotSettled}
+                    errorText={vm.snapshot.error}
+                    appPreviewName={previewApp?.processName ?? null}
+                    listDisabled={listBlocked}
+                    onRetry={() => void vm.refreshSnapshot(false)}
+                    onOpenAppPreview={handleOpenAppPreview}
+                    scrollRef={vm.scrollRef}
+                    onOpenOutletPicker={vm.openOutletPicker}
+                    onQuickAssignDomain={vm.quickAssignDomain}
+                    onQuickAssignDomainByHost={vm.quickAssignDomainByHost}
+                    onQuickAssignApp={vm.quickAssignApp}
+                  />
+                ) : vm.topTab === 'rules' ? (
+                  <RulesManagementTab
+                    rulesKind={vm.rulesKind}
+                    snapshot={vm.snapshot}
+                    profiles={vm.profiles}
+                    validGroupNames={vm.validGroupNames}
+                    targetSelectOptions={vm.targetSelectOptions}
+                    ruleQuery={vm.ruleQuery}
+                    domainOverlaps={vm.domainOverlaps}
+                    filteredDomainRules={vm.filteredDomainRules}
+                    filteredAppRules={vm.filteredAppRules}
+                    busyKeys={vm.busyKeys}
+                    listDisabled={listBlocked}
+                    onOpenOutletPicker={vm.openOutletPicker}
+                    onSaveDomainRule={vm.saveDomainRule}
+                    onEditDomainRule={vm.editDomainRule}
+                    onRemoveDomainRule={vm.removeDomainRule}
+                    onSaveAppRule={vm.saveAppRule}
+                    onEditAppRule={vm.editAppRule}
+                    onRemoveAppRule={vm.removeAppRule}
+                    onOpenNewDomainForm={vm.openNewDomainForm}
+                    onOpenNewAppForm={vm.openNewAppForm}
+                    onClearRuleQuery={() => vm.setRuleQuery('')}
+                    scrollRef={vm.scrollRef}
+                  />
+                ) : vm.topTab === 'pools' ? (
+                  <ProxyPoolsTab
+                    profiles={vm.profiles}
+                    slotAssignments={vm.slotAssignments}
+                    slotCapacity={vm.slotCapacity}
+                    defaultOutletSpec={vm.defaultOutletSpec}
+                    busyKeys={vm.busyKeys}
+                    listDisabled={listBlocked}
+                    onToggleProfileMuted={vm.toggleProfileMuted}
+                    onSetDefaultOutlet={vm.setDefaultOutlet}
+                    onOpenProfilePicker={(prof) =>
+                      vm.openOutletPicker({
+                        title: vm.routingMode === 'single' ? '选择当前主出口节点' : '选择全局默认出口',
+                        current: vm.defaultOutletSpec,
+                        initialProfileId: prof.profileId,
+                        allowDefault: false,
+                        allowDirect: true,
+                        allowReject: false,
+                        onSelect: (chosen) => void vm.setDefaultOutlet(chosen)
+                      })
+                    }
+                    onRefresh={() => void vm.refreshAll()}
+                  />
+                ) : (
+                  <TrafficChartView
+                    traffic={vm.traffic}
+                    trafficDim={vm.trafficDim}
+                    activeDownloads={vm.liveActiveDownloads}
+                    currentDownloadBps={vm.liveDownloadBps}
+                    peakDownloadBps={vm.peakDownloadBps}
+                    motionReduced={vm.motionReduced}
+                    recordingBusy={vm.busyKeys.has('traffic-rec')}
+                    onToggleRecording={() => void vm.toggleTrafficRecording()}
+                  />
+                )}
+              </div>
+              {vm.topTab !== 'traffic' ? <OverlayScrollbarRail scrollRef={vm.scrollRef} compact /> : null}
             </div>
             {vm.topTab !== 'traffic' ? <RbGradualBlur scrollRef={vm.scrollRef} /> : null}
           </div>

@@ -21,8 +21,10 @@ import Icon from '@/components/Icon'
 import OverflowChipBar from '@/components/OverflowChipBar'
 import { PagedStrip, useContainerPageSize, usePagedItems } from '@/components/PagedStrip'
 import SlidingTabs from '@/components/SlidingTabs'
-import { RbHoldButton } from '@/components/rb'
+import UiButton from '@/components/UiButton'
 import { GlassSearch } from '@/components/liquid-glass'
+import { QuietMoreMenu } from '@/components/quiet/QuietMoreMenu'
+import type { QuietMenuItem } from '@/components/quiet/types'
 import { QuietCardStackArt, QuietEmptyState } from '@/components/quiet/QuietEmptyState'
 import {
   DESKTOP_FILES_VIEW_STORAGE_KEY,
@@ -38,6 +40,7 @@ import { useWidthLock } from '@/lib/useWidthLock'
 import type { AppDragState } from '../composables/useAppDragReorder'
 import type { DesktopFilesTabHandle, DesktopFilesTabProps } from './DesktopFilesTab'
 import type { FileShelfHandle, FileShelfProps, ShelfViewMode } from '@/features/files/FileShelf'
+import '@/components/quiet/quiet-calm.css'
 import '@/features/files/files.css'
 import '../styles/island-subcomponents.css'
 
@@ -580,15 +583,68 @@ const IslandAppLauncher = forwardRef<IslandAppLauncherHandle, IslandAppLauncherP
     const ResolvedDesktopFilesTab = resolvedDesktopFilesTab ?? LazyDesktopFilesTab
     const ResolvedFileShelfTab = resolvedFileShelfTab ?? LazyFileShelfTab
 
+    const desktopPageMenuItems = useMemo<QuietMenuItem[]>(
+      () => [
+        {
+          type: 'radio-group',
+          id: 'df-view',
+          label: '视图',
+          value: desktopViewMode,
+          options: [
+            { value: 'list', label: '列表' },
+            { value: 'grid', label: '网格' }
+          ],
+          onChange: (value) => setDesktopViewMode(normalizeDesktopFilesViewMode(value))
+        },
+        { type: 'separator', id: 'df-view-sep' },
+        {
+          type: 'action',
+          id: 'df-refresh',
+          label: showDesktopLoading ? '正在刷新…' : '刷新桌面文件',
+          icon: 'refresh',
+          disabled: desktopMeta.loading,
+          onSelect: () => void desktopFilesRef.current?.refresh()
+        }
+      ],
+      [desktopViewMode, setDesktopViewMode, showDesktopLoading, desktopMeta.loading]
+    )
+
+    const shelfPageMenuItems = useMemo<QuietMenuItem[]>(
+      () => [
+        {
+          type: 'radio-group',
+          id: 'shelf-view',
+          label: '视图',
+          value: shelfViewMode,
+          options: [
+            { value: 'stack', label: '网格' },
+            { value: 'list', label: '列表' }
+          ],
+          onChange: (value) => setShelfViewMode(value === 'list' ? 'list' : 'stack')
+        },
+        { type: 'separator', id: 'shelf-view-sep' },
+        {
+          type: 'action',
+          id: 'shelf-clear',
+          label: '清空文件中转',
+          icon: 'trash',
+          danger: true,
+          confirmLabel: '确认清空',
+          disabled: shelfSummary.count === 0 || shelfSummary.busy,
+          onSelect: () => fileShelfRef.current?.clearAll()
+        }
+      ],
+      [shelfViewMode, shelfSummary.count, shelfSummary.busy]
+    )
+
     return (
       <>
-        <div className="applications flex min-h-0 flex-1 flex-col gap-2 text-ink">
-          <div data-fx-fixed="true" className="app-toolbar dhl-page-toolbar flex items-center justify-between gap-2 min-w-0">
+        <div className="applications quiet-calm flex min-h-0 flex-1 flex-col gap-2 text-ink">
+          <header data-fx-fixed="true" className="app-toolbar dhl-page-toolbar calm-head">
             <SlidingTabs
               activeKey={activeTab}
               ariaLabel="应用面板视图切换"
-              className="launcher-mode-tabs flex-none"
-              measureKey={`${dfCountBadge}:${shelfSummary.count}`}
+              className="launcher-mode-tabs quiet-tabs flex-none"
             >
               <button
                 type="button"
@@ -639,121 +695,67 @@ const IslandAppLauncher = forwardRef<IslandAppLauncherHandle, IslandAppLauncherP
               </button>
             </SlidingTabs>
 
-            {activeTab === 'apps' ? (
-              <GlassSearch
-                className="min-w-0 flex-1 max-w-[188px]"
-                inputRef={bindAppSearchEl}
-                value={modelValue}
-                placeholder="搜索应用"
-                ariaLabel="筛选应用"
-                clearAriaLabel="清空应用搜索"
-                onChange={onUpdateModelValue}
-                onKeyDown={(e) => {
-                  if (e.key === 'Enter') {
-                    e.preventDefault()
-                    onLaunchFirst()
-                  }
-                }}
-              />
-            ) : activeTab === 'files' ? (
-              <div className="flex min-w-0 flex-1 items-center justify-end gap-1">
+            <div className="calm-head-end">
+              {activeTab === 'apps' ? (
                 <GlassSearch
-                  className="df-search-box min-w-0 flex-1 max-w-[136px]"
-                  value={desktopQuery}
-                  placeholder="搜索"
-                  ariaLabel="搜索桌面文件"
-                  clearAriaLabel="清空桌面文件搜索"
-                  onChange={setDesktopQuery}
+                  className="app-search-box min-w-[80px] flex-1 max-w-[200px]"
+                  inputRef={bindAppSearchEl}
+                  value={modelValue}
+                  placeholder="搜索应用"
+                  ariaLabel="筛选应用"
+                  clearAriaLabel="清空应用搜索"
+                  onChange={onUpdateModelValue}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') {
+                      e.preventDefault()
+                      onLaunchFirst()
+                    }
+                  }}
                 />
-                <SlidingTabs
-                  compact
-                  role="group"
-                  activeKey={desktopViewMode}
-                  ariaLabel="桌面文件视图切换"
-                >
-                  <button
-                    type="button"
-                    className={`df-view-btn dhl-tab-text px-1${desktopViewMode === 'list' ? ' is-active is-on' : ''}`}
-                    aria-pressed={desktopViewMode === 'list'}
-                    onClick={() => setDesktopViewMode('list')}
+              ) : activeTab === 'files' ? (
+                <>
+                  <GlassSearch
+                    className="df-search-box min-w-[80px] flex-1 max-w-[200px]"
+                    value={desktopQuery}
+                    placeholder="搜索"
+                    ariaLabel="搜索桌面文件"
+                    clearAriaLabel="清空桌面文件搜索"
+                    onChange={setDesktopQuery}
+                  />
+                  <QuietMoreMenu
+                    variant="toolbar"
+                    className="quiet-head-btn df-page-menu"
+                    ariaLabel="桌面文件更多操作"
+                    items={desktopPageMenuItems}
+                  />
+                </>
+              ) : (
+                <>
+                  <UiButton
+                    ref={shelfAddLock.ref}
+                    style={shelfAddLock.style}
+                    variant="primary"
+                    size="md"
+                    className="shelf-add-btn quiet-head-btn"
+                    disabled={shelfSummary.busy}
+                    aria-label="添加文件到中转"
+                    leadingIcon={<Icon name="plus" size={14} />}
+                    onClick={() => void fileShelfRef.current?.pick()}
                   >
-                    列表
-                  </button>
-                  <button
-                    type="button"
-                    className={`df-view-btn dhl-tab-text px-1${desktopViewMode === 'grid' ? ' is-active is-on' : ''}`}
-                    aria-pressed={desktopViewMode === 'grid'}
-                    onClick={() => setDesktopViewMode('grid')}
-                  >
-                    网格
-                  </button>
-                </SlidingTabs>
-                <button
-                  type="button"
-                  className={`df-refresh-btn dhl-btn-verb dhl-btn-verb-md w-7 px-0${showDesktopLoading && !reducedMotion ? ' is-loading' : ''}`}
-                  disabled={desktopMeta.loading}
-                  title="刷新桌面文件"
-                  aria-label="刷新桌面文件"
-                  onClick={() => void desktopFilesRef.current?.refresh()}
-                >
-                  <Icon name="refresh" size={14} />
-                </button>
-              </div>
-            ) : (
-              <div className="flex min-w-0 flex-1 items-center justify-end gap-1">
-                <SlidingTabs
-                  compact
-                  role="group"
-                  activeKey={shelfViewMode}
-                  ariaLabel="中转视图切换"
-                  className="shelf-view-toggle"
-                >
-                  <button
-                    type="button"
-                    className={`shelf-view-btn dhl-tab-text px-1${shelfViewMode === 'stack' ? ' is-active is-on' : ''}`}
-                    aria-pressed={shelfViewMode === 'stack'}
-                    onClick={() => setShelfViewMode('stack')}
-                  >
-                    网格
-                  </button>
-                  <button
-                    type="button"
-                    className={`shelf-view-btn dhl-tab-text px-1${shelfViewMode === 'list' ? ' is-active is-on' : ''}`}
-                    aria-pressed={shelfViewMode === 'list'}
-                    onClick={() => setShelfViewMode('list')}
-                  >
-                    列表
-                  </button>
-                </SlidingTabs>
-                {shelfSummary.count > 0 && (
-                  <>
-                    <button
-                      ref={shelfAddLock.ref}
-                      style={shelfAddLock.style}
-                      type="button"
-                      className="dhl-btn-verb dhl-btn-verb-md px-1 text-ink whitespace-nowrap"
-                      disabled={shelfSummary.busy}
-                      onClick={() => void fileShelfRef.current?.pick()}
-                    >
-                      <Icon name="plus" size={12} />
-                      <span>{shelfSummary.busy && shelfSummary.activity === '选择文件中' ? '选择中…' : '添加'}</span>
-                    </button>
-                    <RbHoldButton
-                      holdDurationMs={700}
-                      variant="verb-danger"
-                      size="md"
-                      className="px-1 whitespace-nowrap"
-                      disabled={shelfSummary.busy}
-                      ariaLabel="长按清空文件中转"
-                      onHold={() => fileShelfRef.current?.clearAll()}
-                    >
-                      清空
-                    </RbHoldButton>
-                  </>
-                )}
-              </div>
-            )}
-          </div>
+                    <span>
+                      {shelfSummary.busy && shelfSummary.activity === '选择文件中' ? '选择中…' : '添加'}
+                    </span>
+                  </UiButton>
+                  <QuietMoreMenu
+                    variant="toolbar"
+                    className="quiet-head-btn shelf-page-menu"
+                    ariaLabel="文件中转更多操作"
+                    items={shelfPageMenuItems}
+                  />
+                </>
+              )}
+            </div>
+          </header>
 
           <div ref={bodyRef} className="flex min-h-0 flex-1 flex-col gap-2 overflow-hidden">
           {activeTab === 'apps' ? (

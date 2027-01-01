@@ -21,6 +21,7 @@ import {
 } from '@/components/DirectionalPane'
 import { resolveDirectionalNavDir, type DirectionalNavDir } from '@/lib/directionalDeepList'
 import Icon from '@/components/Icon'
+import OverlayScrollbarRail from '@/components/OverlayScrollbar'
 import {
   IslandPopover,
   IslandPopoverItem,
@@ -39,6 +40,8 @@ import {
   QuietRowTitle,
   QuietSwapLabel
 } from '@/components/quiet/QuietRow'
+import { QuietMoreMenu } from '@/components/quiet/QuietMoreMenu'
+import type { QuietMenuItem } from '@/components/quiet/types'
 import { QuietPreviewLayout } from '@/components/quiet/QuietPreviewLayout'
 import { QuietPreviewSheet } from '@/components/quiet/QuietPreviewSheet'
 import { QuietCardStackArt, QuietEmptyState } from '@/components/quiet/QuietEmptyState'
@@ -60,6 +63,7 @@ import {
 } from './stickyCycle'
 import type { CycleMode, StickyArchiveRecord, StickyCategory, StickyNoteItem } from './stickyTypes'
 import { useStickyNotes } from './useStickyNotes'
+import '@/components/quiet/quiet-calm.css'
 import './sticky.css'
 
 export interface StickyNotesViewProps {
@@ -1612,7 +1616,7 @@ const StickyNotesView = forwardRef<StickyNotesViewHandle, StickyNotesViewProps>(
     const workspaceClass = [
       'sticky-workspace relative flex flex-col w-full h-full min-h-0 min-w-0 text-ink',
       standalone ? 'is-standalone p-3 bg-transparent' : '',
-      embedded ? 'is-embedded' : ''
+      embedded ? 'is-embedded quiet-calm' : ''
     ]
       .filter(Boolean)
       .join(' ')
@@ -1828,16 +1832,18 @@ const StickyNotesView = forwardRef<StickyNotesViewHandle, StickyNotesViewProps>(
             meta={ts ? <span className="tnum" title={tsFull}>{ts}</span> : undefined}
             actions={
               <QuietRowButton
-                icon="edit"
-                iconOnly
-                className="note-remark-btn"
+                icon={embedded ? undefined : 'edit'}
+                iconOnly={!embedded}
+                className={embedded ? 'note-remark-btn calm-primary' : 'note-remark-btn'}
                 aria-label={getMenuRemarkActionLabel(item)}
                 title={getMenuRemarkActionLabel(item)}
                 onClick={(e) => {
                   e.stopPropagation()
                   toggleRemarkEditor(item)
                 }}
-              />
+              >
+                {getMenuRemarkActionLabel(item) === '收起备注' ? '收起' : '备注'}
+              </QuietRowButton>
             }
             menuSlot={
               <QuietRowButton
@@ -1862,9 +1868,10 @@ const StickyNotesView = forwardRef<StickyNotesViewHandle, StickyNotesViewProps>(
         inert={showArchiveBar ? true : undefined}
         aria-hidden={showArchiveBar ? true : undefined}
       >
+        <div className="sticky-scroll-wrap relative flex flex-1 min-h-0 flex-col">
         <div
           ref={itemsScrollRef}
-          className="items-card scroll-y flex flex-1 min-h-0 flex-col overflow-y-auto overflow-x-hidden [scrollbar-gutter:stable]"
+          className={`items-card scroll-y flex flex-1 min-h-0 flex-col overflow-y-auto overflow-x-hidden [scrollbar-gutter:stable]${embedded ? ' dhl-overlay-scroll-hide' : ''}`}
           onScroll={closeRowMenu}
         >
           {showDelayedLoading && !currentItems.length ? (
@@ -1887,6 +1894,8 @@ const StickyNotesView = forwardRef<StickyNotesViewHandle, StickyNotesViewProps>(
               {displayedItems.map((item, localIdx) => renderNoteRow(item, displayedItemOffset + localIdx))}
             </ol>
           )}
+        </div>
+        {embedded && <OverlayScrollbarRail scrollRef={itemsScrollRef} compact />}
         </div>
         <RbGradualBlur scrollRef={itemsScrollRef} />
         <form
@@ -1983,7 +1992,7 @@ const StickyNotesView = forwardRef<StickyNotesViewHandle, StickyNotesViewProps>(
       >
         <ul
           ref={archiveScrollRef}
-          className="archive-list quiet-list scroll-y list-none m-0 p-0 flex-1 min-h-0 overflow-y-auto overflow-x-hidden [scrollbar-gutter:stable] pb-1"
+          className={`archive-list quiet-list scroll-y list-none m-0 p-0 flex-1 min-h-0 overflow-y-auto overflow-x-hidden [scrollbar-gutter:stable] pb-1${embedded ? ' dhl-overlay-scroll-hide' : ''}`}
           role="listbox"
           aria-label="历史归档"
           tabIndex={0}
@@ -2025,6 +2034,24 @@ const StickyNotesView = forwardRef<StickyNotesViewHandle, StickyNotesViewProps>(
                   onTogglePreview={() => toggleArchivePreview(i)}
                   previewOpen={historyPreviewShown && isSel}
                   compact={historyCompact}
+                  previewInMenu={embedded}
+                  stackedTrail={embedded && !historyCompact}
+                  actions={
+                    embedded ? (
+                      <QuietRowButton
+                        className="calm-primary"
+                        done={copiedArchiveId === arc.id}
+                        aria-label={`复制 ${arc.title}`}
+                        onClick={(e) => {
+                          e.stopPropagation()
+                          setHistorySel(i)
+                          void copyArchive(arc)
+                        }}
+                      >
+                        <QuietSwapLabel on={copiedArchiveId === arc.id} rest="复制" done="已复制" />
+                      </QuietRowButton>
+                    ) : undefined
+                  }
                   ariaLabel={arc.title}
                   dataAttrs={{ 'data-archive-id': arc.id }}
                   onContextMenu={(e) => {
@@ -2059,6 +2086,7 @@ const StickyNotesView = forwardRef<StickyNotesViewHandle, StickyNotesViewProps>(
             )
           })}
         </ul>
+        {embedded && <OverlayScrollbarRail scrollRef={archiveScrollRef} compact />}
         <RbGradualBlur scrollRef={archiveScrollRef} />
       </div>
     )
@@ -2090,38 +2118,41 @@ const StickyNotesView = forwardRef<StickyNotesViewHandle, StickyNotesViewProps>(
       </QuietPreviewSheet>
     ) : null
 
+    const historySearch =
+      activeCategory && activeCategory.archives.length > 0 ? (
+      <label data-fx-row={embedded ? undefined : 'item'} onKeyDown={onHistoryKeyDown} className="history-search lg-glass-input flex w-full flex-none items-center gap-1.5 h-7 min-h-[28px] px-2.5 rounded-control text-ink-2 transition-shadow">
+        <Icon name="search" size={12} className="shrink-0" />
+        <input
+          ref={historySearchRef}
+          value={historyQuery}
+          onChange={(e) => {
+            setHistoryQuery(e.target.value)
+            setHistorySel(0)
+            historyNav.notifyTyping()
+          }}
+          type="search"
+          placeholder="搜索归档"
+          aria-label="搜索归档"
+          className="dhl-bare-input h-full w-full min-w-0 bg-transparent border-0 text-xs leading-none text-ink placeholder:text-ink-2"
+        />
+        {historyQuery && (
+          <QuietRowButton
+            icon="close"
+            iconOnly
+            className="history-search-clear"
+            aria-label="清空搜索"
+            onClick={() => {
+              setHistoryQuery('')
+              historySearchRef.current?.focus()
+            }}
+          />
+        )}
+      </label>
+      ) : null
+
     const historyStage = activeCategory ? (
       <div className="history-stage flex-1 min-h-0 flex flex-col gap-2 overflow-hidden">
-        {activeCategory.archives.length > 0 && (
-          <label data-fx-row="item" onKeyDown={onHistoryKeyDown} className="history-search lg-glass-input flex w-full flex-none items-center gap-1.5 h-7 min-h-[28px] px-2.5 rounded-control text-ink-2 transition-shadow">
-            <Icon name="search" size={12} className="shrink-0" />
-            <input
-              ref={historySearchRef}
-              value={historyQuery}
-              onChange={(e) => {
-                setHistoryQuery(e.target.value)
-                setHistorySel(0)
-                historyNav.notifyTyping()
-              }}
-              type="search"
-              placeholder="搜索归档"
-              aria-label="搜索归档"
-              className="dhl-bare-input h-full w-full min-w-0 bg-transparent border-0 text-xs leading-none text-ink placeholder:text-ink-2"
-            />
-            {historyQuery && (
-              <QuietRowButton
-                icon="close"
-                iconOnly
-                className="history-search-clear"
-                aria-label="清空搜索"
-                onClick={() => {
-                  setHistoryQuery('')
-                  historySearchRef.current?.focus()
-                }}
-              />
-            )}
-          </label>
-        )}
+        {!embedded && historySearch}
 
         {!activeCategory.archives.length ? (
           <QuietEmptyState
@@ -2158,6 +2189,35 @@ const StickyNotesView = forwardRef<StickyNotesViewHandle, StickyNotesViewProps>(
         )}
       </div>
     ) : null
+
+    /* 内嵌页头「···」：归档 / 周期设置 / 固定到桌面 */
+    const pageMenuItems: QuietMenuItem[] = []
+    if (viewTab === 'current' && !isOverdue) {
+      pageMenuItems.push({
+        type: 'action',
+        id: 'archive',
+        label: '归档本期',
+        icon: 'bookmark',
+        disabled: !hasNonEmptyItems,
+        onSelect: openArchivePrompt
+      })
+    }
+    pageMenuItems.push({
+      type: 'action',
+      id: 'cycle-settings',
+      label: showCycleEditor ? '收起周期与类别设置' : '周期与类别设置',
+      icon: 'settings',
+      onSelect: () => setShowCycleEditor((v) => !v)
+    })
+    if (!standalone) {
+      pageMenuItems.push({
+        type: 'action',
+        id: 'pin',
+        label: '固定到桌面',
+        icon: 'pin',
+        onSelect: () => void handlePinCurrent()
+      })
+    }
 
     return (
       <section ref={workspaceRef} data-dhl-part="sticky-panel" className={workspaceClass} aria-label="周期汇报便利贴" onKeyDown={onWorkspaceKeyDown}>
@@ -2208,12 +2268,12 @@ const StickyNotesView = forwardRef<StickyNotesViewHandle, StickyNotesViewProps>(
             {/* 灵动岛内嵌视图：Row1 类别下拉 + 文字页签 + 轻动作；Row2 周期分组标题 */}
             {embedded && (
               <header data-fx-fixed="true" className="sticky-embedded-header flex-none flex flex-col">
-                <div className="dhl-page-toolbar sticky-toolbar justify-between gap-2 min-w-0">
+                <div className="dhl-page-toolbar sticky-toolbar calm-head">
                   <div className="flex min-w-0 flex-1 items-center gap-3">
                     <button
                       ref={catMenuBtnRef}
                       type="button"
-                      className={`dhl-live-trigger sticky-cat-trigger max-w-[160px] !text-tab font-semibold text-ink${catMenuOpen ? ' is-open' : ''}`}
+                      className={`dhl-live-trigger sticky-cat-trigger max-w-[160px] !text-tab font-normal text-ink${catMenuOpen ? ' is-open' : ''}`}
                       aria-haspopup="menu"
                       aria-expanded={catMenuOpen}
                       aria-label="切换或管理便签类别"
@@ -2232,61 +2292,28 @@ const StickyNotesView = forwardRef<StickyNotesViewHandle, StickyNotesViewProps>(
                   </div>
 
                   {activeCategory && (
-                    <div className="flex flex-none items-center gap-0.5">
+                    <div className="calm-head-end">
+                      {viewTab === 'history' && historySearch}
                       {viewTab === 'current' && (
-                        <>
-                          <UiButton
-                            variant="ghost"
-                            size="md"
-                            className={`quiet-head-btn${copiedNotice ? ' is-copied' : ''}`}
-                            disabled={!hasNonEmptyItems}
-                            title="整理为 1. 2. 3. 格式复制到剪贴板"
-                            aria-label="复制汇报要点"
-                            onClick={() => void copyWithButtonFeedback(activeCategory.items)}
-                          >
-                            <QuietSwapLabel on={copiedNotice} rest="复制汇报" done="已复制" />
-                          </UiButton>
-                          {!isOverdue && (
-                            <UiButton
-                              variant="ghost"
-                              size="md"
-                              className="quiet-head-btn"
-                              disabled={!hasNonEmptyItems}
-                              title="将本期要点存入历史记录并开启下一周期"
-                              aria-label="归档本期"
-                              onClick={openArchivePrompt}
-                            >
-                              归档
-                            </UiButton>
-                          )}
-                        </>
-                      )}
-                      <UiButton
-                        variant="ghost"
-                        size="md"
-                        iconOnly
-                        className="quiet-head-btn"
-                        active={showCycleEditor}
-                        aria-expanded={showCycleEditor}
-                        title="周期与类别设置"
-                        aria-label="周期与类别设置"
-                        onClick={() => setShowCycleEditor((v) => !v)}
-                      >
-                        <Icon name="settings" size={14} />
-                      </UiButton>
-                      {!standalone && (
                         <UiButton
                           variant="ghost"
                           size="md"
-                          iconOnly
-                          className="pin-action-btn quiet-head-btn"
-                          title="将当前类别以独立无边框窗口钉在屏幕上（支持会议/录屏隐身）"
-                          aria-label="钉到桌面"
-                          onClick={() => void handlePinCurrent()}
+                          className={`quiet-head-btn${copiedNotice ? ' is-copied' : ''}`}
+                          leadingIcon={<Icon name={copiedNotice ? 'check' : 'copy'} size={14} />}
+                          disabled={!hasNonEmptyItems}
+                          title="整理为 1. 2. 3. 格式复制到剪贴板"
+                          aria-label="复制汇报要点"
+                          onClick={() => void copyWithButtonFeedback(activeCategory.items)}
                         >
-                          <Icon name="pin" size={14} />
+                          <QuietSwapLabel on={copiedNotice} rest="复制汇报" done="已复制" />
                         </UiButton>
                       )}
+                      <QuietMoreMenu
+                        variant="toolbar"
+                        className="quiet-head-btn"
+                        ariaLabel="便签页更多操作"
+                        items={pageMenuItems}
+                      />
                     </div>
                   )}
                 </div>
@@ -2851,6 +2878,20 @@ const StickyNotesView = forwardRef<StickyNotesViewHandle, StickyNotesViewProps>(
               >
                 {archiveMenuTarget && (
                   <>
+                    {embedded && (
+                      <IslandPopoverItem
+                        icon="eye"
+                        onClick={() => {
+                          const index = displayedArchives.findIndex((a) => a.id === archiveMenuTarget.id)
+                          closeArchiveMenu()
+                          if (index < 0) return
+                          toggleArchivePreview(index)
+                          restoreFocusTo(() => archiveScrollRef.current)
+                        }}
+                      >
+                        {historyPreviewShown && selectedArchive?.id === archiveMenuTarget.id ? '收起预览' : '预览'}
+                      </IslandPopoverItem>
+                    )}
                     <IslandPopoverItem
                       icon="copy"
                       onClick={() => {

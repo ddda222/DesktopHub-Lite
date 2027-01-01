@@ -12,13 +12,14 @@ import {
 import { startTransition } from 'react'
 import { useDirectionalStagger, useDirectionalTabDir } from '@/components/DirectionalPane'
 import Icon from '@/components/Icon'
+import { OverlayScrollbarRail } from '@/components/OverlayScrollbar'
 import { OverflowTooltip } from '@/components/OverflowTooltip'
-import { PagedStrip, useContainerPageSize, usePagedItems } from '@/components/PagedStrip'
+import { useProgressiveRows } from '@/lib/useProgressiveRows'
 import { smartTruncateFilename, smartTruncatePath } from '@/lib/smartTruncate'
 import { useWidthLock } from '@/lib/useWidthLock'
 import SlidingTabs from '@/components/SlidingTabs'
 import UiButton from '@/components/UiButton'
-import { RbFolder, RbHoldButton, RbSpringCheck } from '@/components/rb'
+import { RbFolder, RbHoldButton, RbGradualBlur, RbSpringCheck } from '@/components/rb'
 import {
   QuietRow,
   QuietRowButton,
@@ -63,9 +64,6 @@ import './files.css'
 
 const ARCHIVE_EXTS = new Set(['zip', 'rar', '7z', 'tar', 'gz', 'tgz', 'bz2', 'xz', 'iso'])
 const SHELF_VIEW_ORDER = ['stack', 'list'] as const
-/** QuietRow regular 行高 50px + 列表 gap 2px（.quiet-list） */
-const LIST_ROW_HEIGHT = 50
-const LIST_ROW_GAP = 2
 /** 行内动作钮、主动作、勾选框、··· 不起拖 */
 const NO_DRAG_SELECTOR = '.quiet-row-actions, .quiet-row-go, .quiet-row-check, .clip-more-trigger'
 
@@ -135,7 +133,7 @@ export const FileShelf = forwardRef<FileShelfHandle, FileShelfProps>(function Fi
 
   const rootRef = useRef<HTMLElement | null>(null)
   const bodyRef = useRef<HTMLDivElement | null>(null)
-  const stackDeckRef = useRef<HTMLDivElement | null>(null)
+  const stackGridRef = useRef<HTMLDivElement | null>(null)
   const addButtonRef = useRef<HTMLButtonElement | null>(null)
   const addBtnLock = useWidthLock(busy && activity === '选择文件中')
   const listRef = useRef<HTMLDivElement | null>(null)
@@ -187,81 +185,18 @@ export const FileShelf = forwardRef<FileShelfHandle, FileShelfProps>(function Fi
     })
   }, [entries])
 
-  const listPageSize = useContainerPageSize(
-    listRef,
-    LIST_ROW_HEIGHT,
-    LIST_ROW_GAP,
-    6,
-    3,
-    10,
-    `${viewMode}:${entries.length > 0}`,
-    true
+  const stackView = viewMode === 'stack'
+  const stackProgressiveLimit = useProgressiveRows(stackGridRef, {
+    count: stackView ? entries.length : 0,
+    activeIndex: 0,
+    resetKey: `stack:${entries.length}`
+  })
+  const stackVisibleEntries = useMemo(
+    () => (stackView ? entries.slice(0, stackProgressiveLimit) : []),
+    [stackView, entries, stackProgressiveLimit]
   )
-  const shelfPager = usePagedItems(entries, viewMode === 'list' ? listPageSize : 4, viewMode)
-  useDirectionalStagger(stackDeckRef, {
-    activeKey: shelfPager.pageTurnSeq,
-    dir: shelfPager.pageTurnDir,
-    reducedMotion,
-    enabled: viewMode === 'stack' && entries.length > 0
-  })
-  useDirectionalStagger(listRef, {
-    activeKey: shelfPager.pageTurnSeq,
-    dir: shelfPager.pageTurnDir,
-    reducedMotion,
-    enabled: viewMode === 'list' && entries.length > 0
-  })
   const entriesRef = useRef<ShelfItem[]>(entries)
   entriesRef.current = entries
-
-  // 仅按需预拉取当前页图片缩略图（网格卡片与列表行首共用），并限制并发数为 2
-  useEffect(() => {
-    let disposed = false
-    const queue = shelfPager.pageItems.filter((item) => {
-      if (!item.available || prefetchedIdsRef.current.has(item.id)) return false
-      return detectPreviewCategory(item.name, item.isDir).kind === 'image'
-    })
-    if (!queue.length) return
-
-    let cursor = 0
-    const worker = async () => {
-      while (!disposed && cursor < queue.length) {
-        const item = queue[cursor++]
-        if (!item || prefetchedIdsRef.current.has(item.id)) continue
-        prefetchedIdsRef.current.add(item.id)
-        startTransition(() => {
-          setCardMetaCache((prev) => ({ ...prev, [item.id]: { thumb: null, size: null, loaded: true } }))
-        })
-        try {
-          const previewData = await loadShelfPreview(item)
-          if (disposed || !entriesRef.current.some((e) => e.id === item.id)) continue
-          startTransition(() => {
-            setCardMetaCache((prev) => ({
-              ...prev,
-              [item.id]: {
-                thumb: previewData.kind === 'image' ? previewData.dataUri : null,
-                size: typeof previewData.size === 'number' ? previewData.size : null,
-                loaded: true
-              }
-            }))
-          })
-        } catch {
-          if (disposed || !entriesRef.current.some((e) => e.id === item.id)) continue
-          startTransition(() => {
-            setCardMetaCache((prev) => ({
-              ...prev,
-              [item.id]: { thumb: null, size: null, loaded: true }
-            }))
-          })
-        }
-      }
-    }
-
-    const workers = Array.from({ length: Math.min(2, queue.length) }, () => worker())
-    void Promise.all(workers)
-    return () => {
-      disposed = true
-    }
-  }, [shelfPager.pageItems])
 
   function describeStackCard(item: ShelfItem): {
     categoryLabel: string
@@ -387,20 +322,80 @@ export const FileShelf = forwardRef<FileShelfHandle, FileShelfProps>(function Fi
   const activeItem = entries[activeIndex] ?? null
   const panelOpen = listView && previewOpen && activeItem !== null
   const selecting = selected.length > 0
+  const listProgressiveLimit = useProgressiveRows(listRef, {
+    count: listView ? entries.length : 0,
+    activeIndex: listView ? activeIndex : 0,
+    resetKey: `list:${entries.length}`
+  })
+  const listVisibleEntries = useMemo(
+    () => (listView ? entries.slice(0, listProgressiveLimit) : []),
+    [listView, entries, listProgressiveLimit]
+  )
+
+  const thumbPrefetchItems = useMemo(
+    () => (listView ? listVisibleEntries : stackVisibleEntries),
+    [listView, listVisibleEntries, stackVisibleEntries]
+  )
+
+  // 仅按需预拉取可见范围内图片缩略图（网格卡片与列表行首共用），并限制并发数为 2
+  useEffect(() => {
+    let disposed = false
+    const queue = thumbPrefetchItems.filter((item) => {
+      if (!item.available || prefetchedIdsRef.current.has(item.id)) return false
+      return detectPreviewCategory(item.name, item.isDir).kind === 'image'
+    })
+    if (!queue.length) return
+
+    let cursor = 0
+    const worker = async () => {
+      while (!disposed && cursor < queue.length) {
+        const item = queue[cursor++]
+        if (!item || prefetchedIdsRef.current.has(item.id)) continue
+        prefetchedIdsRef.current.add(item.id)
+        startTransition(() => {
+          setCardMetaCache((prev) => ({ ...prev, [item.id]: { thumb: null, size: null, loaded: true } }))
+        })
+        try {
+          const previewData = await loadShelfPreview(item)
+          if (disposed || !entriesRef.current.some((e) => e.id === item.id)) continue
+          startTransition(() => {
+            setCardMetaCache((prev) => ({
+              ...prev,
+              [item.id]: {
+                thumb: previewData.kind === 'image' ? previewData.dataUri : null,
+                size: typeof previewData.size === 'number' ? previewData.size : null,
+                loaded: true
+              }
+            }))
+          })
+        } catch {
+          if (disposed || !entriesRef.current.some((e) => e.id === item.id)) continue
+          startTransition(() => {
+            setCardMetaCache((prev) => ({
+              ...prev,
+              [item.id]: { thumb: null, size: null, loaded: true }
+            }))
+          })
+        }
+      }
+    }
+
+    const workers = Array.from({ length: Math.min(2, queue.length) }, () => worker())
+    void Promise.all(workers)
+    return () => {
+      disposed = true
+    }
+  }, [thumbPrefetchItems])
 
   // 切到网格、列表清空时收起侧板
   useEffect(() => {
     if (previewOpen && (!listView || !activeItem)) setPreviewOpen(false)
   }, [previewOpen, listView, activeItem])
 
-  // 翻页（滚轮 / 页点）后选中项不在当前页时，选中落到当前页第一行，键盘操作作用于可见行
-  const pageStart = shelfPager.pageStartIndex
-  const pageLen = shelfPager.pageItems.length
-  const pageFirstId = shelfPager.pageItems[0]?.id ?? null
-  useEffect(() => {
-    if (!listView || !pageFirstId) return
-    if (activeIndex < pageStart || activeIndex >= pageStart + pageLen) setActiveId(pageFirstId)
-  }, [listView, activeIndex, pageStart, pageLen, pageFirstId])
+  const scrollListRowIntoView = useCallback((index: number) => {
+    const row = listRef.current?.querySelector<HTMLElement>(`[data-quiet-row][data-index="${index}"]`)
+    row?.scrollIntoView({ block: 'nearest' })
+  }, [])
 
   /** 收起侧板；焦点若因侧板 inert / 卸载掉到 body，交还列表容器 */
   const closePreview = useCallback(() => {
@@ -419,7 +414,7 @@ export const FileShelf = forwardRef<FileShelfHandle, FileShelfProps>(function Fi
       const item = entries[next]
       if (!item) return
       setActiveId(item.id)
-      shelfPager.ensureIndexVisible(next)
+      scrollListRowIntoView(next)
     },
     onActivate: (index) => {
       const item = entries[index]
@@ -443,6 +438,31 @@ export const FileShelf = forwardRef<FileShelfHandle, FileShelfProps>(function Fi
       event.stopPropagation()
       void undo()
       return
+    }
+    if (
+      listView &&
+      !event.ctrlKey &&
+      !event.altKey &&
+      !event.metaKey &&
+      (event.key === 'End' || event.key === 'Home')
+    ) {
+      const inList = isInsideQuietList(event.target, listRef.current)
+      if (inList && entries.length > 0) {
+        event.preventDefault()
+        event.stopPropagation()
+        const next = event.key === 'End' ? entries.length - 1 : 0
+        const item = entries[next]
+        if (item) {
+          setActiveId(item.id)
+          requestAnimationFrame(() => {
+            requestAnimationFrame(() => scrollListRowIntoView(next))
+          })
+        }
+        if (event.target !== listRef.current) {
+          listRef.current?.focus({ preventScroll: true })
+        }
+        return
+      }
     }
     // 列表视图：↑↓ 选中、空格开合岛内预览侧板、Enter 完整预览、Esc 先收侧板。
     // 只接管列表内（列表容器、行、行内按钮）的按键；状态行、侧板按钮上的方向键 / Enter 留给按钮自己。
@@ -550,8 +570,20 @@ export const FileShelf = forwardRef<FileShelfHandle, FileShelfProps>(function Fi
     }
   }, [moveDrag, releaseDrag])
 
-  function rowMenuItems(item: ShelfItem, isChecked: boolean) {
+  function rowMenuItems(item: ShelfItem, isChecked: boolean, rowActive: boolean, rowPreviewOpen: boolean) {
     return [
+      {
+        type: 'action' as const,
+        id: 'preview',
+        label: rowPreviewOpen && rowActive ? '收起预览' : '快速预览',
+        icon: 'eye' as const,
+        disabled: !item.available || busy,
+        onSelect: () => {
+          setActiveId(item.id)
+          if (rowPreviewOpen && rowActive) closePreview()
+          else setPreviewOpen(true)
+        }
+      },
       {
         type: 'action' as const,
         id: 'new-window',
@@ -559,6 +591,23 @@ export const FileShelf = forwardRef<FileShelfHandle, FileShelfProps>(function Fi
         icon: 'window-new' as const,
         disabled: !item.available || busy,
         onSelect: () => preview(item, true)
+      },
+      {
+        type: 'action' as const,
+        id: 'reveal',
+        label: '打开所在位置',
+        icon: 'external' as const,
+        disabled: !item.available || busy,
+        onSelect: () => void reveal(item)
+      },
+      {
+        type: 'action' as const,
+        id: 'remove',
+        label: '移出中转',
+        icon: 'close' as const,
+        danger: true,
+        disabled: busy,
+        onSelect: () => void remove([item.id])
       },
       {
         type: 'action' as const,
@@ -852,174 +901,140 @@ export const FileShelf = forwardRef<FileShelfHandle, FileShelfProps>(function Fi
         />
       ) : viewMode === 'stack' ? (
         <div
-          className={`shelf-stack-wrap flex flex-1 min-h-0 flex-col gap-1.5 overflow-hidden${reducedMotion ? ' is-reduced' : ''}`}
-          onWheel={shelfPager.onWheel}
+          className={`shelf-stack-wrap relative flex flex-1 min-h-0 flex-col gap-1.5 overflow-hidden${reducedMotion ? ' is-reduced' : ''}`}
         >
           <div
-            className="shelf-stack-stage flex flex-1 min-h-0 flex-col gap-2 overflow-hidden px-0.5 pt-0.5"
+            data-fx-row="item"
+            className="shelf-drop-strip flex w-full flex-none items-center"
+          >
+            <span className="shelf-drop-strip-icon" aria-hidden="true">
+              <Icon name="folder" size={16} />
+            </span>
+            <button
+              type="button"
+              className="min-w-0 flex-1 truncate border-0 bg-transparent p-0 text-left cursor-pointer"
+              disabled={busy}
+              aria-label="选择或拖入文件暂存"
+              onClick={() => void pick()}
+            >
+              <strong className="truncate">拖入文件暂存</strong>
+            </button>
+          </div>
+          <div
+            ref={stackGridRef}
+            className="shelf-stack-grid shelf-deck scroll-y dhl-overlay-scroll-hide overscroll-contain grid min-h-0 flex-1 grid-cols-2 content-start gap-2 overflow-y-auto overflow-x-hidden px-2 pr-3.5"
             role="list"
             aria-label="中转站平铺卡片网格"
           >
-            {/* 顶部横向拖入暂存条（避免左侧竖栏导致右侧少量文件时右下角空洞失衡） */}
-            <div
-              data-fx-row="item"
-              className="shelf-drop-strip flex h-[40px] w-full flex-none items-center gap-2.5 px-3"
-            >
-              <RbFolder
-                size="sm"
-                open={dragOver}
-                items={entries.slice(0, 3).map((e) => ({
-                  id: e.id,
-                  name: e.name,
-                  badge: formatBadgeFor(e)
-                }))}
-                onClick={() => void pick()}
-                ariaLabel="点击添加更多文件"
-              />
-              <strong className="truncate text-ctrl font-medium">拖入文件暂存</strong>
-            </div>
-
-            {/* 下方全宽自适应卡片网格 */}
-            <div
-              ref={stackDeckRef}
-              className={`shelf-stack-deck shelf-deck grid min-h-0 flex-1 gap-2 overflow-x-hidden ${
-                shelfPager.pageItems.length <= 3 && shelfPager.pageItems.length > 0
-                  ? shelfPager.pageItems.length === 1
-                    ? 'grid-cols-1 grid-rows-1'
-                    : shelfPager.pageItems.length === 2
-                      ? 'grid-cols-2 grid-rows-1'
-                      : 'grid-cols-3 grid-rows-1'
-                  : 'grid-cols-2 grid-rows-2'
-              }`}
-            >
-              {shelfPager.pageItems.map((item) => {
-                const desc = describeStackCard(item)
-                const isSelected = selected.includes(item.id)
-                return (
-                  <article
-                    key={item.id}
-                    data-fx-row="grid-cell"
-                    role="listitem"
-                    className={`shelf-stack-card fp-card group flex h-full min-h-0 flex-col justify-between px-3 py-2.5 text-ink${
-                      isSelected ? ' is-selected' : ''
-                    }${!item.available ? ' is-missing' : ''}`}
+            {stackVisibleEntries.map((item) => {
+              const desc = describeStackCard(item)
+              const isSelected = selected.includes(item.id)
+              return (
+                <article
+                  key={item.id}
+                  data-fx-row="grid-cell"
+                  role="listitem"
+                  className={`shelf-stack-card fp-card group relative flex flex-col justify-center px-2.5 py-2 text-ink${
+                    isSelected ? ' is-selected' : ''
+                  }${!item.available ? ' is-missing' : ''}`}
+                >
+                  <RbSpringCheck
+                    boxOnly
+                    size={16}
+                    checked={isSelected}
+                    disabled={busy}
+                    ariaLabel={isSelected ? `取消选择 ${item.name}` : `选择 ${item.name}`}
+                    className="stack-select-chip fp-card-check z-[1]"
+                    onChange={() => toggleSelectCard(item.id)}
+                  />
+                  <button
+                    type="button"
+                    className="stack-card-body-row border-0 bg-transparent p-0 text-left cursor-pointer disabled:cursor-not-allowed"
+                    data-id={item.id}
+                    title={`${item.name}\n${item.path}`}
+                    disabled={busy}
+                    aria-label={`快速预览 ${item.name}`}
+                    onPointerDown={(e) => beginDrag(e, item)}
+                    onDragStart={(e) => e.preventDefault()}
+                    onKeyDown={(e) => {
+                      if (e.key === ' ') {
+                        e.preventDefault()
+                        draggedRef.current = false
+                        preview(item)
+                      } else if (e.key === 'Enter') {
+                        draggedRef.current = false
+                        preview(item)
+                      }
+                    }}
+                    onClick={() => preview(item)}
                   >
-                    <div className="flex items-start justify-between gap-2">
-                      <button
-                        className="stack-card-body flex items-center gap-2 text-left bg-transparent border-0 p-0 cursor-pointer disabled:cursor-not-allowed"
-                        type="button"
-                        data-id={item.id}
-                        title={`${item.name}\n${item.path}`}
-                        disabled={busy}
-                        aria-label={`快速预览 ${item.name}`}
-                        onPointerDown={(e) => beginDrag(e, item)}
-                        onDragStart={(e) => e.preventDefault()}
-                        onKeyDown={(e) => {
-                          if (e.key === ' ') {
-                            e.preventDefault()
-                            draggedRef.current = false
-                            preview(item)
-                          } else if (e.key === 'Enter') {
-                            draggedRef.current = false
-                          }
-                        }}
-                        onClick={() => preview(item)}
-                      >
-                        <span className="stack-thumb-box fp-badge flex-none" aria-hidden="true">
-                          {desc.thumb ? (
-                            <img src={desc.thumb} alt="" decoding="async" draggable={false} />
-                          ) : (
-                            desc.badge
-                          )}
-                        </span>
-                      </button>
-                      <RbSpringCheck
-                        boxOnly
-                        size={16}
-                        checked={isSelected}
-                        disabled={busy}
-                        ariaLabel={isSelected ? `取消选择 ${item.name}` : `选择 ${item.name}`}
-                        className="stack-select-chip fp-card-check flex-none"
-                        onChange={() => toggleSelectCard(item.id)}
+                    <span className="stack-thumb-box fp-badge flex-none" aria-hidden="true">
+                      {desc.thumb ? (
+                        <img src={desc.thumb} alt="" decoding="async" draggable={false} />
+                      ) : (
+                        desc.badge
+                      )}
+                    </span>
+                    <span className="min-w-0 flex-1">
+                      <OverflowTooltip
+                        as="strong"
+                        text={item.name}
+                        displayText={smartTruncateFilename(item.name, 22)}
+                        group="file-shelf-grid"
+                        className="stack-card-name block w-full truncate text-body font-medium leading-snug text-ink"
                       />
-                    </div>
-
-                    <div className="min-w-0">
-                      <button
-                        type="button"
-                        disabled={busy}
-                        onPointerDown={(e) => beginDrag(e, item)}
-                        onDragStart={(e) => e.preventDefault()}
-                        onClick={() => preview(item)}
-                        className="block w-full text-left bg-transparent border-0 p-0 cursor-pointer"
-                      >
-                        <OverflowTooltip
-                          as="strong"
-                          text={item.name}
-                          displayText={smartTruncateFilename(item.name, 24)}
-                          group="file-shelf-grid"
-                          className="stack-card-name block w-full text-body font-medium leading-snug text-ink truncate"
-                        />
-                      </button>
-                      <div className="flex items-center justify-between gap-1 mt-1">
-                        <small className="stack-card-sub min-w-0 flex-1 text-meta leading-none text-ink-3 truncate tabular-nums">
-                          {desc.metaLine}
-                        </small>
-                        <div
-                          className="stack-card-actions fp-card-acts inline-flex flex-none items-center gap-0.5"
-                          onClick={(e) => e.stopPropagation()}
-                        >
-                          <UiButton
-                            variant="ghost"
-                            size="sm"
-                            iconOnly
-                            className="stack-act-btn"
-                            disabled={busy}
-                            title="快速预览 (Space)"
-                            aria-label={`快速预览 ${item.name}`}
-                            onClick={() => preview(item)}
-                          >
-                            <Icon name="eye" size={12} />
-                          </UiButton>
-                          <UiButton
-                            variant="ghost"
-                            size="sm"
-                            iconOnly
-                            className="stack-act-btn"
-                            disabled={!item.available || busy}
-                            title="打开所在位置"
-                            aria-label={`定位 ${item.name}`}
-                            onClick={() => void reveal(item)}
-                          >
-                            <Icon name="external" size={12} />
-                          </UiButton>
-                          <UiButton
-                            variant="ghost"
-                            size="sm"
-                            iconOnly
-                            className="stack-act-btn hover:!bg-danger-weak hover:!text-danger"
-                            disabled={busy}
-                            title="移出中转"
-                            aria-label={`移出 ${item.name}`}
-                            onClick={() => void remove([item.id])}
-                          >
-                            <Icon name="close" size={12} />
-                          </UiButton>
-                        </div>
-                      </div>
-                    </div>
-                  </article>
-                )
-              })}
-            </div>
+                      <small className="stack-card-sub mt-0.5 block truncate text-meta leading-snug text-ink-3 tabular-nums">
+                        {desc.metaLine}
+                      </small>
+                    </span>
+                  </button>
+                  <div
+                    className="stack-card-actions fp-card-acts inline-flex items-center gap-0.5"
+                    onClick={(e) => e.stopPropagation()}
+                  >
+                    <UiButton
+                      variant="ghost"
+                      size="sm"
+                      iconOnly
+                      className="stack-act-btn"
+                      disabled={busy}
+                      title="快速预览 (Space)"
+                      aria-label={`快速预览 ${item.name}`}
+                      onClick={() => preview(item)}
+                    >
+                      <Icon name="eye" size={12} />
+                    </UiButton>
+                    <UiButton
+                      variant="ghost"
+                      size="sm"
+                      iconOnly
+                      className="stack-act-btn"
+                      disabled={!item.available || busy}
+                      title="打开所在位置"
+                      aria-label={`定位 ${item.name}`}
+                      onClick={() => void reveal(item)}
+                    >
+                      <Icon name="external" size={12} />
+                    </UiButton>
+                    <UiButton
+                      variant="ghost"
+                      size="sm"
+                      iconOnly
+                      className="stack-act-btn hover:!bg-danger-weak hover:!text-danger"
+                      disabled={busy}
+                      title="移出中转"
+                      aria-label={`移出 ${item.name}`}
+                      onClick={() => void remove([item.id])}
+                    >
+                      <Icon name="close" size={12} />
+                    </UiButton>
+                  </div>
+                </article>
+              )
+            })}
           </div>
-          <PagedStrip
-            page={shelfPager.page}
-            totalPages={shelfPager.totalPages}
-            totalItems={entries.length}
-            onPageChange={shelfPager.setPage}
-            ariaLabel="文件中转网格分页导航"
-          />
+          <OverlayScrollbarRail scrollRef={stackGridRef} />
+          <RbGradualBlur scrollRef={stackGridRef} />
         </div>
       ) : (
         <QuietPreviewLayout
@@ -1029,13 +1044,10 @@ export const FileShelf = forwardRef<FileShelfHandle, FileShelfProps>(function Fi
           className="shelf-pv-layout"
           dataAttrs={{ 'data-dhl-part': 'shelf-preview-layout' }}
           list={
-            <div
-              className="flex flex-1 min-h-0 flex-col gap-1.5 overflow-hidden"
-              onWheel={shelfPager.onWheel}
-            >
+            <div className="relative flex flex-1 min-h-0 flex-col overflow-hidden">
               <div
                 ref={listRef}
-                className="shelf-list fp-list quiet-list flex-1 min-h-0 overflow-hidden"
+                className="shelf-list fp-list quiet-list scroll-y dhl-overlay-scroll-hide overscroll-contain min-h-0 flex-1 overflow-y-auto overflow-x-hidden"
                 role="listbox"
                 aria-label="文件中转列表"
                 aria-multiselectable={selecting || undefined}
@@ -1044,17 +1056,19 @@ export const FileShelf = forwardRef<FileShelfHandle, FileShelfProps>(function Fi
                 onPointerDown={onListPointerDown}
                 onDragStart={(e) => e.preventDefault()}
               >
-                {shelfPager.pageItems.map((item, offset) => {
-                  const index = shelfPager.pageStartIndex + offset
+                {listVisibleEntries.map((item) => {
+                  const index = entries.findIndex((e) => e.id === item.id)
                   const isChecked = selected.includes(item.id)
                   const isActive = index === activeIndex
                   const thumb = cardMetaCache[item.id]?.thumb ?? null
                   return (
                     <QuietRow
                       key={item.id}
-                      index={index}
+                      index={index >= 0 ? index : 0}
                       selected={isActive}
                       compact={previewMode === 'split' && panelOpen}
+                      stackedTrail={!(previewMode === 'split' && panelOpen)}
+                      previewInMenu
                       className={`shelf-row dhl-row-flat${!item.available ? ' missing' : ''}`}
                       lead={
                         <span className="file-ext-pill fp-badge" aria-hidden="true">
@@ -1074,7 +1088,7 @@ export const FileShelf = forwardRef<FileShelfHandle, FileShelfProps>(function Fi
                         </>
                       }
                       primaryLabel="预览"
-                      primaryDisabled={busy}
+                      primaryDisabled={!item.available || busy}
                       onSelect={() => {
                         if (draggedRef.current) return
                         setActiveId(item.id)
@@ -1093,38 +1107,11 @@ export const FileShelf = forwardRef<FileShelfHandle, FileShelfProps>(function Fi
                         toggleSelectCard(item.id)
                       }}
                       dimmed={!item.available}
-                      actions={
-                        <>
-                          <QuietRowButton
-                            icon="external"
-                            iconOnly
-                            disabled={!item.available || busy}
-                            aria-label={`定位 ${item.name}`}
-                            title="打开所在位置"
-                            onClick={(e) => {
-                              e.stopPropagation()
-                              void reveal(item)
-                            }}
-                          />
-                          <QuietRowButton
-                            icon="close"
-                            iconOnly
-                            className="is-danger"
-                            disabled={busy}
-                            aria-label={`移出 ${item.name}`}
-                            title="移出中转"
-                            onClick={(e) => {
-                              e.stopPropagation()
-                              void remove([item.id])
-                            }}
-                          />
-                        </>
-                      }
                       menuSlot={
                         <ClipMoreMenu
                           variant="row"
                           ariaLabel={`更多操作：${item.name}`}
-                          items={rowMenuItems(item, isChecked)}
+                          items={rowMenuItems(item, isChecked, isActive, panelOpen && isActive)}
                         />
                       }
                       ariaLabel={item.available ? item.name : `${item.name}（原文件已失效）`}
@@ -1133,13 +1120,7 @@ export const FileShelf = forwardRef<FileShelfHandle, FileShelfProps>(function Fi
                   )
                 })}
               </div>
-              <PagedStrip
-                page={shelfPager.page}
-                totalPages={shelfPager.totalPages}
-                totalItems={entries.length}
-                onPageChange={shelfPager.setPage}
-                ariaLabel="文件中转列表分页导航"
-              />
+              <OverlayScrollbarRail scrollRef={listRef} />
             </div>
           }
           preview={panelOpen && activeItem ? renderListPreview(activeItem) : null}

@@ -8,6 +8,23 @@
   --quiet-pv-bleed: 0px;
 }
 
+/* 页头与行共用左边线：外壳留白 16px + 8px */
+.notifications-center .calm-head {
+  padding-left: 8px;
+}
+
+.notifications-center.quiet-calm .quiet-row {
+  padding-left: 8px;
+}
+
+.notifications-center.quiet-calm .notif-agent-status {
+  padding-left: 8px;
+}
+
+.notifications-center.quiet-calm .quiet-sec {
+  padding-left: 8px;
+}
+
 /* 列表容器：行距 2px（与原型 .row + .row 一致） */
 .notifications-center .notif-list {
   display: flex;
@@ -105,72 +122,15 @@
   background: var(--warning);
 }
 
-/* 验证码行：原型 .otp 两段大数字 */
+/* 验证码与同行标题同字号，只保留两段分组方便扫读 */
 .notifications-center .notif-otp {
   display: flex;
-  gap: 9px;
+  gap: 6px;
   min-width: 0;
-  font: 600 25px/1.05 var(--quiet-font-display, var(--font-sans));
-  letter-spacing: 0.06em;
+  font: 400 calc(13px * var(--font-scale, 1))/1.4 var(--quiet-font, var(--font-sans));
+  letter-spacing: 0;
   color: var(--text);
   white-space: nowrap;
-}
-
-.quiet-row[data-compact='true'] .notif-otp {
-  gap: 6px;
-  font-size: 19px;
-}
-
-/* 邮件来源账号徽章（多 Gmail 账号区分）；保留类名，自定义主题徽章圆角 / 材质继续生效 */
-.notifications-center .mail-account-badge {
-  display: inline-flex;
-  flex: none;
-  align-items: center;
-  gap: 4px;
-  max-width: 132px;
-  height: 16px;
-  margin-right: 6px;
-  padding: 0 6px;
-  border: 1px solid var(--line);
-  border-radius: 999px;
-  font: 500 10.5px/1 var(--font-mono);
-  vertical-align: 1px;
-}
-
-.notifications-center .mail-account-badge > span:last-child {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-/* 分栏预览打开后左列很窄：徽章收进次行宽度内，省略号落在徽章里而不是裁掉描边 */
-.quiet-row[data-compact='true'] .mail-account-badge {
-  max-width: 100%;
-  margin-right: 0;
-}
-
-.notifications-center .mail-account-badge-dot {
-  flex: none;
-  width: 5px;
-  height: 5px;
-  border-radius: 999px;
-  background: var(--text-3);
-}
-
-.notifications-center .mail-account-badge.is-gmail {
-  color: var(--text);
-  background: var(--glass-chip-bg);
-  border-color: var(--line-strong);
-}
-
-.notifications-center .mail-account-badge.is-gmail .mail-account-badge-dot {
-  background: var(--accent);
-}
-
-.notifications-center .mail-account-badge.is-qq {
-  color: var(--text-2);
-  background: var(--glass-chip-bg);
-  border-color: var(--line);
 }
 
 /* ---------------- Orca 账号行：两条额度细条 ---------------- */

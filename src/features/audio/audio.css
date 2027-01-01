@@ -144,15 +144,12 @@
   color: var(--text);
 }
 
-/* 应用图标：28px 行首位内放 20px 图标，底与首字母徽标同一明度层 */
+/* 应用图标：20px，直接放在行首位，不垫底色 */
 .audio-mixer .audio-app-icon {
   display: grid;
   place-items: center;
-  width: 28px;
-  height: 28px;
-  border-radius: var(--r-control, 8px);
-  background: var(--quiet-chip, var(--glass-chip-bg));
-  overflow: hidden;
+  width: 20px;
+  height: 20px;
 }
 
 .audio-mixer .audio-app-icon > img {
@@ -161,11 +158,8 @@
   object-fit: contain;
 }
 
-.audio-mixer .quiet-row[data-size='dense'] .quiet-row-mono {
-  width: 28px;
-  height: 28px;
-  border-radius: var(--r-control, 8px);
-  font-size: 12.5px;
+.audio-mixer .sound-list .quiet-row[data-size] {
+  padding-left: 8px;
 }
 
 .audio-mixer .audio-session-row.is-muted .quiet-row-t {
@@ -302,7 +296,7 @@
 
 /* ---------------- 双磁贴 ---------------- */
 .audio-mixer .conn-tile {
-  background: var(--quiet-chip, var(--glass-chip-bg));
+  background: color-mix(in srgb, var(--quiet-chip, var(--glass-chip-bg)) 55%, transparent);
   border: 0;
   border-radius: var(--r-card, 12px);
   box-shadow: none;
@@ -334,24 +328,20 @@
 }
 
 .audio-mixer .conn-tile-badge {
-  background: var(--quiet-chip, var(--fill-2));
-  color: var(--text-2);
+  background: color-mix(in srgb, var(--quiet-chip, var(--fill-2)) 70%, transparent);
+  color: var(--text-3);
   border: 0;
-  transition:
-    background-color var(--dur-fast) var(--ease-out),
-    color var(--dur-fast) var(--ease-out),
-    opacity var(--dur-fast) var(--ease-out);
+  transition: opacity var(--dur-fast) var(--ease-out);
 }
 
 .audio-mixer .conn-tile.is-on .conn-tile-badge {
-  background: var(--accent);
-  color: var(--accent-text);
+  color: var(--text-2);
 }
 
 .audio-mixer .conn-tile-title {
   color: var(--text-2);
-  font-size: 13.5px;
-  font-weight: 600;
+  font-size: 13px;
+  font-weight: 500;
   line-height: 17px;
 }
 
@@ -363,10 +353,7 @@
   color: var(--text-3);
   font-size: 12px;
   line-height: 15px;
-}
-
-.audio-mixer .conn-tile.is-on .conn-tile-sub {
-  color: var(--text-2);
+  font-weight: 400;
 }
 
 /* › 轻按钮：静息透明，悬停才显示底色（只切 opacity） */
@@ -409,15 +396,28 @@
 
 /* ---------------- 主音量卡 ---------------- */
 .audio-mixer .audio-master-card {
-  padding: 8px;
-  border-radius: var(--r-card, 12px);
-  background: var(--quiet-sel-bg, var(--glass-surface-bg));
-  box-shadow: var(--quiet-sel-shadow, none);
+  padding: 4px 0 2px;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+}
+
+.audio-mixer .audio-master-head {
+  min-height: 28px;
+  padding-right: 0;
 }
 
 .audio-mixer .audio-device-select {
-  font-size: 14px;
-  font-weight: 600;
+  font-size: calc(13px * var(--font-scale, 1));
+  font-weight: 400;
+}
+
+.audio-mixer .audio-session-scroll {
+  isolation: isolate;
+}
+
+.audio-mixer .sound-list.dhl-overlay-scroll-hide {
+  padding-bottom: 12px;
 }
 
 .audio-mixer .audio-device-none {

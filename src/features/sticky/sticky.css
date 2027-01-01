@@ -755,3 +755,85 @@
   color: var(--text-2);
   font: 600 18px/1 var(--font-mono);
 }
+
+/* ---------------- 灵动岛内嵌：素净排版（独立窗不受影响） ---------------- */
+
+.sticky-workspace.is-embedded .calm-head {
+  padding-left: 8px;
+}
+
+/* 只有当前页签加粗；便签本选择常规字重，文字起点压 24px 左边线 */
+.sticky-workspace.is-embedded .sticky-cat-trigger {
+  margin-left: 0;
+  padding-left: 0;
+  font-weight: 400;
+}
+
+.sticky-workspace.is-embedded .history-search {
+  flex: 0 1 200px;
+  min-width: 0;
+  padding-left: 8px;
+}
+
+.sticky-workspace.is-embedded .sticky-cycle-sec {
+  padding: 0 8px;
+  font-size: calc(12px * var(--font-scale, 1));
+  font-weight: 400;
+  letter-spacing: 0;
+  color: var(--text-3);
+}
+
+.sticky-workspace.is-embedded :is(.sticky-cycle-count, .sticky-saving) {
+  font-weight: 400;
+}
+
+.sticky-workspace.is-embedded :is(.sticky-inline-panel, .banner-strip) {
+  padding-inline: 8px;
+}
+
+.sticky-workspace.is-embedded :is(.items-card, .archive-list) {
+  scrollbar-gutter: auto;
+}
+
+.sticky-workspace.is-embedded .quiet-row {
+  padding-left: 8px;
+  padding-right: 8px;
+}
+
+.sticky-workspace.is-embedded .note-row,
+.sticky-workspace.is-embedded .sticky-note-qrow.quiet-row {
+  border-radius: 8px;
+}
+
+.sticky-workspace.is-embedded .sticky-note-qrow.quiet-row .quiet-row-lead,
+.sticky-workspace.is-embedded .note-lead {
+  width: 20px;
+  height: 28px;
+}
+
+.sticky-workspace.is-embedded .drag-handle {
+  width: 20px;
+}
+
+.sticky-workspace.is-embedded .item-input {
+  font-weight: 400;
+}
+
+/* 行尾 ··· 不画常驻底色 */
+.sticky-workspace.is-embedded .quiet-row .quiet-qb.is-icon:not(:hover, [aria-expanded='true'], .quiet-row-preview)::before {
+  opacity: 0;
+}
+
+.sticky-workspace.is-embedded .sticky-quick-add {
+  padding-left: 8px;
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--quiet-chip, var(--glass-chip-bg)) 50%, transparent);
+}
+
+.sticky-workspace.is-embedded .sticky-quick-add-lead {
+  width: 20px;
+}
+
+.sticky-workspace.is-embedded .history-item-title {
+  font-weight: 400;
+}

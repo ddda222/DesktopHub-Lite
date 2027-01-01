@@ -21,7 +21,6 @@ import UiButton from '@/components/UiButton'
 import type { IconName } from '@/components/icon-data'
 import {
   QuietRow,
-  QuietRowButton,
   QuietRowGlyph,
   QuietRowSub,
   QuietRowSubEm,
@@ -449,8 +448,36 @@ const DesktopFilesTab = forwardRef<DesktopFilesTabHandle, DesktopFilesTabProps>(
       }
     }, [moveItemDrag, releaseItemDrag, loadDesktopFiles])
 
-    function rowMenuItems(item: DesktopFileItem): ClipMenuItem[] {
+    function rowMenuItems(item: DesktopFileItem, rowSelected: boolean, pvOpen: boolean): ClipMenuItem[] {
+      const folder = isFolder(item)
       const items: ClipMenuItem[] = []
+      if (!folder) {
+        items.push({
+          type: 'action',
+          id: 'preview',
+          label: pvOpen && rowSelected ? '收起预览' : '快速预览',
+          icon: 'eye',
+          onSelect: () => {
+            setSelectedPath(item.path)
+            if (pvOpen && rowSelected) closePreview()
+            else setPreviewOpen(true)
+          }
+        })
+        items.push({
+          type: 'action',
+          id: 'open',
+          label: '用系统默认程序打开',
+          icon: 'external',
+          onSelect: () => void openWithSystem(item)
+        })
+      }
+      items.push({
+        type: 'action',
+        id: 'reveal',
+        label: '定位所在文件夹',
+        icon: 'folder',
+        onSelect: () => void revealInExplorer(item)
+      })
       if (isHtmlDesktopFile(item)) {
         items.push({
           type: 'action',
@@ -460,7 +487,7 @@ const DesktopFilesTab = forwardRef<DesktopFilesTabHandle, DesktopFilesTabProps>(
           onSelect: () => void openHtmlInBrowser(item)
         })
       }
-      if (!isFolder(item)) {
+      if (!folder) {
         items.push({
           type: 'action',
           id: 'new-window',
@@ -714,7 +741,7 @@ const DesktopFilesTab = forwardRef<DesktopFilesTabHandle, DesktopFilesTabProps>(
                         const folder = isFolder(item)
                         const htmlFile = isHtmlDesktopFile(item)
                         const isSelected = index === selectedIndex
-                        const menuItems = rowMenuItems(item)
+                        const menuItems = rowMenuItems(item, isSelected, panelOpen)
                         return (
                           <QuietRow
                             key={item.path}
@@ -722,6 +749,8 @@ const DesktopFilesTab = forwardRef<DesktopFilesTabHandle, DesktopFilesTabProps>(
                             selected={isSelected}
                             size="dense"
                             compact={compactRows}
+                            stackedTrail={!compactRows}
+                            previewInMenu
                             className={`df-item dhl-row-flat${folder ? ' is-dir' : ''}${htmlFile ? ' is-html' : ''}`}
                             lead={<QuietRowGlyph icon={iconForItem(item)} />}
                             main={
@@ -748,36 +777,8 @@ const DesktopFilesTab = forwardRef<DesktopFilesTabHandle, DesktopFilesTabProps>(
                               else setPreviewOpen(true)
                             }}
                             previewOpen={panelOpen && isSelected}
-                            actions={
-                              <>
-                                {folder ? null : (
-                                  <QuietRowButton
-                                    icon="external"
-                                    iconOnly
-                                    aria-label="用系统默认程序打开"
-                                    title="打开"
-                                    onClick={(e) => {
-                                      e.stopPropagation()
-                                      void openWithSystem(item)
-                                    }}
-                                  />
-                                )}
-                                <QuietRowButton
-                                  icon="folder"
-                                  iconOnly
-                                  aria-label="定位所在文件夹"
-                                  title="定位"
-                                  onClick={(e) => {
-                                    e.stopPropagation()
-                                    void revealInExplorer(item)
-                                  }}
-                                />
-                              </>
-                            }
                             menuSlot={
-                              menuItems.length > 0 ? (
-                                <ClipMoreMenu variant="row" ariaLabel={`更多操作：${item.name}`} items={menuItems} />
-                              ) : undefined
+                              <ClipMoreMenu variant="row" ariaLabel={`更多操作：${item.name}`} items={menuItems} />
                             }
                             ariaLabel={item.isDir ? `文件夹 ${item.name}` : `文件 ${item.name}`}
                             dataAttrs={{ 'data-fx-row': 'item', 'data-dhl-part': 'df-row', 'data-path': item.path }}

@@ -1,22 +1,25 @@
 /**
- * FlClash 分流面板两行页头（参考 header-paradigms 方案 A）与状态总控侧板。
- * - Row 1（40px）：纯字 4 页签 + 当前页读数（主出口·延迟 / 规则筛选 / 槽位健康 / 累计流量）+ 刷新 + 更多；
- * - Row 2（28px 活体条）：页内子切换或读数 + 多配置 · 默认出口 + 状态入口。
+ * FlClash 分流面板页头与状态总控侧板。
+ * - Row 1（44px）：4 页签 + 本页控件（当前节点·延迟 / 搜索·新建 / 全部更新 / 暂停·继续）+ 本页唯一「···」；
+ * - Row 2（32px）：页内子页签或槽位健康 + 默认出口 + 异常提醒文字。
  * - RoutingStatusSheet：状态提醒与固定总控配置，面板内 overlay 侧板（由 FlClashRoutingPanel 放进 QuietPreviewLayout）。
  */
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { useDirectionalStagger } from '@/components/DirectionalPane'
 import Icon from '@/components/Icon'
-import { IslandPopover, IslandPopoverItem, IslandPopoverSeparator } from '@/components/IslandPopover'
 import SlidingTabs from '@/components/SlidingTabs'
 import ThemedSelect, { type SelectOption } from '@/components/ThemedSelect'
+import { QuietMoreMenu } from '@/components/quiet/QuietMoreMenu'
 import { QuietRowButton } from '@/components/quiet/QuietRow'
 import { QuietField, QuietFields, QuietPillRow, QuietPreviewSheet } from '@/components/quiet/QuietPreviewSheet'
 import { RbCounter, RbSpecularButton, RbStatusMark } from '@/components/rb'
-import { splitBytesForRolling, splitSpeedMetric } from '@/components/rb/rollingFormat'
-import { UiButton } from '@/components/UiButton'
+import type { QuietMenuItem } from '@/components/quiet/types'
 import { useDelayedLoading } from '@/lib/useDelayedLoading'
+import { useWidthLock } from '@/lib/useWidthLock'
+import { poolBatchState } from './ProxyPoolsTab'
 import { RoutingPill, RoutingSheetHeading } from './RoutingQuietParts'
+import { TrafficDimTabs } from './TrafficChartView'
+import type { TrafficChartDimension } from './trafficChart'
 import {
   formatErrorClock,
   formatOutletShortLabel,
@@ -31,7 +34,6 @@ import {
   type RulesKind
 } from './routingPanelTypes'
 import {
-  formatDownloadSpeed,
   type FlClashProfileCatalogItem,
   type FlClashSnapshot,
   type FlClashTrafficSnapshot,
@@ -62,7 +64,6 @@ export interface RoutingHeaderAndModalsProps {
   slotCapacity: number
   healthySlotCount: number
   healthyProfileCount: number
-  liveDownloadBps: number
   topTab: RoutingTopTab
   topTabs: { value: RoutingTopTab; label: string; count: string }[]
   quickSection: QuickSection
@@ -71,6 +72,10 @@ export interface RoutingHeaderAndModalsProps {
   otherAppsCount: number
   ruleQuery: string
   refreshing: boolean
+  trafficDim: TrafficChartDimension
+  onChangeTrafficDim: (dim: TrafficChartDimension) => void
+  onTestProfileDelay: (profileId?: string | null) => void | Promise<unknown>
+  onUpdateProfileSubscription: (profileId?: string | null) => void | Promise<unknown>
   busyKeys: Set<string>
   statusPopoverOpen: boolean
   topTabDir?: 1 | -1
@@ -140,7 +145,6 @@ export function RoutingHeaderAndModals(props: RoutingHeaderAndModalsProps) {
     slotCapacity,
     healthySlotCount,
     healthyProfileCount,
-    liveDownloadBps,
     topTab,
     topTabs,
     quickSection,
@@ -155,10 +159,11 @@ export function RoutingHeaderAndModals(props: RoutingHeaderAndModalsProps) {
   } = props
 
   const heroRef = useRef<HTMLDivElement | null>(null)
-  const moreBtnRef = useRef<HTMLButtonElement | null>(null)
   const ruleSearchRef = useRef<HTMLInputElement | null>(null)
-  const [moreMenuOpen, setMoreMenuOpen] = useState(false)
-  const showRefreshSpin = useDelayedLoading(refreshing)
+  const batch = poolBatchState(busyKeys)
+  const showRunning = useDelayedLoading(refreshing || batch.delayBusy)
+  const showUpdateSpin = useDelayedLoading(batch.updateBusy)
+  const updateLock = useWidthLock(showUpdateSpin)
 
   useDirectionalStagger(heroRef, {
     activeKey: topTab,
@@ -184,31 +189,11 @@ export function RoutingHeaderAndModals(props: RoutingHeaderAndModalsProps) {
   )
 
   const delayToneClass =
-    heroOutletDelayMs === null
+    heroOutletDelayMs === null || heroOutletDelayMs < 200
       ? 'text-ink-3'
-      : heroOutletDelayMs < 200
-        ? 'text-success'
-        : heroOutletDelayMs < 500
-          ? 'text-warning'
-          : 'text-danger'
-
-  const healthDotTone = statusPill
-    ? statusPill.severity === 'error'
-      ? 'danger'
-      : 'warning'
-    : snapshot.connected
-      ? 'success'
-      : 'idle'
-
-  const heroStatusKind = refreshing
-    ? 'running'
-    : statusPill
-      ? statusPill.severity === 'error'
-        ? 'error'
-        : 'warning'
-      : snapshot.connected
-        ? 'success'
-        : 'idle'
+      : heroOutletDelayMs < 500
+        ? 'text-warning'
+        : 'text-danger'
 
   const hasSlots = slotAssignments.length > 0
   const slotsOverCapacity = hasSlots && slotAssignments.length > slotCapacity
@@ -222,11 +207,146 @@ export function RoutingHeaderAndModals(props: RoutingHeaderAndModalsProps) {
         ? '部分回退'
         : '槽位健康'
 
-  const toggleStatus = () => {
-    props.onToggleStatusPopover()
-  }
+  const menuItems = useMemo<QuietMenuItem[]>(() => {
+    const items: QuietMenuItem[] = []
+    if (topTab === 'rules') {
+      items.push(
+        {
+          type: 'action',
+          id: 'new-domain',
+          label: '添加域名规则',
+          icon: 'plus',
+          onSelect: () => {
+            props.onSelectTopTab('rules')
+            props.onSelectRulesKind('domains')
+            props.onOpenNewDomainForm()
+          }
+        },
+        {
+          type: 'action',
+          id: 'new-app',
+          label: '添加应用规则',
+          icon: 'plus',
+          onSelect: () => {
+            props.onSelectTopTab('rules')
+            props.onSelectRulesKind('apps')
+            props.onOpenNewAppForm()
+          }
+        },
+        { type: 'separator', id: 'sep-new' }
+      )
+    }
+    items.push({
+      type: 'action',
+      id: 'refresh',
+      label: refreshing ? '刷新中…' : '刷新节点池与连接',
+      icon: 'refresh',
+      disabled: refreshing,
+      onSelect: () => void props.onRefreshAll()
+    })
+    if (topTab === 'pools') {
+      items.push({
+        type: 'action',
+        id: 'delay-all',
+        label: batch.delayLabel,
+        icon: 'zap',
+        disabled: batch.disabled || profiles.length === 0,
+        onSelect: () => void props.onTestProfileDelay(null)
+      })
+    }
+    if (effectivePrimaryGroup && topTab !== 'traffic') {
+      items.push({
+        type: 'action',
+        id: 'delay-group',
+        label: '测速当前主组',
+        icon: 'zap',
+        disabled: busyKeys.has('delay-test'),
+        onSelect: () => void props.onTestCurrentGroupDelay()
+      })
+    }
+    if (topTab === 'rules' && snapshot.connected && snapshot.hookMounted) {
+      items.push({
+        type: 'action',
+        id: 'reload-all',
+        label: '重载全部规则',
+        icon: 'swap',
+        disabled: busyKeys.has('reload-all'),
+        onSelect: () => void props.onReloadAllProviders()
+      })
+    }
+    items.push(
+      { type: 'separator', id: 'sep-mode' },
+      {
+        type: 'radio-group',
+        id: 'routing-mode',
+        label: '配置模式',
+        value: routingMode === 'multi' ? 'multi' : 'single',
+        options: [
+          { value: 'multi', label: '多配置' },
+          { value: 'single', label: '单出口' }
+        ],
+        onChange: (value) => {
+          if (busyKeys.has('mode-switch')) return
+          void props.onSwitchRoutingMode(value === 'multi' ? 'multi' : 'single', effectivePrimaryGroup)
+        }
+      },
+      { type: 'separator', id: 'sep-config' },
+      { type: 'action', id: 'status', label: '总控配置与诊断', icon: 'sliders', onSelect: props.onOpenStatusPopover },
+      {
+        type: 'action',
+        id: 'script',
+        label: '脚本导入与接管',
+        icon: 'terminal',
+        onSelect: () => void props.onOpenScriptDrawer()
+      }
+    )
+    if (topTab === 'traffic') {
+      items.push(
+        { type: 'separator', id: 'sep-traffic' },
+        {
+          type: 'action',
+          id: 'traffic-copy',
+          label: '复制流量优化报告',
+          icon: 'copy',
+          disabled: busyKeys.has('traffic-copy'),
+          onSelect: () => void props.onExportTrafficReport(false, true)
+        },
+        {
+          type: 'action',
+          id: 'traffic-export',
+          label: '导出流量优化报告',
+          icon: 'download',
+          disabled: busyKeys.has('traffic-export'),
+          onSelect: () => void props.onExportTrafficReport(true, false)
+        },
+        {
+          type: 'action',
+          id: 'traffic-reset',
+          label: '清空累计流量',
+          icon: 'trash',
+          danger: true,
+          disabled: busyKeys.has('traffic-reset') || traffic.sampleCount === 0,
+          onSelect: () => void props.onResetTrafficStats()
+        }
+      )
+    }
+    return items
+  }, [
+    batch.delayLabel,
+    batch.disabled,
+    busyKeys,
+    effectivePrimaryGroup,
+    profiles.length,
+    props,
+    refreshing,
+    routingMode,
+    snapshot.connected,
+    snapshot.hookMounted,
+    topTab,
+    traffic.sampleCount
+  ])
 
-  const heroReadout =
+  const headControls =
     topTab === 'quick' ? (
       profiles.length > 0 ? (
         <button
@@ -237,16 +357,14 @@ export function RoutingHeaderAndModals(props: RoutingHeaderAndModalsProps) {
           title={defaultQuotaText || `${totalRulesCount} 条规则`}
           onClick={openDefaultPicker}
         >
-          <RbStatusMark status={heroStatusKind} size={10} />
-          <span className="dhl-hero-num dhl-hero-num-lg min-w-0 truncate">{heroOutletLabel}</span>
-          <span className={`min-w-[52px] text-right font-mono text-[14px] font-semibold tabular-nums flex-none ${delayToneClass}`}>
+          <span className="routing-hero-label min-w-0 truncate">{heroOutletLabel}</span>
+          <span className={`min-w-[40px] flex-none text-right tabular-nums ${delayToneClass}`}>
             <RbCounter value={heroOutletDelayMs} suffix="ms" placeholder="--" throttleMs={350} />
           </span>
           <Icon name="chevron-down" size={12} className="flex-none text-ink-3" />
         </button>
       ) : selectableSubscriptions.length > 0 ? (
-        <span className="flex min-w-0 items-center gap-2" title={defaultQuotaText || undefined}>
-          <span className="routing-dot" data-tone={healthDotTone} aria-hidden="true" />
+        <span className="flex min-w-0 items-center" title={defaultQuotaText || undefined}>
           <ThemedSelect
             value={effectivePrimaryGroup}
             options={primarySelectOptions}
@@ -263,13 +381,10 @@ export function RoutingHeaderAndModals(props: RoutingHeaderAndModalsProps) {
           />
         </span>
       ) : (
-        <span className="flex min-w-0 items-center gap-2">
-          <span className="routing-dot" data-tone={healthDotTone} aria-hidden="true" />
-          <span className="dhl-hero-num truncate">{snapshot.connected ? 'FlClash 已连' : '未连 FlClash'}</span>
-        </span>
+        <span className="routing-hero-label truncate text-ink-3">{snapshot.connected ? 'FlClash 已连' : '未连 FlClash'}</span>
       )
     ) : topTab === 'rules' ? (
-      <span className="flex min-w-0 flex-1 items-center justify-end gap-1">
+      <>
         <label className="routing-head-search" data-dhl-part="search">
           <Icon name="search" size={14} className="flex-none text-ink-3" />
           <input
@@ -304,68 +419,42 @@ export function RoutingHeaderAndModals(props: RoutingHeaderAndModalsProps) {
         <RbSpecularButton
           variant="ghost"
           size="md"
-          iconOnly
           className="quiet-head-btn"
-          aria-label={rulesKind === 'domains' ? '添加域名规则' : '添加应用规则'}
-          title="添加规则"
+          aria-label={rulesKind === 'domains' ? '新建域名规则' : '新建应用规则'}
           onClick={rulesKind === 'domains' ? props.onOpenNewDomainForm : props.onOpenNewAppForm}
         >
           <Icon name="plus" size={14} />
+          <span>新建</span>
         </RbSpecularButton>
-      </span>
+      </>
     ) : topTab === 'pools' ? (
-      <span className="flex min-w-0 items-baseline gap-2">
-        <span className={`dhl-hero-num dhl-hero-num-lg${poolsWarn ? ' text-warning' : ''}`}>
-          <RbCounter
-            key="hero-pools"
-            value={hasSlots ? healthySlotCount : healthyProfileCount}
-            suffix={`/${hasSlots ? slotCapacity : profiles.length}`}
-            throttleMs={250}
-          />
-        </span>
-        <span className={`dhl-hero-sub${poolsWarn ? ' text-warning' : ''}`}>{poolsStatusText}</span>
-      </span>
-    ) : (
-      <span className="flex min-w-0 items-baseline gap-2">
-        <span className="dhl-hero-num dhl-hero-num-lg min-w-[88px] flex-none tabular-nums">
-          {(() => {
-            const total = splitBytesForRolling(traffic.totalBytes)
-            return (
-              <RbCounter
-                key="hero-traffic"
-                value={total.value}
-                decimals={total.decimals}
-                suffix={total.suffix}
-                formatSignature={total.formatSignature}
-                compact
-                throttleMs={220}
-              />
-            )
-          })()}
-        </span>
-        <span
-          className={`min-w-[74px] flex-none text-right font-mono text-meta font-medium text-success tabular-nums transition-opacity duration-150 ${
-            liveDownloadBps > 0 ? 'opacity-100' : 'opacity-0'
-          }`}
-          aria-hidden={liveDownloadBps <= 0}
-          title={`实时下行 ${formatDownloadSpeed(liveDownloadBps)}`}
+      profiles.length > 0 ? (
+        <RbSpecularButton
+          ref={updateLock.ref}
+          style={updateLock.style}
+          variant="ghost"
+          size="md"
+          className="quiet-head-btn"
+          disabled={batch.disabled}
+          title="拉取全部远程订阅最新节点与余量"
+          onClick={() => void props.onUpdateProfileSubscription(null)}
         >
-          {(() => {
-            const speed = splitSpeedMetric(liveDownloadBps > 0 ? liveDownloadBps : 0, true)
-            return (
-              <RbCounter
-                prefix="↓"
-                value={speed.value}
-                decimals={speed.decimals}
-                suffix={speed.suffix}
-                formatSignature={speed.formatSignature}
-                compact
-                throttleMs={220}
-              />
-            )
-          })()}
-        </span>
-      </span>
+          {showUpdateSpin ? <RbStatusMark status="running" size={12} /> : <Icon name="refresh" size={14} />}
+          <span>{showUpdateSpin ? '更新中…' : batch.updateLabel}</span>
+        </RbSpecularButton>
+      ) : null
+    ) : (
+      <RbSpecularButton
+        variant="ghost"
+        size="md"
+        className="quiet-head-btn"
+        disabled={busyKeys.has('traffic-rec')}
+        aria-label={traffic.recording ? '暂停流量统计' : '继续流量统计'}
+        onClick={() => void props.onToggleTrafficRecording()}
+      >
+        <Icon name={traffic.recording ? 'pause' : 'play'} size={14} />
+        <span>{traffic.recording ? '暂停' : '继续'}</span>
+      </RbSpecularButton>
     )
 
   const liveLeft =
@@ -374,7 +463,7 @@ export function RoutingHeaderAndModals(props: RoutingHeaderAndModalsProps) {
         compact
         activeKey={quickSection}
         ariaLabel="快捷分类"
-        className="routing-subtabs"
+        className="routing-subtabs quiet-tabs"
         measureKey={`${browserSitesCount}:${otherAppsCount}`}
       >
         <SubTab
@@ -395,7 +484,7 @@ export function RoutingHeaderAndModals(props: RoutingHeaderAndModalsProps) {
         compact
         activeKey={rulesKind}
         ariaLabel="规则分类"
-        className="routing-subtabs"
+        className="routing-subtabs quiet-tabs"
         measureKey={`${snapshot.config.domainRules.length}:${snapshot.config.appRules.length}`}
       >
         <SubTab
@@ -412,332 +501,99 @@ export function RoutingHeaderAndModals(props: RoutingHeaderAndModalsProps) {
         />
       </SlidingTabs>
     ) : topTab === 'pools' ? (
-      <span className="routing-slot-dots" role="img" aria-label={`${Math.min(16, slotCapacity)} 槽位健康状态`}>
-        {Array.from({ length: Math.min(16, slotCapacity) }).map((_, idx) => {
-          const slot = slotAssignments[idx]
-          const tone = !slot ? 'idle' : slotsOverCapacity || slot.fallbackUsed ? 'warning' : 'success'
-          return (
-            <span
-              key={idx}
-              className="routing-slot-dot"
-              data-tone={tone}
-              title={
-                slot
-                  ? `${slot.slotName} · ${slot.fallbackUsed ? '已回退' : `${slot.ruleCount} 规则`}`
-                  : `槽位 ${idx + 1} 空闲`
-              }
-            />
-          )
-        })}
+      <span className={`routing-pool-health${poolsWarn ? ' text-warning' : ''}`}>
+        <RbCounter
+          value={hasSlots ? healthySlotCount : healthyProfileCount}
+          suffix={`/${hasSlots ? slotCapacity : profiles.length}`}
+          throttleMs={250}
+        />
+        <span>{poolsStatusText}</span>
       </span>
     ) : (
-      <span className="flex min-w-0 items-center gap-2">
-        <QuietRowButton
-          icon={traffic.recording ? 'pause' : 'play'}
-          pressed={!traffic.recording}
-          disabled={busyKeys.has('traffic-rec')}
-          className="routing-live-qb"
-          aria-label={traffic.recording ? '暂停流量统计' : '开始流量统计'}
-          onClick={() => void props.onToggleTrafficRecording()}
-        >
-          {traffic.recording ? '暂停' : '统计'}
-        </QuietRowButton>
-        <span className="routing-live-nums">
-          <span className="flex-none">
-            {(() => {
-              const down = splitBytesForRolling(traffic.totalDownloadBytes)
-              return (
-                <RbCounter
-                  prefix="↓"
-                  value={down.value}
-                  decimals={down.decimals}
-                  suffix={down.suffix}
-                  formatSignature={down.formatSignature}
-                  compact
-                  throttleMs={220}
-                />
-              )
-            })()}
-          </span>
-          <span aria-hidden="true">·</span>
-          <span className="flex-none">
-            {(() => {
-              const up = splitBytesForRolling(traffic.totalUploadBytes)
-              return (
-                <RbCounter
-                  prefix="↑"
-                  value={up.value}
-                  decimals={up.decimals}
-                  suffix={up.suffix}
-                  formatSignature={up.formatSignature}
-                  compact
-                  throttleMs={220}
-                />
-              )
-            })()}
-          </span>
-          <span aria-hidden="true">·</span>
-          <span className="flex-none">
-            <RbCounter value={traffic.totalConnections} decimals={0} suffix=" 连接" compact throttleMs={220} />
-          </span>
-        </span>
-      </span>
+      <TrafficDimTabs value={props.trafficDim} onChange={props.onChangeTrafficDim} />
     )
 
   return (
-    <>
-      <div className="routing-sticky-header routing-head flex-none flex flex-col">
-        {/* Row 1：纯字页签 + 当前页读数 + 刷新 + 更多 */}
-        <div data-fx-fixed="true" className="routing-tabs-row dhl-page-toolbar routing-head-row min-w-0">
-          <SlidingTabs
-            activeKey={topTab}
-            ariaLabel="分流视图"
-            className="routing-tabs quiet-tabs"
-            measureKey={topTabs.map((t) => `${t.value}:${t.count}`).join('|')}
-          >
-            {topTabs.map((tab) => {
-              const selected = topTab === tab.value
-              return (
-                <button
-                  key={tab.value}
-                  type="button"
-                  role="tab"
-                  className={`routing-tab dhl-tab-text${selected ? ' is-active is-on' : ''}`}
-                  data-tab={tab.value}
-                  aria-selected={selected}
-                  onClick={() => props.onSelectTopTab(tab.value)}
-                >
-                  <span>{tab.label}</span>
-                  {tab.count ? <span className="dhl-tab-count">{tab.count}</span> : null}
-                </button>
-              )
-            })}
-          </SlidingTabs>
+    <div className="routing-head flex-none flex flex-col">
+      <div data-fx-fixed="true" className="routing-tabs-row dhl-page-toolbar calm-head routing-head-row">
+        <SlidingTabs
+          activeKey={topTab}
+          ariaLabel="分流视图"
+          className="routing-tabs quiet-tabs"
+          measureKey={topTabs.map((t) => `${t.value}:${t.count}`).join('|')}
+        >
+          {topTabs.map((tab) => {
+            const selected = topTab === tab.value
+            return (
+              <button
+                key={tab.value}
+                type="button"
+                role="tab"
+                className={`routing-tab dhl-tab-text${selected ? ' is-active is-on' : ''}`}
+                data-tab={tab.value}
+                aria-selected={selected}
+                onClick={() => props.onSelectTopTab(tab.value)}
+              >
+                <span>{tab.label}</span>
+                {tab.count ? <span className="dhl-tab-count">{tab.count}</span> : null}
+              </button>
+            )
+          })}
+        </SlidingTabs>
 
+        <div className="calm-head-end">
           <div ref={heroRef} className="routing-head-hero">
-            <div data-fx-row="item" className="dhl-hero-head routing-head-readout">
-              {heroReadout}
+            <div data-fx-row="item" className="routing-head-readout">
+              {headControls}
             </div>
           </div>
-
-          <div className="flex flex-none items-center">
-            <UiButton
-              variant="ghost"
-              size="md"
-              iconOnly
-              className="routing-icon-btn quiet-head-btn"
-              disabled={refreshing}
-              aria-label="刷新节点池与连接"
-              title="刷新"
-              onClick={() => void props.onRefreshAll()}
-            >
-              <Icon
-                name="refresh"
-                size={14}
-                className={showRefreshSpin ? (motionReduced ? '' : 'routing-spin') : ''}
-              />
-            </UiButton>
-            <UiButton
-              ref={moreBtnRef}
-              variant="ghost"
-              size="md"
-              iconOnly
-              active={moreMenuOpen}
-              className="routing-icon-btn quiet-head-btn"
-              aria-label="更多操作"
-              aria-haspopup="menu"
-              aria-expanded={moreMenuOpen}
-              onClick={() => setMoreMenuOpen((prev) => !prev)}
-            >
-              <Icon name="more" size={15} />
-            </UiButton>
-          </div>
-        </div>
-
-        {/* Row 2：活体条（页内子切换 / 读数 + 多配置 · 默认出口 + 状态入口） */}
-        <div data-fx-fixed="true" className="routing-mode-bar dhl-live-strip routing-live">
-          <div className="routing-live-left">{liveLeft}</div>
-
-          <div className="routing-live-right">
-            {topTab !== 'traffic' ? (
-              <>
-                <button
-                  type="button"
-                  className="dhl-live-trigger"
-                  disabled={busyKeys.has('mode-switch')}
-                  aria-label="切换单出口或多配置模式"
-                  onClick={() =>
-                    void props.onSwitchRoutingMode(routingMode === 'multi' ? 'single' : 'multi', effectivePrimaryGroup)
-                  }
-                >
-                  <span>{routingMode === 'multi' ? '多配置' : '单出口'}</span>
-                  <Icon name="chevron-down" size={11} className="opacity-65" />
-                </button>
-                <span className="routing-live-sep" aria-hidden="true">·</span>
-                {profiles.length > 0 ? (
-                  <button
-                    type="button"
-                    className="dhl-live-trigger max-w-[150px]"
-                    disabled={busyKeys.has('mode-switch')}
-                    aria-label="选择全局默认出口"
-                    title={defaultQuotaText || undefined}
-                    onClick={openDefaultPicker}
-                  >
-                    <span className="text-ink-3 font-normal">默认</span>
-                    <span className="min-w-0 truncate text-ink">{defaultShortLabel}</span>
-                    <Icon name="chevron-down" size={11} className="flex-none opacity-65" />
-                  </button>
-                ) : (
-                  <span
-                    className="min-w-0 truncate text-ctrl text-ink-2"
-                    title={defaultQuotaText || undefined}
-                  >
-                    {snapshot.connected ? effectivePrimaryGroup || '已连接' : '未连接'}
-                  </span>
-                )}
-              </>
-            ) : null}
-
-            {statusPill ? (
-              <button
-                type="button"
-                className={`routing-status-pill is-${statusPill.severity}`}
-                aria-expanded={statusPopoverOpen}
-                aria-label={`查看分流状态提醒：${statusPill.label}`}
-                onClick={toggleStatus}
-              >
-                <span className="routing-dot" data-tone={statusPill.severity === 'error' ? 'danger' : 'warning'} aria-hidden="true" />
-                <span>{statusPill.label}</span>
-              </button>
-            ) : (
-              <button
-                type="button"
-                className={`dhl-live-trigger${statusPopoverOpen ? ' is-open' : ''}`}
-                aria-expanded={statusPopoverOpen}
-                aria-label="查看运行状态与总控配置"
-                onClick={toggleStatus}
-              >
-                <span className="routing-dot" data-tone={healthDotTone} aria-hidden="true" />
-                <span>{snapshot.connected ? '总控正常' : '总控配置'}</span>
-              </button>
-            )}
-          </div>
+          {showRunning ? <RbStatusMark status="running" size={12} /> : null}
+          <QuietMoreMenu
+            variant="toolbar"
+            className="quiet-head-btn routing-page-more"
+            ariaLabel="更多操作"
+            items={menuItems}
+          />
         </div>
       </div>
 
-      {/* 共享防裁切「更多」操作菜单 */}
-      <IslandPopover
-        open={moreMenuOpen}
-        onClose={() => setMoreMenuOpen(false)}
-        anchorRef={moreBtnRef}
-        align="end"
-        minWidth={168}
-        maxWidth={210}
-        ariaLabel="分流更多操作"
-      >
-        <IslandPopoverItem
-          icon="plus"
-          onClick={() => {
-            setMoreMenuOpen(false)
-            props.onSelectTopTab('rules')
-            props.onSelectRulesKind('domains')
-            props.onOpenNewDomainForm()
-          }}
-        >
-          添加域名规则
-        </IslandPopoverItem>
-        <IslandPopoverItem
-          icon="plus"
-          onClick={() => {
-            setMoreMenuOpen(false)
-            props.onSelectTopTab('rules')
-            props.onSelectRulesKind('apps')
-            props.onOpenNewAppForm()
-          }}
-        >
-          添加应用规则
-        </IslandPopoverItem>
-        <IslandPopoverSeparator />
-        {effectivePrimaryGroup ? (
-          <IslandPopoverItem
-            icon="refresh"
-            disabled={busyKeys.has('delay-test')}
-            onClick={() => {
-              setMoreMenuOpen(false)
-              void props.onTestCurrentGroupDelay()
-            }}
-          >
-            测速当前主组
-          </IslandPopoverItem>
-        ) : null}
-        {snapshot.connected && snapshot.hookMounted ? (
-          <IslandPopoverItem
-            icon="swap"
-            disabled={busyKeys.has('reload-all')}
-            onClick={() => {
-              setMoreMenuOpen(false)
-              void props.onReloadAllProviders()
-            }}
-          >
-            重载全部规则
-          </IslandPopoverItem>
-        ) : null}
-        <IslandPopoverItem
-          icon="sliders"
-          onClick={() => {
-            setMoreMenuOpen(false)
-            props.onOpenStatusPopover()
-          }}
-        >
-          总控配置与诊断
-        </IslandPopoverItem>
-        <IslandPopoverItem
-          icon="terminal"
-          onClick={() => {
-            setMoreMenuOpen(false)
-            void props.onOpenScriptDrawer()
-          }}
-        >
-          脚本导入与接管
-        </IslandPopoverItem>
-        {topTab === 'traffic' ? (
-          <>
-            <IslandPopoverSeparator />
-            <IslandPopoverItem
-              icon="copy"
-              disabled={busyKeys.has('traffic-copy')}
-              onClick={() => {
-                setMoreMenuOpen(false)
-                void props.onExportTrafficReport(false, true)
-              }}
+      <div data-fx-fixed="true" className="routing-live">
+        <div className="routing-live-left">{liveLeft}</div>
+
+        <div className="routing-live-right">
+          {profiles.length > 0 ? (
+            <button
+              type="button"
+              className="dhl-live-trigger routing-default-trigger"
+              disabled={busyKeys.has('mode-switch')}
+              aria-label="选择全局默认出口"
+              title={defaultQuotaText || undefined}
+              onClick={openDefaultPicker}
             >
-              复制流量优化报告
-            </IslandPopoverItem>
-            <IslandPopoverItem
-              icon="download"
-              disabled={busyKeys.has('traffic-export')}
-              onClick={() => {
-                setMoreMenuOpen(false)
-                void props.onExportTrafficReport(true, false)
-              }}
+              <span className="text-ink-3">默认</span>
+              <span className="min-w-0 truncate">{defaultShortLabel}</span>
+              <Icon name="chevron-down" size={11} className="flex-none opacity-65" />
+            </button>
+          ) : (
+            <span className="min-w-0 truncate text-ctrl text-ink-2" title={defaultQuotaText || undefined}>
+              {snapshot.connected ? effectivePrimaryGroup || '已连接' : '未连接'}
+            </span>
+          )}
+
+          {statusPill ? (
+            <button
+              type="button"
+              className={`routing-status-pill is-${statusPill.severity}`}
+              aria-expanded={statusPopoverOpen}
+              aria-label={`查看分流状态提醒：${statusPill.label}`}
+              onClick={props.onToggleStatusPopover}
             >
-              导出流量优化报告
-            </IslandPopoverItem>
-            <IslandPopoverItem
-              icon="trash"
-              danger
-              disabled={busyKeys.has('traffic-reset') || traffic.sampleCount === 0}
-              onClick={() => {
-                setMoreMenuOpen(false)
-                void props.onResetTrafficStats()
-              }}
-            >
-              清空累计流量
-            </IslandPopoverItem>
-          </>
-        ) : null}
-      </IslandPopover>
-    </>
+              {statusPill.label}
+            </button>
+          ) : null}
+        </div>
+      </div>
+    </div>
   )
 }
 

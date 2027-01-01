@@ -14,7 +14,7 @@ import { DirectionalPane, useDirectionalStagger } from '@/components/Directional
 import GsapPresence from '@/components/GsapPresence'
 import Icon from '@/components/Icon'
 import type { IconName } from '@/components/icon-data'
-import { PagedStrip, useContainerPageSize, usePagedItems } from '@/components/PagedStrip'
+import OverlayScrollbarRail from '@/components/OverlayScrollbar'
 import { ThemedSelect } from '@/components/ThemedSelect'
 import { RbElasticSlider, RbSpecularButton } from '@/components/rb'
 import MotionSwitch from '@/components/MotionSwitch'
@@ -28,6 +28,10 @@ import {
   QuietSectionLabel
 } from '@/components/quiet/QuietRow'
 import { QuietEmptyState } from '@/components/quiet/QuietEmptyState'
+import { QuietMoreMenu } from '@/components/quiet/QuietMoreMenu'
+import type { QuietMenuItem } from '@/components/quiet/types'
+import '@/components/quiet/quiet-calm.css'
+import { useProgressiveRows } from '@/lib/useProgressiveRows'
 import { useEscapeLayer } from '@/lib/escapeLayers'
 import { attachGsapPress } from '@/lib/gsapMotion'
 import { INSTANT_TRANSITION, type GsapPose } from '@/lib/motionPresets'
@@ -69,6 +73,7 @@ import {
 } from './connectivityFormat'
 import {
   buildMixerVisibilitySummary,
+  resolveMixerAppKey,
   selectVisibleAudioSessions,
   type MixerVisibilityGroup
 } from './mixerVisibility'
@@ -372,20 +377,34 @@ export function AudioMixer({ active = true }: AudioMixerProps) {
     return Boolean(root && root.contains(ae))
   }, [])
 
-  /** 记住打开抽屉的控件，关闭后把焦点还给它；没有可用控件时退回 fallbackSelector。 */
-  const rememberReturnFocus = useCallback((fallbackSelector: string) => {
+  const resolveMasterMenuTrigger = useCallback((): HTMLElement | null => {
     const root = mixerRef.current
-    const ae = document.activeElement
-    returnFocusRef.current =
-      ae instanceof HTMLElement && root?.contains(ae) && !ae.closest('.audio-drawer')
-        ? ae
-        : (root?.querySelector<HTMLElement>(fallbackSelector) ?? null)
+    if (!root) return null
+    return (
+      root.querySelector<HTMLElement>('button.audio-master-menu') ??
+      root.querySelector<HTMLElement>('[aria-label="输出设备更多操作"]')
+    )
   }, [])
 
+  /** 记住打开抽屉的控件，关闭后把焦点还给它；未指定时退回主音量区 ··· 触发钮。 */
+  const rememberReturnFocus = useCallback(
+    (fallback?: HTMLElement | string | null) => {
+      const root = mixerRef.current
+      const ae = document.activeElement
+      let pick: HTMLElement | null = null
+      if (fallback instanceof HTMLElement) pick = fallback
+      else if (typeof fallback === 'string') pick = root?.querySelector<HTMLElement>(fallback) ?? null
+      else pick = resolveMasterMenuTrigger()
+      returnFocusRef.current =
+        ae instanceof HTMLElement && root?.contains(ae) && !ae.closest('.audio-drawer') ? ae : pick
+    },
+    [resolveMasterMenuTrigger]
+  )
+
   const openVisibilityDrawer = useCallback(() => {
-    rememberReturnFocus('button.audio-manage-btn')
+    rememberReturnFocus(resolveMasterMenuTrigger())
     setVisibilityDrawerOpen(true)
-  }, [rememberReturnFocus])
+  }, [rememberReturnFocus, resolveMasterMenuTrigger])
 
   useEscapeLayer(Boolean(connDrawer), () => {
     if (wifiPasswordSsid) {
@@ -473,22 +492,19 @@ export function AudioMixer({ active = true }: AudioMixerProps) {
     [visibleSessionEntries]
   )
 
-  const hasVisibleSessions = visibleSessionEntries.length > 0
-  // 行高 = QuietRow dense 44px，行距 = .quiet-list gap 2px（逐行实测，参数只作兜底）
-  const sessionPageSize = useContainerPageSize(
-    soundListRef,
-    44,
-    2,
-    4,
-    2,
-    8,
-    hasVisibleSessions && active,
-    true
+  const sessionRowLimit = useProgressiveRows(soundListRef, {
+    count: visibleSessionEntries.length,
+    activeIndex: -1,
+    resetKey: `${visibleSessionEntries.length}:${mixerVisibility.devices}:${mixerVisibility.apps}`
+  })
+  const visibleSessionSlice = useMemo(
+    () => visibleSessionEntries.slice(0, sessionRowLimit),
+    [visibleSessionEntries, sessionRowLimit]
   )
-  const sessionPager = usePagedItems(visibleSessionEntries, sessionPageSize)
   useDirectionalStagger(soundListRef, {
-    activeKey: sessionPager.pageTurnSeq,
-    dir: sessionPager.pageTurnDir,
+    // 固定键：应用出声 / 停声只增减行，不重播整列滑入
+    activeKey: 'sessions',
+    dir: 1,
     reducedMotion,
     enabled: visibleSessionEntries.length > 0,
     animateOnMount: true,
@@ -1323,12 +1339,12 @@ export function AudioMixer({ active = true }: AudioMixerProps) {
       const target =
         saved && saved.isConnected && root.contains(saved) && !saved.matches(':disabled')
           ? saved
-          : root.querySelector<HTMLElement>('button.audio-manage-btn')
+          : resolveMasterMenuTrigger()
       target?.focus({ preventScroll: true })
       returnFocusRef.current = null
     })
     return () => cancelAnimationFrame(id)
-  }, [active, anyDrawerOpen])
+  }, [active, anyDrawerOpen, resolveMasterMenuTrigger])
 
   // 键盘换行时把选中行滚进可视区
   useEffect(() => {
@@ -1348,6 +1364,48 @@ export function AudioMixer({ active = true }: AudioMixerProps) {
     })
   }
   const hiddenCount = visibilitySummary.totalHiddenCount
+
+  const masterMenuItems = useMemo<QuietMenuItem[]>(
+    () => [
+      {
+        type: 'action',
+        id: 'manage',
+        label: hiddenCount > 0 ? `管理显示项（${hiddenCount} 项已隐藏）` : '管理调音台显示项',
+        icon: 'sliders',
+        onSelect: () => {
+          closeConnDrawer()
+          if (visibilityDrawerOpen) setVisibilityDrawerOpen(false)
+          else openVisibilityDrawer()
+        }
+      },
+      {
+        type: 'action',
+        id: 'refresh',
+        label: '刷新音频与无线连接状态',
+        icon: 'refresh',
+        disabled: busy,
+        onSelect: () => void refreshAll()
+      }
+    ],
+    [hiddenCount, busy, visibilityDrawerOpen, closeConnDrawer, openVisibilityDrawer, refreshAll]
+  )
+
+  const sessionRowMenu = useCallback(
+    (session: Session): QuietMenuItem[] => {
+      const appKey = resolveMixerAppKey(session)
+      if (!appKey) return []
+      return [
+        {
+          type: 'action',
+          id: 'hide',
+          label: `从调音台隐藏「${session.name}」`,
+          icon: 'eye-off',
+          onSelect: () => void toggleVisibilityItem('apps', { id: appKey, name: session.name }, false)
+        }
+      ]
+    },
+    [toggleVisibilityItem]
+  )
 
   const renderVisibilityRows = (
     group: MixerVisibilityGroup,
@@ -1432,7 +1490,7 @@ export function AudioMixer({ active = true }: AudioMixerProps) {
       ref={mixerRef}
       onBlur={handleMixerBlur}
       data-dhl-part="audio-mixer"
-      className="audio-mixer relative flex flex-1 h-full min-h-0 flex-col gap-2 overflow-hidden text-ink text-body"
+      className="audio-mixer quiet-calm relative flex flex-1 h-full min-h-0 flex-col gap-2 overflow-hidden text-ink text-body"
       aria-label="控制中心与调音台"
     >
       {/* 管理显示项抽屉浮层：覆盖整个面板，不挤压下方布局 */}
@@ -1792,21 +1850,17 @@ export function AudioMixer({ active = true }: AudioMixerProps) {
             aria-label={buildConnectivityToggleAriaLabel('wifi', wifi)}
             onClick={() => void handleToggleWifi()}
           >
-            <span className="conn-tile-badge flex-none w-8 h-8 rounded-full inline-flex items-center justify-center">
+            <span className="conn-tile-badge flex-none w-6 h-6 rounded-full inline-flex items-center justify-center">
               <WifiSignalGlyph
                 available={wifi.available}
                 enabled={wifi.enabled}
                 level={wifiSignalLevel}
+                size={13}
               />
             </span>
             <span className="flex-1 min-w-0 flex flex-col justify-center gap-0.5">
               <span className="conn-tile-title truncate">Wi-Fi</span>
-              <span className="conn-tile-sub flex items-center gap-1 min-w-0">
-                {wifi.enabled && wifi.connected && !togglingWifi && (
-                  <span className="audio-dot flex-none" aria-hidden="true" />
-                )}
-                <span className="min-w-0 truncate">{wifiSubtext}</span>
-              </span>
+              <span className="conn-tile-sub min-w-0 truncate">{wifiSubtext}</span>
             </span>
           </MixerPressButton>
           <button
@@ -1837,17 +1891,12 @@ export function AudioMixer({ active = true }: AudioMixerProps) {
             aria-label={buildConnectivityToggleAriaLabel('bluetooth', bt)}
             onClick={() => void handleToggleBluetooth()}
           >
-            <span className="conn-tile-badge flex-none w-8 h-8 rounded-full inline-flex items-center justify-center">
-              <Icon name={bt.available && bt.enabled ? 'bluetooth' : 'bluetooth-off'} size={15} />
+            <span className="conn-tile-badge flex-none w-6 h-6 rounded-full inline-flex items-center justify-center">
+              <Icon name={bt.available && bt.enabled ? 'bluetooth' : 'bluetooth-off'} size={13} />
             </span>
             <span className="flex-1 min-w-0 flex flex-col justify-center gap-0.5">
               <span className="conn-tile-title truncate">蓝牙</span>
-              <span className="conn-tile-sub flex items-center gap-1 min-w-0">
-                {bt.enabled && bt.connectedDevices.length > 0 && !togglingBt && (
-                  <span className="audio-dot flex-none" aria-hidden="true" />
-                )}
-                <span className="min-w-0 truncate">{btSubtext}</span>
-              </span>
+              <span className="conn-tile-sub min-w-0 truncate">{btSubtext}</span>
             </span>
           </MixerPressButton>
           <button
@@ -1894,33 +1943,13 @@ export function AudioMixer({ active = true }: AudioMixerProps) {
             <span className="audio-device-none flex-1 min-w-0 truncate">无可用输出设备</span>
           )}
 
-          <div className="flex flex-none items-center gap-0.5">
-            <QuietRowButton
-              icon="sliders"
-              pressed={visibilityDrawerOpen}
-              className="audio-manage-btn"
-              aria-label="管理调音台显示项"
-              aria-expanded={visibilityDrawerOpen}
-              dataAttrs={{ 'data-hidden-count': String(hiddenCount) }}
-              onClick={() => {
-                closeConnDrawer()
-                if (visibilityDrawerOpen) setVisibilityDrawerOpen(false)
-                else openVisibilityDrawer()
-              }}
-            >
-              <span>管理</span>
-              {hiddenCount > 0 ? <span className="audio-count-badge">{hiddenCount}</span> : null}
-            </QuietRowButton>
-
-            <QuietRowButton
-              iconOnly
-              icon="refresh"
-              className="audio-refresh-btn"
-              disabled={busy}
-              aria-label="刷新音频与无线连接状态"
-              onClick={() => void refreshAll()}
-            />
-          </div>
+          <QuietMoreMenu
+            variant="row"
+            className="audio-master-menu quiet-head-btn"
+            ariaLabel="输出设备更多操作"
+            items={masterMenuItems}
+            active={visibilityDrawerOpen}
+          />
         </div>
 
         <div className="audio-master-row flex h-7 items-center gap-2">
@@ -1994,19 +2023,16 @@ export function AudioMixer({ active = true }: AudioMixerProps) {
             />
           </div>
         ) : (
-          <div
-            className="flex flex-1 min-h-0 flex-col gap-1 overflow-hidden"
-            onWheel={sessionPager.onWheel}
-          >
+          <div className="audio-session-scroll relative flex flex-1 min-h-0 flex-col overflow-hidden">
             <div
               ref={soundListRef}
               role="listbox"
               aria-label="应用音量"
-              className={`sound-list quiet-list flex-1 min-h-0 overflow-hidden${
+              className={`sound-list quiet-list dhl-overlay-scroll-hide flex-1 min-h-0 overflow-x-hidden overflow-y-auto overscroll-contain${
                 hasScrollTop ? ' has-scroll-top' : ''
               }${hasScrollBottom ? ' has-scroll-bottom' : ''}`}
             >
-              {sessionPager.pageItems.map(({ session, deviceHint }, index) => {
+              {visibleSessionSlice.map(({ session, deviceHint }, index) => {
                 const vol = displayedVolume(session)
                 const isActive = Boolean(session.active && !session.muted)
                 const appIcon = resolveSessionAppIcon(session, hubApps, hubIcons)
@@ -2023,7 +2049,7 @@ export function AudioMixer({ active = true }: AudioMixerProps) {
                 return (
                   <QuietRow
                     key={session.id}
-                    index={sessionPager.pageStartIndex + index}
+                    index={index}
                     selected={false}
                     size="dense"
                     clickBehavior="none"
@@ -2097,17 +2123,20 @@ export function AudioMixer({ active = true }: AudioMixerProps) {
                         </output>
                       </span>
                     }
+                    menuSlot={
+                      sessionRowMenu(session).length > 0 ? (
+                        <QuietMoreMenu
+                          variant="row"
+                          ariaLabel={`${session.name} 更多操作`}
+                          items={sessionRowMenu(session)}
+                        />
+                      ) : undefined
+                    }
                   />
                 )
               })}
             </div>
-            <PagedStrip
-              page={sessionPager.page}
-              totalPages={sessionPager.totalPages}
-              totalItems={visibleSessionEntries.length}
-              onPageChange={sessionPager.setPage}
-              ariaLabel="音频通道分页导航"
-            />
+            <OverlayScrollbarRail scrollRef={soundListRef} compact />
           </div>
         )}
 

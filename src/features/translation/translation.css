@@ -17,8 +17,57 @@
  * 以下为改版样式：视觉对齐 prototypes/clipboard-premium（安静列表 / 分栏预览），颜色只读 token。
  */
 
-/* 顶栏页签：沿用 quiet-tabs 外观，高度收进 30px 单行顶栏 */
-.translation-panel .tr-tabs.quiet-tabs.dhl-tabs-text {
+/* 独立窗：顶栏保持改版前 30px，避免固定窗体高度下底栏越界 */
+.translation-panel > header.tr-standalone-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  height: 30px;
+  border-bottom: 0;
+}
+
+.translation-panel > header.tr-standalone-head .tr-standalone-head-end {
+  display: flex;
+  flex: 1 1 auto;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 4px;
+  min-width: 0;
+}
+
+.translation-window .translation-panel:not(.quiet-calm) .tr-submit-row {
+  padding-bottom: 0;
+}
+
+/* 岛内：页头、正文、历史行共用 24px 左边线，右端与本页 ··· 对齐 */
+.translation-panel.quiet-calm .calm-head {
+  padding-left: 8px;
+}
+
+.translation-panel.quiet-calm :is(.translate-content, .ask-content) {
+  padding-inline: 8px;
+}
+
+.translation-panel.quiet-calm :is(.history-top-bar, .tr-search) {
+  padding-left: 8px;
+}
+
+.translation-panel.quiet-calm .quiet-list .quiet-row[data-size] {
+  padding-left: 8px;
+}
+
+.translation-panel.quiet-calm .tr-fill-clip.quiet-qb:not(.is-icon) {
+  padding-left: 0;
+}
+
+/* 页头 44px（calm-head），页签与语种触发器 28px */
+.translation-panel .calm-head .tr-tabs.quiet-tabs.dhl-tabs-text {
+  height: 28px;
+  gap: 16px;
+}
+
+.translation-panel > header:not(.calm-head) .tr-tabs.quiet-tabs.dhl-tabs-text {
   height: 28px;
   gap: 16px;
 }
@@ -38,10 +87,31 @@
   min-height: 28px;
 }
 
-/* 「历史」激活态沿用 quiet 轻按钮的叠层底，不叠加 ghost 激活的强调色底 */
-.translation-panel .history-toggle-btn.quiet-head-btn.dhl-btn.is-active {
-  background: transparent;
-  color: var(--text);
+.translation-panel .history-count-badge {
+  margin-left: 4px;
+  opacity: 0.88;
+}
+
+.translation-panel .tr-submit-btn.dhl-btn {
+  height: 28px;
+  min-height: 28px;
+}
+
+.translation-panel .tr-ask-empty .quiet-empty-action {
+  color: var(--text-2);
+  font-weight: 400;
+}
+
+.translation-panel .tr-ask-empty .quiet-empty-action::before {
+  display: none;
+}
+
+.translation-panel .tr-foot {
+  border-top: 0;
+}
+
+.translation-panel .tr-foot-actions .tr-result-menu.clip-more-trigger.is-row {
+  margin-right: -2px;
 }
 
 /* 小分组标题（原型 .sec 的字形，去掉行内边距以对齐正文基准线） */
@@ -58,8 +128,14 @@
   margin-right: -8px;
 }
 
-.translation-panel .tr-fill-pill {
-  margin-left: 0;
+/* 填入剪贴板：安静文字链，不用强调色 */
+.translation-panel .tr-fill-clip.quiet-qb:not(.is-icon) {
+  color: var(--text-2);
+  font-weight: 400;
+}
+
+.translation-panel .tr-fill-clip.quiet-qb:not(.is-icon)::before {
+  display: none;
 }
 
 /* 字段标签（原型 .fl） */

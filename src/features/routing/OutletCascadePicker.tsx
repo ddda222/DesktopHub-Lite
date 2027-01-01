@@ -88,7 +88,7 @@ export function OutletTriggerButton({
   const tone = outletToneKind(effective)
   const label = formatOutletShortLabel(outlet, profiles, fallbackTarget)
 
-  // 无框文本触发器：语义色只落在 6px 状态点上，失效 / 缺节点时文字才转危险 / 警示色
+  // 无框文本触发器：普通出口不带点；直连 / 拒绝 / 异常用 6px 语义点，失效 / 缺节点时文字才转危险 / 警示色
   const dotTone =
     status.kind === 'profile_missing' || status.kind === 'profile_error'
       ? 'danger'
@@ -98,7 +98,7 @@ export function OutletTriggerButton({
           ? 'success'
           : tone === 'reject'
             ? 'danger'
-            : 'accent'
+            : null
   const textTone =
     status.kind === 'profile_missing' || status.kind === 'profile_error'
       ? 'danger'
@@ -119,7 +119,7 @@ export function OutletTriggerButton({
         onClick()
       }}
     >
-      <span className="routing-outlet-dot" data-tone={dotTone} aria-hidden="true" />
+      {dotTone ? <span className="routing-outlet-dot" data-tone={dotTone} aria-hidden="true" /> : null}
       <span className="min-w-0 truncate">{label}</span>
       <Icon name="chevron-down" size={10} className="routing-outlet-chev flex-none" />
     </button>
@@ -973,7 +973,7 @@ export function OutletCascadeSheet({
                           <span className="routing-cas-dot routing-cas-dot-inline" data-tone={tone} aria-hidden="true" />
                           {name}
                         </QuietRowTitle>
-                        <QuietRowSub className="font-mono tabular-nums">
+                        <QuietRowSub className="tabular-nums">
                           {nodesText}
                           {remainingText && remainingText !== nodesText ? ` · ${remainingText}` : null}
                         </QuietRowSub>
