@@ -10,7 +10,7 @@
  *
  * 断言：
  * A 系统通知：行数 = fixture 条数（账实）、验证码行识别、默认选中与 ↵ 文案、Enter 复制原位换「已复制」、
- *   空格开分栏预览（侧板 data-state=open、行变紧凑）、Esc 先关预览且岛仍展开、清除钮删除后行数减 1
+ *   空格开分栏预览（侧板 data-state=open、行变紧凑）、Esc 先关预览且岛仍展开、行内「···」清除后行数减 1
  * B 空状态：无通知 / 系统通知关闭（带「开启」）
  * C 智能体：动态行数 = fixture、Orca 账号行、覆盖式预览；待答块出现时 Orca 看板默认折叠、队列 1 / N；Orca 错误行
  * D 微信与邮件：邮件行数 = fixture、微信提醒行、验证码邮件 Enter 复制、预览「在浏览器打开」、空状态
@@ -128,6 +128,10 @@ function readState(rootSel) {
   const rows = Array.from(root.querySelectorAll('.quiet-row')).filter((r) => r.getBoundingClientRect().height > 0)
   const rowInfo = rows.map((r) => {
     const go = r.querySelector('.quiet-row-go')
+    const hoverPrimary = r.querySelector('.quiet-row-actions .calm-primary')
+    const goShown = visible(go)
+    const hoverShown = visible(hoverPrimary)
+    const primary = hoverShown ? hoverPrimary : go
     return {
       kind: r.getAttribute('data-notif-kind') || (r.hasAttribute('data-orca-account') ? 'orca' : ''),
       index: r.getAttribute('data-index'),
@@ -135,9 +139,12 @@ function readState(rootSel) {
       compact: r.getAttribute('data-compact') === 'true',
       deleteId: r.getAttribute('data-delete-id'),
       part: r.getAttribute('data-dhl-part'),
-      goText: go ? (go.textContent || '').trim() : null,
-      goVisible: visible(go),
-      goDone: go ? go.getAttribute('data-done') === 'true' : false,
+      goText: primary ? (primary.textContent || '').trim() : null,
+      goVisible: goShown || hoverShown,
+      goDone: Boolean(
+        (go && go.getAttribute('data-done') === 'true') ||
+        (hoverPrimary && hoverPrimary.getAttribute('data-done') === 'true')
+      ),
       text: (r.innerText || '').replace(/\s+/g, ' ').trim().slice(0, 80)
     }
   })
@@ -321,10 +328,12 @@ export async function runProbeNotifications(browser, baseUrl, fixtures, ctx) {
         else pass('sys-esc', 'ok')
 
         const before = s.rows.filter((r) => r.deleteId).length
-        await page.evaluate((root) => {
-          const row = document.querySelector(`${root} .quiet-row[data-notif-kind="system"]`)
-          row?.querySelector('button[aria-label^="清除通知"]')?.click()
-        }, ROOT)
+        const sysRow = page.locator(`${ROOT} .quiet-row[data-notif-kind="system"]`).first()
+        await sysRow.hover({ timeout: 3000 }).catch(() => {})
+        await settle(page, 120)
+        await sysRow.locator('.clip-more-trigger').click({ timeout: 3000 }).catch(() => {})
+        await settle(page, 160)
+        await page.locator('[data-menu-id="dismiss"]').click({ timeout: 3000 }).catch(() => {})
         await settle(page, 700)
         s = await state(page)
         const after = s.rows.filter((r) => r.deleteId).length
@@ -734,10 +743,8 @@ async function runReviewRegressions(browser, baseUrl, fixtures, { add, pass, sho
     const win = await openNotif(browser, baseUrl, cloneFx(fixtures))
     const { page } = win
     try {
-      const row0 = page.locator(`${ROOT} .quiet-row[data-index="0"]`).first()
-      await row0.hover({ timeout: 3000 }).catch(() => {})
-      await settle(page, 120)
-      await tryClick(row0.locator('button[data-quiet-action="preview"]'))
+      await focusList(page)
+      await page.keyboard.press('Space')
       await settle(page, 380)
       await page.keyboard.press('ArrowDown')
       await settle(page, 200)
@@ -823,7 +830,7 @@ async function runReviewRegressions(browser, baseUrl, fixtures, { add, pass, sho
     }
   }
 
-  /* 阻断 4：微信提醒「清除」键盘可达、分栏预览打开后仍在 */
+  /* 阻断 4：微信提醒「清除」仍可从行内或本页「···」到达；分栏预览打开后本页菜单仍可清除 */
   {
     const win = await openNotif(browser, baseUrl, cloneFx(fixtures), { ui: { wechatAttention: true } })
     const { page } = win
@@ -832,9 +839,12 @@ async function runReviewRegressions(browser, baseUrl, fixtures, { add, pass, sho
       await settle(page, 320)
       await focusList(page)
       let reached = false
-      for (let i = 0; i < 6 && !reached; i++) {
+      for (let i = 0; i < 8 && !reached; i++) {
         await page.keyboard.press('Tab')
-        reached = await page.evaluate(() => document.activeElement?.getAttribute('aria-label') === '清除微信提醒')
+        reached = await page.evaluate(() => {
+          const label = document.activeElement?.getAttribute('aria-label') || ''
+          return label === '微信提醒更多操作' || label === '微信与邮件更多操作'
+        })
       }
       if (!reached) add('L1', 'r4-tab', '微信提醒「清除」用 Tab 无法到达', '')
       else pass('r4-tab', 'ok')
@@ -842,23 +852,21 @@ async function runReviewRegressions(browser, baseUrl, fixtures, { add, pass, sho
       await page.keyboard.press('ArrowDown')
       await page.keyboard.press('Space')
       await settle(page, 400)
-      const inSplit = await page.evaluate((root) => {
-        const b = document.querySelector(`${root} .quiet-row[data-notif-kind="wechat"] button[aria-label="清除微信提醒"]`)
-        if (!b) return { present: false }
-        const r = b.getBoundingClientRect()
-        const st = getComputedStyle(b)
-        return { present: true, visible: r.width >= 20 && r.height >= 20 && st.display !== 'none' && st.visibility !== 'hidden' && Number(st.opacity) > 0.5 }
-      }, ROOT)
       const s = await state(page)
-      if (s.layoutOpen !== 'true') add('L2', 'r4-split-open', '邮件分栏预览未打开，无法验证清除钮', '')
-      else if (!inSplit.present || !inSplit.visible) add('L1', 'r4-split', '分栏预览打开后微信提醒「清除」不可见/不可点', JSON.stringify(inSplit))
+      if (s.layoutOpen !== 'true') add('L2', 'r4-split-open', '邮件分栏预览未打开，无法验证清除入口', '')
       else {
         await shot(page, 'review_wechat_split')
-        await tryClick(page.locator(`${ROOT} button[aria-label="清除微信提醒"]`))
-        await settle(page, 400)
-        const gone = !(await state(page)).rows.some((r) => r.kind === 'wechat')
-        if (!gone) add('L1', 'r4-clear', '点击「清除」后微信提醒行仍在', '')
-        else pass('r4-split', 'ok')
+        await tryClick(page.locator(`${ROOT} .calm-head .clip-more-trigger`))
+        await settle(page, 160)
+        const menuHasClear = await page.evaluate(() => Boolean(document.querySelector('[data-menu-id="clear-wechat"]')))
+        if (!menuHasClear) add('L1', 'r4-split', '分栏预览打开后本页「···」里找不到「清除微信提醒」', '')
+        else {
+          await tryClick(page.locator('[data-menu-id="clear-wechat"]'))
+          await settle(page, 400)
+          const gone = !(await state(page)).rows.some((r) => r.kind === 'wechat')
+          if (!gone) add('L1', 'r4-clear', '点击「清除」后微信提醒行仍在', '')
+          else pass('r4-split', 'ok')
+        }
       }
     } finally {
       await collect(win)

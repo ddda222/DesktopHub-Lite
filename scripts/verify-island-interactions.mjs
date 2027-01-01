@@ -133,8 +133,8 @@ test('IslandCapsuleBar.tsx 保留日常生命感、锁宽遥测裁切、天气�
   const notifStore = fs.readFileSync(path.join(root, 'src', 'features', 'notifications', 'notificationsStore.ts'), 'utf8')
   const desktopTs = fs.readFileSync(path.join(root, 'src', 'lib', 'desktop', 'desktop.ts'), 'utf8')
   assert.ok(
-    notifCenter.includes('onPointerDown={(e) => e.stopPropagation()}') && notifCenter.includes('e.stopPropagation()'),
-    '通知清除按钮必须阻断 pointerdown 与 click 冒泡'
+    notifCenter.includes('QuietMoreMenu') && notifCenter.includes('e.stopPropagation()'),
+    '通知行内更多菜单与主动作必须阻断 click 冒泡'
   )
   assert.ok(
     desktopTs.includes("invokeHost<NotificationsSnapshot>('dismiss_notification', { id })") &&
@@ -927,7 +927,7 @@ test('分流单/多订阅切换、健康告警判定、冷却去重与静态红�
   assert.ok(panelSrc.includes('routing-status-pill') && panelSrc.includes('flclash_set_profile_muted') && panelSrc.includes('flclash_open_hub_config_dir'), 'FlClashRoutingPanel 必须接入合并状态标签、免打扰与固定总控目录入口')
 
   const notifSrc = fs.readFileSync(path.join(root, 'src', 'features', 'notifications', 'NotificationsCenter.tsx'), 'utf8')
-  assert.ok(notifSrc.includes('notif-wechat-btn') && notifSrc.includes('dhl-btn-verb') && notifSrc.includes('open_external_url') && notifSrc.includes('formatMailAccountBadge'), 'NotificationsCenter 必须含克制无框微信开关按钮、点击开浏览器与来源账号徽章')
+  assert.ok(notifSrc.includes('set_wechat_enabled') && notifSrc.includes('open_external_url') && notifSrc.includes('formatMailAccountBadge'), 'NotificationsCenter 必须含微信开关、点击开浏览器与来源账号徽章')
 
   const mailSetSrc = fs.readFileSync(path.join(root, 'src', 'features', 'settings', 'MailSettings.tsx'), 'utf8')
   assert.ok(mailSetSrc.includes('mail_refresh_account') && mailSetSrc.includes('错误详情') && mailSetSrc.includes('flclash_ensure_gmail_proxy_rule'), 'MailSettings 必须含刷新按钮、折叠错误详情与 Gmail 分流规则同步')
@@ -1212,12 +1212,16 @@ test('本轮 7 项回归守卫：无框 textarea 零聚焦白线、调音台细�
   )
 
   const poolTabSrc = fs.readFileSync(path.join(root, 'src', 'features', 'routing', 'ProxyPoolsTab.tsx'), 'utf8')
+  // 批量操作：「全部更新」是订阅页头主按钮，「全部测速」在同一页头的 ··· 菜单里，文案由 poolBatchState 提供
+  const routingHeadSrc = fs.readFileSync(path.join(root, 'src', 'features', 'routing', 'RoutingHeaderAndModals.tsx'), 'utf8')
   assert.ok(
-    poolTabSrc.includes('onTestProfileDelay') &&
-      poolTabSrc.includes('onUpdateProfileSubscription') &&
-      poolTabSrc.includes('全部测速') &&
-      poolTabSrc.includes('全部更新'),
-    'ProxyPoolsTab 必须保留顶部批量的全部测速与全部更新操作'
+    poolTabSrc.includes('全部测速') &&
+      poolTabSrc.includes('全部更新') &&
+      routingHeadSrc.includes('props.onTestProfileDelay(null)') &&
+      routingHeadSrc.includes('batch.delayLabel') &&
+      routingHeadSrc.includes('props.onUpdateProfileSubscription(null)') &&
+      routingHeadSrc.includes('batch.updateLabel'),
+    '订阅页头必须保留批量的全部测速与全部更新操作'
   )
   assert.ok(
     poolTabSrc.includes('onOpenProfilePicker') &&

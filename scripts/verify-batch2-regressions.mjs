@@ -358,15 +358,16 @@ test('控制台不忽略脚本、分流弹窗重排、去重按钮、搜索框�
   assert.ok(packConsole.includes('不忽略任何更改'))
   assert.ok(packConsole.includes('skipRemoteIgnore'))
 
-  // 分流规则行按钮顺序（编辑/删除在 MotionSwitch 左侧）与居中模态弹窗
+  // 分流规则行：启停开关常驻行尾，编辑/删除收进其右侧的行 ··· 菜单；编辑走侧板
   const rulesTab = read('src/features/routing/RulesManagementTab.tsx')
   assert.ok(!rulesTab.includes('<form'), '分流规则列表顶部不得再保留行内编辑表单')
-  const domEditIdx = rulesTab.indexOf('编辑 ${rule.pattern}')
-  const domSwitchIdx = rulesTab.indexOf('启停 ${rule.pattern}')
-  assert.ok(domEditIdx > 0 && domSwitchIdx > domEditIdx, '域名规则编辑/删除必须位于开关左侧')
-  const appEditIdx = rulesTab.indexOf('编辑 ${rule.processName}')
-  const appSwitchIdx = rulesTab.indexOf('启停 ${rule.processName}')
-  assert.ok(appEditIdx > 0 && appSwitchIdx > appEditIdx, '应用规则编辑/删除必须位于开关左侧')
+  for (const [name, key, edit, remove] of [
+    ['域名', 'pattern', 'onEditDomainRule(rule)', 'onRemoveDomainRule(rule)'],
+    ['应用', 'processName', 'onEditAppRule(rule)', 'onRemoveAppRule(rule)']
+  ]) {
+    const order = [`启停 \${rule.${key}}`, `\${rule.${key}} 更多操作`, `onSelect: () => ${edit}`, `onSelect: () => void ${remove}`].map((s) => rulesTab.indexOf(s))
+    assert.ok(order.every((at, i) => at > 0 && (i === 0 || at > order[i - 1])), `${name}规则行尾应依次为启停开关、··· 菜单（编辑、删除）`)
+  }
 
   const modal = read('src/features/routing/RuleEditorModal.tsx')
   // 规则编辑由 body Portal 居中模态改为面板内 overlay 侧板：须挂在 QuietPreviewLayout 覆盖层内、级联选择器打开时暂停 Esc
@@ -380,7 +381,9 @@ test('控制台不忽略脚本、分流弹窗重排、去重按钮、搜索框�
   const fileShelf = read('src/features/files/FileShelf.tsx')
   assert.ok(!fileShelf.includes('<span>选择文件</span>'), '文件中转虚线拖放栏不得重复放置「选择文件」按钮')
   const launcher = read('src/features/island/components/IslandAppLauncher.tsx')
-  assert.ok(launcher.includes('shelfSummary.count > 0 && ('))
+  // 「清空」收进中转页 ··· 菜单：为空或忙碌时禁用；页签数字在空且未选中时不显示
+  assert.ok(launcher.includes('disabled: shelfSummary.count === 0 || shelfSummary.busy'))
+  assert.ok(launcher.includes("(activeTab === 'shelf' || shelfSummary.count > 0) && ("))
 
   // Item #201 回归防线：会议隐身 0px 零跳宽、消费列表不劫持滚动、RbCounter 签名切换同步清节流
   const lockMod = await importTsModule('src/features/island/capsuleLockMetrics.ts')

@@ -227,11 +227,16 @@ test('8. DesktopFilesTab 列表+网格滚轮滚动与全分类分页列表 measu
   assert.ok(!dfSrc.includes('PagedStrip'), 'DesktopFilesTab 不得再被 PagedStrip 截断死锁滚轮')
   assert.ok(dfSrc.includes('OverlayScrollbarRail') && dfSrc.includes('RbGradualBlur'))
   assert.ok(dfSrc.includes('overflow-y-auto') && dfSrc.includes('useDirectionalStagger'))
-  for (const rel of [
-    'src/features/files/FileShelf.tsx',
-    'src/features/pack/PackConsole.tsx',
-    'src/features/pack/PortSentinel.tsx'
-  ]) {
-    assert.ok(read(rel).includes('useContainerPageSize('), `${rel} 应保留分页容器测量`)
+  // 文件中转网格与列表都改为滚动：不再分页，细滚动条各一条，键盘移动选中时滚进可视区
+  const shelfSrc = read('src/features/files/FileShelf.tsx')
+  assert.ok(!shelfSrc.includes('PagedStrip') && !shelfSrc.includes('useContainerPageSize('), 'FileShelf 改滚动后不得残留分页')
+  assert.equal((shelfSrc.match(/<OverlayScrollbarRail /g) ?? []).length, 2, 'FileShelf 网格与列表应各有一条悬浮细滚动条')
+  assert.ok(shelfSrc.includes("scrollIntoView({ block: 'nearest' })"), 'FileShelf 键盘移动选中后应滚进可视区')
+  // 控制台两个列表改为滚动列表：不再分页，滚轮直接滚动，键盘移动选中时滚进可视区
+  for (const rel of ['src/features/pack/PackConsole.tsx', 'src/features/pack/PortSentinel.tsx']) {
+    const src = read(rel)
+    assert.ok(!src.includes('PagedStrip') && !src.includes('.onWheel'), `${rel} 改滚动列表后不得残留分页或劫持滚轮`)
+    assert.ok(src.includes('calm-scroll') && src.includes('OverlayScrollbarRail'), `${rel} 应为滚动列表 + 悬浮细滚动条`)
+    assert.ok(src.includes("scrollIntoView({ block: 'nearest' })"), `${rel} 键盘移动选中后应滚进可视区`)
   }
 })

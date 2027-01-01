@@ -3,7 +3,7 @@
  *
  * 断言：
  * 1. 每个可见混音行都有滑杆 [role=slider]、静音钮 .audio-mute-btn、百分比 output，且百分比文本 = aria-valuenow；
- * 2. 账实核对：fixture 会话经 selectVisibleAudioSessions 规则算出的应显示行数 = 各页行数之和 = 分页条「共 N 项」；
+ * 2. 账实核对：fixture 会话经 selectVisibleAudioSessions 规则算出的应显示行数 = 滚动列表 DOM 行数（无分页条）；
  * 3. 隐藏 1 个设备 + 1 个应用后：行数按同一规则减少，「管理」计数 = 隐藏字典大小，抽屉里对应开关为关；
  * 4. 全部隐藏时出现 [data-dhl-part="audio-empty"]，其中「打开管理显示项」能打开显示项抽屉；
  * 5. 三个抽屉打开后完全覆盖面板；Esc 逐层关闭（密码行 → Wi-Fi 抽屉），蓝牙 / 显示项抽屉按 Esc 与点「关闭 / 完成」都真的关闭；
@@ -72,11 +72,19 @@ function readRows(page) {
   return page.evaluate(() => {
     const list = document.querySelector('.audio-mixer .sound-list')
     const strip = document.querySelector('.audio-mixer [aria-label="音频通道分页导航"]')
-    const totalText = strip?.querySelector('span')?.textContent || ''
-    const total = Number((totalText.match(/(\d+)/) || [])[1] || NaN)
-    const next = strip?.querySelector('button[aria-label="下一页"]')
-    if (!list) return { rows: [], total, hasNext: false, listBottom: 0 }
+    if (!list) {
+      return {
+        rows: [],
+        total: NaN,
+        hasPager: Boolean(strip),
+        listTop: 0,
+        listBottom: 0,
+        listScrollH: 0,
+        listClientH: 0
+      }
+    }
     const lr = list.getBoundingClientRect()
+    const clipBottom = lr.top + list.clientHeight
     const rect = (el) => {
       if (!el) return null
       const r = el.getBoundingClientRect()
@@ -105,26 +113,37 @@ function readRows(page) {
         row: rect(row)
       }
     })
-    return { rows, total, hasNext: Boolean(next && !next.disabled), listBottom: lr.bottom }
+    return {
+      rows,
+      total: rows.length,
+      hasPager: Boolean(strip),
+      listTop: lr.top,
+      listBottom: clipBottom,
+      listScrollH: list.scrollHeight,
+      listClientH: list.clientHeight
+    }
   })
 }
 
-/** 翻遍所有页，返回每页行（翻页用 DOM click，不动真实鼠标）。 */
-async function collectAllPages(page) {
-  const pages = []
-  await page.evaluate(() => document.querySelector('.audio-mixer [aria-label="第 1 页"]')?.click())
-  await settle(page, 160)
-  for (let guard = 0; guard < 12; guard++) {
-    const snap = await readRows(page)
-    pages.push(snap)
-    if (!snap.hasNext) break
-    await page.evaluate(() => document.querySelector('.audio-mixer [aria-label="音频通道分页导航"] button[aria-label="下一页"]')?.click())
-    await settle(page, 160)
-  }
-  return pages
+async function scrollSessionsToEnd(page) {
+  await page.evaluate(() => {
+    const list = document.querySelector('.audio-mixer .sound-list')
+    if (list) list.scrollTop = list.scrollHeight
+  })
+  await settle(page, 320)
 }
 
-function rowProblems(row, listBottom) {
+async function openMasterMenu(page) {
+  await page
+    .locator('.audio-mixer .audio-master-menu.clip-more-trigger, .audio-mixer [aria-label="输出设备更多操作"]')
+    .first()
+    .click({ timeout: 3000 })
+  await page.locator('[data-dhl-part="clip-more-menu"][data-state="open"]').first().waitFor({ timeout: 3000 })
+}
+
+const MASTER_MENU_ITEM = '[data-dhl-part="clip-more-menu"] [data-menu-id="manage"]'
+
+function rowProblems(row) {
   const p = []
   if (!row.hasSlider) p.push(`${row.name} 缺滑杆`)
   if (!row.hasMute) p.push(`${row.name} 缺静音钮`)
@@ -136,7 +155,6 @@ function rowProblems(row, listBottom) {
   }
   if (row.mute && row.slider && row.mute.r > row.slider.l + 0.5) p.push(`${row.name} 静音钮与滑杆重叠`)
   if (row.slider && row.out && row.slider.r > row.out.l + 0.5) p.push(`${row.name} 滑杆与百分比重叠`)
-  if (row.row && row.row.b > listBottom + 0.5) p.push(`${row.name} 行底被裁 ${(row.row.b - listBottom).toFixed(1)}px`)
   return p
 }
 
@@ -166,17 +184,43 @@ export async function runProbeControlCenter(browser, baseUrl, fixtures, ctx) {
       for (const scale of CONTROL_CENTER_SCALES) {
         await page.evaluate((sc) => window.__TAURI_MOCK__.setUiState({ islandExpanded: true, islandAppearance: { scale: sc } }), scale)
         await settle(page, 260)
-        const pages = await collectAllPages(page)
-        const rows = pages.flatMap((pg) => pg.rows.map((r) => ({ ...r, listBottom: pg.listBottom })))
+        await page.evaluate(() => {
+          const list = document.querySelector('.audio-mixer .sound-list')
+          if (list) list.scrollTop = 0
+        })
+        await settle(page, 120)
+        let snap = await readRows(page)
         const problems = []
-        for (const r of rows) problems.push(...rowProblems(r, r.listBottom))
-        const total = pages[0]?.total
-        if (rows.length !== expectedAll) problems.push(`各页行数之和 ${rows.length} ≠ 应显示 ${expectedAll}`)
-        if (pages.length > 1 && total !== expectedAll) problems.push(`分页条「共 ${total} 项」≠ 应显示 ${expectedAll}`)
-        const perPage = pages.map((pg) => pg.rows.length)
-        if (pages.length > 1 && perPage[0] < 4) problems.push(`每页仅 ${perPage[0]} 行，少于改版前 5 行减 1`)
+        if (snap.hasPager) problems.push('仍存在音频通道分页条')
+        if (snap.rows.length < Math.min(expectedAll, 4)) {
+          problems.push(`首屏仅 ${snap.rows.length} 行，少于改版前每页约 4 行`)
+        }
+        const rows = snap.rows
+        for (const r of rows) problems.push(...rowProblems(r))
+        if (expectedAll > snap.rows.length) {
+          await scrollSessionsToEnd(page)
+          snap = await readRows(page)
+        }
+        if (snap.rows.length !== expectedAll) problems.push(`列表行数 ${snap.rows.length} ≠ 应显示 ${expectedAll}`)
+        if (expectedAll > 4 && snap.listScrollH <= snap.listClientH + 1) {
+          problems.push(`共 ${expectedAll} 项却不可滚动（scrollHeight=${snap.listScrollH} clientHeight=${snap.listClientH}）`)
+        }
+        const lastClip = await page.evaluate(() => {
+          const list = document.querySelector('.audio-mixer .sound-list')
+          if (!list) return null
+          list.scrollTop = Math.max(0, list.scrollHeight - list.clientHeight)
+          const lr = list.getBoundingClientRect()
+          const clipBottom = lr.top + list.clientHeight
+          const last = list.querySelector(':scope > .quiet-row:last-child')
+          if (!last) return null
+          const rb = last.getBoundingClientRect()
+          return rb.bottom > clipBottom + 0.5 ? rb.bottom - clipBottom : 0
+        })
+        if (lastClip !== null && lastClip > 0.5) {
+          problems.push(`末行底被裁 ${lastClip.toFixed(1)}px`)
+        }
         if (!rows.some((r) => r.sub)) problems.push('跨设备同名应用缺 deviceHint 次行')
-        records.push({ check: 'scale', scale, perPage, problems })
+        records.push({ check: 'scale', scale, rows: rows.length, problems })
         if (problems.length) {
           const shot = await saveShot(page, ctx, `CC_scale_${scale}`, await getIslandClip(page))
           push('L2', `cc-rows-${scale}`, `[${scale}%] 混音行结构 / 账实 / 重叠异常`, problems.slice(0, 8).join('；'), { shot })
@@ -331,7 +375,8 @@ export async function runProbeControlCenter(browser, baseUrl, fixtures, ctx) {
       await expectFocus('点击「关闭」后', (f) => f.where === 'mixer' && f.label === '展开蓝牙设备列表')
 
       // ---- 显示项抽屉：真实点击开关（保存期间开关禁用）后焦点仍在抽屉，Esc 能关
-      await realClick('.audio-mixer button.audio-manage-btn')
+      await openMasterMenu(page)
+      await realClick(MASTER_MENU_ITEM)
       await settle(page, 400)
       const visCover = await coverOf('.audio-mixer .visibility-drawer')
       if (visCover === null || visCover > 1) problems.push(`显示项抽屉未完整覆盖面板（偏差 ${visCover}）`)
@@ -349,14 +394,24 @@ export async function runProbeControlCenter(browser, baseUrl, fixtures, ctx) {
       )
       if (switchState.some((s) => s !== 'false')) problems.push(`隐藏后抽屉开关应为关：${switchState.join('/')}`)
       await escClosed('显示项 Esc', '.audio-mixer .visibility-drawer')
-      await expectFocus('关闭显示项抽屉后', (f) => f.where === 'mixer' && f.label === '管理调音台显示项')
+      await expectFocus('关闭显示项抽屉后', (f) => f.where === 'mixer' && f.label === '输出设备更多操作')
       const hiddenVis = { devices: { [hideDev]: snap.devices[1].name }, apps: { [hideApp]: '网易云音乐' } }
       const expectedHidden = selectVisibleAudioSessions(snap.sessions, snap.devices, hiddenVis).length
-      const pages = await collectAllPages(page)
-      const shown = pages.reduce((n, pg) => n + pg.rows.length, 0)
+      await scrollSessionsToEnd(page)
+      const hiddenSnap = await readRows(page)
+      const shown = hiddenSnap.rows.length
       if (shown !== expectedHidden) problems.push(`隐藏后应显示 ${expectedHidden} 行，实际 ${shown}`)
-      if (pages.flatMap((pg) => pg.rows).some((r) => r.name.includes('网易云音乐'))) problems.push('已隐藏应用仍显示')
-      const badge = await page.evaluate(() => document.querySelector('.audio-mixer button.audio-manage-btn')?.getAttribute('data-hidden-count'))
+      if (hiddenSnap.rows.some((r) => r.name.includes('网易云音乐'))) problems.push('已隐藏应用仍显示')
+      await openMasterMenu(page)
+      const badge = await page.evaluate(() => {
+        const label =
+          document.querySelector('[data-dhl-part="clip-more-menu"] [data-menu-id="manage"] .clip-more-menu-label')
+            ?.textContent || ''
+        const m = label.match(/（(\d+) 项已隐藏）/)
+        return m ? m[1] : label.includes('管理') ? '0' : null
+      })
+      await page.keyboard.press('Escape')
+      await settle(page, 160)
       if (badge !== '2') problems.push(`「管理」计数 ${badge} ≠ 隐藏字典大小 2`)
       const shotHidden = await saveShot(page, ctx, 'CC_hidden_partial', await getIslandClip(page))
 

@@ -91,7 +91,7 @@ function readList(page) {
   })
 }
 
-/** 页头两行：子项互不重叠、文字不被截断、行内不横向溢出、行高 40 / 28。 */
+/** 页头两行：子项互不重叠、文字不被截断、行内不横向溢出、行高 44 / 32。 */
 function readHeader(page) {
   return page.evaluate(() => {
     const out = []
@@ -435,6 +435,31 @@ export async function runProbeRouting(browser, baseUrl, fixtures, ctx) {
       await saveShot(page, ctx, 'routing_traffic', await getIslandClip(page))
       const legend = await page.evaluate(() => document.querySelectorAll('.routing-panel .traffic-legend-row').length)
       if (legend === 0 && !(await has(page, '[data-dhl-part="routing-empty-traffic"]'))) problems.push('流量页既无图例也无空状态')
+      await page.evaluate(() => document.querySelector('.routing-panel button[aria-label="更多操作"]')?.click())
+      await settle(page, 220)
+      const menuReach = await page.evaluate(() => {
+        const menu = document.querySelector('.clip-more-menu[data-state="open"]')
+        if (!menu) return '流量页 ··· 未打开'
+        const island = document.querySelector('.island')
+        const mr = menu.getBoundingClientRect()
+        const ir = island?.getBoundingClientRect()
+        const items = Array.from(menu.querySelectorAll('[data-clip-menu-item], [role="menuitemradio"], [role="menuitem"]'))
+        const last = items[items.length - 1]
+        if (!last) return '流量页 ··· 没有菜单项'
+        const canScroll = menu.scrollHeight > menu.clientHeight + 1
+        if (canScroll) menu.scrollTop = menu.scrollHeight
+        const lr = last.getBoundingClientRect()
+        const clipped = ir && (lr.bottom > ir.bottom + 1 || lr.top < ir.top - 1 || mr.bottom > ir.bottom + 1)
+        if (clipped) return `流量页 ··· 底部被裁，末项「${(last.textContent || '').trim()}」`
+        if (canScroll) menu.scrollTop = 0
+        return ''
+      })
+      if (menuReach) problems.push(menuReach)
+      await page.locator('.routing-panel .calm-head .clip-more-trigger').hover()
+      await pressKey(page, 'Escape')
+      await settle(page, 180)
+      if (await has(page, '.clip-more-menu[data-state="open"]')) problems.push('流量页 ··· Esc 未关闭')
+      if (!(await isIslandExpanded(page))) problems.push('关闭流量页 ··· 后误收起了灵动岛')
 
       // 阻断 3：流量页（无列表容器）状态侧板 Esc 关闭后焦点仍在面板内，紧接第二次 Esc 才收起灵动岛
       await page.evaluate(() => document.querySelector('.routing-panel .routing-live-right > button:last-child')?.click())

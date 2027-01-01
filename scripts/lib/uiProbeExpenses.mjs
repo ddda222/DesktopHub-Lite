@@ -2,7 +2,8 @@
  * 探针（expenses）：消费页安静列表改版真实浏览器验收。
  *
  * DOM 契约（src/features/expenses/ExpensesPanel.tsx）：
- * - 面板 .expenses-panel；顶栏 header.dhl-page-toolbar；抬头 [data-dhl-part="expenses-hero"]
+ * - 面板 .expenses-panel；页头 header.dhl-page-toolbar（页签 / 补记 / 唯一的本页 ···）；抬头 [data-dhl-part="expenses-hero"]
+ * - 本页与行「···」：QuietMoreMenu（.clip-more-menu [data-menu-id]）
  * - 外层唯一滚动容器 .expenses-scroll-area[data-quiet-focus-root]；图表 .expenses-chart-collapsible（收起时 .is-collapsed）
  * - 流水行 .quiet-row[data-quiet-row][data-expense-record-id]；分组 .expenses-day-group > .expenses-day-sec；金额 .expenses-row-amount
  * - 预览 [data-dhl-part="expenses-preview"][data-preview-kind][data-preview-id][data-state]；字段 .quiet-fld > .quiet-fl
@@ -15,12 +16,15 @@
  * D 空状态（无记录 / 本周期无记录）、加载态、错误态
  * E 订阅视图：行 + 预览
  * F 75%–125% 缩放：顶栏 / 抬头 / 金额 / 预览字段零溢出
+ * H 版式：页头唯一 ···、四页签抬头同位、悬停金额仍可见且动作在其左侧、行分批挂载
  */
 import { clickIslandNav, getIslandClip, makeIssue, openMockWindow, saveShot, waitRafs } from './uiProbes.mjs'
 
 const PANEL = '.expenses-panel'
 const ROW = '.quiet-row[data-quiet-row][data-expense-record-id]'
 const SCALES = [75, 85, 100, 110, 115, 120, 125]
+const PAGE_MENU = '.expenses-panel header button[aria-label="消费更多操作"]'
+const menuItem = (id) => `.clip-more-menu [data-menu-id="${id}"]`
 
 function installExpenseProbeHelpers() {
   const rectOf = (el) => {
@@ -468,7 +472,8 @@ export async function runProbeExpenses(browser, baseUrl, fixtures, ctx) {
       const canFail = await page.evaluate(() => typeof window.__TAURI_MOCK__?.setCommandFailure === 'function')
       if (canFail) {
         await page.evaluate(() => window.__TAURI_MOCK__.setCommandFailure('expense_sync_mail', '邮箱授权已过期，请到设置重新登录'))
-        await page.evaluate(() => window.__expProbe.clickButton('同步招行邮件'))
+        await page.click(PAGE_MENU)
+        await page.click(menuItem('sync'))
         await settle(page, 400)
         s = await readState(page)
         if (!record('D', 'D3_error_notice', s.notice.includes('授权'), { notice: s.notice })) {
@@ -650,7 +655,7 @@ export async function runProbeExpenses(browser, baseUrl, fixtures, ctx) {
       await shot(page, 'preview_fx_calibrated')
 
       // G5 Esc 层级：焦点在顶栏按钮上时 Esc 只关预览，不收起灵动岛；月预算编辑取消钮上 Esc 只退出预算编辑
-      await page.evaluate(() => document.querySelector('.expenses-panel header button[aria-label="同步招行邮件"]')?.focus())
+      await page.evaluate(() => document.querySelector('.expenses-panel header button[aria-label="消费更多操作"]')?.focus())
       await page.keyboard.press('Escape')
       await settle(page, 300)
       s = await readState(page)
@@ -696,23 +701,113 @@ export async function runProbeExpenses(browser, baseUrl, fixtures, ctx) {
         record('G', 'G6_delete', false, { reason: '补记失败，无可删记录' })
       }
 
-      // G7 行 ··· 菜单删除：焦点不落回 body，Esc 取消确认
-      await page.evaluate(() => {
-        const row = document.querySelector('.quiet-row[data-expense-record-id="exp-uncat-1"]')
-        row?.querySelector('[aria-label="更多记录操作"]')?.click()
-      })
-      await settle(page, 260)
-      await page.evaluate(() => Array.from(document.querySelectorAll('.dhl-popover-item')).find((b) => /删除此条/.test(b.textContent || ''))?.click())
-      await settle(page, 260)
-      const menuFocus = await page.evaluate(() => document.activeElement?.getAttribute('data-expense-action') === 'confirm-delete')
+      // G7 行 ··· 菜单删除：第一次只进入确认，Esc 取消且不关岛；两次点击才删除，焦点不落回 body
+      const openRowMenu = async () => {
+        await page.hover('.quiet-row[data-expense-record-id="exp-uncat-1"] .quiet-row-main', { force: true })
+        await page.click('.quiet-row[data-expense-record-id="exp-uncat-1"] [aria-label="更多记录操作"]')
+        await settle(page, 220)
+      }
+      const hasRecord = async () => (await db()).some((r) => r.id === 'exp-uncat-1')
+      await openRowMenu()
+      await page.click(menuItem('delete'))
+      await settle(page, 200)
+      const armed = await page.evaluate(() => document.querySelector('.clip-more-menu [data-menu-id="delete"]')?.getAttribute('data-armed') === 'true')
+      const keptWhenArmed = await hasRecord()
       await page.keyboard.press('Escape')
       await settle(page, 220)
-      const menuCancel = await page.evaluate(() => !document.querySelector('[data-expense-action="confirm-delete"]') && Boolean(document.querySelector('.island-hit-area.expanded .expenses-panel')))
-      if (!record('G', 'G7_menu_delete_esc', menuFocus && menuCancel, { menuFocus, menuCancel })) {
-        await fail(page, 'L1', 'G7-menu-delete', '行菜单删除后焦点丢失或 Esc 无法取消确认', `focus=${menuFocus} cancel=${menuCancel}`)
+      const menuCancel = await page.evaluate(() => !document.querySelector('.clip-more-menu') && Boolean(document.querySelector('.island-hit-area.expanded .expenses-panel')))
+      const keptAfterEsc = await hasRecord()
+      await openRowMenu()
+      await page.click(menuItem('delete'))
+      await page.click(menuItem('delete'))
+      await settle(page, 600)
+      const deleted = !(await hasRecord())
+      const focusKept = await page.evaluate(() => document.activeElement !== document.body)
+      const g7 = { armed, keptWhenArmed, menuCancel, keptAfterEsc, deleted, focusKept }
+      if (!record('G', 'G7_menu_delete_confirm', Object.values(g7).every(Boolean), g7)) {
+        await fail(page, 'L1', 'G7-menu-delete', '行菜单删除的二次确认、Esc 取消或删除后焦点不对', JSON.stringify(g7))
       }
     } finally {
       await collect(win, 'crud')
+      await win.context.close()
+    }
+  }
+
+  /* ==================== H：版式 ==================== */
+  const layoutJob = async () => {
+    const many = {
+      ...fixtures,
+      expenses: {
+        ...fixtures.expenses,
+        records: Array.from({ length: 4 }, (_, n) =>
+          fixtures.expenses.records.map((r) => ({ ...r, id: `${r.id}-${n}` }))
+        ).flat()
+      }
+    }
+    const win = await expensesWindow(browser, baseUrl, many)
+    const { page } = win
+    try {
+      await page.evaluate(() => window.__expProbe.clickTab('月'))
+      await settle(page, 300)
+      const mounted = (await readState(page)).rowCount
+      await page.evaluate(() => window.__expProbe.focusList())
+      for (let i = 0; i < 40; i++) await page.keyboard.press('ArrowDown')
+      await settle(page, 300)
+      const end = await readState(page)
+      const inMonth = await page.evaluate(() => Number((document.querySelector('.expenses-hero-sub')?.textContent || '').match(/(\d+) 笔/)?.[1] || 0))
+      if (!record('H', 'H1_progressive_rows', mounted > 0 && mounted < inMonth && end.rowCount > 40 && end.selected.length === 1, { mounted, inMonth, afterArrows: end.rowCount, selected: end.selected })) {
+        await fail(page, 'L2', 'H1-progressive', '明细没有分批挂载，或方向键下移超过首批后选中行不在页面里', JSON.stringify({ mounted, inMonth, afterArrows: end.rowCount, selected: end.selected }))
+      }
+      await page.evaluate(() => { document.querySelector('.expenses-scroll-area').scrollTop = 0 })
+      await settle(page, 400)
+
+      const first = page.locator(ROW).first()
+      await first.locator('.quiet-row-main').hover({ force: true })
+      await settle(page, 320)
+      const hover = await first.evaluate((row) => {
+        const box = (sel) => row.querySelector(sel)?.getBoundingClientRect()
+        const amount = box('.expenses-row-amount')
+        const main = box('.quiet-row-main')
+        const primary = box('.quiet-row-actions .calm-primary')
+        const more = box('.clip-more-trigger')
+        return {
+          amount: Boolean(amount && amount.width > 0),
+          primaryLeftOfAmount: Boolean(primary && primary.width > 0 && amount && primary.right <= amount.left),
+          moreLeftOfAmount: Boolean(more && more.width > 0 && amount && more.right <= amount.left),
+          titleClear: Boolean(primary && main && main.right <= primary.left + 0.5)
+        }
+      })
+      if (!record('H', 'H2_hover_keeps_amount', Object.values(hover).every(Boolean), hover)) {
+        await fail(page, 'L2', 'H2-hover', '悬停时金额不可见，或动作盖住了标题 / 金额', JSON.stringify(hover))
+      }
+
+      const heads = []
+      for (const tab of ['日', '周', '月', '订阅']) {
+        await page.evaluate((t) => window.__expProbe.clickTab(t), tab)
+        await settle(page, 320)
+        heads.push(await page.evaluate(() => {
+          const row = document.querySelector('.expenses-hero-row').getBoundingClientRect()
+          return {
+            top: Math.round(row.top),
+            height: Math.round(row.height),
+            head: Math.round(document.querySelector('.expenses-panel header').getBoundingClientRect().height),
+            menus: document.querySelectorAll('.expenses-panel header .clip-more-trigger').length
+          }
+        }))
+      }
+      const same = heads.every((h) => h.top === heads[0].top && h.height === heads[0].height && h.head === 44 && h.menus === 1)
+      if (!record('H', 'H3_head_stable', same, { heads })) {
+        await fail(page, 'L3', 'H3-head', '页头不是单行 44px / 单个 ···，或各页签抬头行位置不一致', JSON.stringify(heads))
+      }
+      await page.click(PAGE_MENU)
+      const ids = await page.evaluate(() => Array.from(document.querySelectorAll('.clip-more-menu [data-menu-id]')).map((el) => el.getAttribute('data-menu-id')))
+      const need = ['classify', 'sync', 'scan-subs', 'budget', 'export-range', 'export-all']
+      if (!record('H', 'H4_page_menu', need.every((id) => ids.includes(id)), { ids })) {
+        await fail(page, 'L1', 'H4-menu', '本页 ··· 菜单缺项', ids.join(','))
+      }
+      await page.keyboard.press('Escape')
+    } finally {
+      await collect(win, 'layout')
       await win.context.close()
     }
   }
@@ -804,7 +899,7 @@ export async function runProbeExpenses(browser, baseUrl, fixtures, ctx) {
     }
   }
 
-  await Promise.all([recordsJob(), emptyJob(), loadingJob(), crudJob(), lightJob()])
+  await Promise.all([recordsJob(), emptyJob(), loadingJob(), crudJob(), layoutJob(), lightJob()])
 
   return {
     name: 'expenses',

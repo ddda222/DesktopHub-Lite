@@ -1679,6 +1679,18 @@ export async function runProbeLayout(browser, baseUrl, fixtures, ctx) {
       uiOverrides: { islandReducedMotion: true }
     })
     try {
+      // 多窗口并行加载时首帧样式可能未就绪：等字体就绪且根布局连续稳定后再量，断言阈值不变
+      await page.evaluate(async () => {
+        await document.fonts.ready
+        const read = () => Array.from(document.querySelectorAll('button, textarea')).map((el) => Math.round(el.getBoundingClientRect().bottom)).join()
+        let prev = read()
+        for (let i = 0, same = 0; i < 40 && same < 4; i++) {
+          await new Promise((ok) => setTimeout(ok, 50))
+          const next = read()
+          same = next === prev ? same + 1 : 0
+          prev = next
+        }
+      })
       const sr = await runPageGeometryAudit(page, `sub_${label}`, 'body', { isCoverFlow: label === 'alt-tab-switcher' })
       await pushAuditIssues(page, sr)
       errors.forEach((e, i) => issues.push(makeIssue('layout', 'L2', `layout-${label}-err-${i}`, `${label} 运行时错误`, e)))

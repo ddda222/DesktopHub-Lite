@@ -76,6 +76,22 @@ function installStickyStub() {
   internals.__stickyStub = true
 }
 
+/** 灵动岛内页头「···」：归档 / 周期设置 / 固定到桌面（独立窗仍是页头按钮） */
+const PAGE_MORE = `${PANEL} button[aria-label="便签页更多操作"]`
+const FLOAT_MENU = '[data-island-floating-menu="true"]'
+
+async function pickPageMenu(page, label) {
+  await page.click(PAGE_MORE)
+  await page.locator(FLOAT_MENU).getByText(label, { exact: true }).click()
+}
+
+/** 灵动岛内历史行的预览入口在行「···」里 */
+async function previewFromRowMenu(page, row) {
+  await row.hover()
+  await row.locator('button[aria-label="归档更多操作"]').click()
+  await page.locator(FLOAT_MENU).getByText('预览', { exact: true }).click()
+}
+
 async function isIslandExpanded(page) {
   return page.evaluate(() => Boolean(document.querySelector('.island-hit-area.expanded')))
 }
@@ -309,7 +325,7 @@ export async function runProbeSticky(browser, baseUrl, fixtures, ctx) {
     // 归档：overlay 侧板
     const ARCHIVE_SHEET = '[data-dhl-part="sticky-archive-sheet"]'
     await settle(page, 1600)
-    await page.click(`${PANEL} button[aria-label="归档本期"]`)
+    await pickPageMenu(page, '归档本期')
     await settle(page, 400)
     const archiveSheet = await sheetState(page, ARCHIVE_SHEET)
     if (archiveSheet !== 'open') issues.push(makeIssue('sticky', 'L2', 'st-archive-sheet', '归档本期未打开侧板', `${archiveSheet}`))
@@ -344,7 +360,7 @@ export async function runProbeSticky(browser, baseUrl, fixtures, ctx) {
     }
 
     // 「返回」关闭同样交还焦点
-    await page.click(`${PANEL} button[aria-label="归档本期"]`)
+    await pickPageMenu(page, '归档本期')
     await settle(page, 400)
     await page.click(`${ARCHIVE_SHEET} .quiet-pv-back`)
     await settle(page, 400)
@@ -353,7 +369,7 @@ export async function runProbeSticky(browser, baseUrl, fixtures, ctx) {
 
     // 确认归档：历史出现新一期
     const ARCHIVE_TITLE = '探针归档期-01'
-    await page.click(`${PANEL} button[aria-label="归档本期"]`)
+    await pickPageMenu(page, '归档本期')
     await settle(page, 400)
     await page.fill(`${ARCHIVE_SHEET} input[aria-label="归档标题"]`, ARCHIVE_TITLE)
     await page.click(`${ARCHIVE_SHEET} .quiet-primary`)
@@ -457,15 +473,26 @@ export async function runProbeSticky(browser, baseUrl, fixtures, ctx) {
     if (!d2Exp) {
       await page.evaluate(() => window.__TAURI_MOCK__.setUiState({ islandExpanded: true }))
       await settle(page, 500)
-      await page.waitForSelector(`${PANEL} button[aria-label="周期与类别设置"]`, { timeout: 6000 })
+      await page.waitForSelector(PAGE_MORE, { timeout: 6000 })
     }
 
     // 设置折叠区
-    await page.click(`${PANEL} button[aria-label="周期与类别设置"]`)
-    await settle(page, 300)
-    await shot(page, '10_cycle_editor')
-    await page.click(`${PANEL} button[aria-label="周期与类别设置"]`)
+    await page.click(PAGE_MORE)
+    await settle(page, 260)
+    const menuText = await page.locator(FLOAT_MENU).innerText()
+    for (const label of ['归档本期', '周期与类别设置', '固定到桌面']) {
+      if (!menuText.includes(label)) issues.push(makeIssue('sticky', 'L1', `st-page-menu-${label}`, `页头 ··· 缺少「${label}」`, menuText))
+    }
+    await shot(page, '09c_page_menu')
+    await page.keyboard.press('Escape')
     await settle(page, 200)
+    await pickPageMenu(page, '周期与类别设置')
+    await settle(page, 300)
+    if (!(await page.$(`${PANEL} .cycle-editor`))) issues.push(makeIssue('sticky', 'L1', 'st-cycle-open', '页头 ··· 未打开周期与类别设置', ''))
+    await shot(page, '10_cycle_editor')
+    await pickPageMenu(page, '收起周期与类别设置')
+    await settle(page, 200)
+    if (await page.$(`${PANEL} .cycle-editor`)) issues.push(makeIssue('sticky', 'L2', 'st-cycle-close', '页头 ··· 未收起周期与类别设置', ''))
 
     /* 历史 */
     await page.evaluate((s) => Array.from(document.querySelectorAll(`${s} [role="tab"]`)).find((b) => /历史/.test(b.textContent || ''))?.click(), PANEL)
@@ -477,8 +504,7 @@ export async function runProbeSticky(browser, baseUrl, fixtures, ctx) {
     if (firstTitle?.trim() !== '探针归档期-01') issues.push(makeIssue('sticky', 'L1', 'st-history-new-period', '确认归档后历史首行不是新一期', `首行=${firstTitle}`))
     await shot(page, '11_history_list')
     const hRow = page.locator(HISTORY_ROW).first()
-    await hRow.hover()
-    await hRow.locator('button[data-quiet-action="preview"]').click()
+    await previewFromRowMenu(page, hRow)
     await settle(page, 420)
     const pv = await page.evaluate(({ sheetSel, panelSel }) => {
       const el = document.querySelector(sheetSel)
@@ -514,9 +540,7 @@ export async function runProbeSticky(browser, baseUrl, fixtures, ctx) {
 
     // 阻断 2：焦点在页头页签上按 Esc → 先收预览，不收灵动岛
     const openFirstPreview = async () => {
-      const r = page.locator(HISTORY_ROW).first()
-      await r.hover()
-      await r.locator('button[data-quiet-action="preview"]').click()
+      await previewFromRowMenu(page, page.locator(HISTORY_ROW).first())
       await settle(page, 420)
     }
     await openFirstPreview()

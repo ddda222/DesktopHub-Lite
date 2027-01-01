@@ -2435,11 +2435,16 @@ async function main() {
             await sleep(180)
           }
         } else if (pidName === 'sticky') {
-          const openSet = await bar.eval(`(() => {
-            const b = document.querySelector('button[aria-label="周期与类别设置"]')
-            if (b) { b.click(); return true }
-            return false
-          })()`, false)
+          const pickStickyMenu = async (menuId) => {
+            await bar.eval(`document.querySelector('button[aria-label="便签页更多操作"]')?.click()`, false)
+            await sleep(200)
+            return bar.eval(`(() => {
+              const b = document.querySelector('[data-menu-id="${menuId}"]')
+              if (b) { b.click(); return true }
+              return false
+            })()`, false)
+          }
+          const openSet = await pickStickyMenu('cycle-settings')
           if (openSet) {
             await sleep(260)
             const stSnap = path.join(args.reportDir, 'S3_sticky_settings.png')
@@ -2448,7 +2453,7 @@ async function main() {
             const stAudit = await runUiAudit(bar, 'S3:sticky_settings', '.island-viewport')
             report.uiAudits.push(stAudit)
             pageAudits.push({ page: 'sticky_settings', controls: stAudit.controlCount, issues: stAudit.totalIssues, counts: stAudit.counts })
-            await bar.eval(`document.querySelector('button[aria-label="周期与类别设置"]')?.click()`, false)
+            await pickStickyMenu('cycle-settings')
             await sleep(180)
           }
         } else if (pidName === 'expenses') {

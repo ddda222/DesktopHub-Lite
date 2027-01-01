@@ -156,25 +156,29 @@ export async function runProbeQuiet(browser, baseUrl, fixtures, ctx) {
     }
   }
 
-  // Q3 减弱动效下 RbHoldButton：短按 150ms 不触发，按满蓄力时长才完成（通知页「清空」）
+  // Q3 减弱动效下 RbHoldButton：短按 150ms 不触发，按满蓄力时长才完成（剪贴板批量管理「长按清空」）
   const holdJob = async () => {
     const win = await openMockWindow(browser, baseUrl, fixtures, {
       windowLabel: 'bar',
       reducedMotion: true,
-      uiOverrides: { islandExpanded: true, islandPage: 'notifications', islandShape: 'notch', theme: 'dark', islandReducedMotion: true }
+      uiOverrides: { islandExpanded: true, islandPage: 'clipboard', islandShape: 'notch', theme: 'dark', islandReducedMotion: true }
     })
     try {
-      await clickIslandNav(win.page, 'notifications')
+      await clickIslandNav(win.page, 'clipboard')
       await win.page.waitForTimeout(300)
-      const btn = win.page.locator('button.rb-hold-btn[aria-label="长按清空系统通知"]').first()
+      await win.page.locator('button[aria-label="历史记录更多操作"]').first().click({ timeout: 3000 }).catch(() => {})
+      await win.page.waitForTimeout(160)
+      await win.page.locator('[data-menu-id="batch"]').click({ timeout: 3000 }).catch(() => {})
+      await win.page.waitForTimeout(360)
+      const btn = win.page.locator('button.rb-hold-btn[aria-label="长按清空全部剪贴板历史"]').first()
       if ((await btn.count()) === 0 || (await btn.isDisabled())) {
         record('Q3_hold_reduced_motion', false, { reason: 'no-enabled-hold-button' })
-        issues.push(makeIssue('quiet', 'L3', 'quiet-Q3-hold-missing', '找不到可用的长按按钮（通知页「清空」）', ''))
+        issues.push(makeIssue('quiet', 'L3', 'quiet-Q3-hold-missing', '找不到可用的长按按钮（剪贴板批量管理「长按清空」）', ''))
         return
       }
       await win.page.evaluate(() => {
         window.__holdPhases = []
-        const b = document.querySelector('button.rb-hold-btn[aria-label="长按清空系统通知"]')
+        const b = document.querySelector('button.rb-hold-btn[aria-label="长按清空全部剪贴板历史"]')
         new MutationObserver(() => window.__holdPhases.push(b.dataset.phase)).observe(b, { attributes: true, attributeFilter: ['data-phase'] })
       })
       const box = await btn.boundingBox()

@@ -122,15 +122,17 @@ test('3. 展开页主/子页签保留 SlidingTabs 且各业务模块接入契约
     ['src/features/expenses/ExpensesPanel.tsx', ['RbCounter', 'RbThoughtLine', 'RbSpecularButton', 'RbGradualBlur', 'RbStatusMark', 'RbContextMeterRing', 'RbDailyBarRibbon']],
     ['src/features/expenses/ExpenseSubscriptionsView.tsx', ['RbCounter', 'RbThoughtLine']],
     ['src/features/routing/RoutingHeaderAndModals.tsx', ['RbCounter', 'RbStatusMark', 'RbSpecularButton']],
-    ['src/features/routing/ProxyPoolsTab.tsx', ['RbStatusMark', 'RbBellToggle']],
+    // 免打扰开关已收进订阅行 ··· 菜单，不再画行内铃铛
+    ['src/features/routing/ProxyPoolsTab.tsx', ['RbStatusMark', 'QuietMoreMenu', 'onToggleProfileMuted']],
     ['src/features/routing/FlClashRoutingPanel.tsx', ['RbGradualBlur']],
     ['src/features/pack/PackConsole.tsx', ['RbStatusMark']],
     ['src/features/pack/PortSentinel.tsx', ['RbStatusMark']],
-    ['src/features/notifications/NotificationsCenter.tsx', ['RbBellToggle', 'RbHoldButton', 'RbGradualBlur', 'QuietEmptyState', 'setEnableSystemNotifications(true)', 'NotificationPreview']],
+    ['src/features/notifications/NotificationsCenter.tsx', ['QuietMoreMenu', 'RbGradualBlur', 'QuietEmptyState', 'setEnableSystemNotifications(true)', 'NotificationPreview']],
     ['src/features/notifications/NotificationPreview.tsx', ['RbCodeSlots']],
     ['src/features/island/ApprovalPrompt.tsx', ['RbAgentGateAction']],
     ['src/features/files/FileShelf.tsx', ['RbFolder', 'RbSpringCheck', 'RbHoldButton', 'QuietEmptyState']],
-    ['src/features/translation/TranslationPanel.tsx', ['RbThoughtLine', 'RbSpecularButton', 'RbHoldButton', 'RbGradualBlur']],
+    // 清空历史收进页 ··· 菜单，防误触由长按改为菜单内二次确认
+    ['src/features/translation/TranslationPanel.tsx', ['RbThoughtLine', 'RbSpecularButton', "confirmLabel: '再点一次确认清空'", 'RbGradualBlur']],
     ['src/features/sticky/StickyNotesView.tsx', ['RbSpringCheck', 'RbGradualBlur']],
     ['src/features/clipboard/ClipboardPopover.tsx', ['RbSpringCheck', 'RbHoldButton', 'RbSpecularButton', 'RbGradualBlur']]
   ]

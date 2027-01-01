@@ -123,15 +123,55 @@ async function clickSubTab(page, label) {
   await settle(page, 320)
 }
 
-async function clickViewButton(page, scopeSel, label) {
-  await page.evaluate(
-    ({ sel, text }) => {
-      const btn = Array.from(document.querySelectorAll(sel)).find((b) => (b.textContent || '').trim() === text)
-      btn?.click()
-    },
-    { sel: scopeSel, text: label }
-  )
+async function openToolbarMenu(page, menuSel) {
+  await page.locator(`.applications .clip-more-trigger${menuSel}`).click()
+  await settle(page, 200)
+}
+
+async function clickMenuItem(page, label) {
+  await page.locator('[role="menu"]').getByText(label, { exact: true }).click()
   await settle(page, 320)
+}
+
+async function setDesktopView(page, label) {
+  await openToolbarMenu(page, '.df-page-menu')
+  await clickMenuItem(page, label)
+}
+
+async function setShelfView(page, label) {
+  await openToolbarMenu(page, '.shelf-page-menu')
+  await clickMenuItem(page, label)
+}
+
+async function openRowPreview(page, rowSel) {
+  await page.locator(`${rowSel} .quiet-row-hit`).click({ position: { x: 120, y: 18 } })
+  await settle(page, 180)
+  await page.keyboard.press('Space')
+  await settle(page, 320)
+}
+
+async function openRowMenuAction(page, rowSel, menuId) {
+  await page.locator(rowSel).hover()
+  await page.locator(`${rowSel} .clip-more-trigger`).click({ force: true, timeout: 6000 })
+  await settle(page, 200)
+  await page.locator(`[role="menu"] [data-menu-id="${menuId}"]`).click()
+  await settle(page, 320)
+}
+
+async function scrollShelfListEnd(page) {
+  await page.evaluate(() => {
+    const el = document.querySelector('.file-shelf .shelf-list')
+    if (el) el.scrollTop = el.scrollHeight
+  })
+  await settle(page, 420)
+}
+
+async function clearShelfViaMenu(page) {
+  await openToolbarMenu(page, '.shelf-page-menu')
+  await page.locator('[role="menu"] [data-menu-id="shelf-clear"]').click()
+  await settle(page, 200)
+  await page.locator('[role="menu"] [data-menu-id="shelf-clear"]').click()
+  await settle(page, 360)
 }
 
 function invokeCount(page, cmd) {
@@ -299,8 +339,7 @@ export async function runProbeApps(browser, baseUrl, fixtures, ctx) {
     if (qlAfterDbl !== qlAfterClick + 1) issue('L2', 'df-dbl-open', '双击桌面文件行没有打开 QuickLook', `${qlAfterClick}→${qlAfterDbl}`)
 
     // 预览钮开侧板 / Esc 收起
-    await page.locator(`${DF_ROW}[data-index="3"]`).hover()
-    await page.locator(`${DF_ROW}[data-index="3"] button[data-quiet-action="preview"]`).click()
+    await openRowPreview(page, `${DF_ROW}[data-index="3"]`)
     await settle(page, 360)
     df = await readListState(page, DF_ROW, '.desktop-files')
     records.push({ check: 'df-preview', ...df })
@@ -317,8 +356,7 @@ export async function runProbeApps(browser, baseUrl, fixtures, ctx) {
     if (!islandStillOpen) issue('L1', 'df-pv-esc-collapse', '侧板打开时按 Esc 把灵动岛整个收起了', '')
 
     // 阻断 2：点击侧板关闭钮 × 后焦点自动回到列表（禁止手工 focus），并立即可响应方向键 + 空格
-    await page.locator(`${DF_ROW}[data-index="0"]`).hover()
-    await page.locator(`${DF_ROW}[data-index="0"] button[data-quiet-action="preview"]`).click()
+    await openRowPreview(page, `${DF_ROW}[data-index="0"]`)
     await settle(page, 320)
     await page.locator('.desktop-files .quiet-pv-close').click()
     await settle(page, 360)
@@ -358,8 +396,7 @@ export async function runProbeApps(browser, baseUrl, fixtures, ctx) {
     const dfSearch = page.locator('.applications input[aria-label="搜索桌面文件"]')
     await dfSearch.fill('.md')
     await settle(page, 260)
-    await page.locator(`${DF_ROW}[data-index="0"]`).hover()
-    await page.locator(`${DF_ROW}[data-index="0"] button[data-quiet-action="preview"]`).click()
+    await openRowPreview(page, `${DF_ROW}[data-index="0"]`)
     await settle(page, 320)
     await page.locator('.desktop-files .quiet-pv-close').click()
     await settle(page, 360)
@@ -375,8 +412,7 @@ export async function runProbeApps(browser, baseUrl, fixtures, ctx) {
     // 阻断 4：行内动作钮按 ArrowDown 切行且焦点回到列表容器（非 body），空格直接开新行预览（先确保选中第 0 行）
     await page.locator(`${DF_ROW}[data-index="0"] .quiet-row-hit`).click({ position: { x: 120, y: 18 } })
     await settle(page, 160)
-    await page.locator(`${DF_ROW}[data-index="0"]`).hover()
-    await page.locator(`${DF_ROW}[data-index="0"] button[aria-label="定位所在文件夹"]`).focus()
+    await page.locator(`${DF_ROW}[data-index="0"] .quiet-row-go`).focus()
     await page.keyboard.press('ArrowDown')
     await settle(page, 200)
     df = await readListState(page, DF_ROW, '.desktop-files')
@@ -395,7 +431,8 @@ export async function runProbeApps(browser, baseUrl, fixtures, ctx) {
     // 4. 拖出 + 动作簇拖出按钮热区不触发拖出（dx=28 避免 mouseup 落回按钮误触发 click）
     const dragActionBefore = await invokeCount(page, 'drag_desktop_file')
     await page.locator(`${DF_ROW}[data-index="2"]`).hover()
-    await dragFrom(page, `${DF_ROW}[data-index="2"] button[aria-label="定位所在文件夹"]`, 28)
+    await page.locator(`${DF_ROW}[data-index="2"]`).hover()
+    await dragFrom(page, `${DF_ROW}[data-index="2"] .clip-more-trigger`, 28)
     const dragActionAfter = await invokeCount(page, 'drag_desktop_file')
     records.push({ check: 'df-action-no-drag', before: dragActionBefore, after: dragActionAfter })
     if (dragActionAfter !== dragActionBefore) {
@@ -407,12 +444,44 @@ export async function runProbeApps(browser, baseUrl, fixtures, ctx) {
     records.push({ check: 'df-drag', before: dragBefore, after: dragAfter })
     if (dragAfter !== dragBefore + 1) issue('L1', 'df-drag-out', '桌面文件行按住移动 8px 没有触发拖出', `${dragBefore}→${dragAfter}`)
 
+    await page.locator(`${DF_ROW}[data-index="2"]`).hover()
+    await settle(page, 200)
+    const dfHoverGo = await page.evaluate(() => {
+      const row = document.querySelector('.desktop-files .quiet-row[data-index="2"]')
+      const go = row?.querySelector('.quiet-row-go')
+      if (!go) return { missing: true }
+      const st = getComputedStyle(go)
+      const menu = row?.querySelector('.clip-more-trigger')
+      const menuSt = menu ? getComputedStyle(menu) : null
+      return {
+        missing: false,
+        label: (go.textContent || '').replace(/\s+/g, '').trim(),
+        opacity: Number(st.opacity),
+        pointerEvents: st.pointerEvents,
+        menuOpacity: menuSt ? Number(menuSt.opacity) : null
+      }
+    })
+    records.push({ check: 'df-hover-primary', ...dfHoverGo })
+    if (dfHoverGo.missing || dfHoverGo.opacity < 0.9 || !/预览|打开/.test(dfHoverGo.label || '')) {
+      issue('L1', 'df-hover-primary', '悬停未选中桌面文件行时主动作不可见', JSON.stringify(dfHoverGo))
+    }
+    if (dfHoverGo.menuOpacity !== null && dfHoverGo.menuOpacity < 0.9) {
+      issue('L2', 'df-hover-menu', '悬停桌面文件行时行内 ··· 不可见', JSON.stringify(dfHoverGo))
+    }
+    const qlHoverBefore = await invokeCount(page, 'open_desktop_quick_look')
+    await page.locator(`${DF_ROW}[data-index="2"] .quiet-row-go`).click({ force: true, timeout: 4000 })
+    await settle(page, 220)
+    const qlHoverAfter = await invokeCount(page, 'open_desktop_quick_look')
+    if (qlHoverAfter !== qlHoverBefore + 1) {
+      issue('L1', 'df-hover-primary-click', '悬停桌面文件行主动作钮无法点击打开预览', `${qlHoverBefore}→${qlHoverAfter}`)
+    }
+
     // 网格视图账实
-    await clickViewButton(page, '.df-view-btn', '网格')
+    await setDesktopView(page, '网格')
     const gridCount = await page.evaluate(() => document.querySelectorAll('.df-list.is-grid > li').length)
     if (gridCount !== dfTotal) issue('L1', 'df-grid-count', '桌面文件网格卡片数与数据不一致', `cards=${gridCount} fixture=${dfTotal}`)
     await shot(page, '12_desktop_grid')
-    await clickViewButton(page, '.df-view-btn', '列表')
+    await setDesktopView(page, '列表')
 
     // 6. 缩放
     for (const scale of SCALES) {
@@ -431,10 +500,42 @@ export async function runProbeApps(browser, baseUrl, fixtures, ctx) {
     await clickSubTab(page, '文件中转')
     await page.waitForSelector('.file-shelf', { timeout: 5000 }).catch(() => {})
     await settle(page, 300)
-    const stackCards = await page.evaluate(() => document.querySelectorAll('.shelf-stack-deck > .shelf-stack-card').length)
-    if (stackCards !== Math.min(4, shelfTotal)) issue('L1', 'shelf-stack-count', '文件中转网格首页卡片数不对', `cards=${stackCards} fixture=${shelfTotal}`)
+    const stackMeta = await page.evaluate(() => {
+      const pager = document.querySelector('.file-shelf [aria-label="文件中转网格分页导航"]')
+      const grid = document.querySelector('.file-shelf .shelf-stack-grid')
+      const cards = document.querySelectorAll('.file-shelf .shelf-stack-grid > .shelf-stack-card')
+      return {
+        paging: pager ? (pager.textContent || '').replace(/\s+/g, ' ').trim() : '',
+        scrollable: Boolean(grid),
+        cardCount: cards.length,
+        hasRail: Boolean(document.querySelector('.file-shelf .dhl-overlay-scroll-rail'))
+      }
+    })
+    records.push({ check: 'shelf-stack-grid', expected: shelfTotal, ...stackMeta })
+    if (stackMeta.paging) issue('L1', 'shelf-stack-paging', '文件中转网格不应再出现底部分页栏', stackMeta.paging)
+    if (!stackMeta.scrollable) issue('L1', 'shelf-stack-scroll', '文件中转网格缺少可滚动容器', '')
+    if (stackMeta.cardCount !== Math.min(shelfTotal, 24)) {
+      issue(
+        'L1',
+        'shelf-stack-count',
+        '文件中转网格首批挂载卡片数异常（应为 min(fixture, 24)）',
+        `cards=${stackMeta.cardCount} fixture=${shelfTotal}`
+      )
+    }
+    await page.evaluate(() => {
+      const el = document.querySelector('.file-shelf .shelf-stack-grid')
+      if (el) el.scrollTop = el.scrollHeight
+    })
+    await settle(page, 420)
+    const stackAfterScroll = await page.evaluate(
+      () => document.querySelectorAll('.file-shelf .shelf-stack-grid > .shelf-stack-card').length
+    )
+    records.push({ check: 'shelf-stack-scroll-end', cards: stackAfterScroll, expected: shelfTotal })
+    if (stackAfterScroll !== shelfTotal) {
+      issue('L1', 'shelf-stack-scroll-count', '文件中转网格滚到底后卡片数与数据不一致', `cards=${stackAfterScroll} fixture=${shelfTotal}`)
+    }
     await shot(page, '20_shelf_stack')
-    await clickViewButton(page, '.shelf-view-btn', '列表')
+    await setShelfView(page, '列表')
     await page.waitForSelector(SHELF_ROW, { timeout: 4000 }).catch(() => {})
     await settle(page, 320)
     let sh = await readListState(page, SHELF_ROW, '.file-shelf')
@@ -442,22 +543,42 @@ export async function runProbeApps(browser, baseUrl, fixtures, ctx) {
       const strip = document.querySelector('.file-shelf [aria-label="文件中转列表分页导航"]')
       return strip ? (strip.textContent || '').replace(/\s+/g, ' ').trim() : ''
     })
+    await scrollShelfListEnd(page)
+    sh = await readListState(page, SHELF_ROW, '.file-shelf')
     const allHaveFlat = await page.evaluate(() => {
       const rows = Array.from(document.querySelectorAll('.shelf-list .shelf-row'))
       return rows.length > 0 && rows.every((r) => r.classList.contains('dhl-row-flat'))
     })
     records.push({ check: 'shelf-list', rows: sh.count, pages, allHaveFlat, lastRowBottom: sh.lastRowBottom, listBottom: sh.listBottom })
-    if (sh.count === 0 || sh.count > shelfTotal) issue('L1', 'shelf-list-count', '文件中转列表行数异常', `rows=${sh.count} fixture=${shelfTotal}`)
     if (!allHaveFlat) issue('L1', 'shelf-row-flat', '文件中转列表行缺少 dhl-row-flat 类名', '')
-    if (sh.count < shelfTotal && !pages) issue('L1', 'shelf-list-paging', '文件中转列表行数少于数据但没有分页', `rows=${sh.count} fixture=${shelfTotal}`)
+    if (pages) issue('L1', 'shelf-list-paging', '文件中转列表不应再出现底部分页栏', pages)
+    if (sh.count !== shelfTotal) issue('L1', 'shelf-list-count', '文件中转列表行数与数据不一致（滚动后）', `rows=${sh.count} fixture=${shelfTotal}`)
     if (sh.lastRowBottom !== null && sh.listBottom !== null && sh.lastRowBottom > sh.listBottom + 0.5) {
       issue('L2', 'shelf-last-row-clip', '文件中转列表最后一行被裁切', `rowBottom=${sh.lastRowBottom} listBottom=${sh.listBottom}`)
     }
     await shot(page, '21_shelf_list')
 
+    await page.locator(`${SHELF_ROW}[data-index="2"]`).hover()
+    await settle(page, 200)
+    const shHoverGo = await page.evaluate(() => {
+      const row = document.querySelector('.file-shelf .shelf-row[data-index="2"]')
+      const go = row?.querySelector('.quiet-row-go')
+      if (!go) return { missing: true }
+      const st = getComputedStyle(go)
+      return {
+        missing: false,
+        label: (go.textContent || '').replace(/\s+/g, '').trim(),
+        opacity: Number(st.opacity),
+        pointerEvents: st.pointerEvents
+      }
+    })
+    records.push({ check: 'shelf-hover-primary', ...shHoverGo })
+    if (shHoverGo.missing || shHoverGo.opacity < 0.9 || !String(shHoverGo.label || '').includes('预览')) {
+      issue('L1', 'shelf-hover-primary', '悬停未选中文件中转列表行时主动作不可见', JSON.stringify(shHoverGo))
+    }
+
     // 建议 8：有状态行时预览侧板底部胶囊完整可见（不被底栏裁切）
-    await page.locator(`${SHELF_ROW}[data-index="0"]`).hover()
-    await page.locator(`${SHELF_ROW}[data-index="0"] button[data-quiet-action="preview"]`).click()
+    await openRowPreview(page, `${SHELF_ROW}[data-index="0"]`)
     await settle(page, 360)
     sh = await readListState(page, SHELF_ROW, '.file-shelf')
     if (sh.layoutOpen !== 'true' || sh.sheetState !== 'open') issue('L1', 'shelf-pv-open', '预览钮没有打开文件中转侧板', JSON.stringify({ layout: sh.layoutOpen, sheet: sh.sheetState }))
@@ -504,8 +625,7 @@ export async function runProbeApps(browser, baseUrl, fixtures, ctx) {
     }
 
     // 阻断 5：行内动作钮按 ArrowDown 切行且焦点回到列表容器（非 body）
-    await page.locator(`${SHELF_ROW}[data-index="0"]`).hover()
-    await page.locator(`${SHELF_ROW}[data-index="0"] button[title="打开所在位置"]`).focus()
+    await page.locator(`${SHELF_ROW}[data-index="0"] .quiet-row-go`).focus()
     await page.keyboard.press('ArrowDown')
     await settle(page, 200)
     sh = await readListState(page, SHELF_ROW, '.file-shelf')
@@ -515,45 +635,41 @@ export async function runProbeApps(browser, baseUrl, fixtures, ctx) {
       issue('L1', 'shelf-row-action-arrow', '文件中转行内动作钮按方向键未切行或焦点跌落 body', JSON.stringify({ selected: sh.selected, shFocus }))
     }
 
-    // 建议 7：翻至第 2 页后选中落到当前页首行，按 Space 预览的是第 2 页首行
-    const hasPage2 = await page.evaluate(() => {
-      const tabs = Array.from(document.querySelectorAll('.file-shelf [aria-label="文件中转列表分页导航"] [role="tab"]'))
-      if (tabs.length < 2) return false
-      tabs[1].click()
-      return true
+    // 滚动到底后键盘选中与 Space 预览仍落在可见行
+    await scrollShelfListEnd(page)
+    const lastIdx = await page.evaluate(() => {
+      const rows = Array.from(document.querySelectorAll('.shelf-list .shelf-row'))
+      const last = rows[rows.length - 1]
+      return last?.getAttribute('data-index') || null
     })
-    if (hasPage2) {
-      await settle(page, 260)
-      const p2State = await page.evaluate(() => {
+    if (lastIdx) {
+      await page.evaluate(() => document.querySelector('.file-shelf [data-quiet-focus-root]')?.focus())
+      await page.keyboard.press('End')
+      await settle(page, 200)
+      const tailState = await page.evaluate(() => {
         const rows = Array.from(document.querySelectorAll('.shelf-list .shelf-row'))
-        const first = rows[0]
+        const last = rows[rows.length - 1]
         return {
-          firstIdx: first?.getAttribute('data-index') || null,
-          firstSel: first?.getAttribute('data-selected') === 'true',
-          firstName: first?.querySelector('.quiet-row-t')?.textContent?.trim() || ''
+          lastIdx: last?.getAttribute('data-index') || null,
+          lastSel: last?.getAttribute('data-selected') === 'true',
+          lastName: last?.querySelector('.quiet-row-t')?.textContent?.trim() || ''
         }
       })
-      await page.evaluate(() => document.querySelector('.file-shelf [data-quiet-focus-root]')?.focus())
       await page.keyboard.press('Space')
       await settle(page, 320)
-      const p2PeekName = await page.evaluate(() => document.querySelector('.file-shelf .fp-peek-name')?.textContent?.trim() || '')
-      records.push({ check: 'shelf-page2-sync', ...p2State, p2PeekName })
-      if (!p2State.firstSel || p2PeekName !== p2State.firstName) {
-        issue('L2', 'shelf-page2-sync', '文件中转翻到第 2 页后选中或 Space 预览仍指向旧页', JSON.stringify({ p2State, p2PeekName }))
+      const tailPeekName = await page.evaluate(() => document.querySelector('.file-shelf .fp-peek-name')?.textContent?.trim() || '')
+      records.push({ check: 'shelf-scroll-tail-space', ...tailState, tailPeekName })
+      if (!tailState.lastSel || (tailPeekName && tailPeekName !== tailState.lastName)) {
+        issue('L2', 'shelf-scroll-tail-space', '文件中转滚到末尾后 Space 预览未对准末行', JSON.stringify({ tailState, tailPeekName }))
       }
       await page.keyboard.press('Escape')
-      await settle(page, 260)
-      // 切回第 1 页
-      await page.evaluate(() => {
-        document.querySelectorAll('.file-shelf [aria-label="文件中转列表分页导航"] [role="tab"]')[0]?.click()
-      })
       await settle(page, 260)
     }
 
     // 拖出 + 动作簇拖出按钮热区不触发拖出（dx=28 避免 mouseup 落回按钮误触发 click 打开侧板）
     const shActionDragBefore = await invokeCount(page, 'drag_shelf_files')
     await page.locator(`${SHELF_ROW}[data-index="1"]`).hover()
-    await dragFrom(page, `${SHELF_ROW}[data-index="1"] button[title="打开所在位置"]`, 28)
+    await dragFrom(page, `${SHELF_ROW}[data-index="1"] .clip-more-trigger`, 28)
     const shActionDragAfter = await invokeCount(page, 'drag_shelf_files')
     const shPvAfterActionDrag = (await readListState(page, SHELF_ROW, '.file-shelf')).layoutOpen
     if (shActionDragAfter !== shActionDragBefore) {
@@ -628,25 +744,16 @@ export async function runProbeApps(browser, baseUrl, fixtures, ctx) {
     }
 
     // 长按清空（700ms）+ Ctrl+Z 恢复
-    const holdBtn = page.locator('.applications button[aria-label="长按清空文件中转"]')
-    const holdBox = await holdBtn.boundingBox()
-    if (holdBox) {
-      await page.mouse.move(holdBox.x + holdBox.width / 2, holdBox.y + holdBox.height / 2)
-      await page.mouse.down()
-      await page.waitForTimeout(820)
-      await page.mouse.up()
-      await settle(page, 340)
-      const emptyAfterHold = await page.evaluate(() => Boolean(document.querySelector('.file-shelf [data-dhl-part="shelf-empty"]')))
-      records.push({ check: 'shelf-hold-clear', emptyAfterHold })
-      if (!emptyAfterHold) issue('L1', 'shelf-hold-clear', '长按清空文件中转未清空列表', '')
-      await page.keyboard.press('Control+z')
-      await settle(page, 360)
-      const restoredCount = await page.evaluate(() => document.querySelectorAll('.shelf-list .shelf-row').length)
-      records.push({ check: 'shelf-ctrl-z-restore', restoredCount })
-      if (restoredCount === 0) issue('L1', 'shelf-ctrl-z-restore', '长按清空后按 Ctrl+Z 未能恢复列表', String(restoredCount))
-    } else {
-      issue('L2', 'shelf-hold-btn-missing', '未找到长按清空文件中转按钮', '')
-    }
+    await clearShelfViaMenu(page)
+    const emptyAfterClear = await page.evaluate(() => Boolean(document.querySelector('.file-shelf [data-dhl-part="shelf-empty"]')))
+    records.push({ check: 'shelf-menu-clear', emptyAfterClear })
+    if (!emptyAfterClear) issue('L1', 'shelf-menu-clear', '菜单二次确认清空文件中转未清空列表', '')
+    await page.keyboard.press('Control+z')
+    await settle(page, 360)
+    await scrollShelfListEnd(page)
+    const restoredCount = await page.evaluate(() => document.querySelectorAll('.shelf-list .shelf-row').length)
+    records.push({ check: 'shelf-ctrl-z-restore', restoredCount })
+    if (restoredCount === 0) issue('L1', 'shelf-ctrl-z-restore', '清空后按 Ctrl+Z 未能恢复列表', String(restoredCount))
 
     // 拖入 .xlsx 文件链路：出现 XLSX 徽标行
     await page.evaluate(async () => {
@@ -654,13 +761,8 @@ export async function runProbeApps(browser, baseUrl, fixtures, ctx) {
       window.__TAURI_MOCK__.emit('file-shelf-changed', null)
     })
     await settle(page, 320)
-    const xlsxFound = await page.evaluate(() => {
-      // 确保翻到最后一页或从 badges 检查
-      const tabs = Array.from(document.querySelectorAll('.file-shelf [aria-label="文件中转列表分页导航"] [role="tab"]'))
-      if (tabs.length > 0) tabs[tabs.length - 1].click()
-      return true
-    })
-    await settle(page, 260)
+    await scrollShelfListEnd(page)
+    const xlsxFound = true
     const xlsxOk = xlsxFound && (await page.evaluate(() => {
       const rows = Array.from(document.querySelectorAll('.shelf-list .shelf-row'))
       return rows.some((r) => (r.textContent || '').includes('Q4-Budget-2026.xlsx') && (r.querySelector('.file-ext-pill')?.textContent || '').toUpperCase().includes('XLSX'))
@@ -682,7 +784,7 @@ export async function runProbeApps(browser, baseUrl, fixtures, ctx) {
     await installShelfMockShim(page)
     await clickSubTab(page, '文件中转')
     await page.waitForSelector('.file-shelf', { timeout: 5000 }).catch(() => {})
-    await clickViewButton(page, '.shelf-view-btn', '列表')
+    await setShelfView(page, '列表')
     await page.waitForSelector(SHELF_ROW, { timeout: 4000 }).catch(() => {})
     await settle(page, 360)
     const luminaCheck = await page.evaluate(() => {
@@ -743,19 +845,24 @@ export async function runProbeApps(browser, baseUrl, fixtures, ctx) {
     await installShelfMockShim(page)
     await clickSubTab(page, '文件中转')
     await page.waitForSelector('.file-shelf', { timeout: 5000 }).catch(() => {})
-    await clickViewButton(page, '.shelf-view-btn', '列表')
+    await setShelfView(page, '列表')
     await page.waitForSelector(SHELF_ROW, { timeout: 4000 }).catch(() => {})
     await settle(page, 300)
+    await page.locator('.shelf-list .shelf-row[data-id="shelf-m1"]').hover()
+    await page.locator('.shelf-list .shelf-row[data-id="shelf-m1"] .clip-more-trigger').click()
+    await settle(page, 200)
     const missState = await page.evaluate(() => {
       const r = document.querySelector('.shelf-list .shelf-row[data-id="shelf-m1"]')
-      const revealBtn = r?.querySelector('button[title="打开所在位置"]')
+      const revealItem = document.querySelector('[role="menu"] [data-menu-id="reveal"]')
       return {
         dimmed: r?.getAttribute('data-dimmed') === 'true',
-        revealDisabled: Boolean(revealBtn?.disabled)
+        revealDisabled: revealItem?.getAttribute('aria-disabled') === 'true' || revealItem?.hasAttribute('disabled')
       }
     })
+    await page.keyboard.press('Escape')
+    await settle(page, 160)
     if (!missState.dimmed || !missState.revealDisabled) {
-      issue('L2', 'shelf-missing-disabled', '失效项未置灰或定位按钮未禁用', JSON.stringify(missState))
+      issue('L2', 'shelf-missing-disabled', '失效项未置灰或定位菜单项未禁用', JSON.stringify(missState))
     }
     // 勾选第 1 项使「移出所选」「撤销」「清理失效」三条件同时成立（shim 已保留初始 undoCount=1）
     await page.locator(`${SHELF_ROW}[data-index="1"]`).hover()
@@ -779,8 +886,7 @@ export async function runProbeApps(browser, baseUrl, fixtures, ctx) {
       }
     })
     await settle(page, 280)
-    await page.locator(`${SHELF_ROW}[data-index="0"]`).hover()
-    await page.locator(`${SHELF_ROW}[data-index="0"] button[data-quiet-action="preview"]`).click()
+    await openRowPreview(page, `${SHELF_ROW}[data-index="0"]`)
     await settle(page, 340)
     const overlayMode = (await readListState(page, SHELF_ROW, '.file-shelf')).layoutMode
     await page.locator('.file-shelf .quiet-pv-back').click().catch(() => {})
@@ -837,7 +943,9 @@ export async function runProbeApps(browser, baseUrl, fixtures, ctx) {
       window.__TAURI_MOCK__.setCommandFailure('list_desktop_files', '拒绝访问：桌面目录被占用')
     })
     await page.waitForTimeout(2600)
-    await page.locator('.df-refresh-btn').click().catch(() => {})
+    await openToolbarMenu(page, '.df-page-menu')
+    await page.locator('[role="menu"] [data-menu-id="df-refresh"]').click().catch(() => {})
+    await settle(page, 320)
     await settle(page, 400)
     const errState = await page.evaluate(() => ({
       error: Boolean(document.querySelector('.desktop-files [data-state="error"]')),

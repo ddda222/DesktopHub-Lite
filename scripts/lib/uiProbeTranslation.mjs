@@ -2,7 +2,7 @@
  * 探针 translation：翻译页改版（安静列表历史 + 预览侧板 + 面板内复制反馈）。
  *
  * 断言：
- * - 历史行 .history-list .quiet-row[data-quiet-row]：行高 ≥ 50px（原型 min-height，两行实测约 54px）且各行一致、不横向越出列表；
+ * - 历史行 .history-list .quiet-row[data-quiet-row]：行高 44–58px（quiet-calm 两行实测约 47–54px）且各行一致、不横向越出列表；
  * - 历史为滚动列表（与剪贴板一致）：无页码条、条目多于一屏时可滚动、首屏完整可见行数不少于改版前分页每页行数（主岛 4、独立窗 6）；
  *   ↓ 到底时选中行滚进可见区，PageDown 按一屏移动选中；
  * - 焦点：收起预览 / 删除 / 退出历史后焦点不掉到 body（探针不手动重聚焦）；顶栏按钮、预览内控件与正文上的方向键 / PageDown / 空格不被列表劫持；
@@ -168,7 +168,7 @@ function checkRows(m, tag, minRows, issues, { expectScroll = true } = {}) {
     problems.push(`共 ${m.rows.length} 行超出一屏却不可滚动（scrollHeight=${m.listScrollH} clientHeight=${m.listClientH}）`)
   }
   for (const r of m.rows) {
-    if (r.h < 49.5 || r.h > 58) problems.push(`行 ${r.index} 高 ${r.h.toFixed(1)}px 不在 50–58px`)
+    if (r.h < 43.5 || r.h > 58) problems.push(`行 ${r.index} 高 ${r.h.toFixed(1)}px 不在 44–58px`)
     if (Math.abs(r.h - m.rows[0].h) > 1) problems.push(`行 ${r.index} 高 ${r.h.toFixed(1)}px 与首行不一致`)
     if (r.left < m.listLeft - 0.5 || r.right > m.listRight + 0.5) problems.push(`行 ${r.index} 横向越出列表`)
   }
@@ -468,7 +468,8 @@ export async function runProbeTranslation(browser, baseUrl, rawFixtures, ctx) {
     const askRow = page.locator(`${ROW}[data-tr-mode="ask"]`).filter({ hasText: '对比度为什么会误判' }).first()
     if (await askRow.count()) {
       await askRow.hover()
-      await askRow.locator('button[data-quiet-action="preview"]').click()
+      await askRow.locator('button[aria-haspopup="menu"]').click()
+      await page.locator('[data-menu-id="preview"]').click()
       await settle(page, 360)
       await shot(page, '12_history_ask_preview')
       const urlBefore = page.url()

@@ -549,6 +549,13 @@ async function waitRows(page, scope, timeout = 4000) {
 /* 探针主体                                                             */
 /* ------------------------------------------------------------------ */
 
+/** 灵动岛行的预览入口在行尾 ··· 里：悬停 → ··· → 预览 */
+async function openPreviewFromRowMenu(page, row) {
+  await row.hover({ timeout: 2000 })
+  await row.locator('.clip-more-trigger').click({ timeout: 2000 })
+  await page.locator('[data-dhl-part="clip-more-menu"] [data-menu-id="preview"]').click({ timeout: 2000 })
+}
+
 export async function runProbeClipboard(browser, baseUrl, fixtures, ctx) {
   const t0 = Date.now()
   const issues = []
@@ -859,26 +866,25 @@ export async function runProbeClipboard(browser, baseUrl, fixtures, ctx) {
       try {
         await row3.hover({ timeout: 2000 })
         await settle(page, 120)
-        const btn = row3.locator('button[data-clip-action="preview"]')
-        await btn.click({ timeout: 2000 })
+        await openPreviewFromRowMenu(page, row3)
         await settle(page, 240)
         s = await readState(page, PANEL_SEL)
-        const pressed = await btn.getAttribute('aria-pressed')
+        const pressed = await row3.getAttribute('data-preview-open')
         const target = s.rows[2]
         const a7open = s.preview.open && pressed === 'true' && previewMatchesRow(s.preview, target)
         if (!record('A', 'A7_preview_button_opens', a7open, { pressed, preview: [s.preview.id, s.preview.kind], row: [target?.id, target?.kind] })) {
-          await fail(page, 'bar', 'L2', 'A7-btn-open', '点第 3 行的预览按钮没有打开它的预览', `aria-pressed=${pressed}；预览 ${s.preview.open ? `${s.preview.id}/${s.preview.kind}` : '未打开'}；第 3 行 ${target?.id ?? '-'}/${target?.kind}`)
+          await fail(page, 'bar', 'L2', 'A7-btn-open', '点第 3 行 ··· 里的「预览」没有打开它的预览', `data-preview-open=${pressed}；预览 ${s.preview.open ? `${s.preview.id}/${s.preview.kind}` : '未打开'}；第 3 行 ${target?.id ?? '-'}/${target?.kind}`)
         }
         await page.locator(`${PANEL_SEL} .quiet-pv-close`).click({ timeout: 2000 })
         await settle(page, 240)
         s = await readState(page, PANEL_SEL)
-        const pressedAfter = await btn.getAttribute('aria-pressed')
+        const pressedAfter = await row3.getAttribute('data-preview-open')
         if (!record('A', 'A7_preview_button_closes', !s.preview.open && pressedAfter !== 'true', { pressedAfter })) {
-          await fail(page, 'bar', 'L2', 'A7-btn-close', '点击抽屉关闭按钮没有收起预览', `aria-pressed=${pressedAfter}；预览 open=${s.preview.open}`)
+          await fail(page, 'bar', 'L2', 'A7-btn-close', '点击抽屉关闭按钮没有收起预览', `data-preview-open=${pressedAfter}；预览 open=${s.preview.open}`)
         }
       } catch (err) {
         record('A', 'A7_preview_button', false, { err: String(err?.message || err) })
-        await fail(page, 'bar', 'L2', 'A7-btn-missing', '第 3 行悬停后找不到可点击的预览按钮', `button[data-clip-action="preview"] 不可见或不可点：${String(err?.message || err).split('\n')[0]}`)
+        await fail(page, 'bar', 'L2', 'A7-btn-missing', '第 3 行悬停后无法从 ··· 打开预览', `行 ··· 或菜单项「预览」不可点：${String(err?.message || err).split('\n')[0]}`)
       }
 
       // A12 分栏预览打开时右键行：不能写入残留菜单状态，关闭预览后不得凭空弹出行菜单
@@ -984,8 +990,7 @@ export async function runProbeClipboard(browser, baseUrl, fixtures, ctx) {
             await settle(page, 200)
           }
           const crow = page.locator(`${PANEL_SEL} ${ROW_SEL}`).nth(colorPos)
-          await crow.hover({ timeout: 2000 })
-          await crow.locator('button[data-clip-action="preview"]').click({ timeout: 2000 })
+          await openPreviewFromRowMenu(page, crow)
           await settle(page, 240)
           s = await readState(page, PANEL_SEL)
           const labels = (s.preview.buttons || []).map((b) => b.label)
@@ -1062,8 +1067,7 @@ export async function runProbeClipboard(browser, baseUrl, fixtures, ctx) {
         }
         try {
           const arow = page.locator(`${PANEL_SEL} ${ROW_SEL}`).nth(accountPos)
-          await arow.hover({ timeout: 2000 })
-          await arow.locator('button[data-clip-action="preview"]').click({ timeout: 2000 })
+          await openPreviewFromRowMenu(page, arow)
           await settle(page, 260)
           const s = await readState(page, PANEL_SEL)
           const revealCalls = await page.evaluate(() => window.__TAURI_MOCK__?.getInvokeCount('reveal_snippet_password') ?? 0)

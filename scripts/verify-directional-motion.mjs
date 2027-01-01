@@ -289,7 +289,7 @@ test('横向抖动 P0/P1 回归守卫：零字重挤跳、SlidingTabs 防打断�
   const chartView = read('src/features/routing/TrafficChartView.tsx')
   assert.ok(chartView.includes('overflow-x-hidden overflow-y-auto scroll-y [scrollbar-gutter:stable]'))
   assert.ok(chartView.includes('w-[42px] text-right text-ink-3'))
-  assert.ok(chartView.includes('min-w-[74px] text-right font-semibold text-success'))
+  assert.ok(chartView.includes('min-w-[74px] text-right text-success tabular-nums'))
   const packConsole = read('src/features/pack/PackConsole.tsx')
   assert.ok(packConsole.includes('overflow-x-hidden overflow-y-auto scroll-y [scrollbar-gutter:stable]'))
   assert.ok(packConsole.includes('pack-run-time tnum min-w-[92px] text-right whitespace-nowrap'))
@@ -318,9 +318,8 @@ test('横向抖动 P0/P1 回归守卫：零字重挤跳、SlidingTabs 防打断�
 
   // 分流抬头、副窗百分比与 AudioMixer 百分比定宽守卫
   const routingHeader = read('src/features/routing/RoutingHeaderAndModals.tsx')
-  assert.ok(routingHeader.includes('min-w-[52px] text-right font-mono text-[14px]'))
-  assert.ok(routingHeader.includes('dhl-hero-num dhl-hero-num-lg min-w-[88px]'))
-  assert.ok(routingHeader.includes('min-w-[74px] flex-none text-right font-mono'))
+  // 页头只剩延迟一个跳动读数；实时网速与峰值移到流量视图（上方已守卫其定宽）
+  assert.ok(routingHeader.includes('min-w-[40px] flex-none text-right tabular-nums'))
   const pinWin = read('src/windows/PinImageWindow.tsx')
   assert.ok(pinWin.includes('min-w-[42px] px-1 text-center'))
   const stickyWin = read('src/windows/StickyNoteWindow.tsx')
@@ -441,8 +440,8 @@ test('OverflowChipBar 无框选中态统一与全仓九大页逐行错峰查缺�
   )
   const shelfSrc = read('src/features/files/FileShelf.tsx')
   assert.ok(
-    shelfSrc.includes('stackDeckRef') &&
-      shelfSrc.includes('shelfPager.pageTurnSeq') &&
+    shelfSrc.includes('stackGridRef') &&
+      shelfSrc.includes('useDirectionalStagger(bodyRef') &&
       shelfSrc.includes('data-fx-row="grid-cell"')
   )
 
@@ -474,10 +473,10 @@ test('OverflowChipBar 无框选中态统一与全仓九大页逐行错峰查缺�
   const stickySrc = read('src/features/sticky/StickyNotesView.tsx')
   assert.ok(stickySrc.includes('categoryTurn') && stickySrc.includes('useListDirectionalSignal'))
 
-  // 控制台：脚本翻页 + 空态标注 + 端口哨兵翻页
+  // 控制台：脚本列表进场错峰 + 空态标注 + 端口范围切换错峰（两个列表都已改为滚动，无翻页信号）
   const packSrc = read('src/features/pack/PackConsole.tsx')
   assert.ok(
-    packSrc.includes('scriptPager.pageTurnSeq') &&
+    /useDirectionalStagger\(scriptListRef,\s*\{\s*activeKey:\s*'scripts'/.test(packSrc) &&
       (() => {
         // 空态改为 QuietEmptyState：文案「暂无脚本」不变，且仍是错峰行（data-fx-row="item"）
         const at = packSrc.indexOf('title="暂无脚本"')
@@ -488,12 +487,12 @@ test('OverflowChipBar 无框选中态统一与全仓九大页逐行错峰查缺�
       })()
   )
   const portSrc = read('src/features/pack/PortSentinel.tsx')
-  assert.ok(portSrc.includes('portPager.pageTurnSeq') && portSrc.includes('useListDirectionalSignal'))
+  assert.match(portSrc, /useDirectionalStagger\(portBodyRef,\s*\{\s*activeKey:\s*scopeKey,\s*dir:\s*scopeDir/)
 
-  // 音频页：单应用混音翻页 + 3 抽屉 DirectionalPane 列表进场
+  // 音频页：单应用混音滚动列表（固定键，应用数量变化不得重播整列滑入）+ 3 抽屉 DirectionalPane 列表进场
   const audioSrc = read('src/features/audio/AudioMixer.tsx')
   assert.ok(
-    audioSrc.includes('sessionPager.pageTurnSeq') &&
+    /useDirectionalStagger\(soundListRef,\s*\{[^}]*activeKey:\s*'sessions'/.test(audioSrc) &&
       audioSrc.includes('activeKey="visibility-list"') &&
       audioSrc.includes('activeKey={connStageKey}') &&
       audioSrc.includes('data-fx-row="item"')

@@ -2,12 +2,13 @@
  * 探针 console：控制台页改版（脚本安静列表 + 任务侧板 + 端口哨兵安静列表）。
  *
  * 断言：
- * - 脚本行 .script-list .quiet-row[data-quiet-row]：dense 44px，每页 ≥ 4 行，行不越出列表；正式远程行带 data-env="remote"；
+ * - 脚本行 .script-list .quiet-row[data-quiet-row]：dense 44px，首屏 ≥ 4 行完整可见，其余可滚动到达；正式远程行带 data-env="remote"；
  * - 单击行主体只选中，不调用 start_pack_task；Enter 才运行；正式远程云打包 Enter 先打开确认侧板（计数仍为 0）；
  * - 运行中：该行 data-run-stage="running"，行内进度发丝线 + 行尾读数；其它行「运行」禁用；任务侧板含 4 步流水线、
  *   role="progressbar"、role="log"；云打包「停止」第一次只进入确认（cancel 计数 0），再点才停止；
  * - 端口行 .port-list .quiet-row：mini 32px，每页 ≥ 7 行（改版前 36px 行约 8 行，允许 -1）；受保护行无结束按钮；
- *   结束进程为长按：短按（200ms）不调用 kill_port_process，长按（1s）调用 1 次；减弱动效下短按同样不得触发；
+ *   行尾 ··· 里的「结束进程」「删除」都要点两次才执行；端口侧板的结束按钮仍为长按，减弱动效下短按不得触发；
+ * - 页头只留页签 / 一个主入口 / 本页 ···：重新检测、自动装机、打包配置、端口范围、刷新都在 ··· 里；页脚与页码条不再出现；
  * - 页面内无独立 toast 节点；75% / 100% / 125% 缩放下行尾读数、主动作不截断，面板无横向溢出。
  * 截图（极简石墨深色）：有数据 / 空 / 加载 / 错误 / 运行中侧板 / 完成 / 出错 / 确认 / 编辑 / 端口列表 / 端口侧板 / 端口空。
  *
@@ -20,6 +21,7 @@ const PANEL = '.pack-console'
 const SCRIPT_ROW = '.script-list .quiet-row[data-quiet-row]'
 const PORT_ROW = '.port-list .quiet-row[data-quiet-row]'
 const SHEET = 'section.quiet-pv'
+const MENU = '[data-dhl-part="clip-more-menu"]'
 const SCALES = [75, 100, 125]
 
 /** 页内接管控制台相关 IPC：计数、任务态推送、可切换的脚本清单返回方式 */
@@ -165,7 +167,7 @@ async function measure(page, rowSel, listSel) {
             goDisabled: Boolean(r.querySelector('.quiet-row-go')?.disabled)
           }
         }),
-        list: lr ? { top: lr.top, bottom: lr.bottom, left: lr.left, right: lr.right } : null,
+        list: lr ? { top: lr.top, bottom: lr.bottom, left: lr.left, right: lr.right, scrollable: list.scrollHeight > list.clientHeight + 1, overflowY: getComputedStyle(list).overflowY } : null,
         sheet: sheet
           ? { state: sheet.getAttribute('data-state'), mode: sheet.getAttribute('data-preview-mode'), part: sheet.getAttribute('data-dhl-part'), right: sr.right, bottom: sr.bottom }
           : null,
@@ -181,10 +183,13 @@ async function measure(page, rowSel, listSel) {
 function checkRows(m, tag, { height, minRows }, issues) {
   const problems = []
   if (!m.list) problems.push('列表容器缺失')
-  if (m.rows.length < minRows) problems.push(`每页仅 ${m.rows.length} 行 < ${minRows}`)
+  const visible = m.list ? m.rows.filter((r) => r.top >= m.list.top - 0.5 && r.bottom <= m.list.bottom + 0.5) : []
+  if (visible.length < minRows) problems.push(`首屏仅 ${visible.length} 行完整可见 < ${minRows}`)
+  if (m.list && visible.length < m.rows.length && !(m.list.scrollable && m.list.overflowY === 'auto')) {
+    problems.push(`${m.rows.length - visible.length} 行在首屏外但列表不可滚动`)
+  }
   for (const r of m.rows) {
     if (Math.abs(r.h - height) > 1) problems.push(`行 ${r.index} 高 ${r.h.toFixed(1)}px ≠ ${height}px`)
-    if (m.list && r.bottom > m.list.bottom + 0.5) problems.push(`行 ${r.index} 底边越出列表 ${(r.bottom - m.list.bottom).toFixed(1)}px`)
     if (m.list && (r.left < m.list.left - 0.5 || r.right > m.list.right + 0.5)) problems.push(`行 ${r.index} 横向越出列表`)
   }
   if (m.panel && m.panel.scrollW > m.panel.clientW + 1) problems.push(`面板横向溢出 scrollWidth=${m.panel.scrollW} > ${m.panel.clientW}`)
@@ -216,6 +221,24 @@ async function focusInfo(page, withinSel = null) {
       within: sel ? Boolean(a?.closest?.(sel)) : null
     }
   }, withinSel)
+}
+
+/** 悬停某行并打开它的 ··· 菜单 */
+async function openRowMenu(page, rowSel) {
+  await page.hover(`${rowSel} .quiet-row-main`, { force: true })
+  await settle(page, 150)
+  await page.locator(`${rowSel} .clip-more-trigger`).first().click({ timeout: 2000 })
+  await settle(page, 150)
+}
+
+/** 打开页头 ··· 菜单 */
+async function openPageMenu(page) {
+  await page.locator(`${PANEL} .calm-head .clip-more-trigger`).click({ timeout: 2000 })
+  await settle(page, 150)
+}
+
+async function menuLabels(page) {
+  return page.evaluate((s) => Array.from(document.querySelectorAll(`${s} [data-clip-menu-item]`)).map((b) => (b.textContent || '').trim()), MENU)
 }
 
 async function holdOn(page, selector, ms) {
@@ -267,6 +290,37 @@ export async function runProbeConsole(browser, baseUrl, fixtures, ctx) {
     }
     records.push({ check: 'scripts-100', rows: m.rows.length })
     await shot(page, '01_scripts_list')
+
+    /* ---------- 页头 ··· 与行尾收纳 ---------- */
+    await openPageMenu(page)
+    const pageMenu = await menuLabels(page)
+    for (const need of [/重新检测手机/, /自动装机/, /打包配置/]) {
+      if (!pageMenu.some((l) => need.test(l))) issues.push(makeIssue('console', 'L2', 'console-page-menu', '脚本页 ··· 菜单缺少入口', `${need}；现有 ${pageMenu.join(' | ')}`))
+    }
+    await shot(page, '01b_page_menu')
+    const adb0 = (await counts(page)).adb_status || 0
+    await page.click(`${MENU} [data-menu-id="adb-refresh"]`)
+    await settle(page, 300)
+    const adb1 = (await counts(page)).adb_status || 0
+    if (adb1 !== adb0 + 1) issues.push(makeIssue('console', 'L2', 'console-page-menu-adb', '「重新检测手机」没有触发检测', `${adb0} → ${adb1}`))
+    const leftovers = await page.evaluate((p) => document.querySelectorAll(`${p} :is(.pack-footer, .paged-strip, .filter-pills)`).length, PANEL)
+    if (leftovers) issues.push(makeIssue('console', 'L3', 'console-leftovers', '控制台仍残留页脚 / 页码条 / 筛选按钮', `×${leftovers}`))
+    const trail0 = await page.evaluate((s) => document.querySelector(`${s} .quiet-row-main`)?.getBoundingClientRect().width, SCRIPT_ROW)
+    await page.hover(`${SCRIPT_ROW} .quiet-row-main`, { force: true })
+    await settle(page, 260)
+    const trail1 = await page.evaluate((s) => {
+      const r = document.querySelector(s)
+      const vis = Array.from(r.querySelectorAll('.quiet-row-actions button')).filter((b) => b.getBoundingClientRect().width > 0)
+      return { width: r.querySelector('.quiet-row-main').getBoundingClientRect().width, buttons: vis.map((b) => b.getAttribute('aria-label')) }
+    }, SCRIPT_ROW)
+    if (Math.abs(trail1.width - trail0) > 0.5) issues.push(makeIssue('console', 'L3', 'console-hover-reflow', '悬停脚本行时文字区宽度跳变', `${trail0} → ${trail1.width}`))
+    if (trail1.buttons.length !== 2) issues.push(makeIssue('console', 'L3', 'console-hover-buttons', '悬停脚本行应只露主动作和 ···', trail1.buttons.join(' | ')))
+    await shot(page, '01c_row_hover')
+    await openRowMenu(page, SCRIPT_ROW)
+    await shot(page, '01d_row_menu')
+    await page.keyboard.press('Escape')
+    await settle(page, 150)
+    await page.mouse.move(2, 2)
 
     /* ---------- 单击只选中 ---------- */
     const localCmd = `${SCRIPT_ROW}[data-env="local"][data-kind="command"]`
@@ -590,17 +644,28 @@ export async function runProbeConsole(browser, baseUrl, fixtures, ctx) {
     })
     await page.waitForSelector(PORT_ROW, { timeout: 4000 }).catch(() => {})
     await settle(page, 400)
-    // 切到「全部」看满载
-    await page.evaluate(() => {
-      Array.from(document.querySelectorAll('.pack-console .filter-pills button')).find((b) => /全部/.test(b.textContent || ''))?.click()
-    })
+    // ··· 菜单切到「全部端口」看满载
+    await openPageMenu(page)
+    const portMenu = await menuLabels(page)
+    if (!portMenu.some((l) => /刷新列表/.test(l))) issues.push(makeIssue('console', 'L2', 'console-port-menu', '端口页 ··· 菜单缺少「刷新列表」', portMenu.join(' | ')))
+    await page.click(`${MENU} [data-menu-id="scope:all"]`, { timeout: 2000 })
     await settle(page, 1000)
     m = await measure(page, PORT_ROW, '.port-list')
     checkRows(m, 'ports-100', { height: 32, minRows: 7 }, issues)
-    const protectedKill = await page.evaluate(() =>
-      Array.from(document.querySelectorAll('.port-list .quiet-row[data-protected="true"]')).filter((r) => r.querySelector('.port-kill')).length
-    )
-    if (protectedKill) issues.push(makeIssue('console', 'L1', 'console-protected-kill', '受保护端口行仍有结束进程按钮', `${protectedKill} 行`))
+    const protectedRow = `${PORT_ROW}[data-protected="true"]`
+    if (await page.locator(protectedRow).count()) {
+      await page.locator(protectedRow).first().scrollIntoViewIfNeeded()
+      await openRowMenu(page, protectedRow)
+      const protectedMenu = await menuLabels(page)
+      if (!protectedMenu.length || protectedMenu.some((l) => /结束/.test(l))) {
+        issues.push(makeIssue('console', 'L1', 'console-protected-kill', '受保护端口行的菜单里仍能结束进程', protectedMenu.join(' | ') || '菜单未打开'))
+      }
+      await page.keyboard.press('Escape')
+      await settle(page, 150)
+      await page.evaluate(() => { document.querySelector('.port-list').scrollTop = 0 })
+    } else {
+      issues.push(makeIssue('console', 'L2', 'console-protected-missing', '全部端口里没有受保护行，无法核对保护逻辑', ''))
+    }
     await shot(page, '14_ports_all')
 
     const killRow = `${PORT_ROW}:not([data-protected="true"])`
@@ -612,17 +677,18 @@ export async function runProbeConsole(browser, baseUrl, fixtures, ctx) {
       issues.push(makeIssue('console', 'L2', 'console-port-hover-height', '悬停端口行后行高跳变（超过 32px）', `height=${hoverRowH}`))
     }
     const k0 = (await counts(page)).kill_port_process || 0
-    await holdOn(page, `${killRow} .port-kill`, 200)
-    await settle(page, 300)
+    await openRowMenu(page, killRow)
+    await page.click(`${MENU} [data-menu-id="kill"]`, { timeout: 2000 })
+    await settle(page, 200)
     let k1 = (await counts(page)).kill_port_process || 0
-    if (k1 !== k0) issues.push(makeIssue('console', 'L1', 'console-kill-short', '短按 200ms 就结束了进程', `kill=${k1}`))
-    await page.hover(`${killRow} .quiet-row-main`, { force: true })
-    await holdOn(page, `${killRow} .port-kill`, 1000)
+    const killArmed = await page.evaluate((s) => document.querySelector(`${s} [data-menu-id="kill"]`)?.getAttribute('data-armed'), MENU)
+    if (k1 !== k0 || killArmed !== 'true') issues.push(makeIssue('console', 'L1', 'console-kill-short', '「结束进程」点一次就执行了（应先要求再点一次）', `kill=${k1 - k0}，armed=${killArmed}`))
+    await page.click(`${MENU} [data-menu-id="kill"]`, { timeout: 2000 })
     await settle(page, 500)
     k1 = (await counts(page)).kill_port_process || 0
-    if (k1 !== k0 + 1) issues.push(makeIssue('console', 'L2', 'console-kill-long', '长按 1s 未结束进程（或调用多次）', `kill=${k1 - k0}`))
+    if (k1 !== k0 + 1) issues.push(makeIssue('console', 'L2', 'console-kill-long', '再点一次确认后未结束进程（或调用多次）', `kill=${k1 - k0}`))
     const fiKill = await focusInfo(page)
-    if (fiKill.body || !fiKill.inConsole) issues.push(makeIssue('console', 'L1', 'console-kill-focus', '长按结束进程后焦点掉到 body', JSON.stringify(fiKill)))
+    if (fiKill.body || !fiKill.inConsole) issues.push(makeIssue('console', 'L1', 'console-kill-focus', '结束进程后焦点掉到 body', JSON.stringify(fiKill)))
     await shot(page, '15_ports_killed_status')
 
     // 空格开端口详情
@@ -653,7 +719,7 @@ export async function runProbeConsole(browser, baseUrl, fixtures, ctx) {
     const searchFocused = await page.evaluate(() => document.activeElement?.getAttribute('aria-label') === '筛选端口或进程')
     if (openAfterPre !== openBeforePre) issues.push(makeIssue('console', 'L1', 'console-port-pre-enter', '端口命令行区按 Enter 误打开浏览器', `${openBeforePre} → ${openAfterPre}`))
     if (searchFocused) issues.push(makeIssue('console', 'L2', 'console-port-pre-slash', '端口命令行区按 / 误跳搜索框', ''))
-    await page.locator('.pack-console .filter-pills button').filter({ hasText: '全部' }).focus()
+    await page.locator('.pack-console .calm-head .clip-more-trigger').focus()
     await page.keyboard.press('Escape')
     await settle(page, 300)
     if (!(await isIslandExpanded(page))) {
@@ -746,10 +812,14 @@ export async function runProbeConsole(browser, baseUrl, fixtures, ctx) {
     await page.waitForSelector(PORT_ROW, { timeout: 4000 }).catch(() => {})
     await settle(page, 300)
     const killRow = `${PORT_ROW}:not([data-protected="true"])`
-    await page.hover(`${killRow} .quiet-row-main`, { force: true })
-    await settle(page, 120)
-    const pressed = await holdOn(page, `${killRow} .port-kill`, 150)
-    if (!pressed) issues.push(makeIssue('console', 'L2', 'console-kill-reduced-missing', '减弱动效下未找到端口行结束按钮', killRow))
+    await openRowMenu(page, killRow)
+    await page.click(`${MENU} [data-menu-id="preview"]`, { timeout: 2000 })
+    await settle(page, 350)
+    const fiPv = await focusInfo(page)
+    if (fiPv.body || !fiPv.inConsole) issues.push(makeIssue('console', 'L1', 'console-menu-preview-focus', '从 ··· 打开端口详情后焦点掉到 body', JSON.stringify(fiPv)))
+    await page.locator(`${SHEET} .port-kill-sheet`).scrollIntoViewIfNeeded()
+    const pressed = await holdOn(page, `${SHEET} .port-kill-sheet`, 150)
+    if (!pressed) issues.push(makeIssue('console', 'L2', 'console-kill-reduced-missing', '减弱动效下未找到侧板结束按钮', killRow))
     await settle(page, 300)
     const k = (await counts(page)).kill_port_process || 0
     records.push({ check: 'reduced-motion-short-press', kill: k })
@@ -764,27 +834,34 @@ export async function runProbeConsole(browser, baseUrl, fixtures, ctx) {
         )
       )
     } else {
-      await page.hover(`${killRow} .quiet-row-main`, { force: true })
-      await settle(page, 120)
-      await holdOn(page, `${killRow} .port-kill`, 1000)
+      await holdOn(page, `${SHEET} .port-kill-sheet`, 1000)
       await settle(page, 400)
       const kLong = (await counts(page)).kill_port_process || 0
       records.push({ check: 'reduced-motion-long-press', kill: kLong })
       if (kLong !== 1) issues.push(makeIssue('console', 'L2', 'console-kill-long-reduced', '减弱动效下长按 1s 未结束进程', `kill=${kLong}`))
     }
-    // 减弱动效下脚本行删除按钮短按 150ms 也不得触发 delete_pack_script
+    await page.keyboard.press('Escape')
+    await settle(page, 250)
+    // 脚本行 ··· 的「删除」：点一次只进入确认，再点才真正删除
     await page.evaluate(() => {
       Array.from(document.querySelectorAll('.pack-console [role="tab"]')).find((b) => /脚本/.test(b.textContent || ''))?.click()
     })
     await page.waitForSelector(SCRIPT_ROW, { timeout: 4000 }).catch(() => {})
     await settle(page, 250)
-    await page.hover(`${SCRIPT_ROW} .quiet-row-main`, { force: true })
-    await settle(page, 150)
-    await holdOn(page, `${SCRIPT_ROW} .script-delete`, 150)
+    await openRowMenu(page, SCRIPT_ROW)
+    await page.click(`${MENU} [data-menu-id="delete"]`, { timeout: 2000 })
     await settle(page, 250)
     const dShort = (await counts(page)).delete_pack_script || 0
-    records.push({ check: 'reduced-motion-script-delete-short', del: dShort })
-    if (dShort !== 0) issues.push(makeIssue('console', 'L1', 'console-script-del-short-reduced', '减弱动效下短按 150ms 就删除了脚本', `delete_pack_script=${dShort}`))
+    const delLabel = await page.evaluate((s) => document.querySelector(`${s} [data-menu-id="delete"]`)?.textContent?.trim() ?? '', MENU)
+    records.push({ check: 'script-delete-first-click', del: dShort, delLabel })
+    if (dShort !== 0 || !/再点一次/.test(delLabel)) issues.push(makeIssue('console', 'L1', 'console-script-del-first', '「删除」点一次就删除了脚本（应先要求再点一次）', `delete_pack_script=${dShort}，文案「${delLabel}」`))
+    await page.click(`${MENU} [data-menu-id="delete"]`, { timeout: 2000 })
+    await settle(page, 400)
+    const dLong = (await counts(page)).delete_pack_script || 0
+    const fiDel = await focusInfo(page)
+    records.push({ check: 'script-delete-confirm', del: dLong })
+    if (dLong !== 1) issues.push(makeIssue('console', 'L2', 'console-script-del-confirm', '确认后未删除脚本（或调用多次）', `delete_pack_script=${dLong}`))
+    if (fiDel.body || !fiDel.inConsole) issues.push(makeIssue('console', 'L1', 'console-script-del-focus', '删除脚本后焦点掉到 body', JSON.stringify(fiDel)))
     await shot(page, '19_reduced_motion_ports')
     errorsAll.push(...rm.errors)
   } finally {
