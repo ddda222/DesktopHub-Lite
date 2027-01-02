@@ -192,63 +192,6 @@ fn broadcast_apps(app: &AppHandle, config: &AppConfig) {
     );
 }
 
-/// 主岛 `bar` 收起进入静息后延迟切至 WebView2 低内存目标档位（`LOW`），
-/// 促使 Chromium 及时释放展开面板残留的 GPU 瓦片、Blink 缓存与 V8 堆内存；
-/// 若期间再次展开或切页，单调代次递增会自动取消本次切换。
-fn schedule_bar_collapsed_low_memory(app: &AppHandle, delay_ms: u64) {
-    let Some(state) = app.try_state::<AppState>() else {
-        return;
-    };
-    let expected_gen = state.windows.schedule_bar_low_memory();
-    let handle = app.clone();
-    tauri::async_runtime::spawn(async move {
-        if delay_ms > 0 {
-            tokio::time::sleep(std::time::Duration::from_millis(delay_ms)).await;
-        }
-        let Some(state) = handle.try_state::<AppState>() else {
-            return;
-        };
-        if !state.running.load(Ordering::Relaxed) {
-            return;
-        }
-        let expanded = state.ui.read(|ui| ui.island_expanded);
-        if !state
-            .windows
-            .should_apply_bar_low_memory(expected_gen, expanded)
-        {
-            return;
-        }
-        let main_handle = handle.clone();
-        let _ = handle.run_on_main_thread(move || {
-            let Some(state) = main_handle.try_state::<AppState>() else {
-                return;
-            };
-            if state.ui.read(|ui| ui.island_expanded) {
-                return;
-            }
-            if let Some(bar) = main_handle.get_webview_window(windows::BAR) {
-                windows::apply_low_memory_target(&bar);
-            }
-        });
-    });
-}
-
-/// 展开灵动岛或切入重交互页面时取消待执行的低内存切换，并在当前处于 `LOW` 档位时切回 `NORMAL`。
-fn restore_bar_normal_memory(app: &AppHandle) {
-    let Some(state) = app.try_state::<AppState>() else {
-        return;
-    };
-    if !state.windows.cancel_bar_low_memory_and_need_normal() {
-        return;
-    }
-    let handle = app.clone();
-    let _ = app.run_on_main_thread(move || {
-        if let Some(bar) = handle.get_webview_window(windows::BAR) {
-            windows::apply_normal_memory_target(&bar);
-        }
-    });
-}
-
 /// 隐藏副窗（`pop` / `settings`）满 240 秒后自动销毁 WebView2 进程以释放驻留内存；
 /// 若期间再次打开窗口则代数递增自动取消本次回收。
 fn schedule_secondary_idle_recycle(app: &AppHandle, label: &str) {
@@ -408,7 +351,6 @@ pub(crate) fn hide_window(app: &AppHandle, label: &str) {
                 let _ = window.emit_to(label, "island-visibility", false);
                 peripherals::notify_peripherals_watch(app);
                 orca_accounts::notify_orca_accounts_watch(app);
-                schedule_bar_collapsed_low_memory(app, 0);
             } else if windows::is_recyclable_secondary_window(label) {
                 windows::suspend_hidden_webview(&window);
                 schedule_secondary_idle_recycle(app, label);
@@ -552,7 +494,6 @@ async fn preview_startup_splash(app: AppHandle) -> Result<(), String> {
             ui.panel = None;
         });
         broadcast_ui(&app);
-        schedule_bar_collapsed_low_memory(&app, windows::BAR_COLLAPSED_LOW_MEM_DELAY_MS);
     }
     if capture_privacy::prepare_to_show(&app) {
         reveal_bar(&app);
@@ -592,7 +533,6 @@ fn set_island_expanded(app: AppHandle, expanded: bool, focus: Option<bool>) -> U
         } else { None };
     });
     if expanded {
-        restore_bar_normal_memory(&app);
         cursor_dodge::force_reset(&app);
         // 主岛展开态统一隐藏 POP（系统舱抽屉与主岛互斥），并复位锚点。
         close_pop_window(&app, &state.windows);
@@ -605,7 +545,6 @@ fn set_island_expanded(app: AppHandle, expanded: bool, focus: Option<bool>) -> U
         cursor_dodge::notify(&app);
         close_pop_window(&app, &state.windows);
         state.windows.clear_bar_expanded();
-        schedule_bar_collapsed_low_memory(&app, windows::BAR_COLLAPSED_LOW_MEM_DELAY_MS);
     }
     if want_focus {
         show_window(&app, windows::BAR);
@@ -646,7 +585,6 @@ pub(crate) fn select_island_page_sync(app: &AppHandle, page: String, focus: Opti
         ui.panel = if page == state::PANEL_APPLICATIONS { None } else { Some(page.clone()) };
     })?;
     // LG-05：切离翻译页或收起灵动岛时保留在途翻译请求，切回翻译页可直接查看已完成译文。
-    restore_bar_normal_memory(app);
     cursor_dodge::force_reset(app);
     state.windows.mark_bar_expanded();
     windows::raise_bar_topmost(app, "island-page");
@@ -699,7 +637,6 @@ async fn open_translation_window(app: AppHandle, focus: Option<bool>) -> Result<
         state.windows.clear_bar_expanded();
         cursor_dodge::force_reset(&app);
         broadcast_ui(&app);
-        schedule_bar_collapsed_low_memory(&app, windows::BAR_COLLAPSED_LOW_MEM_DELAY_MS);
     }
     if existing_hidden {
         windows::resume_webview(&window);
@@ -798,7 +735,6 @@ async fn open_settings_inner(app: AppHandle, section: Option<String>) -> Result<
     cursor_dodge::force_reset(&app);
     orca_accounts::notify_orca_accounts_watch(&app);
     broadcast_ui(&app);
-    schedule_bar_collapsed_low_memory(&app, windows::BAR_COLLAPSED_LOW_MEM_DELAY_MS);
     if existing_hidden {
         flush_dirty_events_for_window(&app, windows::SETTINGS);
     }
@@ -2220,8 +2156,6 @@ pub fn run() {
                     bar_drop::ensure_bar_drop_targets(&drop_app);
                 });
             }
-            // 冷启动落稳后，若灵动岛仍处于收起态则切至 WebView2 低内存目标档位以收敛初始常驻内存。
-            schedule_bar_collapsed_low_memory(&handle, 1800);
 
             // 无人值守自检：设置 DESKTOPHUB_LITE_SELFTEST=1 时，
             // 程序自己打开弹层并按时间采样窗口可见性，不需要任何人操作鼠标。
