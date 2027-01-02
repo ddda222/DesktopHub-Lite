@@ -25,13 +25,121 @@ const DEFAULT_ANIMATE: GsapPose = {
   y: 0,
   scale: 1,
   scaleX: 1,
-  scaleY: 1,
-  filter: 'blur(0px)'
+  scaleY: 1
 }
 
 const DEFAULT_TRANSITION: GsapTransitionSpec = {
   duration: 0.22,
   ease: 'power3.out'
+}
+
+interface PresenceAnimHandle {
+  kill(): void
+}
+
+const activeWaapiAnims = new WeakMap<HTMLElement, Animation>()
+const activeDeferredRafs = new WeakMap<HTMLElement, number>()
+const gsapTouchedNodes = new WeakSet<HTMLElement>()
+
+function clearInlinePresenceProps(target: HTMLElement): void {
+  if (target.style.transform) target.style.transform = ''
+  if (target.style.opacity) target.style.opacity = ''
+  if (target.style.filter) target.style.filter = ''
+}
+
+function cancelActivePresence(target: HTMLElement): void {
+  const rafId = activeDeferredRafs.get(target)
+  if (rafId !== undefined) {
+    cancelAnimationFrame(rafId)
+    activeDeferredRafs.delete(target)
+  }
+  const anim = activeWaapiAnims.get(target)
+  if (anim) {
+    activeWaapiAnims.delete(target)
+    try {
+      anim.cancel()
+    } catch {
+      // 忽略已销毁动画取消异常
+    }
+  }
+  if (gsapTouchedNodes.has(target)) {
+    gsap.killTweensOf(target)
+    gsapTouchedNodes.delete(target)
+  }
+}
+
+function resolveCssEasing(ease: string | undefined): string | null {
+  if (!ease) return 'cubic-bezier(0.22, 1, 0.36, 1)'
+  const normalized = ease.trim()
+  switch (normalized) {
+    case 'none':
+    case 'linear':
+      return 'linear'
+    case 'power1.out':
+    case 'sine.out':
+      return 'cubic-bezier(0.25, 0.46, 0.45, 0.94)'
+    case 'power2.out':
+      return 'cubic-bezier(0.22, 0.61, 0.36, 1)'
+    case 'power3.out':
+      return 'cubic-bezier(0.22, 1, 0.36, 1)'
+    case 'power4.out':
+    case 'expo.out':
+      return 'cubic-bezier(0.16, 1, 0.3, 1)'
+    case 'power2.inOut':
+    case 'sine.inOut':
+      return 'cubic-bezier(0.45, 0, 0.55, 1)'
+    case 'power3.inOut':
+      return 'cubic-bezier(0.65, 0, 0.35, 1)'
+    case 'ease':
+    case 'ease-out':
+    case 'ease-in':
+    case 'ease-in-out':
+      return normalized
+    default:
+      if (normalized.startsWith('cubic-bezier(')) return normalized
+      if (normalized.startsWith('back.out')) return 'cubic-bezier(0.34, 1.32, 0.64, 1)'
+      return null
+  }
+}
+
+function hasTransformKeys(pose: GsapPose): boolean {
+  return (
+    pose.x !== undefined ||
+    pose.y !== undefined ||
+    pose.scale !== undefined ||
+    pose.scaleX !== undefined ||
+    pose.scaleY !== undefined ||
+    pose.rotate !== undefined
+  )
+}
+
+function isEffectiveFilter(filter: string | undefined): boolean {
+  if (!filter) return false
+  const f = filter.trim()
+  return f !== '' && f !== 'none' && f !== 'blur(0px)' && f !== 'blur(0)'
+}
+
+function composeTransformCss(pose: GsapPose): string {
+  const x = pose.x ?? 0
+  const y = pose.y ?? 0
+  const sx = pose.scaleX ?? pose.scale ?? 1
+  const sy = pose.scaleY ?? pose.scale ?? 1
+  const rot = pose.rotate ?? 0
+  const parts: string[] = []
+  parts.push(`translate3d(${x}px, ${y}px, 0)`)
+  if (sx !== 1 || sy !== 1 || pose.scale !== undefined || pose.scaleX !== undefined || pose.scaleY !== undefined) {
+    parts.push(`scale(${sx}, ${sy})`)
+  }
+  if (rot !== 0 || pose.rotate !== undefined) {
+    parts.push(`rotate(${rot}deg)`)
+  }
+  return parts.join(' ')
+}
+
+function applyPoseInline(target: HTMLElement, pose: GsapPose): void {
+  if (pose.opacity !== undefined) target.style.opacity = String(pose.opacity)
+  if (hasTransformKeys(pose)) target.style.transform = composeTransformCss(pose)
+  if (isEffectiveFilter(pose.filter)) target.style.filter = pose.filter!
 }
 
 export interface GsapPresenceProps {
@@ -74,24 +182,95 @@ function runEnter(
   transition: GsapTransitionSpec,
   onComplete?: () => void
 ): void {
-  gsap.killTweensOf(target)
+  cancelActivePresence(target)
   if (initial === false) {
-    gsap.set(target, { clearProps: 'transform,opacity,filter' })
+    clearInlinePresenceProps(target)
     onComplete?.()
     return
   }
   const fromPose = initial ?? { opacity: 0, y: 6, scale: 0.98 }
   const toPose: GsapPose = { ...DEFAULT_ANIMATE, ...animate }
-  gsap.fromTo(target, buildVars(fromPose), {
-    ...buildVars(toPose),
-    duration: Math.max(0.001, transition.duration),
-    delay: transition.delay ?? 0,
-    ease: transition.ease,
-    clearProps: 'transform,filter',
-    onComplete: () => {
+  const durationSec = Math.max(0.001, transition.duration)
+  const delaySec = Math.max(0, transition.delay ?? 0)
+  const useOpacity = fromPose.opacity !== undefined || animate.opacity !== undefined
+  const useTransform = hasTransformKeys(fromPose) || hasTransformKeys(animate)
+  const useFilter = isEffectiveFilter(fromPose.filter) || isEffectiveFilter(animate.filter)
+
+  if (durationSec <= 0.005 || (!useOpacity && !useTransform && !useFilter)) {
+    clearInlinePresenceProps(target)
+    if (toPose.opacity !== undefined && toPose.opacity !== 1) {
+      target.style.opacity = String(toPose.opacity)
+    }
+    onComplete?.()
+    return
+  }
+
+  const cssEasing = resolveCssEasing(transition.ease)
+  // 优先走声明式 WAAPI 双关键帧动画：零 useLayoutEffect getComputedStyle 强制回流，且脱离主线程合成
+  if (cssEasing && typeof target.animate === 'function') {
+    clearInlinePresenceProps(target)
+    const fromFrame: Keyframe = {}
+    const toFrame: Keyframe = {}
+    if (useOpacity) {
+      fromFrame.opacity = fromPose.opacity ?? 1
+      toFrame.opacity = toPose.opacity ?? 1
+    }
+    if (useTransform) {
+      fromFrame.transform = composeTransformCss(fromPose)
+      toFrame.transform = composeTransformCss(toPose)
+    }
+    if (useFilter) {
+      fromFrame.filter = fromPose.filter ?? 'blur(0px)'
+      toFrame.filter = toPose.filter ?? 'blur(0px)'
+    }
+    const delayMs = Math.round(delaySec * 1000)
+    const anim = target.animate([fromFrame, toFrame], {
+      duration: Math.max(1, Math.round(durationSec * 1000)),
+      delay: delayMs,
+      easing: cssEasing,
+      fill: delayMs > 0 ? 'backwards' : 'none'
+    })
+    activeWaapiAnims.set(target, anim)
+    let finished = false
+    const onDone = () => {
+      if (finished) return
+      finished = true
+      if (activeWaapiAnims.get(target) === anim) activeWaapiAnims.delete(target)
+      if (toPose.opacity !== undefined && toPose.opacity !== 1) {
+        target.style.opacity = String(toPose.opacity)
+      }
       onComplete?.()
     }
+    anim.onfinish = onDone
+    return
+  }
+
+  // 自定义复杂 GSAP 缓动兜底：useLayoutEffect 仅纯写起点防首帧闪烁，推迟至 rAF 启动 GSAP 避免同步回流
+  clearInlinePresenceProps(target)
+  applyPoseInline(target, fromPose)
+  const fromVars = buildVars(fromPose)
+  const toVars = buildVars(toPose)
+  if (!useFilter) {
+    delete fromVars.filter
+    delete toVars.filter
+  }
+  const rafId = requestAnimationFrame(() => {
+    activeDeferredRafs.delete(target)
+    gsapTouchedNodes.add(target)
+    gsap.fromTo(target, fromVars, {
+      ...toVars,
+      duration: durationSec,
+      delay: delaySec,
+      ease: transition.ease,
+      onComplete: () => {
+        gsapTouchedNodes.delete(target)
+        if (target.style.transform) target.style.transform = ''
+        if (target.style.filter) target.style.filter = ''
+        onComplete?.()
+      }
+    })
   })
+  activeDeferredRafs.set(target, rafId)
 }
 
 function runLeave(
@@ -100,18 +279,78 @@ function runLeave(
   transition: GsapTransitionSpec,
   onComplete: () => void,
   maxDuration?: number
-): gsap.core.Tween {
-  gsap.killTweensOf(target)
+): PresenceAnimHandle {
+  cancelActivePresence(target)
   const exitPose = exit ?? { opacity: 0 }
   const baseDuration = Math.max(0.001, Math.min(0.14, transition.duration * 0.72))
-  const duration =
+  const durationSec =
     maxDuration !== undefined ? Math.max(0.001, Math.min(baseDuration, maxDuration)) : baseDuration
-  return gsap.to(target, {
+
+  if (durationSec <= 0.005) {
+    applyPoseInline(target, exitPose)
+    onComplete()
+    return { kill: () => {} }
+  }
+
+  if (typeof target.animate === 'function') {
+    const useOpacity = exitPose.opacity !== undefined
+    const useTransform = hasTransformKeys(exitPose)
+    const useFilter = isEffectiveFilter(exitPose.filter)
+    const fromFrame: Keyframe = {}
+    const toFrame: Keyframe = {}
+    if (useOpacity || (!useTransform && !useFilter)) {
+      fromFrame.opacity = 1
+      toFrame.opacity = exitPose.opacity ?? 0
+    }
+    if (useTransform) {
+      fromFrame.transform = composeTransformCss(DEFAULT_ANIMATE)
+      toFrame.transform = composeTransformCss(exitPose)
+    }
+    if (useFilter) {
+      fromFrame.filter = 'blur(0px)'
+      toFrame.filter = exitPose.filter!
+    }
+    const anim = target.animate([fromFrame, toFrame], {
+      duration: Math.max(1, Math.round(durationSec * 1000)),
+      easing: 'cubic-bezier(0.22, 1, 0.36, 1)',
+      fill: 'forwards'
+    })
+    activeWaapiAnims.set(target, anim)
+    let settled = false
+    anim.onfinish = () => {
+      if (settled) return
+      settled = true
+      onComplete()
+    }
+    return {
+      kill: () => {
+        settled = true
+        if (activeWaapiAnims.get(target) === anim) activeWaapiAnims.delete(target)
+        try {
+          anim.cancel()
+        } catch {
+          // 忽略已结束动画取消异常
+        }
+      }
+    }
+  }
+
+  gsapTouchedNodes.add(target)
+  const tween = gsap.to(target, {
     ...buildVars(exitPose),
-    duration,
+    duration: durationSec,
     ease: 'power3.out',
-    onComplete
+    onComplete: () => {
+      gsapTouchedNodes.delete(target)
+      onComplete()
+    }
   })
+  return {
+    kill: () => {
+      tween.kill()
+      gsapTouchedNodes.delete(target)
+    }
+  }
 }
 
 interface GroupEntry {
@@ -243,7 +482,7 @@ function GsapPresenceGroup({
     return () => {
       unmountedRef.current = true
       animating.clear()
-      map.forEach((node) => gsap.killTweensOf(node))
+      map.forEach((node) => cancelActivePresence(node))
     }
   }, [])
 
@@ -314,7 +553,7 @@ function GsapPresenceSingle({
   const unmountedRef = useRef(false)
   const phaseRef = useRef(phase)
   const exitTargetKeyRef = useRef<string | null>(null)
-  const leaveTweenRef = useRef<gsap.core.Tween | null>(null)
+  const leaveTweenRef = useRef<PresenceAnimHandle | null>(null)
   const leaveSeqRef = useRef(0)
 
   pendingRef.current = incoming
@@ -410,7 +649,7 @@ function GsapPresenceSingle({
       leaveSeqRef.current += 1
       leaveTweenRef.current?.kill()
       leaveTweenRef.current = null
-      if (lastNodeRef.current) gsap.killTweensOf(lastNodeRef.current)
+      if (lastNodeRef.current) cancelActivePresence(lastNodeRef.current)
     }
   }, [])
 

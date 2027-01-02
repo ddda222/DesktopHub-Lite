@@ -26,6 +26,59 @@ const WAVE_X0 = 1
 const WAVE_STEP = (WAVE_WIDTH - 2) / (WAVE_SAMPLES - 1)
 const DOT_CELLS = 9
 const TICK_CELLS = 10
+/** 收起态遥测视觉刷新最小节流周期（毫秒），避免高频波动连续拉起 180Hz 合成动画 */
+const TELEMETRY_VISUAL_THROTTLE_MS = 1200
+/** 静息微小抖动观察窗口（毫秒）：期间若数值抖回原值则零 DOM 写入、零 GPU 合成 */
+const TELEMETRY_JITTER_HOLD_MS = 2600
+/** 传给紧凑 RbCounter 的节流与滚字冷却参数 */
+const TELEMETRY_COUNTER_THROTTLE_MS = 900
+const TELEMETRY_COUNTER_ROLL_COOLDOWN_MS = 2400
+
+function needsImmediateTelemetrySync(prev: TelemetryReadout, next: TelemetryReadout): boolean {
+  if (prev.segments.length !== next.segments.length) return true
+  for (let i = 0; i < prev.segments.length; i++) {
+    const a = prev.segments[i]!
+    const b = next.segments[i]!
+    if (a.metric !== b.metric || a.prefix !== b.prefix) return true
+    if (Boolean(a.thermalAlert) !== Boolean(b.thermalAlert)) return true
+    const levelA = a.metric && a.metric !== 'net' ? resolveTelemetryLoadLevel(a.percent, a.alertLevel) : 'normal'
+    const levelB = b.metric && b.metric !== 'net' ? resolveTelemetryLoadLevel(b.percent, b.alertLevel) : 'normal'
+    if (levelA !== levelB) return true
+    if (a.metric === 'net') {
+      const pa = parseSpeedForRolling(a.value)
+      const pb = parseSpeedForRolling(b.value)
+      if (Boolean(pa) !== Boolean(pb)) return true
+      if (pa && pb && pa.suffix !== pb.suffix) return true
+    } else if ((a.percent === null || a.percent === undefined) !== (b.percent === null || b.percent === undefined)) {
+      return true
+    }
+  }
+  return false
+}
+
+function isMinorTelemetryJitter(prev: TelemetryReadout, next: TelemetryReadout): boolean {
+  if (prev.segments.length !== next.segments.length) return false
+  for (let i = 0; i < prev.segments.length; i++) {
+    const a = prev.segments[i]!
+    const b = next.segments[i]!
+    if (a.metric === 'net') {
+      if (a.value === b.value) continue
+      const pa = parseSpeedForRolling(a.value)
+      const pb = parseSpeedForRolling(b.value)
+      if (!pa || !pb || pa.suffix !== pb.suffix) return false
+      const isLowK = pa.suffix.toUpperCase().startsWith('K')
+      if (!isLowK || pa.value > 4 || pb.value > 4 || Math.abs(pa.value - pb.value) > 2) {
+        return false
+      }
+      continue
+    }
+    const va = a.percent === null || a.percent === undefined ? null : Math.round(clampPercent(a.percent))
+    const vb = b.percent === null || b.percent === undefined ? null : Math.round(clampPercent(b.percent))
+    if (va === vb) continue
+    if (va === null || vb === null || Math.abs(va - vb) > 1) return false
+  }
+  return true
+}
 
 export interface TelemetryCapsuleReadoutProps {
   readout: TelemetryReadout
@@ -101,17 +154,62 @@ function TelemetryCapsuleReadoutInner({
   const waveTweensRef = useRef(new Map<PercentMetric, gsap.core.Tween>())
   const waveRafRefs = useRef(new Map<PercentMetric, number>())
 
+  const [settledReadout, setSettledReadout] = useState<TelemetryReadout>(readout)
+  const settledRef = useRef<TelemetryReadout>(readout)
+  const lastCommitAtRef = useRef<number>(typeof performance !== 'undefined' ? performance.now() : 0)
+  const throttleTimerRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
+
+  useEffect(() => {
+    const current = settledRef.current
+    if (areTelemetryReadoutsVisuallyEqual(current, readout)) {
+      // 数值抖回当前显示值：直接取消挂起定时器，零 DOM 写入与零合成
+      clearTimeout(throttleTimerRef.current)
+      throttleTimerRef.current = undefined
+      return
+    }
+    const now = typeof performance !== 'undefined' ? performance.now() : Date.now()
+    if (needsImmediateTelemetrySync(current, readout)) {
+      clearTimeout(throttleTimerRef.current)
+      throttleTimerRef.current = undefined
+      settledRef.current = readout
+      lastCommitAtRef.current = now
+      setSettledReadout(readout)
+      return
+    }
+    const isJitter = isMinorTelemetryJitter(current, readout)
+    const minInterval = isJitter ? TELEMETRY_JITTER_HOLD_MS : TELEMETRY_VISUAL_THROTTLE_MS
+    const elapsed = now - lastCommitAtRef.current
+    if (!isJitter && elapsed >= minInterval) {
+      clearTimeout(throttleTimerRef.current)
+      throttleTimerRef.current = undefined
+      settledRef.current = readout
+      lastCommitAtRef.current = now
+      setSettledReadout(readout)
+      return
+    }
+    clearTimeout(throttleTimerRef.current)
+    const waitMs = isJitter ? TELEMETRY_JITTER_HOLD_MS : Math.max(0, minInterval - elapsed)
+    throttleTimerRef.current = setTimeout(() => {
+      throttleTimerRef.current = undefined
+      settledRef.current = readout
+      lastCommitAtRef.current = typeof performance !== 'undefined' ? performance.now() : Date.now()
+      setSettledReadout(readout)
+    }, waitMs)
+  }, [readout])
+
+  useEffect(() => () => clearTimeout(throttleTimerRef.current), [])
+
   const cpuTarget = useMemo(
-    () => readout.segments.find((item) => item.metric === 'cpu')?.percent ?? null,
-    [readout.segments]
+    () => settledReadout.segments.find((item) => item.metric === 'cpu')?.percent ?? null,
+    [settledReadout.segments]
   )
   const gpuTarget = useMemo(
-    () => readout.segments.find((item) => item.metric === 'gpu')?.percent ?? null,
-    [readout.segments]
+    () => settledReadout.segments.find((item) => item.metric === 'gpu')?.percent ?? null,
+    [settledReadout.segments]
   )
   const memoryTarget = useMemo(
-    () => readout.segments.find((item) => item.metric === 'memory')?.percent ?? null,
-    [readout.segments]
+    () => settledReadout.segments.find((item) => item.metric === 'memory')?.percent ?? null,
+    [settledReadout.segments]
   )
 
   const displayCpu = cpuTarget === null ? null : Math.round(clampPercent(cpuTarget))
@@ -125,7 +223,7 @@ function TelemetryCapsuleReadoutInner({
   }))
 
   // 始终全量渲染所有已启用遥测项，严禁再静默吞掉 RAM 等指标
-  const visibleSegments = readout.segments
+  const visibleSegments = settledReadout.segments
   const verboseNet = visibleSegments.length === 1 && visibleSegments[0]?.metric === 'net'
 
   const setWaveRef = useCallback((metric: PercentMetric, el: SVGGElement | null) => {
@@ -189,7 +287,7 @@ function TelemetryCapsuleReadoutInner({
     pushWaveSample('cpu', cpuTarget)
     pushWaveSample('gpu', gpuTarget)
     pushWaveSample('memory', memoryTarget)
-  }, [readout, styleMode, cpuTarget, gpuTarget, memoryTarget, pushWaveSample])
+  }, [settledReadout, styleMode, cpuTarget, gpuTarget, memoryTarget, pushWaveSample])
 
   useEffect(() => {
     const waveTweens = waveTweensRef.current
@@ -450,7 +548,13 @@ function TelemetryCapsuleReadoutInner({
                         decimals={0}
                         suffix="%"
                         compact
-                        throttleMs={220}
+                        reduced={reduced}
+                        throttleMs={
+                          resolveTelemetryLoadLevel(seg.percent, seg.alertLevel) !== 'normal'
+                            ? 0
+                            : TELEMETRY_COUNTER_THROTTLE_MS
+                        }
+                        rollCooldownMs={TELEMETRY_COUNTER_ROLL_COOLDOWN_MS}
                       />
                     ) : (
                       formattedPercent(seg.metric as PercentMetric, seg.value)
@@ -468,7 +572,9 @@ function TelemetryCapsuleReadoutInner({
                         suffix={parsedSpeed.suffix}
                         formatSignature={parsedSpeed.formatSignature}
                         compact
-                        throttleMs={220}
+                        reduced={reduced}
+                        throttleMs={TELEMETRY_COUNTER_THROTTLE_MS}
+                        rollCooldownMs={TELEMETRY_COUNTER_ROLL_COOLDOWN_MS}
                       />
                     ) : (
                       seg.value

@@ -18,6 +18,10 @@ export interface RbCounterProps {
   formatSignature?: string
   /** 高频数值节流间隔（毫秒），默认 0 不节流，延迟/流量等建议传 350 */
   throttleMs?: number
+  /** 紧凑模式下连续滚字动画的最小冷却间隔（毫秒），冷却期内直接极简落位，避免 180Hz 合成轰炸 */
+  rollCooldownMs?: number
+  /** 可选外部减弱动效覆盖（与全局 data-reduced-motion 取或） */
+  reduced?: boolean
   duration?: number
   stagger?: number
   bounce?: number
@@ -50,7 +54,17 @@ interface EngineItem {
   exiting: boolean
   natural: number
   el: HTMLElement | null
+  strip: HTMLElement | null
   numerals: HTMLElement[] | null
+  /** 该槽位 DOM 首次挂载时的数字基准（用于零差异跳过首帧写入） */
+  mountedStart: number
+  /** 最近一次写入 DOM 的浮点/整数位置（NaN 表示尚未同步） */
+  lastPaintedPos: number
+  /** 紧凑模式下 0..9 数字当前位于 DOM 的格偏移，仅更新可见区间内真实变化的节点 */
+  numeralOffsets: number[] | null
+  /** 最近一次实际写入的宽与不透明度变量缓存，避免静止位冗余 DOM Mutation */
+  lastPaintedWidth: string
+  lastPaintedShown: string
   /** 紧凑模式待播放的滚动格数（播放后清零） */
   roll: number
   rollAnim: Animation | null
@@ -135,7 +149,7 @@ function buildSlots(formatter: Intl.NumberFormat, digits: string[], value: numbe
   return slots
 }
 
-function makeItem(slot: CounterSlot, position: number, shown: number): EngineItem {
+function makeItem(slot: CounterSlot, position: number, shown: number, mountedStart = slot.start): EngineItem {
   return {
     kind: slot.kind,
     rank: slot.rank,
@@ -149,7 +163,13 @@ function makeItem(slot: CounterSlot, position: number, shown: number): EngineIte
     exiting: false,
     natural: 0,
     el: null,
+    strip: null,
     numerals: null,
+    mountedStart,
+    lastPaintedPos: Number.NaN,
+    numeralOffsets: null,
+    lastPaintedWidth: '',
+    lastPaintedShown: '',
     roll: 0,
     rollAnim: null
   }
@@ -173,6 +193,8 @@ export function RbCounter({
   placeholder,
   formatSignature,
   throttleMs = 0,
+  rollCooldownMs = 0,
+  reduced = false,
   duration = 0.42,
   stagger = 0.03,
   bounce = 0.14,
@@ -210,6 +232,10 @@ export function RbCounter({
       }
       // 同步清空旧数字位缓存，避免切换回来时从过期数值乱跳
       engineRef.current.ready = false
+      engineRef.current.items.forEach((item) => {
+        item.rollAnim?.cancel()
+        item.rollAnim = null
+      })
       engineRef.current.items.clear()
       if (engineRef.current.raf) {
         cancelAnimationFrame(engineRef.current.raf)
@@ -270,35 +296,110 @@ export function RbCounter({
     ready: boolean
     value: number
     widths: number[]
-  }>({ items: new Map(), raf: 0, last: 0, ready: false, value: displayValue, widths: [] })
+    lastRollAt: number
+  }>({ items: new Map(), raf: 0, last: 0, ready: false, value: displayValue, widths: [], lastRollAt: -Infinity })
 
-  const cfgRef = useRef({ duration: Math.max(0.08, duration), bounce: clamp(bounce, 0, 0.8), stagger: Math.max(0, stagger), tabular, compact })
-  cfgRef.current = { duration: Math.max(0.08, duration), bounce: clamp(bounce, 0, 0.8), stagger: Math.max(0, stagger), tabular, compact }
+  const cfgRef = useRef({
+    duration: Math.max(0.08, duration),
+    bounce: clamp(bounce, 0, 0.8),
+    stagger: Math.max(0, stagger),
+    tabular,
+    compact,
+    rollCooldownMs: Math.max(0, rollCooldownMs),
+    reduced
+  })
+  cfgRef.current = {
+    duration: Math.max(0.08, duration),
+    bounce: clamp(bounce, 0, 0.8),
+    stagger: Math.max(0, stagger),
+    tabular,
+    compact,
+    rollCooldownMs: Math.max(0, rollCooldownMs),
+    reduced
+  }
 
-  const paint = (item: EngineItem) => {
+  /** 按需惰性测量非紧凑模式动态位宽（首帧挂载零同步 getBoundingClientRect 回流）。 */
+  const ensureDigitWidths = (): number[] => {
+    const e = engineRef.current
+    if (e.widths.length > 0) return e.widths
+    const row = measureRef.current
+    if (!row) return e.widths
+    if (cfgRef.current.tabular) {
+      const first = row.firstElementChild as HTMLElement | null
+      const w = first ? first.getBoundingClientRect().width : 0
+      if (w > 0) e.widths = Array<number>(10).fill(w)
+    } else {
+      const measured = Array.from(row.children).map((child) => child.getBoundingClientRect().width)
+      if (measured.some((w) => w > 0)) e.widths = measured
+    }
+    return e.widths
+  }
+
+  const paint = (item: EngineItem, compactRollStep = 0) => {
     const el = item.el
     if (!el) return
-    const e = engineRef.current
     const s = cfgRef.current
     const shown = clamp(item.shown, 0, 1)
     const resting = item.pos === item.target && item.vel === 0
+    let nextWidth = ''
     if (item.kind === 'digit') {
-      item.numerals?.forEach((numeral, n) => {
-        numeral.style.transform = `translateY(${(wrap(n - item.pos) * 100).toFixed(3)}%)`
-      })
-      if (s.compact || (shown >= 1 && (s.tabular || resting))) {
-        el.style.width = ''
+      if (s.compact) {
+        const targetDigit = mod(Math.round(item.pos), 10)
+        // 紧凑模式静止位零 DOM 写入；变化位仅更新滚动可视窗口内真正发生位移的少量数字
+        if (item.lastPaintedPos !== targetDigit || compactRollStep !== 0) {
+          const numerals = item.numerals
+          const offsets = item.numeralOffsets
+          if (numerals && offsets) {
+            const minOff = Math.min(-compactRollStep, 0)
+            const maxOff = Math.max(-compactRollStep, 0)
+            for (let n = 0; n < numerals.length; n++) {
+              const desired = wrap(n - targetDigit)
+              const current = offsets[n]!
+              if (desired === current) continue
+              if (desired >= minOff && desired <= maxOff) {
+                numerals[n]!.style.transform = `translateY(${desired * 100}%)`
+                offsets[n] = desired
+              } else if (current >= minOff && current <= maxOff) {
+                // 原先落在可见区间的旧数字，仅当它不再是本次滚入区成员时挪出可视窗外 1 格
+                const parked = compactRollStep >= 0 ? minOff - 1 : maxOff + 1
+                numerals[n]!.style.transform = `translateY(${parked * 100}%)`
+                offsets[n] = parked
+              }
+            }
+          }
+          item.lastPaintedPos = targetDigit
+        }
       } else {
-        const at = mod(item.pos, 10)
-        const low = Math.floor(at)
-        const from = e.widths[low % 10] ?? 0
-        const to = e.widths[(low + 1) % 10] ?? from
-        el.style.width = `${((from + (to - from) * (at - low)) * shown).toFixed(2)}px`
+        if (item.lastPaintedPos !== item.pos) {
+          const numerals = item.numerals
+          if (numerals) {
+            for (let n = 0; n < numerals.length; n++) {
+              numerals[n]!.style.transform = `translateY(${(wrap(n - item.pos) * 100).toFixed(3)}%)`
+            }
+          }
+          item.lastPaintedPos = item.pos
+        }
+        if (!(shown >= 1 && (s.tabular || resting))) {
+          const widths = ensureDigitWidths()
+          const at = mod(item.pos, 10)
+          const low = Math.floor(at)
+          const from = widths[low % 10] ?? 0
+          const to = widths[(low + 1) % 10] ?? from
+          nextWidth = `${((from + (to - from) * (at - low)) * shown).toFixed(2)}px`
+        }
       }
-    } else {
-      el.style.width = s.compact || shown >= 1 ? '' : `${(item.natural * shown).toFixed(2)}px`
+    } else if (!s.compact && shown < 1) {
+      nextWidth = `${(item.natural * shown).toFixed(2)}px`
     }
-    el.style.setProperty('--rb-counter-shown', shown >= 1 ? '' : shown.toFixed(3))
+    if (item.lastPaintedWidth !== nextWidth) {
+      el.style.width = nextWidth
+      item.lastPaintedWidth = nextWidth
+    }
+    const nextShown = shown >= 1 ? '' : shown.toFixed(3)
+    if (item.lastPaintedShown !== nextShown) {
+      el.style.setProperty('--rb-counter-shown', nextShown)
+      item.lastPaintedShown = nextShown
+    }
   }
 
   const frame = (now: number) => {
@@ -307,7 +408,7 @@ export function RbCounter({
     const s = cfgRef.current
     const elapsed = clamp((now - e.last) / 1000, 0, 1 / 20)
     e.last = now
-    const reduced = isRbReducedMotionNow()
+    const reducedNow = s.reduced || isRbReducedMotionNow()
     const omega = TAU / s.duration
     const zeta = 1 - s.bounce
     const presence = TAU / (s.duration * 0.85)
@@ -315,7 +416,7 @@ export function RbCounter({
     let busy = false
 
     e.items.forEach((item, key) => {
-      if (reduced) {
+      if (reducedNow) {
         item.wait = 0
         item.pos = item.target
         item.vel = 0
@@ -398,7 +499,8 @@ export function RbCounter({
     slots.forEach((slot) => {
       let item = e.items.get(slot.key)
       if (!item) {
-        item = makeItem(slot, 0, 0)
+        const initialStart = s.compact ? slot.digit : 0
+        item = makeItem(slot, initialStart, s.compact ? 1 : 0, initialStart)
         e.items.set(slot.key, item)
       }
       item.exiting = false
@@ -411,7 +513,7 @@ export function RbCounter({
       if (s.compact) {
         // 最短路径保证旧数字始终落在 ±5 格的数字带内；新出现的数位直接到位
         const from = mod(Math.round(item.target), 10)
-        item.roll = item.shown >= 1 ? stepBetween(from, slot.digit, 'shortest') : 0
+        item.roll = item.el ? stepBetween(from, slot.digit, 'shortest') : 0
         item.target = slot.digit
         item.pos = slot.digit
         item.vel = 0
@@ -452,7 +554,10 @@ export function RbCounter({
     })
     setList((prev) => {
       const known = new Map(prev.map((slot) => [slot.key, slot]))
-      const merged: CounterSlot[] = slots.map((slot) => ({ ...slot, start: known.get(slot.key)?.start ?? 0 }))
+      const merged: CounterSlot[] = slots.map((slot) => ({
+        ...slot,
+        start: known.get(slot.key)?.start ?? (s.compact ? slot.digit : 0)
+      }))
       if (!s.compact) {
         prev.forEach((slot) => {
           if (!nextKeys.has(slot.key)) merged.push(slot)
@@ -476,52 +581,80 @@ export function RbCounter({
     const row = rowRef.current
     if (!row) return
     const e = engineRef.current
+    const s = cfgRef.current
+    const reducedNow = s.reduced || isRbReducedMotionNow()
+    const now = s.compact && s.rollCooldownMs > 0 ? performance.now() : 0
+    let allowRollAnim = !reducedNow && (s.rollCooldownMs <= 0 || now - e.lastRollAt >= s.rollCooldownMs)
+    let startedRollThisCommit = false
+
     row.querySelectorAll<HTMLElement>('[data-rb-slot]').forEach((el) => {
       const item = e.items.get(el.dataset.rbSlot ?? '')
       if (!item) return
-      item.el = el
-      if (item.kind === 'digit') {
-        item.numerals = Array.from(el.querySelectorAll<HTMLElement>('[data-rb-numeral]'))
-      } else if (item.shown < 1 || item.shownTarget < 1) {
+      const isNewEl = item.el !== el
+      if (isNewEl) {
+        item.el = el
+        item.lastPaintedWidth = ''
+        item.lastPaintedShown = ''
+        if (item.kind === 'digit') {
+          item.numerals = Array.from(el.querySelectorAll<HTMLElement>('[data-rb-numeral]'))
+          item.strip = el.querySelector<HTMLElement>('.rb-counter__strip')
+          item.numeralOffsets = Array.from({ length: 10 }, (_, n) => wrap(n - item.mountedStart))
+          item.lastPaintedPos = item.mountedStart
+        } else {
+          item.numerals = null
+          item.strip = null
+          item.numeralOffsets = null
+          item.lastPaintedPos = Number.NaN
+        }
+      }
+      if (item.kind !== 'digit' && !s.compact && (item.shown < 1 || item.shownTarget < 1) && item.natural <= 0) {
         item.natural = el.firstElementChild?.getBoundingClientRect().width ?? 0
       }
-      paint(item)
-      if (item.roll === 0) return
+
       const step = item.roll
       item.roll = 0
+      if (step === 0) {
+        paint(item, 0)
+        return
+      }
+
       item.rollAnim?.cancel()
       item.rollAnim = null
-      const strip = el.querySelector<HTMLElement>('.rb-counter__strip')
-      if (!strip || typeof strip.animate !== 'function' || isRbReducedMotionNow()) return
-      item.rollAnim = strip.animate(
+      const strip = item.strip
+      const canAnimate = allowRollAnim && Boolean(strip && typeof strip.animate === 'function')
+      paint(item, canAnimate ? step : 0)
+      if (!canAnimate || !strip) return
+      const anim = strip.animate(
         [{ transform: `translateY(${step * 100}%)` }, { transform: 'translateY(0)' }],
         { duration: COMPACT_ROLL_MS, easing: COMPACT_ROLL_EASE }
       )
+      item.rollAnim = anim
+      const release = () => {
+        if (item.rollAnim === anim) item.rollAnim = null
+      }
+      anim.onfinish = release
+      anim.oncancel = release
+      startedRollThisCommit = true
     })
+
+    if (startedRollThisCommit && s.rollCooldownMs > 0) {
+      e.lastRollAt = now
+    }
   }, [list])
 
-  useIsoLayoutEffect(() => {
-    const row = measureRef.current
-    if (!row) return undefined
+  useEffect(() => {
+    if (compact) return undefined
     let alive = true
-    const measure = () => {
-      if (!alive) return
-      engineRef.current.widths = Array.from(row.children).map((child) => child.getBoundingClientRect().width)
-    }
-    measure()
-    document.fonts?.ready?.then(measure).catch(() => {})
-    if (typeof ResizeObserver === 'undefined') {
-      return () => {
-        alive = false
-      }
-    }
-    const observer = new ResizeObserver(measure)
-    observer.observe(row)
+    // 字体加载就绪后仅清空旧缓存，绝不主动调 getBoundingClientRect 触发强制回流
+    document.fonts?.ready
+      ?.then(() => {
+        if (alive) engineRef.current.widths = []
+      })
+      .catch(() => {})
     return () => {
       alive = false
-      observer.disconnect()
     }
-  }, [])
+  }, [compact])
 
   useEffect(() => {
     const e = engineRef.current
@@ -530,6 +663,10 @@ export function RbCounter({
         cancelAnimationFrame(e.raf)
         e.raf = 0
       }
+      e.items.forEach((item) => {
+        item.rollAnim?.cancel()
+        item.rollAnim = null
+      })
     }
   }, [])
 
@@ -589,11 +726,13 @@ export function RbCounter({
         )}
         {suffix ? <span className="rb-counter__affix">{suffix}</span> : null}
       </span>
-      <span ref={measureRef} className="rb-counter__measure" aria-hidden="true">
-        {digits.map((char, n) => (
-          <span key={n}>{char}</span>
-        ))}
-      </span>
+      {!compact ? (
+        <span ref={measureRef} className="rb-counter__measure" aria-hidden="true">
+          {digits.map((char, n) => (
+            <span key={n}>{char}</span>
+          ))}
+        </span>
+      ) : null}
     </span>
   )
 }

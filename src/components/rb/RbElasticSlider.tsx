@@ -69,13 +69,14 @@ export function RbElasticSlider({
   const hi = Math.max(min, max)
   const span = hi - lo || 1
   const current = clamp(value, lo, hi)
+  const initialFraction = clamp((current - lo) / span, 0, 1)
   const resolvedStretch = Math.max(0, maxStretch ?? (variant === 'master' ? 10 : 8))
 
   const currentRef = useRef(current)
   const motionRef = useRef({
-    p: (current - lo) / span,
+    p: initialFraction,
     vp: 0,
-    target: (current - lo) / span,
+    target: initialFraction,
     s: 0,
     vs: 0,
     side: 1,
@@ -85,6 +86,10 @@ export function RbElasticSlider({
     raf: 0,
     last: 0,
     ready: false
+  })
+  const initialStyleRef = useRef({
+    clipPath: `inset(0 ${((1 - initialFraction) * 100).toFixed(3)}% 0 0 round 999px)`,
+    thumbLeft: `${(initialFraction * 100).toFixed(3)}%`
   })
   const dragRef = useRef<{ id: number } | null>(null)
 
@@ -104,20 +109,40 @@ export function RbElasticSlider({
     const track = trackRef.current
     const range = rangeRef.current
     if (!track || !range) return
-    const length = Math.max(1, m.length || 1)
-    const along = 1 + m.s / length
-    const across = 1 - 0.16 * clamp(m.s / Math.max(1, c.maxStretch), -1, 1)
-    const atEnd = m.side > 0
-    track.style.transformOrigin = atEnd ? '0% 50%' : '100% 50%'
-    track.style.transform =
-      Math.abs(m.s) > 0.01 ? `scale(${along.toFixed(4)}, ${across.toFixed(4)})` : ''
     const p = clamp(m.p, 0, 1)
     const rightInset = ((1 - p) * 100).toFixed(3)
     range.style.clipPath = `inset(0 ${rightInset}% 0 0 round 999px)`
+
+    const stretching = Math.abs(m.s) > 0.01
+    const hasLength = m.length > 0
+    if (stretching && hasLength) {
+      const length = Math.max(1, m.length)
+      const along = 1 + m.s / length
+      const across = 1 - 0.16 * clamp(m.s / Math.max(1, c.maxStretch), -1, 1)
+      const atEnd = m.side > 0
+      track.style.transformOrigin = atEnd ? '0% 50%' : '100% 50%'
+      track.style.transform = `scale(${along.toFixed(4)}, ${across.toFixed(4)})`
+      if (thumbRef.current) {
+        const thumbPos = atEnd ? p * length * along : length - (1 - p) * length * along
+        const shiftX = clamp(thumbPos, -c.maxStretch * 0.6, length + c.maxStretch * 0.6)
+        if (thumbRef.current.style.left !== '0px') thumbRef.current.style.left = '0px'
+        thumbRef.current.style.transform = `translate3d(${shiftX.toFixed(2)}px, 0, 0)`
+      }
+      return
+    }
+
+    if (track.style.transform) track.style.transform = ''
     if (thumbRef.current) {
-      const thumbPos = atEnd ? p * length * along : length - (1 - p) * length * along
-      const shiftX = clamp(thumbPos, -c.maxStretch * 0.6, length + c.maxStretch * 0.6)
-      thumbRef.current.style.transform = `translate3d(${shiftX.toFixed(2)}px, 0, 0)`
+      if ((m.dragging || m.raf !== 0) && hasLength) {
+        // 拖拽与弹簧过渡帧期间使用纯合成器 translate3d，不触发布局计算
+        const shiftX = clamp(p * m.length, 0, m.length)
+        if (thumbRef.current.style.left !== '0px') thumbRef.current.style.left = '0px'
+        thumbRef.current.style.transform = `translate3d(${shiftX.toFixed(2)}px, 0, 0)`
+      } else {
+        // 挂载首帧与静止态使用百分比定位：零同步测宽回流，且窗口缩放时 0px 错位
+        thumbRef.current.style.left = `${(p * 100).toFixed(3)}%`
+        if (thumbRef.current.style.transform) thumbRef.current.style.transform = ''
+      }
     }
   }
 
@@ -161,10 +186,10 @@ export function RbElasticSlider({
         m.vs = 0
       }
     }
-    paint()
     if (!settled || m.dragging) {
       m.raf = requestAnimationFrame(frame)
     }
+    paint()
   }
 
   const kick = () => {
@@ -178,6 +203,9 @@ export function RbElasticSlider({
     const m = motionRef.current
     const c = cfgRef.current
     if (!c.maxStretch || m.held || isRbReducedMotionNow()) return
+    if (m.length <= 0 && hitRef.current) {
+      m.length = hitRef.current.clientWidth || 100
+    }
     m.side = side
     m.vs = Math.max(m.vs, c.maxStretch * 4.6)
     kick()
@@ -200,22 +228,25 @@ export function RbElasticSlider({
     if (!m.ready) {
       m.ready = true
       m.p = fraction
-      paint()
+      // 首次挂载已通过 JSX 内联样式精准落位，零冗余 DOM 写入与零同步测宽
       return
     }
     kick()
   }, [current, lo, span])
 
-  useIsoLayoutEffect(() => {
+  useEffect(() => {
     const hit = hitRef.current
-    if (!hit) return undefined
-    const measure = () => {
-      motionRef.current.length = hit.clientWidth
-      paint()
-    }
-    measure()
-    if (typeof ResizeObserver === 'undefined') return undefined
-    const observer = new ResizeObserver(measure)
+    if (!hit || typeof ResizeObserver === 'undefined') return undefined
+    // 通过 ResizeObserver 异步获取轨道宽度，彻底消除 useLayoutEffect 同步 clientWidth 回流
+    const observer = new ResizeObserver((entries) => {
+      const width = entries[0]?.contentRect?.width ?? 0
+      if (width <= 0) return
+      const m = motionRef.current
+      m.length = width
+      if (m.dragging || m.raf !== 0 || Math.abs(m.s) > 0.01) {
+        paint()
+      }
+    })
     observer.observe(hit)
     return () => observer.disconnect()
   }, [])
@@ -356,9 +387,18 @@ export function RbElasticSlider({
         onKeyDown={handleKeyDown}
       >
         <div ref={trackRef} className="rb-elastic-slider__track">
-          <div ref={rangeRef} className="rb-elastic-slider__range" />
+          <div
+            ref={rangeRef}
+            className="rb-elastic-slider__range"
+            style={{ clipPath: initialStyleRef.current.clipPath }}
+          />
         </div>
-        <span ref={thumbRef} className="rb-elastic-slider__thumb" aria-hidden="true" />
+        <span
+          ref={thumbRef}
+          className="rb-elastic-slider__thumb"
+          style={{ left: initialStyleRef.current.thumbLeft }}
+          aria-hidden="true"
+        />
       </div>
     </div>
   )

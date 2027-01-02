@@ -234,6 +234,7 @@ export interface AudioContextLike {
   sampleRate: number
   destination: unknown
   resume?: () => Promise<void> | void
+  suspend?: () => Promise<void> | void
   createOscillator(): OscNodeLike
   createGain(): GainNodeLike
   createBiquadFilter(): BiquadNodeLike
@@ -715,15 +716,73 @@ function synthMicroSound(
 
 /* ---------- 懒初始化单例暖色主控总线与冷却节流 ---------- */
 
+/** 音效播完后的静息自动挂起延迟（毫秒）：覆盖最长音色 + 动态压缩尾音并留足静音余量。 */
+const AUDIO_IDLE_SUSPEND_DELAY_MS = 1600
+
 let sharedCtx: AudioContextLike | null = null
 let sharedBus: { input: GainNodeLike; master: GainNodeLike } | null = null
 let customCtxFactory: (() => AudioContextLike | null) | null = null
+let idleSuspendTimer: ReturnType<typeof setTimeout> | null = null
+let playbackGeneration = 0
+let pendingSuspendPromise: Promise<void> | null = null
 const lastPlayedAt = new Map<string, number>()
+
+function clearIdleSuspendTimer(): void {
+  if (idleSuspendTimer !== null) {
+    clearTimeout(idleSuspendTimer)
+    idleSuspendTimer = null
+  }
+}
+
+function ensureContextResumed(ctx: AudioContextLike): void {
+  if (ctx.state !== 'suspended' || typeof ctx.resume !== 'function') return
+  try {
+    const maybe = ctx.resume()
+    if (maybe && typeof (maybe as Promise<void>).catch === 'function') {
+      ;(maybe as Promise<void>).catch(() => {})
+    }
+  } catch {
+    // 忽略宿主或浏览器拒绝恢复音频上下文
+  }
+}
+
+function scheduleIdleSuspend(ctx: AudioContextLike, generation: number): void {
+  clearIdleSuspendTimer()
+  if (typeof ctx.suspend !== 'function') return
+  const timer = setTimeout(() => {
+    idleSuspendTimer = null
+    // 期间若有新一轮播音或上下文已切换/关闭，严禁误挂起
+    if (generation !== playbackGeneration || sharedCtx !== ctx) return
+    if (ctx.state === 'suspended' || ctx.state === 'closed') return
+    try {
+      const maybe = ctx.suspend?.()
+      if (maybe && typeof (maybe as Promise<void>).then === 'function') {
+        const tracked = (maybe as Promise<void>).catch(() => {})
+        pendingSuspendPromise = tracked
+        tracked.finally(() => {
+          if (pendingSuspendPromise === tracked) {
+            pendingSuspendPromise = null
+          }
+        })
+      }
+    } catch {
+      // 忽略上下文已关闭或挂起被拒绝
+    }
+  }, AUDIO_IDLE_SUSPEND_DELAY_MS)
+  // Node 自动化单测环境下释放定时句柄引用，避免拖慢测试进程退出
+  if (typeof timer === 'object' && timer !== null && 'unref' in timer) {
+    ;(timer as { unref?: () => void }).unref?.()
+  }
+  idleSuspendTimer = timer
+}
 
 /** 供自动化单测注入 mock AudioContext 或重置引擎缓存。 */
 export function __setSoundAudioContextFactoryForTest(
   factory: (() => AudioContextLike | null) | null
 ): void {
+  clearIdleSuspendTimer()
+  playbackGeneration += 1
+  pendingSuspendPromise = null
   customCtxFactory = factory
   sharedCtx = null
   sharedBus = null
@@ -823,17 +882,29 @@ function resumeAndRun(
   const bus = getOrCreateMasterBus(ctx)
   if (!bus) return false
   try {
-    if (ctx.state === 'suspended' && typeof ctx.resume === 'function') {
-      const maybe = ctx.resume()
-      if (maybe && typeof (maybe as Promise<void>).catch === 'function') {
-        (maybe as Promise<void>).catch(() => {})
-      }
+    const gen = ++playbackGeneration
+    clearIdleSuspendTimer()
+    const wasSuspended = ctx.state === 'suspended'
+    if (wasSuspended) {
+      ensureContextResumed(ctx)
+    }
+    // 竞态防护：若上一轮静息挂起 Promise 尚未落定，待其完成后补检并恢复，防止新音效被吞声
+    const inflightSuspend = pendingSuspendPromise
+    if (inflightSuspend) {
+      inflightSuspend.finally(() => {
+        if (playbackGeneration === gen && sharedCtx === ctx && ctx.state === 'suspended') {
+          ensureContextResumed(ctx)
+        }
+      })
     }
     const clampedVol = Number.isFinite(volume0To100)
       ? Math.max(0, Math.min(100, volume0To100))
       : 65
     bus.master.gain.value = (clampedVol / 100) * 0.9
-    render(ctx, bus.input, ctx.currentTime + 0.005)
+    // 从挂起态冷唤醒时多留 10ms 极短起音缓冲，避免切头或爆音
+    const leadSec = wasSuspended ? 0.015 : 0.005
+    render(ctx, bus.input, ctx.currentTime + leadSec)
+    scheduleIdleSuspend(ctx, gen)
     return true
   } catch {
     return false
