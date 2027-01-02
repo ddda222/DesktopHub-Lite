@@ -1,4 +1,4 @@
-import { forwardRef, useEffect, useId, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { forwardRef, memo, useEffect, useId, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { buildNotchPath, resolveAutoEarTension, type NotchAnchor } from '../notchPath'
 import './motion.css'
 
@@ -38,7 +38,7 @@ export interface LiquidSkinProps {
  * - floating 形态在运动期间交由 CSS 圆角图层承担，零重绘开销；
  * - notch 贴顶形态在运动期间通过 syncGeometry 命令式直写 SVG DOM，零 React 重渲染。
  */
-export const LiquidSkin = forwardRef<LiquidSkinHandle, LiquidSkinProps>(function LiquidSkin(
+export const LiquidSkin = memo(forwardRef<LiquidSkinHandle, LiquidSkinProps>(function LiquidSkin(
   {
     width,
     height,
@@ -141,28 +141,24 @@ export const LiquidSkin = forwardRef<LiquidSkinHandle, LiquidSkinProps>(function
     }
   }, [width, height])
 
-  // Resync exact DOM size when motion stops
+  // 运动结束后直接以最新稳态 props 对齐绘制尺寸，消除同步 getBoundingClientRect 回流
   useEffect(() => {
     if (!moving) {
       imperativeActiveRef.current = false
-      if (svgRef.current) {
-        const box = svgRef.current.getBoundingClientRect()
-        if (box.width > 0 && box.height > 0) {
-          setDrawnSize({ width: box.width, height: box.height })
-        }
+      if (width > 0 && height > 0) {
+        setDrawnSize((prev) =>
+          Math.abs(width - prev.width) >= 0.2 || Math.abs(height - prev.height) >= 0.2
+            ? { width, height }
+            : prev
+        )
       }
     }
-  }, [moving])
+  }, [moving, width, height])
 
-  // ResizeObserver for resting-state geometry sync (bypassed during imperative spring motion)
+  // ResizeObserver 稳态同步（交由自然 Layout 后的 contentRect，移除挂载同步 getBoundingClientRect）
   useEffect(() => {
     const svgEl = svgRef.current
-    if (!svgEl) return
-    const initialBox = svgEl.getBoundingClientRect()
-    if (initialBox.width > 0 && initialBox.height > 0) {
-      hasObservedRef.current = true
-      setDrawnSize({ width: initialBox.width, height: initialBox.height })
-    }
+    if (!svgEl || typeof ResizeObserver === 'undefined') return
     const resize = new ResizeObserver(([entry]) => {
       if (!entry) return
       hasObservedRef.current = true
@@ -325,6 +321,6 @@ export const LiquidSkin = forwardRef<LiquidSkinHandle, LiquidSkinProps>(function
       </svg>
     </>
   )
-})
+}))
 
 export default LiquidSkin

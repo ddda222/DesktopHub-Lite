@@ -118,40 +118,72 @@ export function useDirectionalStagger(
       cancelAnimationFrame(pendingRafRef.current)
       pendingRafRef.current = 0
     }
-    const started = runDirectionalStagger(el, {
-      dir,
-      reducedMotion: effectiveReduced,
-      startWave
-    })
+
+    let initialResolved = false
+    let observer: MutationObserver | null = null
+
+    const triggerReplayIfReady = () => {
+      const currentEl = containerRef.current
+      if (!currentEl || replayedKeyRef.current === key) return
+      const retryCount = currentEl.querySelectorAll('[data-fx-row]').length
+      if (retryCount >= 2) {
+        replayedKeyRef.current = key
+        observer?.disconnect()
+        if (readyObserverRef.current === observer) readyObserverRef.current = null
+        runDirectionalStagger(currentEl, {
+          dir,
+          reducedMotion: effectiveReduced,
+          startWave,
+          deferAfterLayout: true
+        })
+      }
+    }
+
+    // 异步数据可能在首帧自然 Layout 回调之前（例如同步微任务/极快缓存）就已经插入 DOM：
+    // 提前挂载 MutationObserver，若首轮起播数 >= 2 再立即摘除，确保 sync 与 async65 均零漏播。
     if (
       replayWhenReady &&
       !effectiveReduced &&
-      started < 2 &&
       replayedKeyRef.current !== key &&
       typeof MutationObserver !== 'undefined'
     ) {
-      const observer = new MutationObserver(() => {
-        if (pendingRafRef.current || replayedKeyRef.current === key) return
+      observer = new MutationObserver(() => {
+        if (!initialResolved || pendingRafRef.current || replayedKeyRef.current === key) return
         pendingRafRef.current = requestAnimationFrame(() => {
           pendingRafRef.current = 0
-          const currentEl = containerRef.current
-          if (!currentEl || replayedKeyRef.current === key) return
-          const retryCount = currentEl.querySelectorAll('[data-fx-row]').length
-          if (retryCount >= 2) {
-            replayedKeyRef.current = key
-            observer.disconnect()
-            if (readyObserverRef.current === observer) readyObserverRef.current = null
-            runDirectionalStagger(currentEl, {
-              dir,
-              reducedMotion: effectiveReduced,
-              startWave
-            })
-          }
+          triggerReplayIfReady()
         })
       })
       observer.observe(el, { childList: true, subtree: true })
       readyObserverRef.current = observer
     }
+
+    runDirectionalStagger(el, {
+      dir,
+      reducedMotion: effectiveReduced,
+      startWave,
+      deferAfterLayout: true,
+      onStarted: (started) => {
+        initialResolved = true
+        if (started >= 2) {
+          replayedKeyRef.current = key
+          observer?.disconnect()
+          if (readyObserverRef.current === observer) readyObserverRef.current = null
+          return
+        }
+        // 首轮起播不足 2 项时立即复查是否已有异步行落入 DOM；若已有数据但因布局高度未就绪落空，
+        // 延迟 1 帧再按新布局重播，并保持 MutationObserver 等待更晚到达的数据。
+        if (replayWhenReady && !effectiveReduced && replayedKeyRef.current !== key && el.isConnected) {
+          const retryCount = el.querySelectorAll('[data-fx-row]').length
+          if (retryCount >= 2 && !pendingRafRef.current) {
+            pendingRafRef.current = requestAnimationFrame(() => {
+              pendingRafRef.current = 0
+              triggerReplayIfReady()
+            })
+          }
+        }
+      }
+    })
   }
 
   useLayoutEffect(() => {

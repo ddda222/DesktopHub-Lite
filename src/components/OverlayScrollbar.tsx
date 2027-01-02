@@ -11,6 +11,168 @@ import {
   type RefObject
 } from 'react'
 
+// 本文件保持仅依赖 react（兼容离线 Node 单测直接转译导入），内置极轻同帧两阶段读写批调度器
+interface RailBatchJob {
+  read: () => unknown
+  write: (val: unknown) => void
+  cancelled: boolean
+  target: HTMLElement | null
+}
+
+let railPostLayoutRo: ResizeObserver | null = null
+const railPostLayoutJobs = new Set<RailBatchJob>()
+const railObservedTargets = new Set<HTMLElement>()
+let railBackupRafA = 0
+let railBackupRafB = 0
+
+function flushRailPostLayout(): void {
+  if (typeof cancelAnimationFrame === 'function') {
+    if (railBackupRafA) {
+      cancelAnimationFrame(railBackupRafA)
+      railBackupRafA = 0
+    }
+    if (railBackupRafB) {
+      cancelAnimationFrame(railBackupRafB)
+      railBackupRafB = 0
+    }
+  }
+  if (railPostLayoutRo && railObservedTargets.size > 0) {
+    for (const el of railObservedTargets) {
+      try {
+        railPostLayoutRo.unobserve(el)
+      } catch {
+        // 忽略已卸载节点
+      }
+    }
+    railObservedTargets.clear()
+  }
+  if (railPostLayoutJobs.size === 0) return
+  const jobs = Array.from(railPostLayoutJobs)
+  railPostLayoutJobs.clear()
+  const results: Array<{ job: RailBatchJob; val: unknown }> = []
+  for (const job of jobs) {
+    if (job.cancelled || (job.target && !job.target.isConnected)) continue
+    results.push({ job, val: job.read() })
+  }
+  for (const item of results) {
+    if (item.job.cancelled || (item.job.target && !item.job.target.isConnected)) continue
+    item.job.write(item.val)
+  }
+}
+
+interface SharedDomBatchBridge {
+  schedulePostLayoutTask: <T>(
+    target: HTMLElement | null | undefined,
+    read: () => T,
+    write?: (val: T) => void
+  ) => () => void
+  scheduleDomReadWrite: <T>(read: () => T, write?: (val: T) => void) => () => void
+  isInsideMovingIsland: (el: HTMLElement | null | undefined) => boolean
+}
+
+function getSharedBatchBridge(): SharedDomBatchBridge | undefined {
+  if (typeof globalThis === 'undefined') return undefined
+  return (globalThis as typeof globalThis & { __DHL_DOM_BATCH__?: SharedDomBatchBridge }).__DHL_DOM_BATCH__
+}
+
+function schedulePostLayoutTask<T>(
+  target: HTMLElement,
+  read: () => T,
+  write: (val: T) => void
+): () => void {
+  // 优先复用 directionalDeepList 暴露的全局统一批调度器，与 RbGradualBlur/SlidingTabs 合并为单次全读后全写，杜绝跨 RO 读写交错
+  const shared = getSharedBatchBridge()
+  if (shared) return shared.schedulePostLayoutTask(target, read, write)
+  const job: RailBatchJob = {
+    read: read as () => unknown,
+    write: write as (val: unknown) => void,
+    cancelled: false,
+    target
+  }
+  if (typeof window === 'undefined' || typeof requestAnimationFrame !== 'function') {
+    write(read())
+    return () => {
+      job.cancelled = true
+    }
+  }
+  railPostLayoutJobs.add(job)
+  if (typeof ResizeObserver !== 'undefined') {
+    if (!railPostLayoutRo) {
+      railPostLayoutRo = new ResizeObserver(flushRailPostLayout)
+    }
+    try {
+      if (railObservedTargets.has(target)) railPostLayoutRo.unobserve(target)
+      railPostLayoutRo.observe(target)
+      railObservedTargets.add(target)
+    } catch {
+      // 交由双 rAF 兜底
+    }
+    if (!railBackupRafA && !railBackupRafB) {
+      railBackupRafA = requestAnimationFrame(() => {
+        railBackupRafA = 0
+        if (railPostLayoutJobs.size === 0) return
+        railBackupRafB = requestAnimationFrame(() => {
+          railBackupRafB = 0
+          flushRailPostLayout()
+        })
+      })
+    }
+  } else if (!railBackupRafA) {
+    railBackupRafA = requestAnimationFrame(() => {
+      railBackupRafA = 0
+      flushRailPostLayout()
+    })
+  }
+  return () => {
+    job.cancelled = true
+    railPostLayoutJobs.delete(job)
+  }
+}
+
+const railFrameJobs = new Set<RailBatchJob>()
+let railFrameRaf = 0
+
+function flushRailFrame(): void {
+  railFrameRaf = 0
+  if (railFrameJobs.size === 0) return
+  const jobs = Array.from(railFrameJobs)
+  railFrameJobs.clear()
+  const results: Array<{ job: RailBatchJob; val: unknown }> = []
+  for (const job of jobs) {
+    if (!job.cancelled) results.push({ job, val: job.read() })
+  }
+  for (const item of results) {
+    if (!item.job.cancelled) item.job.write(item.val)
+  }
+}
+
+function scheduleDomReadWrite<T>(read: () => T, write: (val: T) => void): () => void {
+  const shared = getSharedBatchBridge()
+  if (shared) return shared.scheduleDomReadWrite(read, write)
+  const job: RailBatchJob = {
+    read: read as () => unknown,
+    write: write as (val: unknown) => void,
+    cancelled: false,
+    target: null
+  }
+  if (typeof requestAnimationFrame !== 'function') {
+    write(read())
+    return () => {
+      job.cancelled = true
+    }
+  }
+  railFrameJobs.add(job)
+  if (!railFrameRaf) railFrameRaf = requestAnimationFrame(flushRailFrame)
+  return () => {
+    job.cancelled = true
+    railFrameJobs.delete(job)
+  }
+}
+
+function isInsideMovingIsland(el: HTMLElement): boolean {
+  return Boolean(el.closest('.island-hit-area.moving, .island.is-collapsing'))
+}
+
 export interface OverlayThumbOptions {
   /** 滑块最大占轨道比例（窄菜单传 0.4） */
   maxThumbRatio?: number
@@ -102,10 +264,15 @@ export function OverlayScrollbarRail({
     if (!scroller || !rail || !thumb) return undefined
 
     let hovered = false
-    let rafId: number | null = null
+    let cancelPending: (() => void) | null = null
+    let settleTimer: ReturnType<typeof setTimeout> | undefined
     let lastVisible = rail.dataset.visible ?? 'false'
     let lastHeight = ''
     let lastTransform = ''
+    let cachedTrackH = 0
+    let cachedScrollH = 0
+    let cachedClientH = 0
+    let sizeDirty = true
 
     const applyThumbTransform = (y: number) => {
       const scaleX = dragRef.current.active ? 1 : hovered ? (compact ? 0.96 : 0.92) : compact ? 0.54 : 0.5
@@ -115,15 +282,34 @@ export function OverlayScrollbarRail({
       thumb.style.transform = nextTransform
     }
 
-    const sync = () => {
-      const trackHeight = rail.clientHeight || Math.max(0, scroller.clientHeight - 4)
-      const next = computeOverlayThumbMetrics(
-        scroller.scrollHeight,
-        scroller.clientHeight,
+    const readMetrics = (useCachedDims: boolean): OverlayThumbMetrics | null => {
+      // 灵动岛展开/收起飞行期跳过滚动条测量，避免动画帧内同步回流；飞行结束后补齐一次
+      if (isInsideMovingIsland(scroller)) {
+        if (!settleTimer) {
+          settleTimer = setTimeout(() => {
+            settleTimer = undefined
+            schedulePostLayoutSync()
+          }, 220)
+        }
+        return null
+      }
+      if (!useCachedDims || sizeDirty || cachedClientH <= 0 || cachedScrollH <= 0) {
+        cachedClientH = scroller.clientHeight
+        cachedScrollH = scroller.scrollHeight
+        cachedTrackH = rail.clientHeight || Math.max(0, cachedClientH - 4)
+        sizeDirty = false
+      }
+      return computeOverlayThumbMetrics(
+        cachedScrollH,
+        cachedClientH,
         scroller.scrollTop,
-        trackHeight,
+        cachedTrackH,
         { maxThumbRatio: resolvedMaxRatio, minThumbPx }
       )
+    }
+
+    const applyMetrics = (next: OverlayThumbMetrics | null) => {
+      if (!next) return
       metricsRef.current = next
       const nextVisible = next.visible ? 'true' : 'false'
       if (nextVisible !== lastVisible) {
@@ -139,13 +325,30 @@ export function OverlayScrollbarRail({
       applyThumbTransform(next.thumbTop)
     }
 
-    // 将滚动与 DOM 变更监听合并到下一帧，消除 React commit 微任务里的强制同步样式计算
-    const scheduleSync = () => {
-      if (rafId !== null) return
-      rafId = requestAnimationFrame(() => {
-        rafId = null
-        sync()
-      })
+    // 挂载、容器尺寸与子节点变化：严格排到 Blink 自然 Layout 后集中读写，杜绝挂载期强制同步回流
+    const schedulePostLayoutSync = () => {
+      sizeDirty = true
+      if (cancelPending) return
+      cancelPending = schedulePostLayoutTask(
+        scroller,
+        () => {
+          cancelPending = null
+          return readMetrics(false)
+        },
+        applyMetrics
+      )
+    }
+
+    // 滚动期：复用缓存高度，通过同帧读写批调度更新滑块 translate3d
+    const scheduleScrollSync = () => {
+      if (cancelPending) return
+      cancelPending = scheduleDomReadWrite(
+        () => {
+          cancelPending = null
+          return readMetrics(true)
+        },
+        applyMetrics
+      )
     }
 
     const onEnter = () => {
@@ -159,24 +362,36 @@ export function OverlayScrollbarRail({
       }
     }
 
-    sync()
-    scroller.addEventListener('scroll', scheduleSync, { passive: true })
+    schedulePostLayoutSync()
+    scroller.addEventListener('scroll', scheduleScrollSync, { passive: true })
     rail.addEventListener('pointerenter', onEnter)
     rail.addEventListener('pointerleave', onLeave)
 
-    const ro = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(scheduleSync) : null
+    const ro =
+      typeof ResizeObserver !== 'undefined'
+        ? new ResizeObserver((entries) => {
+            for (const entry of entries) {
+              if (entry.target === rail && entry.contentRect.height > 0) {
+                cachedTrackH = entry.contentRect.height
+              }
+            }
+            schedulePostLayoutSync()
+          })
+        : null
     ro?.observe(scroller)
     ro?.observe(rail)
 
     const mo =
       typeof MutationObserver !== 'undefined'
-        ? new MutationObserver(scheduleSync)
+        ? new MutationObserver(schedulePostLayoutSync)
         : null
     mo?.observe(scroller, { childList: true, subtree: true })
 
     return () => {
-      if (rafId !== null) cancelAnimationFrame(rafId)
-      scroller.removeEventListener('scroll', scheduleSync)
+      cancelPending?.()
+      cancelPending = null
+      if (settleTimer) clearTimeout(settleTimer)
+      scroller.removeEventListener('scroll', scheduleScrollSync)
       rail.removeEventListener('pointerenter', onEnter)
       rail.removeEventListener('pointerleave', onLeave)
       ro?.disconnect()

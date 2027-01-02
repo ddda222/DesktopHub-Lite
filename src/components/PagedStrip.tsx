@@ -8,7 +8,11 @@ import {
   type RefObject,
   type WheelEvent
 } from 'react'
-import type { DirectionalNavDir } from '@/lib/directionalDeepList'
+import {
+  isInsideMovingIsland,
+  schedulePostLayoutTask,
+  type DirectionalNavDir
+} from '@/lib/directionalDeepList'
 
 /**
  * 容器高度自适应分页容量 Hook：
@@ -43,7 +47,8 @@ export function useContainerPageSize(
   const observedElRef = useRef<HTMLElement | null>(null)
   const roRef = useRef<ResizeObserver | null>(null)
   const childMoRef = useRef<MutationObserver | null>(null)
-  const rafRef = useRef(0)
+  const cancelBatchRef = useRef<(() => void) | null>(null)
+  const settleTimerRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
   const lastCacheRef = useRef<{
     el: HTMLElement
     clientWidth: number
@@ -183,12 +188,26 @@ export function useContainerPageSize(
   measureRef.current = measure
 
   const scheduleMeasure = useCallback(() => {
-    if (rafRef.current) return
-    rafRef.current = requestAnimationFrame(() => {
-      rafRef.current = 0
-      measureRef.current()
-    })
-  }, [])
+    const el = containerRef.current
+    if (!el || cancelBatchRef.current) return
+    cancelBatchRef.current = schedulePostLayoutTask(
+      el,
+      () => {
+        cancelBatchRef.current = null
+        if (isInsideMovingIsland(el)) {
+          if (!settleTimerRef.current) {
+            settleTimerRef.current = setTimeout(() => {
+              settleTimerRef.current = undefined
+              scheduleMeasure()
+            }, 220)
+          }
+          return false
+        }
+        measureRef.current()
+        return true
+      }
+    )
+  }, [containerRef])
 
   const detachObservers = useCallback(() => {
     roRef.current?.disconnect()
@@ -244,9 +263,11 @@ export function useContainerPageSize(
 
   useEffect(() => {
     return () => {
-      if (rafRef.current) {
-        cancelAnimationFrame(rafRef.current)
-        rafRef.current = 0
+      cancelBatchRef.current?.()
+      cancelBatchRef.current = null
+      if (settleTimerRef.current) {
+        clearTimeout(settleTimerRef.current)
+        settleTimerRef.current = undefined
       }
       detachObservers()
     }
@@ -435,55 +456,67 @@ export function useVariableHeightPagedItems<T>({
   const getKeyRef = useRef(getKey)
   getKeyRef.current = getKey
 
-  // 监测列表容器真实可用高度，并在分页条由隐转显时保持稳定
-  useLayoutEffect(() => {
+  // 监测列表容器真实可用高度（改由 ResizeObserver 与自然 Layout 后批调度测量，消除挂载同步回流）
+  useEffect(() => {
     const el = containerRef.current
     if (!el) return
-    const syncHeight = () => {
-      const h = el.clientHeight
+    const syncHeight = (knownH?: number) => {
+      const h = knownH && knownH >= 60 ? knownH : el.clientHeight
       if (h >= 60) {
         setContainerHeight((prev) => (Math.abs(prev - h) > 1 ? h : prev))
       }
     }
-    syncHeight()
-    if (typeof ResizeObserver === 'undefined') return
-    const ro = new ResizeObserver(syncHeight)
+    const cancelInit = schedulePostLayoutTask(el, () => el.clientHeight, syncHeight)
+    if (typeof ResizeObserver === 'undefined') return cancelInit
+    const ro = new ResizeObserver((entries) => {
+      const h = entries[0]?.contentRect.height ?? 0
+      if (h >= 60) syncHeight(h)
+    })
     ro.observe(el)
-    return () => ro.disconnect()
+    return () => {
+      cancelInit()
+      ro.disconnect()
+    }
   }, [containerRef, items.length, resetKey])
 
-  // 采样当前已渲染子行的真实高度（含边距），仅在高度变化 >= 1px 时触发一次重排
-  useLayoutEffect(() => {
+  // 采样当前已渲染子行的真实高度（仅在依赖项变更后于自然 Layout 后批调度读取，杜绝每渲染同步回流）
+  useEffect(() => {
     const el = containerRef.current
     if (!el) return
-    const children = Array.from(el.children).filter(
-      (c): c is HTMLElement => c instanceof HTMLElement && c.hasAttribute('data-index')
-    )
-    if (!children.length) return
-    let changed = false
-    for (const child of children) {
-      const idxAttr = child.getAttribute('data-index')
-      const idx = idxAttr !== null ? Number(idxAttr) : -1
-      const item = idx >= 0 && idx < items.length ? items[idx] : undefined
-      if (!item) continue
-      const key = getKeyRef.current(item)
-      const cs = window.getComputedStyle(child)
-      const outer = Math.ceil(
-        child.getBoundingClientRect().height +
-          (parseFloat(cs.marginTop) || 0) +
-          (parseFloat(cs.marginBottom) || 0)
-      )
-      if (outer < 12) continue
-      const prev = measuredHeightsRef.current.get(key)
-      if (prev === undefined || Math.abs(prev - outer) >= 1) {
-        measuredHeightsRef.current.set(key, outer)
-        changed = true
+    return schedulePostLayoutTask(
+      el,
+      () => {
+        const children = Array.from(el.children).filter(
+          (c): c is HTMLElement => c instanceof HTMLElement && c.hasAttribute('data-index')
+        )
+        if (!children.length) return false
+        let changed = false
+        for (const child of children) {
+          const idxAttr = child.getAttribute('data-index')
+          const idx = idxAttr !== null ? Number(idxAttr) : -1
+          const item = idx >= 0 && idx < items.length ? items[idx] : undefined
+          if (!item) continue
+          const key = getKeyRef.current(item)
+          const cs = window.getComputedStyle(child)
+          const outer = Math.ceil(
+            child.getBoundingClientRect().height +
+              (parseFloat(cs.marginTop) || 0) +
+              (parseFloat(cs.marginBottom) || 0)
+          )
+          if (outer < 12) continue
+          const prev = measuredHeightsRef.current.get(key)
+          if (prev === undefined || Math.abs(prev - outer) >= 1) {
+            measuredHeightsRef.current.set(key, outer)
+            changed = true
+          }
+        }
+        return changed
+      },
+      (changed) => {
+        if (changed) setHeightTick((t) => t + 1)
       }
-    }
-    if (changed) {
-      setHeightTick((t) => t + 1)
-    }
-  })
+    )
+  }, [containerRef, items, nav.rawPage, containerHeight, resetKey])
 
   // 计算每页起止范围；先假设单页放得下，若总高超出则扣除底部 PagedStrip 预留高度重新贪心切页
   const pageRanges = useMemo(() => {

@@ -261,6 +261,20 @@ export function useGsapHover<T extends HTMLElement = HTMLElement>(
   if (!hasExternalRef) return internalRef
 }
 
+function clearInlinePropsZeroReflow(el: Element | null | undefined, clearOpacity = false): void {
+  if (!(el instanceof HTMLElement || el instanceof SVGElement)) return
+  const st = el.style
+  if (st.transform) st.transform = ''
+  if (st.translate) st.translate = ''
+  if (st.rotate) st.rotate = ''
+  if (st.scale) st.scale = ''
+  if (st.filter) st.filter = ''
+  if (st.willChange) st.willChange = ''
+  if (clearOpacity && st.opacity) st.opacity = ''
+  const gs = (el as HTMLElement & { _gsap?: { uncache?: number } })._gsap
+  if (gs) gs.uncache = 1
+}
+
 export function animateFlipFromState(
   prevState: Flip.FlipState | null | undefined,
   targets: Element | Element[] | string,
@@ -278,7 +292,13 @@ export function animateFlipFromState(
     absolute,
     prune: true,
     onComplete: () => {
-      gsap.set(targets, { clearProps: 'transform' })
+      if (typeof targets === 'string') {
+        document.querySelectorAll(targets).forEach((node) => clearInlinePropsZeroReflow(node))
+      } else if (Array.isArray(targets)) {
+        targets.forEach((node) => clearInlinePropsZeroReflow(node))
+      } else {
+        clearInlinePropsZeroReflow(targets)
+      }
     }
   })
 }
@@ -338,13 +358,20 @@ export function playFlipSnapshot(
     nested: options.nested ?? false,
     prune: true,
     onComplete: () => {
-      gsap.set(targets, { clearProps: 'transform,translate,x,y,scale,scaleX,scaleY,filter,willChange' })
+      targets.forEach((node) => clearInlinePropsZeroReflow(node))
     },
     onEnter: (els) =>
       gsap.fromTo(
         els,
         { opacity: 0, scale: 0.9 },
-        { opacity: 1, scale: 1, duration: 0.22, clearProps: 'transform,opacity,filter,willChange' }
+        {
+          opacity: 1,
+          scale: 1,
+          duration: 0.22,
+          onComplete: () => {
+            els.forEach((node) => clearInlinePropsZeroReflow(node, true))
+          }
+        }
       )
   })
 }
@@ -400,7 +427,7 @@ export function useGsapPulse(
       if (!cfg || isReducedMotionDom()) {
         activeTween?.kill()
         activeTween = null
-        gsap.set(el, { clearProps: 'transform,opacity' })
+        clearInlinePropsZeroReflow(el, true)
         return
       }
       if (!activeTween) {
@@ -426,7 +453,7 @@ export function useGsapPulse(
       observer?.disconnect()
       mql?.removeEventListener('change', sync)
       activeTween?.kill()
-      gsap.set(el, { clearProps: 'transform,opacity' })
+      clearInlinePropsZeroReflow(el, true)
     }
   }, [ref, key])
 }

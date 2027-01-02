@@ -5,7 +5,7 @@
  * - 刘海 SDF 与平滑内距完整纳入顶边（y = 0）与左右耳翼/侧壁/底角闭环，顶边流光、1px 细高光与 3.8px Bayer 点阵完整连续，同时保留文字护城河防糊字；
  * - 支持「常开（always）」与「悬停点亮（hover）」双触发模式，与设置页实时跨窗口同步。
  */
-import { forwardRef, useEffect, useImperativeHandle, useRef, useState } from 'react'
+import { forwardRef, memo, useEffect, useImperativeHandle, useRef, useState } from 'react'
 import {
   INNER_LIT_PALETTES,
   findInnerLitPaletteIndex,
@@ -830,7 +830,7 @@ function notchPerimeterPointTs(
   return [0, 0]
 }
 
-const IslandInnerLitLayer = forwardRef<IslandInnerLitLayerHandle, IslandInnerLitLayerProps>(
+const IslandInnerLitLayer = memo(forwardRef<IslandInnerLitLayerHandle, IslandInnerLitLayerProps>(
   function IslandInnerLitLayer(
     {
       panelRef,
@@ -1120,6 +1120,9 @@ const IslandInnerLitLayer = forwardRef<IslandInnerLitLayerHandle, IslandInnerLit
       let panelOriginTop = 0
       let lastHoverMx = -999
       let lastHoverMy = -999
+      let lastHoverRow: HTMLElement | null = null
+      let lastHoverRowLeft = 0
+      let lastHoverRowTop = 0
       const flatKeep = new Float32Array(32)
 
       const refreshPanelOrigin = () => {
@@ -1136,7 +1139,10 @@ const IslandInnerLitLayer = forwardRef<IslandInnerLitLayerHandle, IslandInnerLit
         } else if (overrideSizeRef.current) {
           stageW = Math.max(1, overrideSizeRef.current.width)
           stageH = Math.max(1, overrideSizeRef.current.height)
-        } else if (geometryDirty || propsRef.current.moving) {
+        } else if (propsRef.current.moving) {
+          stageW = Math.max(1, propsRef.current.width)
+          stageH = Math.max(1, propsRef.current.height)
+        } else if (geometryDirty) {
           const rect = refreshPanelOrigin()
           stageW = Math.max(1, rect.width || propsRef.current.width)
           stageH = Math.max(1, rect.height || propsRef.current.height)
@@ -1315,12 +1321,15 @@ const IslandInnerLitLayer = forwardRef<IslandInnerLitLayerHandle, IslandInnerLit
         const effectiveHueW = cur.expanded || isWindowSurface
           ? effHueWBase
           : Math.min(effHueWBase * 0.46, Math.max(11, stageH * 0.36))
-        if (geometryDirty || cur.moving || overrideSizeRef.current !== null || lastMeasuredExpanded !== cur.expanded) {
+        // 外壳弹簧飞行帧（forcedW/moving）严禁调用 measureKeepBoxes（内部有 getBoundingClientRect/getComputedStyle），
+        // 复用最近一次缓存的护城河与玻璃片几何，待飞行结束由 ResizeObserver 统一无回流重测一次
+        const inShellFlight = forcedW !== undefined || cur.moving || overrideSizeRef.current !== null
+        if (!inShellFlight && (geometryDirty || lastMeasuredExpanded !== cur.expanded)) {
           cachedKeepCount = isWindowSurface ? 0 : measureKeepBoxes(cur.expanded)
           lastMeasuredExpanded = cur.expanded
-          if (!cur.moving && overrideSizeRef.current === null) {
-            geometryDirty = false
-          }
+          geometryDirty = false
+        } else if (inShellFlight) {
+          geometryDirty = true
         }
         const keepCount = cachedKeepCount
 
@@ -1578,9 +1587,17 @@ const IslandInnerLitLayer = forwardRef<IslandInnerLitLayerHandle, IslandInnerLit
               '.clip-list > .row, .notif-card, .shelf-row, .app-tile, .sound-channel',
             )
             if (row) {
-              const rr = row.getBoundingClientRect()
-              row.style.setProperty('--mx', `${e.clientX - rr.left}px`)
-              row.style.setProperty('--my', `${e.clientY - rr.top}px`)
+              // 同一行内移动复用缓存左上角，避免每 2px 指针移动调用 getBoundingClientRect
+              if (row !== lastHoverRow) {
+                const rr = row.getBoundingClientRect()
+                lastHoverRow = row
+                lastHoverRowLeft = rr.left
+                lastHoverRowTop = rr.top
+              }
+              row.style.setProperty('--mx', `${e.clientX - lastHoverRowLeft}px`)
+              row.style.setProperty('--my', `${e.clientY - lastHoverRowTop}px`)
+            } else {
+              lastHoverRow = null
             }
           }
         }
@@ -1589,6 +1606,7 @@ const IslandInnerLitLayer = forwardRef<IslandInnerLitLayerHandle, IslandInnerLit
 
       const onPointerLeave = () => {
         isHovered = false
+        lastHoverRow = null
         pointerActiveUntil = performance.now() + 400
         wake(true)
       }
@@ -1702,6 +1720,6 @@ const IslandInnerLitLayer = forwardRef<IslandInnerLitLayerHandle, IslandInnerLit
       />
     )
   },
-)
+))
 
 export default IslandInnerLitLayer

@@ -14,6 +14,7 @@ import type { IslandNavLayout } from '@/lib/islandNavLayouts'
 import { MOTION_TIMINGS, normalizeMotionMode, type MotionMode } from '@/lib/motions'
 import { getMotionPreset, INSTANT_TRANSITION } from '@/lib/motionPresets'
 import { applyThemeMotionPreset, readActiveThemeMotionOverride } from '@/lib/themeMotion'
+import { schedulePostLayoutTask } from '@/lib/directionalDeepList'
 import { useShallow } from 'zustand/react/shallow'
 import { useHubStore } from '@/store'
 import { ceilEvenPx, computeTopShellWidth, roundEvenPx } from '../capsuleVisibility'
@@ -635,6 +636,9 @@ export function useIslandLayout(options: UseIslandLayoutOptions) {
   )
 
   const rootStyle = useMemo<CSSProperties>(() => {
+    const expandedSheetRadius = isNotch
+      ? Math.max(6, Math.round(expandedEarMetrics.bottomCorner - 8))
+      : Math.max(6, Math.round((ui.theme === 'lumina' && isFloating ? 26 : 18) - 8))
     return {
       width: `${bounds.width}px`,
       height: `${bounds.height}px`,
@@ -656,15 +660,9 @@ export function useIslandLayout(options: UseIslandLayoutOptions) {
               expandedEarMetrics.earRight -
               16
       )}px`,
-      '--lumina-sheet-radius': `${isNotch ? Math.max(6, Math.round(topEarMetrics.bottomCorner - 8)) : Math.max(6, Math.round(cornerRadius - 8))}px`,
-      '--expanded-lumina-sheet-radius': `${isNotch ? Math.max(6, Math.round(expandedEarMetrics.bottomCorner - 8)) : Math.max(6, Math.round(cornerRadius - 8))}px`,
-      '--wing-pad-left': `${wingCompensation.padLeftPx}px`,
-      '--wing-pad-right': `${wingCompensation.padRightPx}px`,
-      '--page-index': Math.max(
-        0,
-        sections.findIndex((section) => section.value === options.page)
-      ),
-      '--section-count': sections.length
+      // 保持圆角变量在展开/收起间稳定，移除无人消费的 --page-index / --section-count / --wing-pad-* 避免切页触发全岛千节点样式重算
+      '--lumina-sheet-radius': `${expandedSheetRadius}px`,
+      '--expanded-lumina-sheet-radius': `${expandedSheetRadius}px`
     } as CSSProperties
   }, [
     bounds,
@@ -673,32 +671,41 @@ export function useIslandLayout(options: UseIslandLayoutOptions) {
     maxExpandedHeight,
     scale,
     collapsedHeightBase,
-    variant,
     isFloating,
     isNotch,
-    cornerRadius,
+    ui.theme,
     topEarMetrics,
-    expandedEarMetrics,
-    wingCompensation,
-    sections,
-    options.page
+    expandedEarMetrics
   ])
 
   const pageSwitchDuration = useCallback(() => 190, [])
 
   const syncSelectedIndicator = useCallback(() => {
-    requestAnimationFrame(() => {
-      const nav = options.modeNavRef.current
-      const selected = nav?.querySelector<HTMLElement>('button.selected')
-      if (!nav || !selected) return
-      if (selected.offsetLeft < nav.scrollLeft) nav.scrollLeft = selected.offsetLeft
-      else if (selected.offsetLeft + selected.offsetWidth > nav.scrollLeft + nav.clientWidth) {
-        nav.scrollLeft = selected.offsetLeft + selected.offsetWidth - nav.clientWidth
+    const nav = options.modeNavRef.current
+    if (!nav) return
+    schedulePostLayoutTask(
+      nav,
+      () => {
+        if (nav.scrollWidth <= nav.clientWidth + 1) return null
+        const selected = nav.querySelector<HTMLElement>('button.selected')
+        if (!selected) return null
+        if (selected.offsetLeft < nav.scrollLeft) return selected.offsetLeft
+        if (selected.offsetLeft + selected.offsetWidth > nav.scrollLeft + nav.clientWidth) {
+          return selected.offsetLeft + selected.offsetWidth - nav.clientWidth
+        }
+        return null
+      },
+      (nextScrollLeft) => {
+        if (nextScrollLeft !== null && nav.scrollLeft !== nextScrollLeft) {
+          nav.scrollLeft = nextScrollLeft
+        }
       }
-    })
+    )
   }, [options.modeNavRef])
 
   useEffect(() => {
+    // 仅展开态才需要确保选中顶栏项滚入可见区域，收起态零开销跳过
+    if (!options.expanded) return
     syncSelectedIndicator()
   }, [
     options.page,

@@ -36,6 +36,10 @@ export interface RunDirectionalStaggerOptions {
   distancePx?: number
   durationMs?: number
   startWave?: number
+  /** 为 true 时延迟到当前帧自然 Layout 后的 ResizeObserver 阶段执行（绘制前落地、零强制同步回流）。 */
+  deferAfterLayout?: boolean
+  /** 错峰动画实际启动后的回调（返回成功启动动画的目标数量，便于异步补播判断）。 */
+  onStarted?: (count: number) => void
 }
 
 interface ActiveElementJob {
@@ -48,8 +52,242 @@ interface ActiveContainerSession {
   elements: Set<HTMLElement>
 }
 
+interface DomBatchTask {
+  read: () => unknown
+  write?: (value: unknown) => void
+  cancelled: boolean
+  target: HTMLElement | null
+}
+
 const activeElementJobs = new WeakMap<HTMLElement, ActiveElementJob>()
 const activeContainerSessions = new WeakMap<HTMLElement, ActiveContainerSession>()
+
+// ==================== 共享无回流两阶段 DOM 批调度器（零外部依赖，Node 单测安全） ====================
+
+let sharedPostLayoutRo: ResizeObserver | null = null
+const postLayoutTasks = new Set<DomBatchTask>()
+const postLayoutObservedTargets = new Set<HTMLElement>()
+let postLayoutBackupRafA = 0
+let postLayoutBackupRafB = 0
+
+function cancelPostLayoutBackup(): void {
+  if (typeof cancelAnimationFrame !== 'function') return
+  if (postLayoutBackupRafA) {
+    cancelAnimationFrame(postLayoutBackupRafA)
+    postLayoutBackupRafA = 0
+  }
+  if (postLayoutBackupRafB) {
+    cancelAnimationFrame(postLayoutBackupRafB)
+    postLayoutBackupRafB = 0
+  }
+}
+
+function flushPostLayoutBatch(): void {
+  cancelPostLayoutBackup()
+  if (sharedPostLayoutRo && postLayoutObservedTargets.size > 0) {
+    for (const el of postLayoutObservedTargets) {
+      try {
+        sharedPostLayoutRo.unobserve(el)
+      } catch {
+        // 忽略已移除节点
+      }
+    }
+    postLayoutObservedTargets.clear()
+  }
+  if (postLayoutTasks.size === 0) return
+
+  const tasks = Array.from(postLayoutTasks)
+  postLayoutTasks.clear()
+
+  // 阶段一：严格集中读（此时 Blink 刚完成自然 Layout，布局树 100% 干净，零强制回流）
+  const results: Array<{ task: DomBatchTask; value: unknown }> = []
+  for (const task of tasks) {
+    if (task.cancelled) continue
+    if (task.target && !task.target.isConnected) continue
+    try {
+      results.push({ task, value: task.read() })
+    } catch {
+      // 单任务异常不阻塞同帧其他任务
+    }
+  }
+
+  // 阶段二：严格集中写（全部读完成后再统一写样式/WAAPI，杜绝读写交错）
+  for (const item of results) {
+    if (item.task.cancelled || !item.task.write) continue
+    if (item.task.target && !item.task.target.isConnected) continue
+    try {
+      item.task.write(item.value)
+    } catch {
+      // 忽略写入阶段异常
+    }
+  }
+}
+
+/**
+ * 调度一个「自然 Layout 之后、Paint 之前」的两阶段读写任务：
+ * - 通过共享 ResizeObserver 在当前帧 Blink 自然完成 Style+Layout 后的瞬间集中执行所有读，
+ *   再统一执行所有写，消除 useLayoutEffect/useEffect 里的强制同步回流且零首帧闪烁；
+ * - 配备双 rAF 兜底（防止目标处于 display:none 或无 ResizeObserver 环境时永久挂起）。
+ */
+export function schedulePostLayoutTask<T>(
+  target: HTMLElement | null | undefined,
+  read: () => T,
+  write?: (value: T) => void
+): () => void {
+  const task: DomBatchTask = {
+    read: read as () => unknown,
+    write: write as ((value: unknown) => void) | undefined,
+    cancelled: false,
+    target: target ?? null
+  }
+
+  if (typeof window === 'undefined' || typeof requestAnimationFrame !== 'function') {
+    const val = read()
+    write?.(val)
+    return () => {
+      task.cancelled = true
+    }
+  }
+
+  postLayoutTasks.add(task)
+
+  if (target && typeof ResizeObserver !== 'undefined') {
+    if (!sharedPostLayoutRo) {
+      sharedPostLayoutRo = new ResizeObserver(() => {
+        flushPostLayoutBatch()
+      })
+    }
+    try {
+      // 先 unobserve 再 observe，确保同元素在本帧 Layout 完成后必定触发一次回调
+      if (postLayoutObservedTargets.has(target)) {
+        sharedPostLayoutRo.unobserve(target)
+      }
+      sharedPostLayoutRo.observe(target)
+      postLayoutObservedTargets.add(target)
+    } catch {
+      // 节点异常时交由双 rAF 兜底
+    }
+    // 双 rAF 兜底：rAF#1 在当前帧 Layout 前执行仅挂 rAF#2，不抢在 ResizeObserver 前触发脏布局读
+    if (!postLayoutBackupRafA && !postLayoutBackupRafB) {
+      postLayoutBackupRafA = requestAnimationFrame(() => {
+        postLayoutBackupRafA = 0
+        if (postLayoutTasks.size === 0) return
+        postLayoutBackupRafB = requestAnimationFrame(() => {
+          postLayoutBackupRafB = 0
+          flushPostLayoutBatch()
+        })
+      })
+    }
+  } else if (!postLayoutBackupRafA) {
+    postLayoutBackupRafA = requestAnimationFrame(() => {
+      postLayoutBackupRafA = 0
+      flushPostLayoutBatch()
+    })
+  }
+
+  return () => {
+    task.cancelled = true
+    postLayoutTasks.delete(task)
+  }
+}
+
+interface FrameReadWriteTask {
+  read: () => unknown
+  write?: (value: unknown) => void
+  cancelled: boolean
+}
+
+const frameTasks = new Set<FrameReadWriteTask>()
+let frameBatchRaf = 0
+
+function flushFrameReadWriteBatch(): void {
+  frameBatchRaf = 0
+  if (frameTasks.size === 0) return
+  const tasks = Array.from(frameTasks)
+  frameTasks.clear()
+
+  const results: Array<{ task: FrameReadWriteTask; value: unknown }> = []
+  for (const task of tasks) {
+    if (task.cancelled) continue
+    try {
+      results.push({ task, value: task.read() })
+    } catch {
+      // 忽略单任务异常
+    }
+  }
+  for (const item of results) {
+    if (item.task.cancelled || !item.task.write) continue
+    try {
+      item.task.write(item.value)
+    } catch {
+      // 忽略单任务异常
+    }
+  }
+}
+
+/**
+ * 同帧 rAF 两阶段集中读写调度器（适用于滚动条/渐隐羽化/滚动对齐等高频事件）：
+ * 保证同帧内全部组件先集中读几何、再集中写样式，彻底消除跨组件读写交错回流。
+ */
+export function scheduleDomReadWrite<T>(
+  read: () => T,
+  write?: (value: T) => void
+): () => void {
+  const task: FrameReadWriteTask = {
+    read: read as () => unknown,
+    write: write as ((value: unknown) => void) | undefined,
+    cancelled: false
+  }
+  if (typeof requestAnimationFrame !== 'function') {
+    const val = read()
+    write?.(val)
+    return () => {
+      task.cancelled = true
+    }
+  }
+  frameTasks.add(task)
+  if (!frameBatchRaf) {
+    frameBatchRaf = requestAnimationFrame(flushFrameReadWriteBatch)
+  }
+  return () => {
+    task.cancelled = true
+    frameTasks.delete(task)
+  }
+}
+
+/** 判断目标是否位于灵动岛壳体展开/收起飞行期（飞行期内容区高度已锁定，可跳过冗余量测）。 */
+export function isInsideMovingIsland(el: HTMLElement | null | undefined): boolean {
+  if (!el) return false
+  return Boolean(el.closest('.island-hit-area.moving, .island.is-collapsing'))
+}
+
+// 挂载到 globalThis，供需离线 Node 单测独立转译的组件（如 OverlayScrollbar）在不增加 @/ 导入前提下共享同一批调度通道
+interface SharedDomBatchBridge {
+  schedulePostLayoutTask: typeof schedulePostLayoutTask
+  scheduleDomReadWrite: typeof scheduleDomReadWrite
+  isInsideMovingIsland: typeof isInsideMovingIsland
+}
+
+if (typeof globalThis !== 'undefined') {
+  ;(globalThis as typeof globalThis & { __DHL_DOM_BATCH__?: SharedDomBatchBridge }).__DHL_DOM_BATCH__ = {
+    schedulePostLayoutTask,
+    scheduleDomReadWrite,
+    isInsideMovingIsland
+  }
+}
+
+interface DeferredChildListener {
+  container: HTMLElement
+  onStarted?: (count: number) => void
+}
+
+interface DeferredStaggerEntry {
+  options: RunDirectionalStaggerOptions
+  cancelBatch: () => void
+  childListeners: DeferredChildListener[]
+}
+
+const pendingDeferredStaggers = new Map<HTMLElement, DeferredStaggerEntry>()
 
 const EXCLUDED_CONTAINER_SELECTOR = [
   '[data-fx-fixed="true"]',
@@ -196,9 +434,29 @@ function stopSingleElementJob(el: HTMLElement): void {
   clearElementMotionProps(el)
 }
 
-/** 立即取消指定容器内的全部在途翻页错峰动画，并清空所有内联合成层属性。 */
+/** 立即取消指定容器内的全部在途与待播翻页错峰动画，并清空所有内联合成层属性。 */
 export function cancelDirectionalStagger(container: HTMLElement | null | undefined): void {
   if (!container) return
+  const deferred = pendingDeferredStaggers.get(container)
+  // 若本次排队的是普通子容器，且已被外层容器吸收或与外层重叠，
+  // 取消祖先排队时也必须通知被吸收的 childListeners(0)，避免子容器的 initialResolved 永远卡在 false！
+  if (deferred) {
+    pendingDeferredStaggers.delete(container)
+    deferred.cancelBatch()
+    for (const listener of deferred.childListeners) {
+      listener.onStarted?.(0)
+    }
+  }
+  for (const [el, entry] of Array.from(pendingDeferredStaggers.entries())) {
+    if (el !== container && container.contains(el)) {
+      pendingDeferredStaggers.delete(el)
+      entry.cancelBatch()
+      entry.options.onStarted?.(0)
+      for (const listener of entry.childListeners) {
+        listener.onStarted?.(0)
+      }
+    }
+  }
   const session = activeContainerSessions.get(container)
   if (!session) return
   const els = Array.from(session.elements)
@@ -254,74 +512,88 @@ interface MeasuredTarget {
   offsetTop: number
 }
 
-/** 采集容器内可见且应参与横向错峰入场的目标（严格 Batch Reads Before Writes）。 */
+/** 采集容器内可见且应参与横向错峰入场的目标（严格惰性截断 + 仅读取可见前 N 项，杜绝 360 行全量量尺回流）。 */
 function collectDirectionalTargets(container: HTMLElement): MeasuredTarget[] {
-  const explicit = Array.from(container.querySelectorAll<HTMLElement>('[data-fx-row]')).filter(
-    (el) => !isExcludedElement(el, container) && !hasNestedFxAncestor(el, container)
-  )
-  const rawCandidates = explicit.length > 0 ? explicit : collectFallbackRows(container)
+  const explicit = container.querySelectorAll<HTMLElement>('[data-fx-row]')
+  const rawCandidates = explicit.length > 0 ? Array.from(explicit) : collectFallbackRows(container)
   if (rawCandidates.length === 0) return []
 
   const containerRect = container.getBoundingClientRect()
+  // 仅当容器本身是带滚动裁切或可见高度足够的视口时按底界裁切；
+  // 防止外层非滚动壳体高度尚未展开完全或高度过小时误把真实行全部裁空。
   const clipByViewport = containerRect.height > 20
   const measured: MeasuredTarget[] = []
-
-  // 先统一读取几何与计算样式，杜绝读写交错回流
-  const snapshots = rawCandidates.map((el) => ({
-    el,
-    offsetWidth: el.offsetWidth,
-    offsetHeight: el.offsetHeight,
-    offsetTop: el.offsetTop,
-    rect: el.getBoundingClientRect(),
-    style: typeof window !== 'undefined' ? window.getComputedStyle(el) : null
-  }))
 
   let itemCount = 0
   let gridWavesSeen = 0
   let lastGridTop = -1
+  let belowViewportRun = 0
+  let seenVisible = false
 
-  for (const snap of snapshots) {
-    const { el, offsetWidth, offsetHeight, offsetTop, rect, style } = snap
-    if (offsetWidth === 0 && offsetHeight === 0 && rect.width === 0 && rect.height === 0) continue
-    if (style) {
-      if (style.display === 'none' || style.visibility === 'hidden' || style.position === 'fixed') {
-        continue
-      }
-    }
-    if (clipByViewport && (rect.top > containerRect.bottom + 24 || rect.bottom < containerRect.top - 24)) {
-      continue
+  for (let i = 0; i < rawCandidates.length; i += 1) {
+    const el = rawCandidates[i]
+    if (explicit.length > 0) {
+      if (isExcludedElement(el, container) || hasNestedFxAncestor(el, container)) continue
     }
     const mode: 'item' | 'grid-cell' =
       el.getAttribute('data-fx-row') === 'grid-cell' ? 'grid-cell' : 'item'
 
+    if (mode !== 'grid-cell' && itemCount >= DIRECTIONAL_STAGGER_MAX_TARGETS) {
+      if (gridWavesSeen === 0) break
+      continue
+    }
+
+    const rect = el.getBoundingClientRect()
+    if (rect.width === 0 && rect.height === 0) continue
+
+    if (clipByViewport) {
+      if (rect.bottom < containerRect.top - 24) {
+        continue
+      }
+      if (rect.top > containerRect.bottom + 24) {
+        belowViewportRun += 1
+        const stopAfter = mode === 'grid-cell' ? 12 : 4
+        if (seenVisible && belowViewportRun >= stopAfter) break
+        continue
+      }
+    }
+    belowViewportRun = 0
+    seenVisible = true
+
+    // 仅对落入可视窗口内的极少数候选项（<=16）校验 visibility/position，彻底消除 360 行 getComputedStyle
+    if (typeof window !== 'undefined') {
+      const style = window.getComputedStyle(el)
+      if (style.display === 'none' || style.visibility === 'hidden' || style.position === 'fixed') {
+        continue
+      }
+    }
+
+    // 使用相对容器顶部的可视 Y 坐标分波（等价于同滚屏内 offsetTop，免去额外 offsetTop 读取）
+    const relativeTop = Math.round(rect.top - containerRect.top)
     if (mode === 'grid-cell') {
-      if (lastGridTop < 0 || Math.abs(offsetTop - lastGridTop) > ROW_TOLERANCE_PX) {
-        if (gridWavesSeen >= GRID_MAX_WAVES) continue
+      if (lastGridTop < 0 || Math.abs(relativeTop - lastGridTop) > ROW_TOLERANCE_PX) {
+        if (gridWavesSeen >= GRID_MAX_WAVES) {
+          if (itemCount === 0) break
+          continue
+        }
         gridWavesSeen += 1
-        lastGridTop = offsetTop
+        lastGridTop = relativeTop
       }
     } else {
-      if (itemCount >= DIRECTIONAL_STAGGER_MAX_TARGETS) continue
       itemCount += 1
     }
 
-    measured.push({ el, mode, offsetTop })
+    measured.push({ el, mode, offsetTop: relativeTop })
   }
 
   return measured
 }
 
-/** 对容器内可见区块/列表行执行翻页视角逐行错峰横向滑入动画（可随时打断、完结零残留）。返回实际启动动画的目标数。 */
-export function runDirectionalStagger(
-  container: HTMLElement | null | undefined,
+function applyDirectionalStaggerTargets(
+  container: HTMLElement,
+  targets: MeasuredTarget[],
   options: RunDirectionalStaggerOptions
 ): number {
-  if (!container) return 0
-  cancelDirectionalStagger(container)
-
-  if (!shouldRunDirectionalMotion(options.reducedMotion)) return 0
-
-  const targets = collectDirectionalTargets(container)
   if (targets.length === 0) return 0
 
   const durationMs = Math.max(1, options.durationMs ?? DIRECTIONAL_STAGGER_DURATION_MS)
@@ -383,4 +655,85 @@ export function runDirectionalStagger(
     anim.oncancel = finalize
   }
   return startedCount
+}
+
+/** 对容器内可见区块/列表行执行翻页视角逐行错峰横向滑入动画（可随时打断、完结零残留）。返回实际启动动画的目标数。 */
+export function runDirectionalStagger(
+  container: HTMLElement | null | undefined,
+  options: RunDirectionalStaggerOptions
+): number {
+  if (!container) {
+    options.onStarted?.(0)
+    return 0
+  }
+  cancelDirectionalStagger(container)
+
+  if (!shouldRunDirectionalMotion(options.reducedMotion)) {
+    options.onStarted?.(0)
+    return 0
+  }
+
+  if (options.deferAfterLayout && typeof window !== 'undefined') {
+    // 若同帧已有祖先容器排队播放（如切换一级页面时 ordinaryPane 与子 DirectionalPane 同时触发），
+    // 将子容器的 onStarted 回调挂到祖先记录上，避免同帧双重量测同时确保子容器 replayWhenReady 准确获知实际起播数。
+    for (const [queuedRoot, rootEntry] of pendingDeferredStaggers.entries()) {
+      if (queuedRoot !== container && queuedRoot.contains(container)) {
+        rootEntry.childListeners.push({ container, onStarted: options.onStarted })
+        return 0
+      }
+    }
+    // 若本次排队的是祖先容器，接管其内部先前排队的子容器回调，由祖先以页面级方向统一播放
+    const absorbedListeners: DeferredChildListener[] = []
+    for (const [queuedChild, childEntry] of Array.from(pendingDeferredStaggers.entries())) {
+      if (queuedChild !== container && container.contains(queuedChild)) {
+        pendingDeferredStaggers.delete(queuedChild)
+        childEntry.cancelBatch()
+        absorbedListeners.push({ container: queuedChild, onStarted: childEntry.options.onStarted })
+        absorbedListeners.push(...childEntry.childListeners)
+      }
+    }
+
+    const entry: DeferredStaggerEntry = {
+      options,
+      cancelBatch: () => {},
+      childListeners: absorbedListeners
+    }
+    const cancelBatch = schedulePostLayoutTask(
+      container,
+      () => {
+        pendingDeferredStaggers.delete(container)
+        if (!container.isConnected || !shouldRunDirectionalMotion(options.reducedMotion)) {
+          return null
+        }
+        return collectDirectionalTargets(container)
+      },
+      (targets) => {
+        if (!targets) {
+          options.onStarted?.(0)
+          for (const listener of entry.childListeners) {
+            listener.onStarted?.(0)
+          }
+          return
+        }
+        const started = applyDirectionalStaggerTargets(container, targets, options)
+        options.onStarted?.(started)
+        for (const listener of entry.childListeners) {
+          if (!listener.onStarted) continue
+          let childStarted = 0
+          for (let i = 0; i < targets.length; i += 1) {
+            if (listener.container.contains(targets[i].el)) childStarted += 1
+          }
+          listener.onStarted(childStarted)
+        }
+      }
+    )
+    entry.cancelBatch = cancelBatch
+    pendingDeferredStaggers.set(container, entry)
+    return 0
+  }
+
+  const targets = collectDirectionalTargets(container)
+  const started = applyDirectionalStaggerTargets(container, targets, options)
+  options.onStarted?.(started)
+  return started
 }

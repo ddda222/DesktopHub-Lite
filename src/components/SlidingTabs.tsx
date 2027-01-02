@@ -1,14 +1,12 @@
 import {
   useCallback,
   useEffect,
-  useLayoutEffect,
-  useMemo,
   useRef,
-  useState,
   type CSSProperties,
   type ReactNode,
   type RefObject
 } from 'react'
+import { schedulePostLayoutTask } from '@/lib/directionalDeepList'
 import {
   SLIDING_TAB_SLIDE_WINDOW_MS,
   computeSlidingIndicatorStyle,
@@ -23,6 +21,12 @@ import { useReducedMotion } from '@/store'
 const DEFAULT_ACTIVE_SELECTOR =
   '.dhl-tab-text:is(.is-active, .is-on, [aria-selected="true"]), [role="tab"][aria-selected="true"], [aria-pressed="true"]'
 
+const INITIAL_INDICATOR_STYLE: CSSProperties = {
+  opacity: 0,
+  pointerEvents: 'none',
+  transition: 'none'
+}
+
 export interface UseSlidingTabIndicatorOptions {
   activeSelector?: string
   disabled?: boolean
@@ -30,10 +34,25 @@ export interface UseSlidingTabIndicatorOptions {
   measureKey?: string | number | boolean
 }
 
+function applyIndicatorStyleImperative(
+  el: HTMLElement | null,
+  rect: SlidingIndicatorRect | null,
+  animate: boolean,
+  reducedMotion: boolean
+): void {
+  if (!el) return
+  const next = computeSlidingIndicatorStyle(rect, { animate, reducedMotion })
+  el.style.opacity = String(next.opacity ?? 0)
+  el.style.pointerEvents = 'none'
+  el.style.transition = String(next.transition ?? 'none')
+  if (next.width !== undefined) el.style.width = String(next.width)
+  if (next.transform !== undefined) el.style.transform = String(next.transform)
+}
+
 /**
  * 共享滑动页签底线指示器 Hook：
  * - 首次挂载 0ms 瞬落到位，切页签时 220ms 强缓出滑过；
- * - ResizeObserver 监听容器与子页签宽度变化，缩放 75%–125% 时零晃动瞬时归位；
+ * - ResizeObserver 与自然 Layout 后两阶段批调度命令式直写样式，零同步回流、零二次 React 重渲染；
  * - 全程免疫父容器 transform，色值与时长与自定义主题 v3 自动联动。
  */
 export function useSlidingTabIndicator(
@@ -51,38 +70,51 @@ export function useSlidingTabIndicator(
   const indicatorRef = useRef<HTMLSpanElement | null>(null)
   const prevActiveKeyRef = useRef<SlidingTabKey>(null)
   const prevContainerWidthRef = useRef<number | null>(null)
+  const lastRectRef = useRef<SlidingIndicatorRect | null>(null)
+  const animateRef = useRef(false)
   const slideUntilRef = useRef(0)
-  const [rect, setRect] = useState<SlidingIndicatorRect | null>(null)
-  const [animate, setAnimate] = useState(false)
 
-  const measure = useCallback(() => {
+  const readMeasure = useCallback((): {
+    rect: SlidingIndicatorRect | null
+    containerWidth: number | null
+  } => {
     const container = containerRef.current
     if (!container || !isSlidingTabKeyPresent(activeKey)) {
-      setRect(null)
-      return
+      return { rect: null, containerWidth: null }
     }
     const target = container.querySelector<HTMLElement>(activeSelector)
     if (!target) {
-      setRect(null)
-      return
+      return { rect: null, containerWidth: container.offsetWidth }
     }
-    const next = measureTabOffsetWithinContainer(target, container)
-    if (!next) return
+    return {
+      rect: measureTabOffsetWithinContainer(target, container),
+      containerWidth: container.offsetWidth
+    }
+  }, [containerRef, activeKey, activeSelector])
 
-    prevContainerWidthRef.current = container.offsetWidth
-    setRect((prev) => {
+  const commitMeasure = useCallback(
+    (res: { rect: SlidingIndicatorRect | null; containerWidth: number | null }) => {
+      if (res.containerWidth !== null) {
+        prevContainerWidthRef.current = res.containerWidth
+      }
+      const next = res.rect
+      const prev = lastRectRef.current
       if (
         prev &&
+        next &&
         Math.abs(prev.left - next.left) < 0.4 &&
         Math.abs(prev.width - next.width) < 0.4
       ) {
-        return prev
+        applyIndicatorStyleImperative(indicatorRef.current, prev, animateRef.current, reducedMotion)
+        return
       }
-      return next
-    })
-  }, [containerRef, activeKey, activeSelector])
+      lastRectRef.current = next
+      applyIndicatorStyleImperative(indicatorRef.current, next, animateRef.current, reducedMotion)
+    },
+    [reducedMotion]
+  )
 
-  useLayoutEffect(() => {
+  useEffect(() => {
     const prevKey = prevActiveKeyRef.current
     prevActiveKeyRef.current = activeKey
     const now = typeof performance !== 'undefined' ? performance.now() : Date.now()
@@ -97,23 +129,30 @@ export function useSlidingTabIndicator(
     } else if (prevKey !== activeKey && nextAnimate) {
       slideUntilRef.current = now + SLIDING_TAB_SLIDE_WINDOW_MS
     }
-    setAnimate(nextAnimate)
-    measure()
-  }, [activeKey, activeSelector, reducedMotion, measureKey, measure])
+    animateRef.current = nextAnimate
+    const container = containerRef.current
+    if (!container) return
+    return schedulePostLayoutTask(container, readMeasure, commitMeasure)
+  }, [containerRef, activeKey, activeSelector, reducedMotion, measureKey, readMeasure, commitMeasure])
 
   useEffect(() => {
     const container = containerRef.current
     if (!container || typeof ResizeObserver === 'undefined') return
-    prevContainerWidthRef.current = container.offsetWidth
-    const ro = new ResizeObserver(() => {
+    let cancelBatch: (() => void) | null = null
+    const ro = new ResizeObserver((entries) => {
+      const containerEntry = entries.find((e) => e.target === container)
       const now = typeof performance !== 'undefined' ? performance.now() : Date.now()
       const prevW = prevContainerWidthRef.current
-      const nextW = container.offsetWidth
-      const delta = prevW !== null ? Math.abs(nextW - prevW) : 0
+      const nextW = containerEntry ? containerEntry.contentRect.width : prevW
+      const delta = prevW !== null && nextW !== null ? Math.abs(nextW - prevW) : 0
       if (now >= slideUntilRef.current && delta >= 2) {
-        setAnimate(false)
+        animateRef.current = false
       }
-      measure()
+      cancelBatch?.()
+      cancelBatch = schedulePostLayoutTask(container, readMeasure, (res) => {
+        cancelBatch = null
+        commitMeasure(res)
+      })
     })
     ro.observe(container)
     Array.from(container.children).forEach((child) => {
@@ -121,15 +160,13 @@ export function useSlidingTabIndicator(
         ro.observe(child)
       }
     })
-    return () => ro.disconnect()
-  }, [containerRef, activeSelector, measureKey, measure])
+    return () => {
+      cancelBatch?.()
+      ro.disconnect()
+    }
+  }, [containerRef, activeSelector, measureKey, readMeasure, commitMeasure])
 
-  const style = useMemo<CSSProperties>(
-    () => computeSlidingIndicatorStyle(rect, { animate, reducedMotion }) as CSSProperties,
-    [rect, animate, reducedMotion]
-  )
-
-  return { indicatorRef, style }
+  return { indicatorRef, style: INITIAL_INDICATOR_STYLE }
 }
 
 export interface SlidingTabIndicatorProps extends UseSlidingTabIndicatorOptions {

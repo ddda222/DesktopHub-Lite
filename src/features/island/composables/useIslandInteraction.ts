@@ -754,7 +754,7 @@ export function useIslandInteraction(options: UseIslandInteractionOptions) {
     const rt = rtRef.current
     const geom = o.getGeometry()
     o.closeContextMenu()
-    o.cancelAppDrag(true)
+    if (o.isAppDragActive()) o.cancelAppDrag(true)
     closeAnyOpenThemedSelect(o.elementRef.current)
     stopDismissSpring()
     geom.dismissSession = undefined
@@ -1150,7 +1150,7 @@ export function useIslandInteraction(options: UseIslandInteractionOptions) {
     if (event.button !== 0 || !event.isPrimary || !o.expanded || o.blockingApproval) return
     const geom = o.getGeometry()
     o.closeContextMenu()
-    o.cancelAppDrag(true)
+    if (o.isAppDragActive()) o.cancelAppDrag(true)
     const handle = event.currentTarget as HTMLButtonElement | null
     if (!handle) return
     const liveOffset = geom.dismissProxy.y
@@ -1370,9 +1370,12 @@ export function useIslandInteraction(options: UseIslandInteractionOptions) {
       o.setPressed(false)
     }
     if (shouldIgnoreHoverPointer(rt.fsm, event.pointerType, performance.now())) return
-    const vpRect = o.viewportRef.current?.getBoundingClientRect()
-    if (vpRect) {
-      o.dodge.lastDomPointerRef.current = { x: event.clientX - vpRect.left, y: event.clientY - vpRect.top }
+    // 光标避让方向仅在收起非细线态消费；展开态指针移动跳过无意义的 getBoundingClientRect
+    if (!o.expanded && !o.tucked) {
+      const vpRect = o.viewportRef.current?.getBoundingClientRect()
+      if (vpRect) {
+        o.dodge.lastDomPointerRef.current = { x: event.clientX - vpRect.left, y: event.clientY - vpRect.top }
+      }
     }
     const now = performance.now()
     if (rt.lastPointerSample) {
@@ -1469,7 +1472,8 @@ export function useIslandInteraction(options: UseIslandInteractionOptions) {
     cancelTabHover()
     if (o.hostExpanded || rt.hoverExpanding) rt.leftAfterExpand = true
     const geom = o.getGeometry()
-    const capRect = o.panelRef.current?.getBoundingClientRect() ?? null
+    // 仅在悬停预展开阶段需要读取胶囊底边判定是否中途撤回，常态离开零回流
+    const capRect = rt.hoverExpanding ? (o.panelRef.current?.getBoundingClientRect() ?? null) : null
     if (
       shouldAbortHoverExpandOnLeave({
         openSource: rt.fsm.openSource,
@@ -1723,7 +1727,7 @@ export function useIslandInteraction(options: UseIslandInteractionOptions) {
         o.setOrcaActivityOpen(false)
         closeOcrPanel()
         o.closeContextMenu()
-        o.cancelAppDrag(true)
+        if (o.isAppDragActive()) o.cancelAppDrag(true)
         closeShelfPreview()
         return
       }
@@ -1768,7 +1772,7 @@ export function useIslandInteraction(options: UseIslandInteractionOptions) {
       o.setOrcaActivityOpen(false)
       closeOcrPanel()
       o.closeContextMenu()
-      o.cancelAppDrag(true)
+      if (o.isAppDragActive()) o.cancelAppDrag(true)
     }
 
     if (decision.shouldSwitchToFiles && !rt.fileDropSwitchInFlight) {
@@ -1919,7 +1923,7 @@ export function useIslandInteraction(options: UseIslandInteractionOptions) {
     rt.hoverExpanding = false
     rt.leftAfterExpand = false
     o.closeContextMenu()
-    o.cancelAppDrag(true)
+    if (o.isAppDragActive()) o.cancelAppDrag(true)
     closeAnyOpenThemedSelect(o.elementRef.current)
     const geom = o.getGeometry()
     if (o.geometryMoving || o.closingFromExpanded) {
@@ -1948,7 +1952,7 @@ export function useIslandInteraction(options: UseIslandInteractionOptions) {
     const rt = rtRef.current
     o.closeContextMenu()
     o.hideAppNameTip()
-    o.cancelAppDrag(true)
+    if (o.isAppDragActive()) o.cancelAppDrag(true)
     o.setOrcaActivityOpen(false)
     const prevIdx = o.sections.findIndex(item => item.value === prevPage)
     const nextIdx = o.sections.findIndex(item => item.value === options.page)
@@ -2021,7 +2025,7 @@ export function useIslandInteraction(options: UseIslandInteractionOptions) {
       const o = optRef.current
       o.closeContextMenu()
       o.onWindowBlur?.()
-      o.cancelAppDrag(true)
+      if (o.isAppDragActive()) o.cancelAppDrag(true)
       cancelTabHover()
       closeAnyOpenThemedSelect(o.elementRef.current)
       const hub = useHubStore.getState()

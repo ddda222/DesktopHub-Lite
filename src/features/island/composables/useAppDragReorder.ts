@@ -86,10 +86,35 @@ export function useAppDragReorder(options: UseAppDragReorderOptions) {
   const clearAllAppTileRestingLayers = useCallback(() => {
     const grid = optsRef.current.appGridRef.current
     if (!grid) return
-    const tiles = Array.from(grid.querySelectorAll<HTMLElement>('.app-tile'))
+    const tiles = grid.querySelectorAll<HTMLElement>('.app-tile')
     if (!tiles.length) return
-    gsap.killTweensOf(tiles)
-    gsap.set(tiles, { clearProps: optsRef.current.clearRestingLayerPropsSpec })
+    // 纯 DOM 零回流清理：仅触碰确实残留内联变换/滤镜/willChange 的磁贴，彻底消除 gsap.set(clearProps) 逐项 getComputedStyle 回流
+    for (let i = 0; i < tiles.length; i += 1) {
+      const tile = tiles[i]
+      const st = tile.style
+      const gs = (tile as HTMLElement & { _gsap?: { uncache?: number } })._gsap
+      if (
+        !st.transform &&
+        !st.translate &&
+        !st.rotate &&
+        !st.scale &&
+        !st.filter &&
+        !st.willChange &&
+        !gs
+      ) {
+        continue
+      }
+      if (gs) {
+        gsap.killTweensOf(tile)
+        gs.uncache = 1
+      }
+      if (st.transform) st.transform = ''
+      if (st.translate) st.translate = ''
+      if (st.rotate) st.rotate = ''
+      if (st.scale) st.scale = ''
+      if (st.filter) st.filter = ''
+      if (st.willChange) st.willChange = ''
+    }
   }, [])
 
   const releaseAppDragCapture = useCallback(() => {
@@ -290,7 +315,8 @@ export function useAppDragReorder(options: UseAppDragReorderOptions) {
         dragRef.current = EMPTY_DRAG
         setAppDrag(EMPTY_DRAG)
       }
-      if (wasActive || clearLayers) {
+      // 仅当本次确实发生过拖拽时才清理磁贴层，避免开关岛/搜应用/切分类空跑全量扫描
+      if (wasActive && clearLayers) {
         requestAnimationFrame(clearAllAppTileRestingLayers)
       }
     },

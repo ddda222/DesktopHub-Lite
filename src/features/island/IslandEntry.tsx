@@ -1445,6 +1445,7 @@ export default function IslandEntry() {
     quickMailCode,
     capsuleStatus: capsule.capsuleStatus,
     filteredApps,
+    appSearchActive: Boolean(appSearchQuery),
     hovering,
     dodgeStageMinWidth: dodge.dodgeStageMinWidth,
     effectiveDodgeOffsetPx: dodge.effectiveDodgeOffsetPx,
@@ -2195,6 +2196,334 @@ export default function IslandEntry() {
     }
   }, [expanded])
 
+  const bindCapsuleTextEl = useCallback((el: HTMLElement | null) => {
+    capsuleTextElRef.current = el
+  }, [])
+  const bindCapsuleStatusLabelEl = useCallback((el: HTMLElement | null) => {
+    capsuleStatusLabelElRef.current = el
+  }, [])
+  const bindQuickCodeTextEl = useCallback((el: HTMLElement | null) => {
+    quickCodeTextElRef.current = el
+  }, [])
+  const bindContextMenuEl = useCallback((el: HTMLElement | null) => {
+    ctxBridgeRef.current && (ctxBridgeRef.current.contextMenuRef.current = el)
+  }, [])
+  const bindPackInfoTextEl = useCallback((el: HTMLElement | null) => {
+    capsule.packInfoTextRef.current = el
+  }, [capsule.packInfoTextRef])
+
+  // 稳定外壳高频子树：appSearch 击键或面板内容刷新时，避免顶栏/胶囊/右键菜单/投放舱整树重渲染
+  const capsuleBarNode = useMemo(
+    () => (
+      <IslandCapsuleBar
+        expanded={expanded}
+        revealed={revealed}
+        telemetry={false}
+        variant={VARIANT}
+        shape={islandShape}
+        customCollapsedPaddingX={
+          activeTheme === 'custom' && typeof customEdgeState.layout.collapsedPaddingX === 'number'
+            ? customEdgeState.layout.collapsedPaddingX
+            : undefined
+        }
+        customCollapsedGap={
+          activeTheme === 'custom' && typeof customEdgeState.layout.collapsedGap === 'number'
+            ? customEdgeState.layout.collapsedGap
+            : undefined
+        }
+        motionReduced={motionReduced}
+        scale={layout.scale}
+        capsuleReceipt={activeReceipt}
+        hideFromCapture={hideFromCapture}
+        isNoticeStatus={capsule.isNoticeStatus}
+        capsuleStatus={capsule.capsuleStatus}
+        blockingApprovalTitle={null}
+        weather={capsule.weatherSnapshot}
+        clockText={capsule.clockText}
+        telemetryPrefs={capsule.telemetryPrefs}
+        telemetryStyle={capsule.telemetryStyle}
+        questionPromptCount={questionCapsulePrompt?.count ?? pendingPromptCount}
+        activePulseBanner={pulse.activePulseBanner}
+        silentPulseBadge={pulse.silentPulseBadge}
+        runTaskStage={runTask.stage}
+        runProgress={capsule.runProgress}
+        runPercentText={capsule.runPercentText}
+        capsuleBadges={capsule.capsuleBadges}
+        showQuickOcr={capsule.showQuickOcr}
+        quickOcrClip={quickOcrClip}
+        showQuickCode={capsule.showQuickCode}
+        quickMailCode={quickMailCode}
+        copyingQuickCode={copyingQuickCode}
+        livingReceipt={livingReceipt}
+        capsuleWidth={
+          isDockedTop
+            ? Math.min(
+                layout.visibleWidth,
+                Math.max(0, baseTopShellWidth - baseTopEarMetrics.earLeft - baseTopEarMetrics.earRight)
+              )
+            : layout.visibleWidth
+        }
+        volumeFillPercent={livingMotion.volFill}
+        volumePercentText={livingMotion.volumePercentText}
+        showInlineOrcaBot={livingState.showInlineOrcaBot}
+        orcaWaiting={livingState.orcaWaiting}
+        orcaCount={livingState.orcaCount}
+        showInlineWechatAttention={showInlineWechatAttention}
+        showInlineMailAttention={showInlineMailAttention}
+        ordinaryMailTooltip={ordinaryMailTooltip}
+        pillTransition={layout.pillTransition}
+        actionTapPose={layout.actionTapPose}
+        bindCapsuleTextEl={bindCapsuleTextEl}
+        bindCapsuleStatusLabelEl={bindCapsuleStatusLabelEl}
+        bindQuickCodeTextEl={bindQuickCodeTextEl}
+        onBeginWindowDrag={windowDrag.begin}
+        onActivateCapsule={interaction.activateCapsule}
+        onFocusOrcaFromBadge={interaction.focusOrcaFromBadge}
+        onPulseBadgeAction={() => interaction.handlePulseAction(pulse.silentPulseBadge)}
+        onQuickOcrHoverEnter={(e) => {
+          interaction.onQuickActionHoverEnter(e)
+          interaction.scheduleQuickOcrExpire(15000)
+        }}
+        onQuickOcrHoverLeave={(e) => interaction.onQuickActionHoverLeave(e)}
+        onQuickActionHoverEnter={interaction.onQuickActionHoverEnter}
+        onQuickActionHoverLeave={interaction.onQuickActionHoverLeave}
+        onTriggerQuickImageOcr={interaction.triggerQuickImageOcr}
+        onTriggerQuickImagePin={interaction.triggerQuickImagePin}
+        onClearQuickOcr={interaction.dismissQuickOcr}
+        onCopyQuickMailCode={interaction.copyQuickMailCode}
+        onDismissQuickMailCode={interaction.dismissQuickMailCode}
+        onAcknowledgeOrdinaryMail={interaction.acknowledgeOrdinaryMail}
+        onVolumeTrackPointerDown={(ev) => {
+          interaction.onQuickActionHoverEnter(ev)
+          livingMotion.onVolumeTrackPointerDown(ev)
+        }}
+        onVolumeTrackPointerMove={livingMotion.onVolumeTrackPointerMove}
+        onVolumeTrackPointerUp={(ev) => {
+          interaction.suppressHoverAfterQuickAction()
+          interaction.onQuickActionHoverLeave(ev)
+          livingMotion.onVolumeTrackPointerUp(ev)
+        }}
+        onOpenWechat={interaction.openWechat}
+      />
+    ),
+    [
+      expanded,
+      revealed,
+      islandShape,
+      activeTheme,
+      customEdgeState.layout.collapsedPaddingX,
+      customEdgeState.layout.collapsedGap,
+      motionReduced,
+      layout.scale,
+      layout.visibleWidth,
+      layout.pillTransition,
+      layout.actionTapPose,
+      activeReceipt,
+      hideFromCapture,
+      capsule.isNoticeStatus,
+      capsule.capsuleStatus,
+      capsule.weatherSnapshot,
+      capsule.clockText,
+      capsule.telemetryPrefs,
+      capsule.telemetryStyle,
+      capsule.runProgress,
+      capsule.runPercentText,
+      capsule.capsuleBadges,
+      capsule.showQuickOcr,
+      capsule.showQuickCode,
+      questionCapsulePrompt?.count,
+      pendingPromptCount,
+      pulse.activePulseBanner,
+      pulse.silentPulseBadge,
+      runTask.stage,
+      quickOcrClip,
+      quickMailCode,
+      copyingQuickCode,
+      livingReceipt,
+      isDockedTop,
+      baseTopShellWidth,
+      baseTopEarMetrics.earLeft,
+      baseTopEarMetrics.earRight,
+      livingMotion.volFill,
+      livingMotion.volumePercentText,
+      livingMotion.onVolumeTrackPointerDown,
+      livingMotion.onVolumeTrackPointerMove,
+      livingMotion.onVolumeTrackPointerUp,
+      livingState.showInlineOrcaBot,
+      livingState.orcaWaiting,
+      livingState.orcaCount,
+      showInlineWechatAttention,
+      showInlineMailAttention,
+      ordinaryMailTooltip,
+      bindCapsuleTextEl,
+      bindCapsuleStatusLabelEl,
+      bindQuickCodeTextEl,
+      windowDrag.begin,
+      interaction.activateCapsule,
+      interaction.focusOrcaFromBadge,
+      interaction.handlePulseAction,
+      interaction.onQuickActionHoverEnter,
+      interaction.onQuickActionHoverLeave,
+      interaction.scheduleQuickOcrExpire,
+      interaction.triggerQuickImageOcr,
+      interaction.triggerQuickImagePin,
+      interaction.dismissQuickOcr,
+      interaction.copyQuickMailCode,
+      interaction.dismissQuickMailCode,
+      interaction.acknowledgeOrdinaryMail,
+      interaction.suppressHoverAfterQuickAction,
+      interaction.openWechat
+    ]
+  )
+
+  const toolbarNode = useMemo(
+    () => (
+      <IslandToolbar
+        ref={toolbarRef}
+        blockingApproval={Boolean(blockingApproval)}
+        expanded={expanded}
+        navLayout={islandNavLayout}
+        compactToolbarSignals={layout.compactToolbarSignals}
+        compactModeNavLabels={layout.compactModeNavLabels}
+        isTightPack={layout.isTightPack}
+        sections={layout.sections}
+        page={page}
+        hoveredSection={hoveredNavSection}
+        notificationsHasDot={notificationsHasDot}
+        routingHasDot={routingHasDot}
+        viewingMail={false}
+        viewingOrcaActivity={viewingOrcaActivity}
+        ocrPanelOpen={ocrPanelOpen}
+        hasToolbarSignals={layout.hasToolbarSignals}
+        runTaskStage={runTask.stage}
+        runTaskName={runTask.name}
+        packHighlightTone={capsule.packHighlightTone}
+        packPhaseLabel={capsule.packPhase.label}
+        packLiveSummary={capsule.packLiveSummary}
+        runElapsedText={clock(runElapsed)}
+        pendingPromptCount={pendingPromptCount}
+        orcaActivityCount={orcaActivities.length}
+        unreadOrcaActivityCount={unreadOrcaActivityCount}
+        mailNoticeCount={mailNotices.length}
+        mailSummary={mailSummary}
+        hasOcrCache={hasOcrCache}
+        ocrShortcut={ocrShortcut}
+        togglingKeepCapsule={ctx.togglingKeepCapsule}
+        keepCapsuleVisible={keepCapsuleVisible}
+        hideFromCapture={hideFromCapture}
+        pinned={pinned}
+        actionTapPose={layout.actionTapPose}
+        bindChromeEl={bindTopChromeEl}
+        bindModeNavEl={bindTopModeNavEl}
+        onNavHoverChange={(section) => {
+          setHoveredNavSection(section)
+          if (section) {
+            void warmSectionPanel(section)
+            if (section === 'expenses') void preloadExpenseSnapshot()
+            if (section === 'sticky') void preloadStickyNotes()
+          }
+        }}
+        onTabClick={interaction.onTabClick}
+        onOpenPackConsole={interaction.openPackConsoleFromCapsule}
+        onOpenQuestionCard={interaction.openQuestionCard}
+        onToggleOrcaActivity={() => {
+          if (viewingOrcaActivity) setOrcaActivityOpen(false)
+          else interaction.openOrcaActivityCard()
+        }}
+        onToggleMail={openMailInNotifications}
+        onOcrClick={interaction.handleOcrToolbarClick}
+        onOcrContextMenu={() => {
+          void startScreenOcr()
+        }}
+        onToggleKeepCapsule={ctx.toggleKeepCapsuleVisible}
+        onToggleHideFromCapture={toggleHideFromCapture}
+        onTogglePinned={() => setPinned((p) => !p)}
+        onOpenSettings={() => {
+          void openSettings()
+        }}
+        onCollapse={() => interaction.collapseNow(true)}
+      />
+    ),
+    [
+      blockingApproval,
+      expanded,
+      islandNavLayout,
+      layout.compactToolbarSignals,
+      layout.compactModeNavLabels,
+      layout.isTightPack,
+      layout.sections,
+      layout.hasToolbarSignals,
+      layout.actionTapPose,
+      page,
+      hoveredNavSection,
+      notificationsHasDot,
+      routingHasDot,
+      viewingOrcaActivity,
+      ocrPanelOpen,
+      runTask.stage,
+      runTask.name,
+      capsule.packHighlightTone,
+      capsule.packPhase.label,
+      capsule.packLiveSummary,
+      runElapsed,
+      pendingPromptCount,
+      orcaActivities.length,
+      unreadOrcaActivityCount,
+      mailNotices.length,
+      mailSummary,
+      hasOcrCache,
+      ocrShortcut,
+      ctx.togglingKeepCapsule,
+      ctx.toggleKeepCapsuleVisible,
+      keepCapsuleVisible,
+      hideFromCapture,
+      pinned,
+      bindTopChromeEl,
+      bindTopModeNavEl,
+      interaction.onTabClick,
+      interaction.openPackConsoleFromCapsule,
+      interaction.openQuestionCard,
+      interaction.openOrcaActivityCard,
+      interaction.handleOcrToolbarClick,
+      interaction.collapseNow,
+      openMailInNotifications,
+      toggleHideFromCapture
+    ]
+  )
+
+  const contextMenuNode = useMemo(
+    () => (
+      <IslandContextMenu
+        expanded={expanded}
+        tucked={tucked}
+        contextMenu={ctx.contextMenu}
+        contextMenuApp={ctx.contextMenuApp}
+        contextMenuCategories={ctx.contextMenuCategories}
+        keepCapsuleVisible={keepCapsuleVisible}
+        normalizedAppCategoryId={ctx.normalizedAppCategoryId}
+        bindContextMenuEl={bindContextMenuEl}
+        onSetCategory={ctx.handleContextSetCategory}
+        onHideApp={ctx.handleContextHideApp}
+        onToggleKeepCapsule={ctx.handleContextToggleKeepCapsule}
+        onRefresh={ctx.handleContextRefresh}
+      />
+    ),
+    [
+      expanded,
+      tucked,
+      ctx.contextMenu,
+      ctx.contextMenuApp,
+      ctx.contextMenuCategories,
+      ctx.normalizedAppCategoryId,
+      ctx.handleContextSetCategory,
+      ctx.handleContextHideApp,
+      ctx.handleContextToggleKeepCapsule,
+      ctx.handleContextRefresh,
+      keepCapsuleVisible,
+      bindContextMenuEl
+    ]
+  )
+
   const ResolvedOcrResultPanel = resolvedOcrResultPanel ?? OcrResultPanel
   const ResolvedNotificationsCenter = getSectionPanel('notifications', NotificationsCenter)
   const ResolvedClipboardPopover = getSectionPanel('clipboard', ClipboardPopover)
@@ -2315,102 +2644,7 @@ export default function IslandEntry() {
             className={`island-top-shell${dropZoneMorphActive ? ' is-drop-zone-active' : ''}`}
           >
 
-            <IslandCapsuleBar
-              expanded={expanded}
-              revealed={revealed}
-              telemetry={false}
-              variant={VARIANT}
-              shape={islandShape}
-              customCollapsedPaddingX={
-                activeTheme === 'custom' && typeof customEdgeState.layout.collapsedPaddingX === 'number'
-                  ? customEdgeState.layout.collapsedPaddingX
-                  : undefined
-              }
-              customCollapsedGap={
-                activeTheme === 'custom' && typeof customEdgeState.layout.collapsedGap === 'number'
-                  ? customEdgeState.layout.collapsedGap
-                  : undefined
-              }
-              motionReduced={motionReduced}
-              scale={layout.scale}
-              capsuleReceipt={activeReceipt}
-              hideFromCapture={hideFromCapture}
-              isNoticeStatus={capsule.isNoticeStatus}
-              capsuleStatus={capsule.capsuleStatus}
-              blockingApprovalTitle={null}
-              weather={capsule.weatherSnapshot}
-              clockText={capsule.clockText}
-              telemetryPrefs={capsule.telemetryPrefs}
-              telemetryStyle={capsule.telemetryStyle}
-              questionPromptCount={questionCapsulePrompt?.count ?? pendingPromptCount}
-              activePulseBanner={pulse.activePulseBanner}
-              silentPulseBadge={pulse.silentPulseBadge}
-              runTaskStage={runTask.stage}
-              runProgress={capsule.runProgress}
-              runPercentText={capsule.runPercentText}
-              capsuleBadges={capsule.capsuleBadges}
-              showQuickOcr={capsule.showQuickOcr}
-              quickOcrClip={quickOcrClip}
-              showQuickCode={capsule.showQuickCode}
-              quickMailCode={quickMailCode}
-              copyingQuickCode={copyingQuickCode}
-              livingReceipt={livingReceipt}
-              capsuleWidth={
-                isDockedTop
-                  ? Math.min(
-                      layout.visibleWidth,
-                      Math.max(0, baseTopShellWidth - baseTopEarMetrics.earLeft - baseTopEarMetrics.earRight)
-                    )
-                  : layout.visibleWidth
-              }
-              volumeFillPercent={livingMotion.volFill}
-              volumePercentText={livingMotion.volumePercentText}
-              showInlineOrcaBot={livingState.showInlineOrcaBot}
-              orcaWaiting={livingState.orcaWaiting}
-              orcaCount={livingState.orcaCount}
-              showInlineWechatAttention={showInlineWechatAttention}
-              showInlineMailAttention={showInlineMailAttention}
-              ordinaryMailTooltip={ordinaryMailTooltip}
-              pillTransition={layout.pillTransition}
-              actionTapPose={layout.actionTapPose}
-              bindCapsuleTextEl={(el) => {
-                capsuleTextElRef.current = el
-              }}
-              bindCapsuleStatusLabelEl={(el) => {
-                capsuleStatusLabelElRef.current = el
-              }}
-              bindQuickCodeTextEl={(el) => {
-                quickCodeTextElRef.current = el
-              }}
-              onBeginWindowDrag={windowDrag.begin}
-              onActivateCapsule={interaction.activateCapsule}
-              onFocusOrcaFromBadge={interaction.focusOrcaFromBadge}
-              onPulseBadgeAction={() => interaction.handlePulseAction(pulse.silentPulseBadge)}
-              onQuickOcrHoverEnter={(e) => {
-                interaction.onQuickActionHoverEnter(e)
-                interaction.scheduleQuickOcrExpire(15000)
-              }}
-              onQuickOcrHoverLeave={(e) => interaction.onQuickActionHoverLeave(e)}
-              onQuickActionHoverEnter={interaction.onQuickActionHoverEnter}
-              onQuickActionHoverLeave={interaction.onQuickActionHoverLeave}
-              onTriggerQuickImageOcr={interaction.triggerQuickImageOcr}
-              onTriggerQuickImagePin={interaction.triggerQuickImagePin}
-              onClearQuickOcr={interaction.dismissQuickOcr}
-              onCopyQuickMailCode={interaction.copyQuickMailCode}
-              onDismissQuickMailCode={interaction.dismissQuickMailCode}
-              onAcknowledgeOrdinaryMail={interaction.acknowledgeOrdinaryMail}
-              onVolumeTrackPointerDown={(ev) => {
-                interaction.onQuickActionHoverEnter(ev)
-                livingMotion.onVolumeTrackPointerDown(ev)
-              }}
-              onVolumeTrackPointerMove={livingMotion.onVolumeTrackPointerMove}
-              onVolumeTrackPointerUp={(ev) => {
-                interaction.suppressHoverAfterQuickAction()
-                interaction.onQuickActionHoverLeave(ev)
-                livingMotion.onVolumeTrackPointerUp(ev)
-              }}
-              onOpenWechat={interaction.openWechat}
-            />
+            {capsuleBarNode}
 
             <IslandDropZoneMorph
               active={dropZoneMorphActive}
@@ -2432,9 +2666,7 @@ export default function IslandEntry() {
               packLiveSummary={capsule.packLiveSummary}
               runTaskStage={runTask.stage}
               runProgress={capsule.runProgress}
-              bindPackInfoTextEl={(el) => {
-                capsule.packInfoTextRef.current = el
-              }}
+              bindPackInfoTextEl={bindPackInfoTextEl}
               onOpenPackConsole={interaction.openPackConsoleFromCapsule}
               onDismiss={() => {
                 interaction.suppressHoverAfterQuickAction()
@@ -2447,71 +2679,7 @@ export default function IslandEntry() {
               {!tucked && capsule.isNoticeStatus ? capsule.capsuleStatus.text : ''}
             </span>
 
-            <IslandToolbar
-              ref={toolbarRef}
-              blockingApproval={Boolean(blockingApproval)}
-              expanded={expanded}
-              navLayout={islandNavLayout}
-              compactToolbarSignals={layout.compactToolbarSignals}
-              compactModeNavLabels={layout.compactModeNavLabels}
-              isTightPack={layout.isTightPack}
-              sections={layout.sections}
-              page={page}
-              hoveredSection={hoveredNavSection}
-              notificationsHasDot={notificationsHasDot}
-              routingHasDot={routingHasDot}
-              viewingMail={false}
-              viewingOrcaActivity={viewingOrcaActivity}
-              ocrPanelOpen={ocrPanelOpen}
-              hasToolbarSignals={layout.hasToolbarSignals}
-              runTaskStage={runTask.stage}
-              runTaskName={runTask.name}
-              packHighlightTone={capsule.packHighlightTone}
-              packPhaseLabel={capsule.packPhase.label}
-              packLiveSummary={capsule.packLiveSummary}
-              runElapsedText={clock(runElapsed)}
-              pendingPromptCount={pendingPromptCount}
-              orcaActivityCount={orcaActivities.length}
-              unreadOrcaActivityCount={unreadOrcaActivityCount}
-              mailNoticeCount={mailNotices.length}
-              mailSummary={mailSummary}
-              hasOcrCache={hasOcrCache}
-              ocrShortcut={ocrShortcut}
-              togglingKeepCapsule={ctx.togglingKeepCapsule}
-              keepCapsuleVisible={keepCapsuleVisible}
-              hideFromCapture={hideFromCapture}
-              pinned={pinned}
-              actionTapPose={layout.actionTapPose}
-              bindChromeEl={bindTopChromeEl}
-              bindModeNavEl={bindTopModeNavEl}
-              onNavHoverChange={(section) => {
-                setHoveredNavSection(section)
-                if (section) {
-                  void warmSectionPanel(section)
-                  if (section === 'expenses') void preloadExpenseSnapshot()
-                  if (section === 'sticky') void preloadStickyNotes()
-                }
-              }}
-              onTabClick={interaction.onTabClick}
-              onOpenPackConsole={interaction.openPackConsoleFromCapsule}
-              onOpenQuestionCard={interaction.openQuestionCard}
-              onToggleOrcaActivity={() => {
-                if (viewingOrcaActivity) setOrcaActivityOpen(false)
-                else interaction.openOrcaActivityCard()
-              }}
-              onToggleMail={openMailInNotifications}
-              onOcrClick={interaction.handleOcrToolbarClick}
-              onOcrContextMenu={() => {
-                void startScreenOcr()
-              }}
-              onToggleKeepCapsule={ctx.toggleKeepCapsuleVisible}
-              onToggleHideFromCapture={toggleHideFromCapture}
-              onTogglePinned={() => setPinned((p) => !p)}
-              onOpenSettings={() => {
-                void openSettings()
-              }}
-              onCollapse={() => interaction.collapseNow(true)}
-            />
+            {toolbarNode}
           </div>
 
           <div
@@ -2693,22 +2861,7 @@ export default function IslandEntry() {
             )}
           </div>
 
-          <IslandContextMenu
-            expanded={expanded}
-            tucked={tucked}
-            contextMenu={ctx.contextMenu}
-            contextMenuApp={ctx.contextMenuApp}
-            contextMenuCategories={ctx.contextMenuCategories}
-            keepCapsuleVisible={keepCapsuleVisible}
-            normalizedAppCategoryId={ctx.normalizedAppCategoryId}
-            bindContextMenuEl={(el) => {
-              ctx.contextMenuRef.current = el
-            }}
-            onSetCategory={ctx.handleContextSetCategory}
-            onHideApp={ctx.handleContextHideApp}
-            onToggleKeepCapsule={ctx.handleContextToggleKeepCapsule}
-            onRefresh={ctx.handleContextRefresh}
-          />
+          {contextMenuNode}
         </div>
       </section>
       <canvas

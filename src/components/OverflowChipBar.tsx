@@ -1,5 +1,6 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { createAppleSpring, stepAppleSpring } from '@/lib/appleSpring'
+import { schedulePostLayoutTask } from '@/lib/directionalDeepList'
 import { attachGsapPress } from '@/lib/gsapMotion'
 import { useReducedMotion } from '@/store'
 import Icon from './Icon'
@@ -50,6 +51,8 @@ export function OverflowChipBar({
   const pillRafRef = useRef(0)
   const pillLastTsRef = useRef(0)
   const disposedRef = useRef(false)
+  const cachedMeasureRef = useRef<{ sig: string; widths: number[]; moreW: number } | null>(null)
+  const lastAvailWidthRef = useRef(0)
 
   const [visibleCount, setVisibleCount] = useState(items.length)
   const [menuOpen, setMenuOpen] = useState(false)
@@ -80,36 +83,31 @@ export function OverflowChipBar({
     }
   }, [])
 
-  const syncPillToActive = useCallback(
-    (immediate = false) => {
-      const container = containerRef.current
+  const applyPillTarget = useCallback(
+    (target: { x: number; w: number } | null, immediate = false) => {
       const pill = pillRef.current
-      if (!container || !pill) return
-      const activeBtn = container.querySelector<HTMLElement>('button[data-chip-btn][aria-pressed="true"], button.overflow-chip-more.selected')
-      if (!activeBtn || activeBtn.offsetWidth <= 0) {
+      if (!pill) return
+      if (!target) {
         pill.style.opacity = '0'
         return
       }
-      const inset = Math.min(8, Math.floor(activeBtn.offsetWidth * 0.2))
-      const targetX = activeBtn.offsetLeft + inset
-      const targetW = Math.max(14, activeBtn.offsetWidth - inset * 2)
       pill.style.opacity = '1'
 
       if (immediate || reduced || !pillInitRef.current) {
         pillInitRef.current = true
-        spXRef.current.x = targetX
+        spXRef.current.x = target.x
         spXRef.current.v = 0
-        spXRef.current.target = targetX
-        spWRef.current.x = targetW
+        spXRef.current.target = target.x
+        spWRef.current.x = target.w
         spWRef.current.v = 0
-        spWRef.current.target = targetW
-        const initScaleX = targetW / PILL_BASE_WIDTH
-        pill.style.transform = `translate3d(${targetX.toFixed(2)}px, 0, 0) scaleX(${initScaleX.toFixed(4)})`
+        spWRef.current.target = target.w
+        const initScaleX = target.w / PILL_BASE_WIDTH
+        pill.style.transform = `translate3d(${target.x.toFixed(2)}px, 0, 0) scaleX(${initScaleX.toFixed(4)})`
         return
       }
 
-      spXRef.current.target = targetX
-      spWRef.current.target = targetW
+      spXRef.current.target = target.x
+      spWRef.current.target = target.w
       if (!pillRafRef.current && typeof window !== 'undefined') {
         pillLastTsRef.current = performance.now()
         pillRafRef.current = window.requestAnimationFrame(stepPill)
@@ -118,69 +116,125 @@ export function OverflowChipBar({
     [reduced, stepPill]
   )
 
-  const recompute = useCallback(() => {
+  const readPillTarget = useCallback((): { x: number; w: number } | null => {
     const container = containerRef.current
-    const measureRow = measureRowRef.current
-    if (!container || !measureRow) return
-    const availW = container.clientWidth
-    if (availW <= 12) return
-
-    const chipEls = Array.from(measureRow.querySelectorAll<HTMLElement>('[data-measure-chip]'))
-    const moreMeasureEl = measureRow.querySelector<HTMLElement>('[data-measure-more]')
-    const moreW = (moreMeasureEl?.offsetWidth ?? 58) + 4
-    const gap = 4
-
-    const widths = chipEls.map((el) => el.offsetWidth)
-    const totalAll = widths.reduce((sum, w, idx) => sum + w + (idx > 0 ? gap : 0), 0)
-    if (totalAll <= availW) {
-      setVisibleCount(items.length)
-      setMenuOpen(false)
-      return
+    if (!container) return null
+    const activeBtn = container.querySelector<HTMLElement>(
+      'button[data-chip-btn][aria-pressed="true"], button.overflow-chip-more.selected'
+    )
+    if (!activeBtn || activeBtn.offsetWidth <= 0) return null
+    const inset = Math.min(8, Math.floor(activeBtn.offsetWidth * 0.2))
+    return {
+      x: activeBtn.offsetLeft + inset,
+      w: Math.max(14, activeBtn.offsetWidth - inset * 2)
     }
-
-    let used = 0
-    let count = 0
-    const maxWithoutMore = availW - moreW
-    for (let i = 0; i < widths.length; i++) {
-      const need = widths[i] + (i > 0 ? gap : 0)
-      if (used + need <= maxWithoutMore) {
-        used += need
-        count += 1
-      } else {
-        break
-      }
-    }
-    setVisibleCount(Math.max(1, count))
-  }, [items.length])
+  }, [])
 
   const itemsSig = items.map((i) => `${i.id}:${i.label}:${i.dot ? 1 : 0}`).join('|')
 
-  useLayoutEffect(() => {
-    recompute()
-  }, [itemsSig, recompute])
+  const readLayoutMetrics = useCallback(
+    (knownAvailW?: number) => {
+      const container = containerRef.current
+      const measureRow = measureRowRef.current
+      if (!container || !measureRow) return null
+      const availW = knownAvailW && knownAvailW > 12 ? knownAvailW : container.clientWidth
+      if (availW <= 12) return null
+      lastAvailWidthRef.current = availW
 
-  useLayoutEffect(() => {
-    syncPillToActive(false)
-  }, [activeId, visibleCount, itemsSig, syncPillToActive])
+      let cached = cachedMeasureRef.current
+      if (!cached || cached.sig !== itemsSig || cached.widths.length !== items.length) {
+        const chipEls = Array.from(measureRow.querySelectorAll<HTMLElement>('[data-measure-chip]'))
+        const moreMeasureEl = measureRow.querySelector<HTMLElement>('[data-measure-more]')
+        cached = {
+          sig: itemsSig,
+          widths: chipEls.map((el) => el.offsetWidth),
+          moreW: (moreMeasureEl?.offsetWidth ?? 58) + 4
+        }
+        cachedMeasureRef.current = cached
+      }
+
+      const gap = 4
+      const { widths, moreW } = cached
+      const totalAll = widths.reduce((sum, w, idx) => sum + w + (idx > 0 ? gap : 0), 0)
+      let nextCount = items.length
+      let closeMenu = false
+      if (totalAll <= availW) {
+        nextCount = items.length
+        closeMenu = true
+      } else {
+        let used = 0
+        let count = 0
+        const maxWithoutMore = availW - moreW
+        for (let i = 0; i < widths.length; i++) {
+          const need = widths[i] + (i > 0 ? gap : 0)
+          if (used + need <= maxWithoutMore) {
+            used += need
+            count += 1
+          } else {
+            break
+          }
+        }
+        nextCount = Math.max(1, count)
+      }
+
+      const pillTarget = readPillTarget()
+      return { nextCount, closeMenu, pillTarget }
+    },
+    [items.length, itemsSig, readPillTarget]
+  )
+
+  // 合并芯片溢出计算与滑块定位到自然 Layout 之后的两阶段批调度，彻底消除挂载期 216ms 同步回流
+  useEffect(() => {
+    const container = containerRef.current
+    if (!container) return
+    return schedulePostLayoutTask(
+      container,
+      () => readLayoutMetrics(),
+      (result) => {
+        if (!result) return
+        setVisibleCount((prev) => (prev === result.nextCount ? prev : result.nextCount))
+        if (result.closeMenu) setMenuOpen(false)
+        applyPillTarget(result.pillTarget, false)
+      }
+    )
+  }, [itemsSig, activeId, visibleCount, readLayoutMetrics, applyPillTarget])
 
   useEffect(() => {
     disposedRef.current = false
     const container = containerRef.current
     if (!container || typeof ResizeObserver === 'undefined') return
-    const ro = new ResizeObserver(() => {
-      recompute()
-      syncPillToActive(true)
+    let cancelBatch: (() => void) | null = null
+    const ro = new ResizeObserver((entries) => {
+      const nextW = entries[0]?.contentRect.width ?? 0
+      if (nextW <= 12) return
+      // 容器缩放（如 75%–125%）或字号变化时仅在真实尺寸变更时重算并瞬时归位滑块
+      if (Math.abs(nextW - lastAvailWidthRef.current) < 0.5 && cachedMeasureRef.current?.sig === itemsSig) {
+        return
+      }
+      cancelBatch?.()
+      cancelBatch = schedulePostLayoutTask(
+        container,
+        () => readLayoutMetrics(nextW),
+        (result) => {
+          cancelBatch = null
+          if (!result) return
+          setVisibleCount((prev) => (prev === result.nextCount ? prev : result.nextCount))
+          if (result.closeMenu) setMenuOpen(false)
+          applyPillTarget(result.pillTarget, true)
+        }
+      )
     })
     ro.observe(container)
     return () => {
       disposedRef.current = true
+      cancelBatch?.()
       ro.disconnect()
       if (pillRafRef.current) {
         cancelAnimationFrame(pillRafRef.current)
         pillRafRef.current = 0
       }
     }
-  }, [recompute, syncPillToActive])
+  }, [itemsSig, readLayoutMetrics, applyPillTarget])
 
   // Attach spring press feel to visible chip buttons
   useEffect(() => {
