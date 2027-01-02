@@ -87,6 +87,7 @@
   align-items: center;
   gap: 12px;
   flex: 1 1 0;
+  contain: layout style;
   min-width: 0;
   height: 40px;
   min-height: 40px;
@@ -152,11 +153,18 @@
   position: relative;
   /* 收拢滚动条轨道 / 渐隐的 z-index，让覆盖式预览（z-index: 2）始终盖在其上 */
   isolation: isolate;
+  contain: layout style;
   flex: 1 1 0;
   min-height: 0;
   display: flex;
   flex-direction: column;
   overflow: hidden;
+}
+
+.clip-popup-list .clip-virtual-spacer {
+  flex: none;
+  pointer-events: none;
+  contain: strict;
 }
 
 /* 原型 .list：padding 8px 0 18px（左右 10px 即面板内边距），行距 2px */

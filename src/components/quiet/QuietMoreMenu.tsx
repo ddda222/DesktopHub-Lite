@@ -7,6 +7,7 @@
  * - 受控模式：传 open + onOpenChange（+ anchorPoint）时由宿主控制（右键行时在指针处打开）。
  */
 import {
+  memo,
   useCallback,
   useEffect,
   useId,
@@ -16,6 +17,7 @@ import {
   type CSSProperties,
   type KeyboardEvent as ReactKeyboardEvent,
   type MouseEvent as ReactMouseEvent,
+  type RefObject,
   type SyntheticEvent
 } from 'react'
 import { createPortal } from 'react-dom'
@@ -105,108 +107,77 @@ function computePlacement(
   return { left: Math.round(left), top: Math.round(top), originX: Math.round(originX), side }
 }
 
-export function QuietMoreMenu({
-  items,
-  variant,
-  ariaLabel,
-  active = false,
-  open: openProp,
-  onOpenChange,
-  anchorPoint,
-  title,
-  className = ''
-}: QuietMoreMenuProps) {
-  const controlled = openProp !== undefined
-  const [innerOpen, setInnerOpen] = useState(false)
-  const open = controlled ? Boolean(openProp) : innerOpen
+interface QuietMoreMenuPortalProps {
+  menuId: string
+  ariaLabel: string
+  items: readonly QuietMenuItem[]
+  anchorPoint?: { x: number; y: number } | null
+  triggerRef: RefObject<HTMLButtonElement | null>
+  onClose: (restoreFocus: boolean) => void
+}
 
-  const triggerRef = useRef<HTMLButtonElement | null>(null)
+/** 仅在菜单真正打开时挂载的浮层实体：关闭态下列表每一行免去 5 个 effect/layoutEffect 与定位状态开销。 */
+function QuietMoreMenuPortal({
+  menuId,
+  ariaLabel,
+  items,
+  anchorPoint,
+  triggerRef,
+  onClose
+}: QuietMoreMenuPortalProps) {
   const menuRef = useRef<HTMLDivElement | null>(null)
   const [placement, setPlacement] = useState<MenuPlacement | null>(null)
   const [armedId, setArmedId] = useState<string | null>(null)
-  const menuId = `clip-more-menu-${useId().replace(/:/g, '')}`
 
-  const onOpenChangeRef = useRef(onOpenChange)
-  onOpenChangeRef.current = onOpenChange
-  const controlledRef = useRef(controlled)
-  controlledRef.current = controlled
-
-  const setOpen = useCallback((next: boolean) => {
-    if (!controlledRef.current) setInnerOpen(next)
-    onOpenChangeRef.current?.(next)
-  }, [])
-
-  const close = useCallback(
-    (restoreFocus: boolean) => {
-      setOpen(false)
-      if (restoreFocus) triggerRef.current?.focus({ preventScroll: true })
-    },
-    [setOpen]
-  )
-
-  // 关闭即复位：二次确认、定位缓存
+  // 通知灵动岛浮层生命周期，并在打开期间为所在 QuietRow 标注 data-menu-open 替代 CSS :has()
   useEffect(() => {
-    if (!open) {
-      setArmedId(null)
-      setPlacement(null)
+    const row = triggerRef.current?.closest<HTMLElement>('.quiet-row') ?? null
+    row?.setAttribute('data-menu-open', 'true')
+    return () => {
+      row?.removeAttribute('data-menu-open')
+      window.dispatchEvent(new CustomEvent('hub:island-floating-menu-closed'))
     }
-  }, [open])
-
-  // 通知灵动岛：浮层已关闭（与 IslandPopover / ThemedSelect 同一事件，避免失焦误收起状态残留）
-  const prevOpenRef = useRef(open)
-  useEffect(() => {
-    const wasOpen = prevOpenRef.current
-    prevOpenRef.current = open
-    if (wasOpen && !open) window.dispatchEvent(new CustomEvent('hub:island-floating-menu-closed'))
-  }, [open])
-  useEffect(
-    () => () => {
-      if (prevOpenRef.current) window.dispatchEvent(new CustomEvent('hub:island-floating-menu-closed'))
-    },
-    []
-  )
+  }, [triggerRef])
 
   // 定位（绘制前完成，避免首帧跳位）
   useLayoutEffect(() => {
-    if (!open) return
     const menu = menuRef.current
     if (!menu) return
     setPlacement(computePlacement(triggerRef.current, menu, anchorPoint))
-  }, [open, anchorPoint, items.length])
+  }, [anchorPoint, items.length, triggerRef])
 
   // 打开后焦点进第一项
   useEffect(() => {
-    if (!open || !placement) return
+    if (!placement) return
     const first = menuRef.current?.querySelector<HTMLElement>(ITEM_SELECTOR)
     if (first && !menuRef.current?.contains(document.activeElement)) first.focus({ preventScroll: true })
-  }, [open, placement])
+  }, [placement])
 
   // 点外部 / 窗口失焦 / 滚动 / 尺寸变化关闭；Esc 全局优先（捕获阶段，抢在宿主收起面板之前）
   useEffect(() => {
-    if (!open) return
     const inside = (target: EventTarget | null) =>
       target instanceof Node &&
       (Boolean(menuRef.current?.contains(target)) || Boolean(triggerRef.current?.contains(target)))
     const onPointerDown = (event: PointerEvent) => {
       if (inside(event.target)) return
-      close(false)
+      onClose(false)
     }
     const onScroll = (event: Event) => {
       if (event.target instanceof Node && menuRef.current?.contains(event.target)) return
-      close(false)
+      onClose(false)
     }
     const onWheel = (event: WheelEvent) => {
       if (event.target instanceof Node && menuRef.current?.contains(event.target)) return
-      close(false)
+      onClose(false)
     }
-    const onResize = () => close(false)
-    const onBlur = () => close(false)
+    const onResize = () => onClose(false)
+    const onBlur = () => onClose(false)
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key !== 'Escape') return
       event.preventDefault()
       event.stopPropagation()
       event.stopImmediatePropagation()
-      close(true)
+      onClose(true)
     }
     document.addEventListener('pointerdown', onPointerDown, true)
     window.addEventListener('scroll', onScroll, true)
@@ -222,7 +193,7 @@ export function QuietMoreMenu({
       window.removeEventListener('blur', onBlur)
       window.removeEventListener('keydown', onKeyDown, true)
     }
-  }, [open, close])
+  }, [onClose, triggerRef])
 
   const focusItem = (mode: 'next' | 'prev' | 'first' | 'last') => {
     const menu = menuRef.current
@@ -268,29 +239,13 @@ export function QuietMoreMenu({
       }
       case 'Escape':
         event.preventDefault()
-        close(true)
+        onClose(true)
         return
       case 'Tab':
         // 焦点回到触发钮，交给浏览器把 Tab 继续移到下一个控件
-        close(true)
+        onClose(true)
         return
       default:
-    }
-  }
-
-  const onTriggerClick = (event: ReactMouseEvent<HTMLButtonElement>) => {
-    event.stopPropagation()
-    setOpen(!open)
-  }
-
-  const onTriggerKeyDown = (event: ReactKeyboardEvent<HTMLButtonElement>) => {
-    if (event.key === 'ArrowDown' && !open) {
-      event.preventDefault()
-      event.stopPropagation()
-      setOpen(true)
-    } else if (event.key === 'Enter' || event.key === ' ') {
-      // 只让按钮自身处理，避免宿主把空格当作「打开预览」
-      event.stopPropagation()
     }
   }
 
@@ -300,7 +255,7 @@ export function QuietMoreMenu({
       setArmedId(item.id)
       return
     }
-    close(true)
+    onClose(true)
     item.onSelect()
   }
 
@@ -387,7 +342,7 @@ export function QuietMoreMenu({
               className={checked ? 'clip-more-menu-item is-checked' : 'clip-more-menu-item'}
               onClick={(event) => {
                 event.stopPropagation()
-                close(true)
+                onClose(true)
                 if (!checked) item.onChange(opt.value)
               }}
             >
@@ -414,6 +369,97 @@ export function QuietMoreMenu({
       }
     : { left: '-9999px', top: '-9999px', visibility: 'hidden' }
 
+  return createPortal(
+    <div
+      ref={menuRef}
+      id={menuId}
+      role="menu"
+      aria-label={ariaLabel}
+      data-dhl-part="clip-more-menu"
+      data-island-floating-menu="true"
+      data-placement={placement?.side ?? 'bottom'}
+      data-state={placement ? 'open' : 'measuring'}
+      className={[
+        'clip-more-menu dhl-island-popover',
+        hasLead ? 'has-lead' : '',
+        hasCheck ? 'has-check' : ''
+      ]
+        .filter(Boolean)
+        .join(' ')}
+      style={menuStyle}
+      onKeyDown={onMenuKeyDown}
+      onPointerDown={stop}
+      onMouseDown={stop}
+      onContextMenu={(event) => {
+        event.preventDefault()
+        event.stopPropagation()
+      }}
+      onMouseLeave={(event) => {
+        window.dispatchEvent(
+          new CustomEvent('hub:island-floating-menu-leave', {
+            detail: { relatedTarget: event.relatedTarget }
+          })
+        )
+      }}
+    >
+      {items.map(renderItem)}
+    </div>,
+    document.body
+  )
+}
+
+export const QuietMoreMenu = memo(function QuietMoreMenu({
+  items,
+  variant,
+  ariaLabel,
+  active = false,
+  open: openProp,
+  onOpenChange,
+  anchorPoint,
+  title,
+  className = ''
+}: QuietMoreMenuProps) {
+  const controlled = openProp !== undefined
+  const [innerOpen, setInnerOpen] = useState(false)
+  const open = controlled ? Boolean(openProp) : innerOpen
+
+  const triggerRef = useRef<HTMLButtonElement | null>(null)
+  const menuId = `clip-more-menu-${useId().replace(/:/g, '')}`
+
+  const onOpenChangeRef = useRef(onOpenChange)
+  onOpenChangeRef.current = onOpenChange
+  const controlledRef = useRef(controlled)
+  controlledRef.current = controlled
+
+  const setOpen = useCallback((next: boolean) => {
+    if (!controlledRef.current) setInnerOpen(next)
+    onOpenChangeRef.current?.(next)
+  }, [])
+
+  const close = useCallback(
+    (restoreFocus: boolean) => {
+      setOpen(false)
+      if (restoreFocus) triggerRef.current?.focus({ preventScroll: true })
+    },
+    [setOpen]
+  )
+
+  const onTriggerClick = (event: ReactMouseEvent<HTMLButtonElement>) => {
+    event.stopPropagation()
+    setOpen(!open)
+  }
+
+  const onTriggerKeyDown = (event: ReactKeyboardEvent<HTMLButtonElement>) => {
+    if (event.key === 'ArrowDown' && !open) {
+      event.preventDefault()
+      event.stopPropagation()
+      setOpen(true)
+    } else if (event.key === 'Enter' || event.key === ' ') {
+      // 只让按钮自身处理，避免宿主把空格当作「打开预览」
+      event.stopPropagation()
+    }
+  }
+
   const size = variant === 'toolbar' ? 'md' : 'sm'
 
   return (
@@ -438,47 +484,18 @@ export function QuietMoreMenu({
       >
         <Icon name="more" size={variant === 'toolbar' ? 14 : 13} />
       </UiButton>
-      {open &&
-        typeof document !== 'undefined' &&
-        createPortal(
-          <div
-            ref={menuRef}
-            id={menuId}
-            role="menu"
-            aria-label={ariaLabel}
-            data-dhl-part="clip-more-menu"
-            data-island-floating-menu="true"
-            data-placement={placement?.side ?? 'bottom'}
-            data-state={placement ? 'open' : 'measuring'}
-            className={[
-              'clip-more-menu dhl-island-popover',
-              hasLead ? 'has-lead' : '',
-              hasCheck ? 'has-check' : ''
-            ]
-              .filter(Boolean)
-              .join(' ')}
-            style={menuStyle}
-            onKeyDown={onMenuKeyDown}
-            onPointerDown={stop}
-            onMouseDown={stop}
-            onContextMenu={(event) => {
-              event.preventDefault()
-              event.stopPropagation()
-            }}
-            onMouseLeave={(event) => {
-              window.dispatchEvent(
-                new CustomEvent('hub:island-floating-menu-leave', {
-                  detail: { relatedTarget: event.relatedTarget }
-                })
-              )
-            }}
-          >
-            {items.map(renderItem)}
-          </div>,
-          document.body
-        )}
+      {open && typeof document !== 'undefined' ? (
+        <QuietMoreMenuPortal
+          menuId={menuId}
+          ariaLabel={ariaLabel}
+          items={items}
+          anchorPoint={anchorPoint}
+          triggerRef={triggerRef}
+          onClose={close}
+        />
+      ) : null}
     </>
   )
-}
+})
 
 export default QuietMoreMenu

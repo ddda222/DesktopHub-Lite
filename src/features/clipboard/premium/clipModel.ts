@@ -369,16 +369,65 @@ export function isErrorText(text: string): boolean {
 /* 总入口                                                              */
 /* ------------------------------------------------------------------ */
 
-const viewCache = new WeakMap<object, { key: string; view: ClipView }>()
+interface CachedClipView {
+  kind: ClipLike['kind']
+  text: ClipLike['text']
+  imageUrl: ClipLike['imageUrl']
+  imageMissing: ClipLike['imageMissing']
+  copiedAt: number
+  view: ClipView
+}
 
-/** 把剪贴板记录解析为展示模型（按对象缓存，文本或图片地址变化时自动失效）。 */
+const viewCache = new WeakMap<object, CachedClipView>()
+
+/** 把剪贴板记录解析为展示模型（按对象与核心字段缓存，零字符串拼接，文本或图片地址变化时自动失效）。 */
 export function buildClipView(clip: ClipLike): ClipView {
-  const key = `${clip.kind}|${clip.text ?? ''}|${clip.imageUrl ?? ''}|${clip.imageMissing ? 1 : 0}|${clip.copiedAt}`
   const cached = viewCache.get(clip)
-  if (cached && cached.key === key) return cached.view
+  if (
+    cached &&
+    cached.kind === clip.kind &&
+    cached.text === clip.text &&
+    cached.imageUrl === clip.imageUrl &&
+    cached.imageMissing === clip.imageMissing &&
+    cached.copiedAt === clip.copiedAt
+  ) {
+    return cached.view
+  }
   const view = computeClipView(clip)
-  viewCache.set(clip, { key, view })
+  viewCache.set(clip, {
+    kind: clip.kind,
+    text: clip.text,
+    imageUrl: clip.imageUrl,
+    imageMissing: clip.imageMissing,
+    copiedAt: clip.copiedAt,
+    view
+  })
   return view
+}
+
+interface CachedSearchText {
+  text: string | null | undefined
+  note: string | undefined
+  group: string | undefined
+  haystack: string
+}
+
+const searchTextCache = new WeakMap<object, CachedSearchText>()
+
+/** 获取剪贴板记录的预小写搜索串（按对象与字段缓存，避免搜索连续键入时反复分配小写副本）。 */
+export function getClipSearchText(clip: Pick<ClipLike, 'text' | 'note' | 'group'>): string {
+  const cached = searchTextCache.get(clip)
+  if (cached && cached.text === clip.text && cached.note === clip.note && cached.group === clip.group) {
+    return cached.haystack
+  }
+  const haystack = `${clip.text ?? ''}\n${clip.note ?? ''}\n${clip.group ?? ''}`.toLowerCase()
+  searchTextCache.set(clip, {
+    text: clip.text,
+    note: clip.note,
+    group: clip.group,
+    haystack
+  })
+  return haystack
 }
 
 function computeClipView(clip: ClipLike): ClipView {

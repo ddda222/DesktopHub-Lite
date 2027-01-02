@@ -6,13 +6,16 @@
  */
 import {
   memo,
+  startTransition,
   useCallback,
+  useDeferredValue,
   useEffect,
   useMemo,
   useRef,
   useState,
   type KeyboardEvent as ReactKeyboardEvent,
   type MouseEvent as ReactMouseEvent,
+  type MutableRefObject,
   type PointerEvent as ReactPointerEvent,
   type ReactNode,
   type RefObject
@@ -34,11 +37,14 @@ import { ClipEmptyState } from './premium/ClipEmptyState'
 import { ClipMoreMenu } from './premium/ClipMoreMenu'
 import {
   buildClipView,
+  CLIP_ROW_HEIGHTS,
   extractAccountUrl,
+  getClipSearchText,
   isCredentialLike,
   type ClipLike,
   type ClipView
 } from './premium/clipModel'
+import { CLIP_VIRTUAL_THRESHOLD, useClipVirtualWindow } from './useClipVirtualWindow'
 import type { ClipMenuItem, ClipPreviewActions, PreviewSubject } from './premium/types'
 import {
   normalizeSoundPreferences,
@@ -61,7 +67,6 @@ import type { ClipboardRecord, SnippetItem, SnippetPayload } from '@/lib/desktop
 import { syncThemeCustomVarsForTheme } from '@/lib/theme-custom/presetStore'
 import { normalizeThemeMode } from '@/lib/themes'
 import { useElasticDelete } from '@/lib/useElasticDelete'
-import { useProgressiveRows } from '@/lib/useProgressiveRows'
 import { useHubStore } from '@/store'
 import './clipboard-popup.css'
 
@@ -133,6 +138,8 @@ function toClipLike(clip: ClipboardRecord, thumb: ThumbInfo | undefined): ClipLi
 
 interface MemoPopupRowProps {
   row: PopupRow
+  /** 图片条目的异步缩略图信息（与 360 条列表数组解耦，加载缩略图时仅对应图片行更新） */
+  thumb?: ThumbInfo
   index: number
   selected: boolean
   previewOpen: boolean
@@ -160,6 +167,7 @@ interface MemoPopupRowProps {
 
 const MemoPopupRow = memo(function MemoPopupRow({
   row,
+  thumb,
   index,
   selected,
   previewOpen,
@@ -185,15 +193,47 @@ const MemoPopupRow = memo(function MemoPopupRow({
   onCopyAccountField
 }: MemoPopupRowProps) {
   const className = `clip-popup-row${deleting ? ' dhl-row-deleting' : ''}`
-  const menuSlot = (
-    <ClipMoreMenu
-      variant="row"
-      ariaLabel="更多操作"
-      items={menuOpen ? getRowMenuItems(row) : EMPTY_POPUP_MENU_ITEMS}
-      open={menuOpen}
-      anchorPoint={menuOpen ? menuAnchor : null}
-      onOpenChange={(open) => onRowMenuOpenChange(index, row.rowKey, open)}
-    />
+  const handleMenuOpenChange = useCallback(
+    (open: boolean) => onRowMenuOpenChange(index, row.rowKey, open),
+    [onRowMenuOpenChange, index, row.rowKey]
+  )
+  const menuSlot = useMemo(
+    () => (
+      <ClipMoreMenu
+        variant="row"
+        ariaLabel="更多操作"
+        items={menuOpen ? getRowMenuItems(row) : EMPTY_POPUP_MENU_ITEMS}
+        open={menuOpen}
+        anchorPoint={menuOpen ? menuAnchor : null}
+        onOpenChange={handleMenuOpenChange}
+      />
+    ),
+    [getRowMenuItems, handleMenuOpenChange, menuAnchor, menuOpen, row]
+  )
+  const handleRef = useCallback(
+    (el: HTMLDivElement | null) => onRowRef(index, el),
+    [onRowRef, index]
+  )
+  const handleActivate = useCallback(
+    () => onActivateRow(index, row),
+    [onActivateRow, index, row]
+  )
+  const handleTogglePreview = useCallback(
+    () => onTogglePreview(index),
+    [onTogglePreview, index]
+  )
+  const handleContextMenu = useCallback(
+    (event: ReactMouseEvent<HTMLElement>) => onContextMenu(event, index, row.rowKey),
+    [onContextMenu, index, row.rowKey]
+  )
+  const handleOpenImage = useCallback(() => onPreviewImage(row.id), [onPreviewImage, row.id])
+  const handleCopyAccount = useCallback(
+    () => onCopyAccountField(row.id, 'account'),
+    [onCopyAccountField, row.id]
+  )
+  const handleCopyPassword = useCallback(
+    () => onCopyAccountField(row.id, 'password'),
+    [onCopyAccountField, row.id]
   )
   const common = {
     index,
@@ -201,16 +241,19 @@ const MemoPopupRow = memo(function MemoPopupRow({
     previewOpen,
     primaryLabel: PRIMARY_LABEL,
     className,
-    rowRef: (el: HTMLDivElement | null) => onRowRef(index, el),
-    onActivate: () => onActivateRow(index, row),
-    onTogglePreview: () => onTogglePreview(index),
-    onContextMenu: (event: ReactMouseEvent<HTMLElement>) => onContextMenu(event, index, row.rowKey),
+    rowRef: handleRef,
+    onActivate: handleActivate,
+    onTogglePreview: handleTogglePreview,
+    onContextMenu: handleContextMenu,
     menuSlot,
     justCopied
   }
 
   if (row.entryKind === 'clip') {
-    const { view } = row
+    const view =
+      row.clip.kind === 'image' && thumb !== undefined
+        ? buildClipView(toClipLike(row.clip, thumb))
+        : row.view
     let quickActions: ReactNode = null
     if (view.kind === 'otp') {
       const otpCode = view.code
@@ -304,12 +347,12 @@ const MemoPopupRow = memo(function MemoPopupRow({
       <ClipHistoryRow
         {...common}
         clipId={row.id}
-        view={row.view}
+        view={view}
         copiedAt={row.clip.copiedAt}
         favorite={Boolean(row.clip.favorite)}
         now={now}
         quickActions={quickActions}
-        onOpenImage={() => onPreviewImage(row.id)}
+        onOpenImage={handleOpenImage}
       />
     )
   }
@@ -321,8 +364,8 @@ const MemoPopupRow = memo(function MemoPopupRow({
         snippet={row.snippet}
         url={row.url}
         copiedField={copiedField}
-        onCopyAccount={() => onCopyAccountField(row.id, 'account')}
-        onCopyPassword={() => onCopyAccountField(row.id, 'password')}
+        onCopyAccount={handleCopyAccount}
+        onCopyPassword={handleCopyPassword}
       />
     )
   }
@@ -337,11 +380,13 @@ interface MemoPopupListBodyProps {
   historyFilter: HistoryFilter
   snippetsCount: number
   rows: readonly PopupRow[]
+  thumbs: Readonly<Record<string, ThumbInfo>>
   activeIndex: number
   previewShown: boolean
-  /** 滚动容器与筛选签名：行分批挂载用 */
+  /** 滚动容器与筛选签名：长列表虚拟窗口用 */
   scrollRef: RefObject<HTMLDivElement | null>
   scopeKey: string
+  viewportCheckRef: MutableRefObject<((index: number) => boolean) | null>
   deletingIds: ReadonlySet<string>
   copiedRowKey: string | null
   ocrBusyId: string | null
@@ -372,10 +417,12 @@ const MemoPopupListBody = memo(function MemoPopupListBody({
   historyFilter,
   snippetsCount,
   rows,
+  thumbs,
   activeIndex,
   previewShown,
   scrollRef,
   scopeKey,
+  viewportCheckRef,
   deletingIds,
   copiedRowKey,
   ocrBusyId,
@@ -398,7 +445,21 @@ const MemoPopupListBody = memo(function MemoPopupListBody({
   onPreviewImage,
   onCopyAccountField
 }: MemoPopupListBodyProps) {
-  const rowLimit = useProgressiveRows(scrollRef, { count: rows.length, activeIndex, resetKey: scopeKey })
+  const getRowHeight = useCallback(
+    (idx: number) => {
+      const row = rows[idx]
+      if (!row || row.entryKind !== 'clip') return 55
+      return CLIP_ROW_HEIGHTS[row.view.kind]
+    },
+    [rows]
+  )
+  const { startIndex, endIndex, topSpacerPx, bottomSpacerPx } = useClipVirtualWindow(scrollRef, {
+    count: tab === 'history' ? rows.length : 0,
+    activeIndex,
+    resetKey: scopeKey,
+    getRowHeight,
+    viewportCheckRef
+  })
   if (loading) {
     return (
       <div className="clip-popup-empty" role="status">
@@ -429,6 +490,7 @@ const MemoPopupListBody = memo(function MemoPopupListBody({
       <MemoPopupRow
         key={row.rowKey}
         row={row}
+        thumb={row.entryKind === 'clip' && row.clip.kind === 'image' ? thumbs[row.id] : undefined}
         index={idx}
         selected={selected}
         previewOpen={previewShown && selected}
@@ -456,7 +518,19 @@ const MemoPopupListBody = memo(function MemoPopupListBody({
     )
   }
 
-  if (tab === 'history') return <>{rows.slice(0, rowLimit).map(renderItem)}</>
+  if (tab === 'history') {
+    return (
+      <>
+        {topSpacerPx > 0 ? (
+          <div className="clip-virtual-spacer" aria-hidden="true" style={{ height: `${topSpacerPx}px` }} />
+        ) : null}
+        {rows.slice(startIndex, endIndex).map((row, offset) => renderItem(row, startIndex + offset))}
+        {bottomSpacerPx > 0 ? (
+          <div className="clip-virtual-spacer" aria-hidden="true" style={{ height: `${bottomSpacerPx}px` }} />
+        ) : null}
+      </>
+    )
+  }
 
   const nodes: ReactNode[] = []
   let section: 'phrase' | 'account' | null = null
@@ -484,6 +558,20 @@ export function ClipboardPopupView() {
   const [tabDir, setTabDir] = useState<1 | -1>(1)
   const [openSeq, setOpenSeq] = useState(0)
   const [query, setQuery] = useState('')
+  const [committedQuery, setCommittedQuery] = useState('')
+  useEffect(() => {
+    if (query === committedQuery) return undefined
+    if (clips.length <= CLIP_VIRTUAL_THRESHOLD) {
+      startTransition(() => setCommittedQuery(query))
+      return undefined
+    }
+    const timer = window.setTimeout(() => {
+      startTransition(() => setCommittedQuery(query))
+    }, 65)
+    return () => window.clearTimeout(timer)
+  }, [query, committedQuery, clips.length])
+  const deferredQuery = useDeferredValue(committedQuery)
+  const popupViewportCheckRef = useRef<((index: number) => boolean) | null>(null)
   const [activeIndex, setActiveIndex] = useState(0)
   const activeIndexRef = useRef(activeIndex)
   activeIndexRef.current = activeIndex
@@ -654,6 +742,7 @@ export function ClipboardPopupView() {
         if (tabRef.current !== 'history') setTabDir(-1)
         setTab('history')
         setQuery('')
+        setCommittedQuery('')
         setActiveIndex(0)
         setPreviewOpen(false)
         setRowMenu(null)
@@ -685,18 +774,15 @@ export function ClipboardPopupView() {
   }, [])
 
   const rows = useMemo<PopupRow[]>(() => {
-    const q = query.trim().toLowerCase()
+    const q = deferredQuery.trim().toLowerCase()
     const list: PopupRow[] = []
 
     if (tab === 'history') {
       for (const clip of clips) {
         if (historyFilter === 'text' && clip.kind !== 'text') continue
         if (historyFilter === 'image' && clip.kind !== 'image') continue
-        if (q) {
-          const hay = `${clip.text ?? ''} ${clip.note ?? ''} ${clip.group}`.toLowerCase()
-          if (!hay.includes(q)) continue
-        }
-        const like = toClipLike(clip, thumbs[clip.id])
+        if (q && !getClipSearchText(clip).includes(q)) continue
+        const like = toClipLike(clip, undefined)
         list.push({
           rowKey: `clip:${clip.id}`,
           entryKind: 'clip',
@@ -729,22 +815,28 @@ export function ClipboardPopupView() {
       else phrases.push(row)
     }
     return [...phrases, ...accounts]
-  }, [clips, snippets, thumbs, tab, historyFilter, query])
+  }, [clips, snippets, tab, historyFilter, deferredQuery])
   const rowsCountRef = useRef(0)
   rowsCountRef.current = rows.length
 
-  // 并发加载可见图片缩略图（仅针对尚未缓存的图片条目）。
+  // 并发加载可见图片缩略图（仅针对尚未缓存的图片条目，不再因 thumbs 变化重建 360 条列表数组）。
+  const thumbsRef = useRef(thumbs)
+  thumbsRef.current = thumbs
   useEffect(() => {
-    const candidates = rows
-      .flatMap((r) => (r.entryKind === 'clip' && r.clip.kind === 'image' ? [r.clip] : []))
-      .slice(0, 24)
-      .map((c) => ({
-        id: c.id,
-        kind: c.kind,
-        imageUrl: thumbs[c.id]?.url,
-        imageMissing: thumbs[c.id]?.missing
-      }))
-
+    const curThumbs = thumbsRef.current
+    const candidates: Array<{ id: string; kind: string; imageUrl?: string; imageMissing?: boolean }> = []
+    for (const r of rows) {
+      if (r.entryKind !== 'clip' || r.clip.kind !== 'image') continue
+      const cached = curThumbs[r.id]
+      if (cached?.url || cached?.missing) continue
+      candidates.push({
+        id: r.id,
+        kind: r.clip.kind,
+        imageUrl: cached?.url,
+        imageMissing: cached?.missing
+      })
+      if (candidates.length >= 24) break
+    }
     if (candidates.length === 0) return
     void runClipThumbnailBatch({
       items: candidates,
@@ -760,7 +852,7 @@ export function ClipboardPopupView() {
         })
       }
     })
-  }, [rows, thumbs])
+  }, [rows])
 
   useEffect(() => {
     setActiveIndex((prev) => {
@@ -770,9 +862,18 @@ export function ClipboardPopupView() {
     if (rows.length === 0) setPreviewOpen(false)
   }, [rows.length])
 
+  // 仅当选中下标变化且目标行不在视口安全带内时合并到 rAF 滚进可视区，消除首次打开与连续方向键的同步强排
+  const prevPopupActiveRef = useRef<{ index: number; tab: PopupTab }>({ index: 0, tab })
   useEffect(() => {
-    const el = rowRefs.current[activeIndex]
-    el?.scrollIntoView({ block: 'nearest' })
+    const prev = prevPopupActiveRef.current
+    prevPopupActiveRef.current = { index: activeIndex, tab }
+    if (prev.index === activeIndex && prev.tab === tab) return undefined
+    if (tab === 'history' && popupViewportCheckRef.current?.(activeIndex)) return undefined
+    const raf = requestAnimationFrame(() => {
+      const el = rowRefs.current[activeIndex]
+      el?.scrollIntoView({ block: 'nearest' })
+    })
+    return () => cancelAnimationFrame(raf)
   }, [activeIndex, tab])
 
   // 独立剪贴板副窗初次显示、异步首达与切页统一走纯 GPU 合成层错峰滑入
@@ -1003,20 +1104,29 @@ export function ClipboardPopupView() {
 
   const clearSearchAndFilter = useCallback(() => {
     setQuery('')
+    setCommittedQuery('')
     setHistoryFilter('all')
     setActiveIndex(0)
     searchRef.current?.focus()
   }, [])
 
   const currentRow: PopupRow | undefined = rows[activeIndex]
+  const currentRowRef = useRef(currentRow)
+  currentRowRef.current = currentRow
+  const currentImageThumb =
+    currentRow?.entryKind === 'clip' && currentRow.clip.kind === 'image' ? thumbs[currentRow.id] : undefined
 
   const subject = useMemo<PreviewSubject | null>(() => {
     if (!currentRow) return null
     if (currentRow.entryKind === 'clip') {
+      const view =
+        currentRow.clip.kind === 'image' && currentImageThumb !== undefined
+          ? buildClipView(toClipLike(currentRow.clip, currentImageThumb))
+          : currentRow.view
       return {
         type: 'clip',
         id: currentRow.id,
-        view: currentRow.view,
+        view,
         copiedAt: currentRow.clip.copiedAt,
         group: currentRow.clip.group,
         note: currentRow.clip.note,
@@ -1027,7 +1137,7 @@ export function ClipboardPopupView() {
       return { type: 'account', id: currentRow.id, snippet: currentRow.snippet, url: currentRow.url }
     }
     return { type: 'snippet', id: currentRow.id, snippet: currentRow.snippet }
-  }, [currentRow])
+  }, [currentRow, currentImageThumb])
 
   const previewActions = useMemo<ClipPreviewActions>(
     () => ({
@@ -1038,11 +1148,10 @@ export function ClipboardPopupView() {
       revealPath: (target: string) => void handleRevealPath(target),
       openImage: (id: string) => void handlePreviewImage(id),
       activate: () => {
-        if (currentRow) void handlePaste(currentRow)
+        if (currentRowRef.current) void handlePaste(currentRowRef.current)
       }
     }),
     [
-      currentRow,
       handleCopyAccountField,
       handleCopyText,
       handleOpenUrl,
@@ -1311,6 +1420,7 @@ export function ClipboardPopupView() {
                 aria-label="清空搜索"
                 onClick={() => {
                   setQuery('')
+                  setCommittedQuery('')
                   setActiveIndex(0)
                   listNav.notifyTyping()
                   searchRef.current?.focus()
@@ -1367,10 +1477,12 @@ export function ClipboardPopupView() {
                   historyFilter={historyFilter}
                   snippetsCount={snippets.length}
                   rows={rows}
+                  thumbs={thumbs}
                   activeIndex={activeIndex}
                   previewShown={previewShown}
                   scrollRef={listRef}
-                  scopeKey={`${openSeq}|${tab}|${historyFilter}|${query}`}
+                  scopeKey={`${openSeq}|${tab}|${historyFilter}|${deferredQuery}`}
+                  viewportCheckRef={popupViewportCheckRef}
                   deletingIds={elastic.deletingIds}
                   copiedRowKey={copiedRowKey}
                   ocrBusyId={ocrBusyId}

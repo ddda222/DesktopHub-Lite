@@ -101,7 +101,7 @@ export function QuietPreviewLayout({
 
   const finishExit = useCallback(() => {
     if (openRef.current) return
-    if (paneRef.current) paneRef.current.inert = true
+    // 直接卸载侧板节点，避免卸载前夕额外写 pane.inert 触发全子树无效样式重算
     setPresent(false)
   }, [])
 

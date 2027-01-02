@@ -1,7 +1,9 @@
 import {
   Fragment,
   memo,
+  startTransition,
   useCallback,
+  useDeferredValue,
   useEffect,
   useLayoutEffect,
   useMemo,
@@ -11,6 +13,7 @@ import {
   type CSSProperties,
   type KeyboardEvent as ReactKeyboardEvent,
   type MouseEvent as ReactMouseEvent,
+  type MutableRefObject,
   type RefObject
 } from 'react'
 import { setIslandPageStatus } from '../island/pageStatus'
@@ -20,7 +23,6 @@ import {
   useListDirectionalSignal
 } from '@/components/DirectionalPane'
 import type { DirectionalNavDir } from '@/lib/directionalDeepList'
-import { useProgressiveRows } from '@/lib/useProgressiveRows'
 import GsapPresence from '@/components/GsapPresence'
 import Icon from '@/components/Icon'
 import OverlayScrollbarRail from '@/components/OverlayScrollbar'
@@ -49,7 +51,8 @@ import type {
 import { formatJson } from './format-json'
 import { useErrorExplanation } from './error-explanation'
 import { isSafeHttpUrl } from './clipSmartDetect'
-import { buildClipView, extractAccountUrl, isCredentialLike, type ClipView } from './premium/clipModel'
+import { buildClipView, extractAccountUrl, getClipSearchText, isCredentialLike, type ClipView } from './premium/clipModel'
+import { CLIP_VIRTUAL_THRESHOLD, useClipVirtualWindow } from './useClipVirtualWindow'
 import { AccountRow, ClipHistoryRow, ClipSectionLabel, SnippetRow } from './premium/ClipRows'
 import { QuietRowButton } from '@/components/quiet/QuietRow'
 import '@/components/quiet/quiet-calm.css'
@@ -77,8 +80,6 @@ import {
   editClip,
   ensureClipThumbnails,
   hasSnippetVariables,
-  moveActive,
-  moveSnippetActive,
   openDetail,
   openSettings,
   openTranslation,
@@ -157,10 +158,43 @@ function markFxRow(el: HTMLDivElement | null) {
   if (el && !el.hasAttribute('data-fx-row')) el.setAttribute('data-fx-row', 'item')
 }
 
-/** 滚动列表：把第 index 行滚进可视区（block: 'nearest'，已可见则不动；scroll-padding 让开底部渐隐）。 */
-function scrollListRowIntoView(list: HTMLElement | null, index: number) {
-  const row = list?.querySelector<HTMLElement>(`[data-quiet-row][data-index="${index}"]`)
-  row?.scrollIntoView({ block: 'nearest' })
+/** 素净档历史行估算高度（用于超长列表虚拟窗口前缀和，不含 2px gap） */
+const CALM_CLIP_ROW_HEIGHTS: Record<ClipView['kind'], number> = {
+  color: 48,
+  otp: 50,
+  link: 48,
+  path: 48,
+  image: 57,
+  error: 48,
+  json: 48,
+  code: 48,
+  text: 48
+}
+
+/** 长列表连续键入过滤合批延迟（ms）：输入框 0ms 即时回显，避免 360 条快速连打中途反复重建列表 DOM */
+const LONG_LIST_SEARCH_DEBOUNCE_MS = 65
+
+/** 合并同帧多次方向键触发的 scrollIntoView，若目标行已稳稳落在视口安全带内则直接跳过零强排。 */
+function scheduleScrollListRowIntoView(
+  list: HTMLElement | null,
+  index: number,
+  rafRef: MutableRefObject<number>,
+  isInViewport?: ((idx: number) => boolean) | null
+) {
+  if (rafRef.current) cancelAnimationFrame(rafRef.current)
+  if (!list) {
+    rafRef.current = 0
+    return
+  }
+  if (isInViewport?.(index)) {
+    rafRef.current = 0
+    return
+  }
+  rafRef.current = requestAnimationFrame(() => {
+    rafRef.current = 0
+    const row = list.querySelector<HTMLElement>(`[data-quiet-row][data-index="${index}"]`)
+    row?.scrollIntoView({ block: 'nearest' })
+  })
 }
 
 /** 滚动列表当前可视区内的行（按 data-index 升序；行底超出渐隐区一半以上的不算）。 */
@@ -320,15 +354,39 @@ const MemoClipHistoryItem = memo(function MemoClipHistoryItem({
       </QuietRowButton>
     )
 
-  const menuSlot = (
-    <ClipMoreMenu
-      variant="row"
-      ariaLabel="更多操作"
-      items={menuOpen ? getMenuItems(clip) : EMPTY_CLIP_MENU_ITEMS}
-      open={menuOpen}
-      anchorPoint={menuOpen ? menuAnchor : null}
-      onOpenChange={(next) => onMenuOpenChange(clip.id, next)}
-    />
+  const menuSlot = useMemo(
+    () => (
+      <ClipMoreMenu
+        variant="row"
+        ariaLabel="更多操作"
+        items={menuOpen ? getMenuItems(clip) : EMPTY_CLIP_MENU_ITEMS}
+        open={menuOpen}
+        anchorPoint={menuOpen ? menuAnchor : null}
+        onOpenChange={(next) => onMenuOpenChange(clip.id, next)}
+      />
+    ),
+    [clip, getMenuItems, menuAnchor, menuOpen, onMenuOpenChange]
+  )
+
+  const handleActivate = useCallback(
+    () => onActivateClip(index, clip, broken),
+    [onActivateClip, index, clip, broken]
+  )
+  const handleTogglePreview = useCallback(
+    () => onTogglePreview(index),
+    [onTogglePreview, index]
+  )
+  const handleContextMenu = useCallback(
+    (e: ReactMouseEvent<HTMLElement>) => onContextMenu(e, clip.id, index),
+    [onContextMenu, clip.id, index]
+  )
+  const handleOpenImage = useMemo(
+    () => (clip.imageUrl ? () => onOpenImage(clip.id) : undefined),
+    [clip.id, clip.imageUrl, onOpenImage]
+  )
+  const handleToggleBatch = useCallback(
+    () => onToggleBatch(clip.id),
+    [onToggleBatch, clip.id]
   )
 
   return (
@@ -346,17 +404,17 @@ const MemoClipHistoryItem = memo(function MemoClipHistoryItem({
         .filter(Boolean)
         .join(' ')}
       rowRef={markFxRow}
-      onActivate={() => onActivateClip(index, clip, broken)}
-      onTogglePreview={() => onTogglePreview(index)}
+      onActivate={handleActivate}
+      onTogglePreview={handleTogglePreview}
       previewInMenu
       stackedTrail
-      onContextMenu={(e) => onContextMenu(e, clip.id, index)}
-      onOpenImage={clip.imageUrl ? () => onOpenImage(clip.id) : undefined}
+      onContextMenu={handleContextMenu}
+      onOpenImage={handleOpenImage}
       quickActions={quickActions}
       menuSlot={menuSlot}
       selecting={selecting}
       batchSelected={batchSelected}
-      onToggleBatch={() => onToggleBatch(clip.id)}
+      onToggleBatch={handleToggleBatch}
       justCopied={justCopied}
     />
   )
@@ -377,7 +435,8 @@ interface MemoClipHistoryListProps {
   rowMenu: RowMenuState | null
   now: number
   reducedMotion: boolean
-  onScroll: () => void
+  onFrameScroll: (info: { scrollTop: number; clientHeight: number; totalHeight: number; endIndex: number }) => void
+  viewportCheckRef: MutableRefObject<((index: number) => boolean) | null>
   onPointerMove: () => void
   onActivateClip: (index: number, clip: ClipItem, broken: boolean) => void
   onTogglePreview: (index: number) => void
@@ -406,7 +465,8 @@ const MemoClipHistoryList = memo(function MemoClipHistoryList({
   rowMenu,
   now,
   reducedMotion,
-  onScroll,
+  onFrameScroll,
+  viewportCheckRef,
   onPointerMove,
   onActivateClip,
   onTogglePreview,
@@ -420,10 +480,20 @@ const MemoClipHistoryList = memo(function MemoClipHistoryList({
   onMenuOpenChange,
   onToggleBatch
 }: MemoClipHistoryListProps) {
-  const rowLimit = useProgressiveRows(listRef, {
+  const getRowHeight = useCallback(
+    (idx: number) => {
+      const item = entries[idx]
+      return item ? CALM_CLIP_ROW_HEIGHTS[item.view.kind] : 48
+    },
+    [entries]
+  )
+  const { startIndex, endIndex, topSpacerPx, bottomSpacerPx } = useClipVirtualWindow(listRef, {
     count: entries.length,
     activeIndex,
-    resetKey: scopeKey
+    resetKey: scopeKey,
+    getRowHeight,
+    onFrameScroll,
+    viewportCheckRef
   })
   return (
     <div className="clip-list-wrap flex min-h-0 flex-1 flex-col overflow-hidden">
@@ -436,10 +506,13 @@ const MemoClipHistoryList = memo(function MemoClipHistoryList({
         data-quiet-focus-root=""
         aria-label="剪贴板记录"
         aria-multiselectable={selecting || undefined}
-        onScroll={onScroll}
         onPointerMove={onPointerMove}
       >
-        {entries.slice(0, rowLimit).map((entry, globalIdx) => {
+        {topSpacerPx > 0 ? (
+          <div className="clip-virtual-spacer" aria-hidden="true" style={{ height: `${topSpacerPx}px` }} />
+        ) : null}
+        {entries.slice(startIndex, endIndex).map((entry, offset) => {
+          const globalIdx = startIndex + offset
           const { clip } = entry
           const selected = globalIdx === activeIndex
           const menuOpen = rowMenu?.kind === 'clip' && rowMenu.id === clip.id
@@ -472,6 +545,9 @@ const MemoClipHistoryList = memo(function MemoClipHistoryList({
             />
           )
         })}
+        {bottomSpacerPx > 0 ? (
+          <div className="clip-virtual-spacer" aria-hidden="true" style={{ height: `${bottomSpacerPx}px` }} />
+        ) : null}
       </div>
       <OverlayScrollbarRail scrollRef={listRef} compact />
       <ScrollGroupBubble scrollRef={listRef} hideDelayMs={550} reducedMotion={reducedMotion} />
@@ -582,6 +658,7 @@ interface MemoSnippetListProps {
   kbdNavActive: boolean
   copiedBadgeKey: string | null
   rowMenu: RowMenuState | null
+  onScroll: () => void
   onPointerMove: () => void
   onActivateSnippet: (index: number, snippet: SnippetItem) => void
   onTogglePreview: (index: number) => void
@@ -599,6 +676,7 @@ const MemoSnippetList = memo(function MemoSnippetList({
   kbdNavActive,
   copiedBadgeKey,
   rowMenu,
+  onScroll,
   onPointerMove,
   onActivateSnippet,
   onTogglePreview,
@@ -617,6 +695,7 @@ const MemoSnippetList = memo(function MemoSnippetList({
         tabIndex={0}
         data-quiet-focus-root=""
         aria-label="常用短语列表"
+        onScroll={onScroll}
         onPointerMove={onPointerMove}
       >
         {entries.map((entry, index) => {
@@ -691,12 +770,12 @@ export function ClipboardPopover({ embedded = false, onReadingExplanation }: Cli
   const snippetGroups = useHubStore((s) => s.snippetGroups)
 
   const clipboardView = useHubStore((s) => s.ui.clipboardView)
-  const query = useHubStore((s) => s.ui.query)
+  const storeQuery = useHubStore((s) => s.ui.query)
   const group = useHubStore((s) => s.ui.group)
   const favoritesOnly = useHubStore((s) => s.ui.favoritesOnly)
   const detailId = useHubStore((s) => s.ui.detailId)
   const activeIndex = useHubStore((s) => s.ui.activeIndex)
-  const snippetQuery = useHubStore((s) => s.ui.snippetQuery)
+  const storeSnippetQuery = useHubStore((s) => s.ui.snippetQuery)
   const snippetGroup = useHubStore((s) => s.ui.snippetGroup)
   const snippetPinnedOnly = useHubStore((s) => s.ui.snippetPinnedOnly)
   const snippetActiveIndex = useHubStore((s) => s.ui.snippetActiveIndex)
@@ -705,6 +784,78 @@ export function ClipboardPopover({ embedded = false, onReadingExplanation }: Cli
   const reducedMotion = useHubStore((s) => s.ui.islandReducedMotion)
   const islandScale = useHubStore((s) => s.ui.islandAppearance.scale)
   const motionPreset = useActiveMotionPreset()
+
+  // 本地受控输入 + 长列表 65ms 合批过滤：输入框 0ms 即时回显，连续快速键入与退格不再反复重建 360 条列表 DOM
+  const [query, setInputQuery] = useState(storeQuery)
+  const [snippetQuery, setInputSnippetQuery] = useState(storeSnippetQuery)
+  const [committedQuery, setCommittedQuery] = useState(storeQuery)
+  const lastSyncedQueryRef = useRef(storeQuery)
+  const lastSyncedSnippetQueryRef = useRef(storeSnippetQuery)
+  const searchDebounceTimerRef = useRef<number | null>(null)
+  useEffect(() => {
+    if (storeQuery !== lastSyncedQueryRef.current) {
+      lastSyncedQueryRef.current = storeQuery
+      if (searchDebounceTimerRef.current !== null) {
+        window.clearTimeout(searchDebounceTimerRef.current)
+        searchDebounceTimerRef.current = null
+      }
+      setInputQuery(storeQuery)
+      setCommittedQuery(storeQuery)
+    }
+  }, [storeQuery])
+  useEffect(() => {
+    if (storeSnippetQuery !== lastSyncedSnippetQueryRef.current) {
+      lastSyncedSnippetQueryRef.current = storeSnippetQuery
+      setInputSnippetQuery(storeSnippetQuery)
+    }
+  }, [storeSnippetQuery])
+  useEffect(() => {
+    if (query === committedQuery) return undefined
+    if (clips.length <= CLIP_VIRTUAL_THRESHOLD) {
+      startTransition(() => setCommittedQuery(query))
+      return undefined
+    }
+    if (searchDebounceTimerRef.current !== null) {
+      window.clearTimeout(searchDebounceTimerRef.current)
+    }
+    searchDebounceTimerRef.current = window.setTimeout(() => {
+      searchDebounceTimerRef.current = null
+      startTransition(() => setCommittedQuery(query))
+    }, LONG_LIST_SEARCH_DEBOUNCE_MS)
+    return () => {
+      if (searchDebounceTimerRef.current !== null) {
+        window.clearTimeout(searchDebounceTimerRef.current)
+        searchDebounceTimerRef.current = null
+      }
+    }
+  }, [query, committedQuery, clips.length])
+  const deferredQuery = useDeferredValue(committedQuery)
+  const deferredSnippetQuery = useDeferredValue(snippetQuery)
+  useEffect(() => {
+    if (deferredQuery !== lastSyncedQueryRef.current) {
+      lastSyncedQueryRef.current = deferredQuery
+      setQuery(deferredQuery)
+    }
+  }, [deferredQuery])
+  useEffect(() => {
+    if (deferredSnippetQuery !== lastSyncedSnippetQueryRef.current) {
+      lastSyncedSnippetQueryRef.current = deferredSnippetQuery
+      setSnippetQuery(deferredSnippetQuery)
+    }
+  }, [deferredSnippetQuery])
+
+  const listScrolledRef = useRef(false)
+  const snippetListScrolledRef = useRef(false)
+  const clipViewportCheckRef = useRef<((index: number) => boolean) | null>(null)
+  const clipScrollIntoViewRafRef = useRef(0)
+  const snippetScrollIntoViewRafRef = useRef(0)
+  useEffect(
+    () => () => {
+      if (clipScrollIntoViewRafRef.current) cancelAnimationFrame(clipScrollIntoViewRafRef.current)
+      if (snippetScrollIntoViewRafRef.current) cancelAnimationFrame(snippetScrollIntoViewRafRef.current)
+    },
+    []
+  )
 
   const isHistoryView = clipboardView === 'history'
 
@@ -752,22 +903,19 @@ export function ClipboardPopover({ embedded = false, onReadingExplanation }: Cli
   const snippetGroupFilters = useMemo(() => ['全部', ...snippetGroups], [snippetGroups])
 
   const filteredClips = useMemo(() => {
-    const q = query.trim().toLowerCase()
+    const q = deferredQuery.trim().toLowerCase()
+    if (!q && !favoritesOnly && group === '全部') return clips
     return clips.filter((clip) => {
       if (favoritesOnly && !clip.favorite) return false
       if (group !== '全部' && clip.group !== group) return false
       if (!q) return true
-      return (
-        (clip.text ?? '').toLowerCase().includes(q) ||
-        (clip.note ?? '').toLowerCase().includes(q) ||
-        clip.group.toLowerCase().includes(q)
-      )
+      return getClipSearchText(clip).includes(q)
     })
-  }, [clips, query, group, favoritesOnly])
+  }, [clips, deferredQuery, group, favoritesOnly])
 
   const filteredSnippets = useMemo(
-    () => filterSnippetSections(snippets, snippetQuery, snippetGroup, snippetPinnedOnly),
-    [snippets, snippetQuery, snippetGroup, snippetPinnedOnly]
+    () => filterSnippetSections(snippets, deferredSnippetQuery, snippetGroup, snippetPinnedOnly),
+    [snippets, deferredSnippetQuery, snippetGroup, snippetPinnedOnly]
   )
 
   /** 每段首项（「短语」「账号」分组标题插在它前面） */
@@ -852,17 +1000,27 @@ export function ClipboardPopover({ embedded = false, onReadingExplanation }: Cli
     replayWhenReady: true
   })
 
-  // 筛选变化后列表回到顶部（与原型一致：换一组内容从第 1 行看起）
-  useLayoutEffect(() => {
-    if (listRef.current) listRef.current.scrollTop = 0
-  }, [query, group, favoritesOnly])
-  useLayoutEffect(() => {
-    if (snippetListRef.current) snippetListRef.current.scrollTop = 0
-  }, [snippetQuery, snippetGroup, snippetPinnedOnly])
+  // 筛选变化后仅在列表确实离开顶部时于下一帧复位 scrollTop，避免连续输入在 commit 期触发同步布局回流
+  useEffect(() => {
+    if (!listScrolledRef.current) return undefined
+    const raf = requestAnimationFrame(() => {
+      if (listRef.current) listRef.current.scrollTop = 0
+      listScrolledRef.current = false
+    })
+    return () => cancelAnimationFrame(raf)
+  }, [deferredQuery, group, favoritesOnly])
+  useEffect(() => {
+    if (!snippetListScrolledRef.current) return undefined
+    const raf = requestAnimationFrame(() => {
+      if (snippetListRef.current) snippetListRef.current.scrollTop = 0
+      snippetListScrolledRef.current = false
+    })
+    return () => cancelAnimationFrame(raf)
+  }, [deferredSnippetQuery, snippetGroup, snippetPinnedOnly])
 
   const prevActiveIndexRef = useRef(activeIndex)
 
-  // activeIndex 统一表示 filteredClips 下标；仅在 activeIndex 真正变化时把选中行滚进可视区，
+  // activeIndex 统一表示 filteredClips 下标；仅在 activeIndex 真正变化时合并到 rAF 把选中行滚进可视区，
   // 用户自己滚动列表时不会被拉回选中行。
   useEffect(() => {
     if (!isHistoryView) return
@@ -881,7 +1039,12 @@ export function ClipboardPopover({ embedded = false, onReadingExplanation }: Cli
     }
     if (prevActiveIndexRef.current !== activeIndex) {
       prevActiveIndexRef.current = activeIndex
-      scrollListRowIntoView(listRef.current, activeIndex)
+      scheduleScrollListRowIntoView(
+        listRef.current,
+        activeIndex,
+        clipScrollIntoViewRafRef,
+        clipViewportCheckRef.current
+      )
     }
   }, [activeIndex, filteredClips.length, isHistoryView])
 
@@ -904,7 +1067,7 @@ export function ClipboardPopover({ embedded = false, onReadingExplanation }: Cli
     }
     if (prevSnippetActiveIndexRef.current !== snippetActiveIndex) {
       prevSnippetActiveIndexRef.current = snippetActiveIndex
-      scrollListRowIntoView(snippetListRef.current, snippetActiveIndex)
+      scheduleScrollListRowIntoView(snippetListRef.current, snippetActiveIndex, snippetScrollIntoViewRafRef)
     }
   }, [snippetActiveIndex, filteredSnippets.length, isHistoryView])
 
@@ -919,62 +1082,92 @@ export function ClipboardPopover({ embedded = false, onReadingExplanation }: Cli
 
   // 列表重新挂载（从详情 / 编辑 / 另一页签回来）时，选中行滚回可视区
   useEffect(() => {
-    if (clipListLive) scrollListRowIntoView(listRef.current, useHubStore.getState().ui.activeIndex)
+    if (clipListLive && useHubStore.getState().ui.activeIndex > 0) {
+      scheduleScrollListRowIntoView(listRef.current, useHubStore.getState().ui.activeIndex, clipScrollIntoViewRafRef)
+    }
   }, [clipListLive])
   useEffect(() => {
-    if (snippetListLive) {
-      scrollListRowIntoView(snippetListRef.current, useHubStore.getState().ui.snippetActiveIndex)
+    if (snippetListLive && useHubStore.getState().ui.snippetActiveIndex > 0) {
+      scheduleScrollListRowIntoView(
+        snippetListRef.current,
+        useHubStore.getState().ui.snippetActiveIndex,
+        snippetScrollIntoViewRafRef
+      )
     }
   }, [snippetListLive])
 
-  // 缩略图懒加载：按前 N 条加载，滚到距底一屏内追加下一批（N 随筛选重置）
+  // 缩略图懒加载：按前 N 条加载，在虚拟窗口的单帧 rAF 滚动回调内追加下一批（绝不在原生 scroll 里同步读布局）
   const [clipThumbWindow, setClipThumbWindow] = useState(CLIP_THUMB_WINDOW_STEP)
+  const clipThumbWindowRef = useRef(clipThumbWindow)
+  clipThumbWindowRef.current = clipThumbWindow
+  const filteredClipsLenRef = useRef(filteredClips.length)
+  filteredClipsLenRef.current = filteredClips.length
   useEffect(() => {
     setClipThumbWindow(CLIP_THUMB_WINDOW_STEP)
-  }, [query, group, favoritesOnly])
+  }, [deferredQuery, group, favoritesOnly])
   const thumbWindowClips = useMemo(
     () => filteredClips.slice(0, clipThumbWindow),
     [filteredClips, clipThumbWindow]
   )
-  const onClipListScroll = useCallback(() => {
-    const el = listRef.current
-    if (!el) return
-    if (el.scrollHeight - el.scrollTop - el.clientHeight > el.clientHeight) return
-    setClipThumbWindow((prev) =>
-      prev < filteredClips.length ? prev + CLIP_THUMB_WINDOW_STEP : prev
-    )
-  }, [filteredClips.length])
+  const handleClipFrameScroll = useCallback(
+    ({
+      scrollTop,
+      clientHeight,
+      totalHeight,
+      endIndex
+    }: {
+      scrollTop: number
+      clientHeight: number
+      totalHeight: number
+      endIndex: number
+    }) => {
+      listScrolledRef.current = scrollTop > 1
+      const total = filteredClipsLenRef.current
+      const curWin = clipThumbWindowRef.current
+      if (curWin >= total) return
+      if (endIndex + 12 >= curWin || (totalHeight > 0 && totalHeight - scrollTop - clientHeight <= clientHeight)) {
+        startTransition(() => {
+          setClipThumbWindow((prev) =>
+            prev < total ? Math.min(total, Math.max(prev + CLIP_THUMB_WINDOW_STEP, endIndex + CLIP_THUMB_WINDOW_STEP)) : prev
+          )
+        })
+      }
+    },
+    []
+  )
+  const handleSnippetListScroll = useCallback(() => {
+    snippetListScrolledRef.current = true
+  }, [])
 
   useEffect(() => {
     if (!isHistoryView || (panel && panel !== 'clipboard')) return
+    const needThumb = thumbWindowClips.some((c) => c.kind === 'image' && !c.imageUrl && !c.imageMissing)
+    if (!needThumb) return
     void ensureClipThumbnails(thumbWindowClips)
   }, [thumbWindowClips, isHistoryView, panel])
 
-  // 列表顺序/筛选变化 Flip 动画
-  const clipOrderKey = useMemo(() => filteredClips.map((item) => item.id).join('|'), [filteredClips])
+  // 列表顺序/筛选变化 Flip 动画（仅存在挂起的删除/排序快照时才执行，免去每次搜索拼接 360 条 id 串）
   useLayoutEffect(() => {
     const snap = clipFlipStateRef.current
+    if (!snap) return
     clipFlipStateRef.current = null
-    if (!snap || reducedMotion) return
+    if (reducedMotion) return
     playFlipSnapshot(snap, listRef.current, '.row', motionPreset.pill, {
       stagger: 0.01,
       maxItems: 24
     })
-  }, [clipOrderKey, reducedMotion, motionPreset.pill])
+  }, [filteredClips, reducedMotion, motionPreset.pill])
 
-  const snippetOrderKey = useMemo(
-    () => filteredSnippets.map((item) => `${item.id}:${item.pinned ? 1 : 0}`).join('|'),
-    [filteredSnippets]
-  )
   useLayoutEffect(() => {
     const snap = snippetFlipStateRef.current
+    if (!snap) return
     snippetFlipStateRef.current = null
-    if (!snap || reducedMotion) return
+    if (reducedMotion) return
     playFlipSnapshot(snap, snippetListRef.current, '.snippet-row', motionPreset.pill, {
       stagger: 0.012,
       maxItems: 36
     })
-  }, [snippetOrderKey, reducedMotion, motionPreset.pill])
+  }, [filteredSnippets, reducedMotion, motionPreset.pill])
 
   // AI 解读状态
   const {
@@ -1112,7 +1305,7 @@ export function ClipboardPopover({ embedded = false, onReadingExplanation }: Cli
   }, [])
 
   const allFilteredSelected =
-    filteredClips.length > 0 && filteredClips.every((clip) => selectedIds.has(clip.id))
+    selecting && filteredClips.length > 0 && filteredClips.every((clip) => selectedIds.has(clip.id))
   const toggleAllFilteredSelected = useCallback(
     (next: boolean) => {
       setSelectedIds((prev) => {
@@ -1211,20 +1404,39 @@ export function ClipboardPopover({ embedded = false, onReadingExplanation }: Cli
   const onInput = useCallback(
     (event: ChangeEvent<HTMLInputElement>) => {
       navSinceTypingRef.current = false
-      if (isHistoryView) setQuery(event.target.value)
-      else setSnippetQuery(event.target.value)
+      if (isHistoryView) setInputQuery(event.target.value)
+      else setInputSnippetQuery(event.target.value)
     },
     [isHistoryView]
   )
 
   const onClear = useCallback(() => {
-    if (isHistoryView) setQuery('')
-    else setSnippetQuery('')
+    if (isHistoryView) {
+      if (searchDebounceTimerRef.current !== null) {
+        window.clearTimeout(searchDebounceTimerRef.current)
+        searchDebounceTimerRef.current = null
+      }
+      lastSyncedQueryRef.current = ''
+      setInputQuery('')
+      setCommittedQuery('')
+      setQuery('')
+    } else {
+      lastSyncedSnippetQueryRef.current = ''
+      setInputSnippetQuery('')
+      setSnippetQuery('')
+    }
     searchRef.current?.focus()
   }, [isHistoryView])
 
   // 搜索 / 筛选无结果时「清除搜索」：搜索词、分组与收藏/置顶筛选一并复位
   const clearHistoryFilters = useCallback(() => {
+    if (searchDebounceTimerRef.current !== null) {
+      window.clearTimeout(searchDebounceTimerRef.current)
+      searchDebounceTimerRef.current = null
+    }
+    lastSyncedQueryRef.current = ''
+    setInputQuery('')
+    setCommittedQuery('')
     useHubStore.setState((prev) => ({
       ui: { ...prev.ui, query: '', group: '全部', favoritesOnly: false, activeIndex: 0 }
     }))
@@ -1232,6 +1444,8 @@ export function ClipboardPopover({ embedded = false, onReadingExplanation }: Cli
   }, [])
 
   const clearSnippetFilters = useCallback(() => {
+    lastSyncedSnippetQueryRef.current = ''
+    setInputSnippetQuery('')
     useHubStore.setState((prev) => ({
       ui: {
         ...prev.ui,
@@ -1780,6 +1994,10 @@ export function ClipboardPopover({ embedded = false, onReadingExplanation }: Cli
   const selectedClip = selectedClipEntry?.clip ?? null
   const selectedSnippetEntry = !isHistoryView ? snippetEntries[snippetActiveIndex] ?? null : null
   const selectedSnippet = selectedSnippetEntry?.snippet ?? null
+  const selectedClipRef = useRef(selectedClip)
+  selectedClipRef.current = selectedClip
+  const selectedSnippetRef = useRef(selectedSnippet)
+  selectedSnippetRef.current = selectedSnippet
 
   const previewSubject = useMemo<PreviewSubject | null>(() => {
     if (selectedClipEntry) {
@@ -1885,11 +2103,20 @@ export function ClipboardPopover({ embedded = false, onReadingExplanation }: Cli
   /* ---------- 键盘导航 ---------- */
   const moveAndReveal = useCallback(
     (delta: number) => {
-      // 选中项变化后由上方 activeIndex / snippetActiveIndex 跟随效果 scrollIntoView，预览内容随选中项变化
-      if (isHistoryView) moveActive(delta)
-      else moveSnippetActive(delta)
+      // 直接按当前已过滤条目数步进，避免每次按键重新全量过滤 360 条记录
+      if (isHistoryView) {
+        const total = filteredClips.length
+        if (!total) return
+        const cur = useHubStore.getState().ui.activeIndex
+        setActive((cur + delta + total) % total)
+      } else {
+        const total = filteredSnippets.length
+        if (!total) return
+        const cur = useHubStore.getState().ui.snippetActiveIndex
+        setSnippetActive((cur + delta + total) % total)
+      }
     },
-    [isHistoryView]
+    [isHistoryView, filteredClips.length, filteredSnippets.length, setActive, setSnippetActive]
   )
 
   const onKeydown = useCallback(
@@ -2048,12 +2275,25 @@ export function ClipboardPopover({ embedded = false, onReadingExplanation }: Cli
       if (event.key === 'Enter') {
         if (isQuietTypingTarget(event.target, searchRef.current)) return
         if (isHistoryView) {
-          const clip = filteredClips[activeIndex]
+          let clip: ClipItem | undefined
+          if (query === deferredQuery) {
+            clip = filteredClips[activeIndex]
+          } else {
+            const q = query.trim().toLowerCase()
+            clip = clips.find((c) => {
+              if (favoritesOnly && !c.favorite) return false
+              if (group !== '全部' && c.group !== group) return false
+              return !q || getClipSearchText(c).includes(q)
+            })
+          }
           if (!clip) return
           event.preventDefault()
           onCopy(clip)
         } else {
-          const snippet = filteredSnippets[snippetActiveIndex]
+          const snippet =
+            snippetQuery === deferredSnippetQuery
+              ? filteredSnippets[snippetActiveIndex]
+              : filterSnippetSections(snippets, snippetQuery, snippetGroup, snippetPinnedOnly)[0]
           if (!snippet) return
           event.preventDefault()
           if (isCredentialLike(snippet) && event.shiftKey) {
@@ -2080,7 +2320,9 @@ export function ClipboardPopover({ embedded = false, onReadingExplanation }: Cli
       switchView,
       isHistoryView,
       query,
+      deferredQuery,
       snippetQuery,
+      deferredSnippetQuery,
       previewSubject,
       filteredSnippets,
       snippetActiveIndex,
@@ -2091,7 +2333,13 @@ export function ClipboardPopover({ embedded = false, onReadingExplanation }: Cli
       onCopy,
       onCopySnippet,
       filteredClips,
-      activeIndex
+      activeIndex,
+      clips,
+      favoritesOnly,
+      group,
+      snippets,
+      snippetGroup,
+      snippetPinnedOnly
     ]
   )
 
@@ -2198,8 +2446,8 @@ export function ClipboardPopover({ embedded = false, onReadingExplanation }: Cli
       revealPath: revealDetectedPath,
       openImage: (clipId) => void previewImage(clipId),
       activate: () => {
-        if (selectedClip) onCopy(selectedClip)
-        else if (selectedSnippet) void onCopySnippet(selectedSnippet)
+        if (selectedClipRef.current) onCopy(selectedClipRef.current)
+        else if (selectedSnippetRef.current) void onCopySnippet(selectedSnippetRef.current)
       }
     }),
     [
@@ -2208,8 +2456,6 @@ export function ClipboardPopover({ embedded = false, onReadingExplanation }: Cli
       openDetectedUrl,
       revealDetectedPath,
       previewImage,
-      selectedClip,
-      selectedSnippet,
       onCopy,
       onCopySnippet
     ]
@@ -3178,7 +3424,7 @@ export function ClipboardPopover({ embedded = false, onReadingExplanation }: Cli
                     <MemoClipHistoryList
                       listRef={listRef}
                       entries={clipEntries}
-                      scopeKey={`${favoritesOnly ? 1 : 0}|${group}|${query}`}
+                      scopeKey={`${favoritesOnly ? 1 : 0}|${group}|${deferredQuery}`}
                       activeIndex={activeIndex}
                       previewShown={previewShown}
                       kbdNavActive={kbdNavActive}
@@ -3189,7 +3435,8 @@ export function ClipboardPopover({ embedded = false, onReadingExplanation }: Cli
                       rowMenu={rowMenu}
                       now={now}
                       reducedMotion={reducedMotion}
-                      onScroll={onClipListScroll}
+                      onFrameScroll={handleClipFrameScroll}
+                      viewportCheckRef={clipViewportCheckRef}
                       onPointerMove={handleListPointerMove}
                       onActivateClip={handleActivateClip}
                       onTogglePreview={toggleClipPreview}
@@ -3634,6 +3881,7 @@ export function ClipboardPopover({ embedded = false, onReadingExplanation }: Cli
                   kbdNavActive={kbdNavActive}
                   copiedBadgeKey={copiedBadgeKey}
                   rowMenu={rowMenu}
+                  onScroll={handleSnippetListScroll}
                   onPointerMove={handleListPointerMove}
                   onActivateSnippet={handleActivateSnippet}
                   onTogglePreview={toggleSnippetPreview}

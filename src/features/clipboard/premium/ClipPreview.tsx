@@ -4,7 +4,7 @@
  * 各类型内容按原型 b-split-preview 的 preview() 逐项复刻。DOM 契约见 ./types.ts 顶部注释。
  */
 import './clip-preview.css'
-import { useCallback, useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react'
+import { memo, useCallback, useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react'
 import { Icon } from '@/components/Icon'
 import { QuietPreviewLayout } from '@/components/quiet/QuietPreviewLayout'
 import {
@@ -89,7 +89,7 @@ interface CopyApi {
   run: (key: string, op: () => Promise<boolean>) => void
 }
 
-export function ClipPreviewPanel({ subject, mode, primaryLabel, actions, onClose, now }: ClipPreviewPanelProps) {
+export const ClipPreviewPanel = memo(function ClipPreviewPanel({ subject, mode, primaryLabel, actions, onClose, now }: ClipPreviewPanelProps) {
   const [feedback, setFeedback] = useState<Feedback | null>(null)
   const timerRef = useRef<number | null>(null)
   const aliveRef = useRef(true)
@@ -159,7 +159,7 @@ export function ClipPreviewPanel({ subject, mode, primaryLabel, actions, onClose
       <PreviewBody subject={subject} actions={actions} copy={copy} now={now} />
     </QuietPreviewSheet>
   )
-}
+})
 
 /* ------------------------------------------------------------------ */
 /* 内容分派                                                            */

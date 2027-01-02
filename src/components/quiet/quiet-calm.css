@@ -175,11 +175,11 @@
 }
 
 /* 同一时刻只有看得见的那一组接收点击；隐去的动作簇仍可用 Tab 聚焦，聚焦即显示 */
-.quiet-calm .quiet-row[data-stacked-trail='true']:not(:hover, :focus-within, [data-actions-pinned='true'], :has(.quiet-row-actions [aria-expanded='true'])) .quiet-row-actions button {
+.quiet-calm .quiet-row[data-stacked-trail='true']:not(:hover, :focus-within, [data-actions-pinned='true'], [data-menu-open='true']) .quiet-row-actions button {
   pointer-events: none;
 }
 
-.quiet-calm .quiet-row[data-stacked-trail='true']:is(:hover, :focus-within, [data-actions-pinned='true'], :has(.quiet-row-actions [aria-expanded='true'])) .quiet-row-go {
+.quiet-calm .quiet-row[data-stacked-trail='true']:is(:hover, :focus-within, [data-actions-pinned='true'], [data-menu-open='true']) .quiet-row-go {
   pointer-events: none;
 }
 

@@ -192,6 +192,7 @@ export function QuietPreviewSheet({
   const primaryInert = Boolean(primary?.disabled || primary?.loading)
 
   const bodyRef = useRef<HTMLDivElement | null>(null)
+  const bodyScrolledRef = useRef(false)
   const latestCommittedRef = useRef<{ key: string; node: ReactNode }>({ key: contentKey, node: children })
   const [activeKey, setActiveKey] = useState(contentKey)
   const [enterSeq, setEnterSeq] = useState(0)
@@ -210,10 +211,16 @@ export function QuietPreviewSheet({
     latestCommittedRef.current = { key: contentKey, node: children }
   })
 
-  useLayoutEffect(() => {
-    if (enterSeq > 0 && bodyRef.current) {
-      bodyRef.current.scrollTop = 0
-    }
+  // 仅当预览内容实际滚离顶部时才在下一帧复位 scrollTop，避免连续按方向键切预览在 commit 期触发同步布局回流
+  useEffect(() => {
+    if (enterSeq <= 0 || !bodyScrolledRef.current) return undefined
+    const raf = requestAnimationFrame(() => {
+      if (bodyRef.current) {
+        bodyRef.current.scrollTop = 0
+        bodyScrolledRef.current = false
+      }
+    })
+    return () => cancelAnimationFrame(raf)
   }, [enterSeq])
 
   useEffect(() => {
@@ -248,7 +255,13 @@ export function QuietPreviewSheet({
         </div>
       ) : null}
 
-      <div ref={bodyRef} className="quiet-pv-body">
+      <div
+        ref={bodyRef}
+        className="quiet-pv-body"
+        onScroll={(event) => {
+          bodyScrolledRef.current = event.currentTarget.scrollTop > 0
+        }}
+      >
         <div className="quiet-pv-body-stack">
           <div
             key={`in:${enterSeq}:${contentKey}`}

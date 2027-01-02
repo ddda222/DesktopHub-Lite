@@ -21,9 +21,10 @@
 /*
  * 灵动岛：外壳给了 --content-gutter 左右留白，面板本身撑回外壳边缘、再以同宽 padding 让非列表内容（详情、编辑、
  * 批量条）留在原位；feature-pane 的 overflow-hidden 改为 clip + clip-margin，放行这段外延。
+ * 与 island-base.css 一致，使用根节点 data-island-page 替代祖先 :has()，避免列表增删触发全岛样式重算。
  */
 .island .feature-pane.overflow-hidden[data-page='clipboard'],
-.island .ordinary-pane:has(> .feature-pane[data-page='clipboard']) {
+.island[data-island-page='clipboard'] .ordinary-pane {
   overflow: clip;
   overflow-clip-margin: var(--content-gutter, 16px);
 }
@@ -58,6 +59,7 @@
   align-items: center;
   gap: 8px;
   box-sizing: border-box;
+  contain: layout style;
   min-width: 0;
   height: 28px;
   margin-left: auto;
@@ -144,6 +146,13 @@
 .clipboard-pop .clip-list-wrap {
   position: relative;
   isolation: isolate;
+  contain: layout style;
+}
+
+.clipboard-pop .clip-virtual-spacer {
+  flex: none;
+  pointer-events: none;
+  contain: strict;
 }
 
 .clipboard-pop .clip-list {

@@ -31,6 +31,7 @@
 .quiet-row {
   position: relative;
   isolation: isolate;
+  contain: layout style;
   box-sizing: border-box;
   display: grid;
   grid-template-columns: 36px minmax(0, 1fr) auto;
@@ -134,7 +135,7 @@
   box-shadow: inset 0 0 0 1px var(--quiet-ring, var(--accent-ring));
 }
 
-.quiet-row:has(> .quiet-row-hit:active) {
+.quiet-row[data-pressing='true'] {
   transform: scale(0.985);
 }
 
@@ -393,7 +394,7 @@
 }
 
 .quiet-row:not([data-selecting='true'])[data-selected='true'] .quiet-row-time,
-.quiet-row:not([data-selecting='true']):has(.quiet-row-go:focus-visible) .quiet-row-time {
+.quiet-row:not([data-selecting='true'])[data-go-focus='true'] .quiet-row-time {
   opacity: 0;
   transform: translateX(-6px);
 }
@@ -419,8 +420,8 @@
 
 .quiet-row[data-selected='true'] .quiet-row-actions,
 .quiet-row[data-preview-open='true'] .quiet-row-actions,
-.quiet-row:has(.quiet-row-actions :focus-visible) .quiet-row-actions,
-.quiet-row:has(.quiet-row-actions [aria-expanded='true']) .quiet-row-actions {
+.quiet-row[data-menu-open='true'] .quiet-row-actions,
+.quiet-row .quiet-row-actions:focus-within {
   display: inline-flex;
 }
 
@@ -819,7 +820,7 @@
     transform: none !important;
   }
 
-  .quiet-row:has(> .quiet-row-hit:active),
+  .quiet-row[data-pressing='true'],
   .quiet-qb:active:not(:disabled) {
     transform: none;
   }
@@ -841,7 +842,7 @@
   transform: none !important;
 }
 
-:root[data-reduced-motion='1'] :is(.quiet-row:has(> .quiet-row-hit:active), .quiet-qb:active) {
+:root[data-reduced-motion='1'] :is(.quiet-row[data-pressing='true'], .quiet-qb:active) {
   transform: none;
 }
 
@@ -862,7 +863,7 @@
   display: inline-flex;
   transition: opacity 160ms var(--quiet-ease, cubic-bezier(0.22, 1, 0.36, 1));
 }
-.quiet-row:not(:hover) .quiet-row-menu:not(:focus-within):not(:has([aria-expanded='true'])) {
+.quiet-row:not(:hover):not([data-menu-open='true']) .quiet-row-menu:not(:focus-within) {
   opacity: 0;
   pointer-events: none;
 }
@@ -904,7 +905,7 @@
 .quiet-row .quiet-row-actions > :not(.quiet-row-preview, .quiet-row-menu) {
   display: none;
 }
-.quiet-row:has(.quiet-row-actions :focus-visible) .quiet-row-actions > :not(.quiet-row-preview, .quiet-row-menu) {
+.quiet-row .quiet-row-actions:focus-within > :not(.quiet-row-preview, .quiet-row-menu) {
   display: inline-flex;
 }
 @media (hover: hover) {
@@ -1172,11 +1173,13 @@
   }
 }
 
-/* 动作簇常驻：宿主声明，或簇内长按确认正在蓄力 / 已完成 */
-.quiet-row:is([data-actions-pinned='true'], :has(.quiet-row-actions .rb-hold-btn:is([data-phase='holding'], [data-phase='done']))) .quiet-row-actions {
+/* 动作簇常驻：宿主声明，或簇内长按确认正在蓄力 / 已完成（将 :has 作用域收窄到动作簇自身） */
+.quiet-row[data-actions-pinned='true'] .quiet-row-actions,
+.quiet-row .quiet-row-actions:has(> .rb-hold-btn:is([data-phase='holding'], [data-phase='done'])) {
   display: inline-flex;
 }
-.quiet-row:is([data-actions-pinned='true'], :has(.quiet-row-actions .rb-hold-btn:is([data-phase='holding'], [data-phase='done']))) .quiet-row-actions > * {
+.quiet-row[data-actions-pinned='true'] .quiet-row-actions > *,
+.quiet-row .quiet-row-actions:has(> .rb-hold-btn:is([data-phase='holding'], [data-phase='done'])) > * {
   display: inline-flex;
   opacity: 1;
   pointer-events: auto;
@@ -1203,11 +1206,11 @@
 .quiet-row[data-stacked-trail='true'] .quiet-row-trail {
   transition: opacity 160ms var(--quiet-ease-x);
 }
-.quiet-row[data-stacked-trail='true']:is(:focus-within, [data-actions-pinned='true'], :has(.quiet-row-actions [aria-expanded='true'])) .quiet-row-actions {
+.quiet-row[data-stacked-trail='true']:is(:focus-within, [data-actions-pinned='true'], [data-menu-open='true']) .quiet-row-actions {
   opacity: 1;
   pointer-events: auto;
 }
-.quiet-row[data-stacked-trail='true']:is(:focus-within, [data-actions-pinned='true'], :has(.quiet-row-actions [aria-expanded='true'])) .quiet-row-trail {
+.quiet-row[data-stacked-trail='true']:is(:focus-within, [data-actions-pinned='true'], [data-menu-open='true']) .quiet-row-trail {
   opacity: 0;
 }
 @media (hover: hover) {
@@ -1241,11 +1244,11 @@
 .quiet-row[data-lead-check='true'] .quiet-row-lead > :not(.quiet-row-leadcheck) {
   transition: opacity 160ms var(--quiet-ease-x);
 }
-.quiet-row[data-lead-check='true'] .quiet-row-lead:has(:focus-visible) > .quiet-row-leadcheck {
+.quiet-row[data-lead-check='true'] .quiet-row-lead:focus-within > .quiet-row-leadcheck {
   opacity: 1;
   pointer-events: auto;
 }
-.quiet-row[data-lead-check='true'] .quiet-row-lead:has(:focus-visible) > :not(.quiet-row-leadcheck) {
+.quiet-row[data-lead-check='true'] .quiet-row-lead:focus-within > :not(.quiet-row-leadcheck) {
   opacity: 0;
 }
 @media (hover: hover) {

@@ -71,6 +71,7 @@
   bottom: 0;
   left: var(--quiet-pv-list-w);
   z-index: 2;
+  contain: layout style;
   display: flex;
   flex-direction: column;
   min-width: 0;
@@ -150,6 +151,7 @@
 
 .quiet-pv {
   position: relative;
+  contain: layout style paint;
   display: flex;
   flex-direction: column;
   flex: 1 1 0;

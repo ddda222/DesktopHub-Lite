@@ -7,8 +7,14 @@
  * 因此主体里可以放可点击的缩略图等按钮而不嵌套 button。
  */
 import './quiet-row.css'
-import type { ButtonHTMLAttributes, CSSProperties, PointerEvent as ReactPointerEvent, ReactNode } from 'react'
-import { forwardRef, memo, useRef } from 'react'
+import type {
+  ButtonHTMLAttributes,
+  CSSProperties,
+  FocusEvent as ReactFocusEvent,
+  PointerEvent as ReactPointerEvent,
+  ReactNode
+} from 'react'
+import { forwardRef, memo, useCallback, useEffect, useRef } from 'react'
 import { Icon } from '@/components/Icon'
 import type { IconName } from '@/components/icon-data'
 import { RbSpringCheck } from '@/components/rb'
@@ -20,6 +26,7 @@ export { resolveQuietHitTitle, type QuietTitleCandidate }
 const QUIET_TITLE_SELECTOR =
   '.quiet-row-main [title], .quiet-row-lead [title], .quiet-row-time[title], .quiet-row-time [title]'
 const QUIET_INTERACTIVE_SELECTOR = 'button, a, input, select, textarea, [data-quiet-interactive]'
+const EMPTY_TITLE_CANDIDATES: readonly QuietTitleCandidate[] = []
 
 function applyHitTitle(targetEl: HTMLElement, next: string | undefined): void {
   const want = next ?? null
@@ -250,6 +257,15 @@ export const QuietRow = memo(function QuietRow({
   progress
 }: QuietRowProps) {
   const hitRef = useRef<HTMLButtonElement | null>(null)
+  const innerRowRef = useRef<HTMLDivElement | null>(null)
+  const hoveringRef = useRef(false)
+  const titleScanRafRef = useRef(0)
+  const titleCandidatesRef = useRef<readonly QuietTitleCandidate[] | null>(null)
+  const lastPointerRef = useRef<{ x: number; y: number }>({ x: 0, y: 0 })
+  const titleRef = useRef(title)
+  titleRef.current = title
+  const disabledRef = useRef(disabled)
+  disabledRef.current = disabled
   const hasExpand = expandSlot !== undefined && expandSlot !== null && expandSlot !== false
   const hasProgress = progress !== undefined && progress !== null
   const progressValue = typeof progress === 'number' ? Math.max(0, Math.min(1, progress)) : null
@@ -260,31 +276,126 @@ export const QuietRow = memo(function QuietRow({
   const dblActivate = activateOnDoubleClick ?? behavior === 'select'
   const inert = disabled || busy
 
-  // 内容层默认 pointer-events: none，指针落到点击层或禁用行本体时按坐标同步内层带 title 的文本提示
-  const syncHitTitle = (event: ReactPointerEvent<HTMLDivElement>) => {
+  const setMergedRowRef = useCallback(
+    (node: HTMLDivElement | null) => {
+      innerRowRef.current = node
+      if (typeof rowRef === 'function') rowRef(node)
+      else if (rowRef && 'current' in rowRef) (rowRef as { current: HTMLDivElement | null }).current = node
+    },
+    [rowRef]
+  )
+
+  useEffect(() => {
+    return () => {
+      if (titleScanRafRef.current) {
+        cancelAnimationFrame(titleScanRafRef.current)
+        titleScanRafRef.current = 0
+      }
+    }
+  }, [])
+
+  const setRowFlag = (attr: string, on: boolean) => {
+    const el = innerRowRef.current
+    if (!el) return
+    if (on) {
+      if (el.getAttribute(attr) !== 'true') el.setAttribute(attr, 'true')
+    } else if (el.hasAttribute(attr)) {
+      el.removeAttribute(attr)
+    }
+  }
+
+  // 内容层默认 pointer-events: none：仅在悬停首帧 rAF 采样一次内部 [title] 几何并缓存，
+  // 避免每次 pointermove 同步触发 querySelectorAll + getBoundingClientRect 强制布局回流。
+  const resolveTitleTarget = (event: ReactPointerEvent<HTMLDivElement>): HTMLElement | null => {
     const hit = hitRef.current
-    let targetEl: HTMLElement | null = null
     if (hit && !disabled) {
-      if (event.target !== hit && event.target !== event.currentTarget) return
-      targetEl = hit
-    } else if (disabled) {
-      targetEl = event.currentTarget
-    } else {
+      if (event.target !== hit && event.target !== event.currentTarget) return null
+      return hit
+    }
+    if (disabled) return event.currentTarget
+    return null
+  }
+
+  const scheduleTitleScan = () => {
+    if (titleScanRafRef.current) return
+    titleScanRafRef.current = requestAnimationFrame(() => {
+      titleScanRafRef.current = 0
+      if (!hoveringRef.current) return
+      const rowEl = innerRowRef.current
+      if (!rowEl || !rowEl.isConnected) return
+      const targetEl = disabledRef.current ? rowEl : hitRef.current
+      if (!targetEl) return
+      const nodes = rowEl.querySelectorAll<HTMLElement>(QUIET_TITLE_SELECTOR)
+      if (nodes.length === 0) {
+        titleCandidatesRef.current = EMPTY_TITLE_CANDIDATES
+        applyHitTitle(targetEl, titleRef.current)
+        return
+      }
+      const candidates: QuietTitleCandidate[] = []
+      for (const el of nodes) {
+        const nodeTitle = el.getAttribute('title')
+        if (!nodeTitle || el.closest(QUIET_INTERACTIVE_SELECTOR)) continue
+        const rect = el.getBoundingClientRect()
+        candidates.push({ title: nodeTitle, rect })
+      }
+      const finalCandidates = candidates.length > 0 ? candidates : EMPTY_TITLE_CANDIDATES
+      titleCandidatesRef.current = finalCandidates
+      if (finalCandidates.length === 0) {
+        applyHitTitle(targetEl, titleRef.current)
+      } else {
+        const { x, y } = lastPointerRef.current
+        applyHitTitle(targetEl, resolveQuietHitTitle(finalCandidates, x, y, titleRef.current))
+      }
+    })
+  }
+
+  const handleRowPointerEnter = (event: ReactPointerEvent<HTMLDivElement>) => {
+    hoveringRef.current = true
+    titleCandidatesRef.current = null
+    const targetEl = resolveTitleTarget(event)
+    if (targetEl) {
+      lastPointerRef.current.x = event.clientX
+      lastPointerRef.current.y = event.clientY
+      scheduleTitleScan()
+    }
+    onPointerEnter?.()
+  }
+
+  const handleRowPointerMove = (event: ReactPointerEvent<HTMLDivElement>) => {
+    const targetEl = resolveTitleTarget(event)
+    if (!targetEl) return
+    const cached = titleCandidatesRef.current
+    // 已确认本行无子 [title] 节点：指针移动全程零 DOM 查询与零布局读取
+    if (cached === EMPTY_TITLE_CANDIDATES) return
+    lastPointerRef.current.x = event.clientX
+    lastPointerRef.current.y = event.clientY
+    if (cached !== null) {
+      applyHitTitle(targetEl, resolveQuietHitTitle(cached, event.clientX, event.clientY, title))
       return
     }
-    const nodes = event.currentTarget.querySelectorAll<HTMLElement>(QUIET_TITLE_SELECTOR)
-    if (nodes.length === 0) {
-      applyHitTitle(targetEl, title)
-      return
+    hoveringRef.current = true
+    scheduleTitleScan()
+  }
+
+  const handleRowPointerLeave = (event: ReactPointerEvent<HTMLDivElement>) => {
+    hoveringRef.current = false
+    titleCandidatesRef.current = null
+    if (titleScanRafRef.current) {
+      cancelAnimationFrame(titleScanRafRef.current)
+      titleScanRafRef.current = 0
     }
-    const candidates: QuietTitleCandidate[] = []
-    for (const el of nodes) {
-      const nodeTitle = el.getAttribute('title')
-      if (!nodeTitle || el.closest(QUIET_INTERACTIVE_SELECTOR)) continue
-      const rect = el.getBoundingClientRect()
-      candidates.push({ title: nodeTitle, rect })
-    }
-    applyHitTitle(targetEl, resolveQuietHitTitle(candidates, event.clientX, event.clientY, title))
+    setRowFlag('data-pressing', false)
+    if (hitRef.current && !disabled) applyHitTitle(hitRef.current, title)
+    else if (disabled) applyHitTitle(event.currentTarget, title)
+    onPointerLeave?.()
+  }
+
+  const handleGoFocus = (event: ReactFocusEvent<HTMLButtonElement>) => {
+    setRowFlag('data-go-focus', event.currentTarget.matches(':focus-visible'))
+  }
+
+  const handleGoBlur = () => {
+    setRowFlag('data-go-focus', false)
   }
   const activate = () => {
     if (inert) return
@@ -336,6 +447,8 @@ export const QuietRow = memo(function QuietRow({
         disabled={primaryDisabled || inert}
         aria-label={compact ? (justDone ? doneLabel : primaryLabel) : undefined}
         title={compact ? primaryLabel : undefined}
+        onFocus={handleGoFocus}
+        onBlur={handleGoBlur}
         onClick={(event) => {
           event.stopPropagation()
           activate()
@@ -359,7 +472,7 @@ export const QuietRow = memo(function QuietRow({
   return (
     <div
       {...dataAttrs}
-      ref={rowRef}
+      ref={setMergedRowRef}
       role={role === 'none' ? undefined : role}
       aria-selected={role === 'option' ? selected : undefined}
       aria-label={ariaLabel}
@@ -386,16 +499,9 @@ export const QuietRow = memo(function QuietRow({
       aria-busy={busy || undefined}
       title={!hasHitLayer || disabled ? title : undefined}
       onContextMenu={onContextMenu}
-      onPointerEnter={(event) => {
-        syncHitTitle(event)
-        onPointerEnter?.()
-      }}
-      onPointerMove={syncHitTitle}
-      onPointerLeave={(event) => {
-        if (hitRef.current && !disabled) applyHitTitle(hitRef.current, title)
-        else if (disabled) applyHitTitle(event.currentTarget, title)
-        onPointerLeave?.()
-      }}
+      onPointerEnter={handleRowPointerEnter}
+      onPointerMove={handleRowPointerMove}
+      onPointerLeave={handleRowPointerLeave}
     >
       {!hasHitLayer ? null : (
         <button
@@ -406,6 +512,9 @@ export const QuietRow = memo(function QuietRow({
           title={title}
           className="quiet-row-hit"
           disabled={disabled}
+          onPointerDown={() => setRowFlag('data-pressing', true)}
+          onPointerUp={() => setRowFlag('data-pressing', false)}
+          onPointerCancel={() => setRowFlag('data-pressing', false)}
           onMouseDown={(event) => {
             // 点击层不抢焦点：焦点交给列表容器（宿主标 data-quiet-focus-root），键盘导航可继续
             event.preventDefault()
