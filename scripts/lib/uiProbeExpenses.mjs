@@ -308,20 +308,6 @@ export async function runProbeExpenses(browser, baseUrl, fixtures, ctx) {
         await fail(page, 'L2', 'B1-fields', '记录预览缺少字段行', `缺 ${missing.join('/')}；实际 ${(s.preview?.labels || []).join('/')}`)
       }
 
-      // 预览打开时外层仍唯一滚动
-      const area = await page.evaluate(() => {
-        const a = document.querySelector('.expenses-scroll-area')
-        const r = a.getBoundingClientRect()
-        return { x: r.left + r.width / 2, y: r.top + Math.min(r.height / 2, 80) }
-      })
-      await page.mouse.move(area.x, area.y)
-      await page.mouse.wheel(0, 400)
-      await settle(page, 260)
-      s = await readState(page)
-      if (!record('A', 'A5_single_scroll', s.innerHijack === 0 && (s.scrollable <= 0 || s.scrollTop > 0), { scrollTop: s.scrollTop, innerHijack: s.innerHijack })) {
-        await fail(page, 'L1', 'A5-scroll', '预览打开时列表滚轮被内层劫持或无法滚动', `scrollTop=${s.scrollTop}, scrollable=${s.scrollable}, innerHijack=${s.innerHijack}`)
-      }
-
       // 方向键切换，预览跟随
       await page.evaluate(() => window.__expProbe.focusList())
       await page.keyboard.press('ArrowDown')
@@ -337,6 +323,20 @@ export async function runProbeExpenses(browser, baseUrl, fixtures, ctx) {
       s = await readState(page)
       if (!record('A', 'A7_esc', !s.preview && s.panel, { preview: s.preview, panel: s.panel })) {
         await fail(page, 'L1', 'A7-esc', 'Esc 没有先关预览，或把灵动岛也关了', `preview=${JSON.stringify(s.preview)} panel=${s.panel}`)
+      }
+
+      // 全覆盖预览关闭后校验外层列表仍唯一滚动（无内层滚轮劫持）
+      const area = await page.evaluate(() => {
+        const a = document.querySelector('.expenses-scroll-area')
+        const r = a.getBoundingClientRect()
+        return { x: r.left + r.width / 2, y: r.top + Math.min(r.height / 2, 80) }
+      })
+      await page.mouse.move(area.x, area.y)
+      await page.mouse.wheel(0, 400)
+      await settle(page, 260)
+      s = await readState(page)
+      if (!record('A', 'A5_single_scroll', s.innerHijack === 0 && (s.scrollable <= 0 || s.scrollTop > 0), { scrollTop: s.scrollTop, innerHijack: s.innerHijack })) {
+        await fail(page, 'L1', 'A5-scroll', '列表滚轮被内层劫持或无法滚动', `scrollTop=${s.scrollTop}, scrollable=${s.scrollable}, innerHijack=${s.innerHijack}`)
       }
       await page.mouse.wheel(0, -2000)
       await settle(page, 300)
@@ -795,9 +795,9 @@ export async function runProbeExpenses(browser, baseUrl, fixtures, ctx) {
           }
         }))
       }
-      const same = heads.every((h) => h.top === heads[0].top && h.height === heads[0].height && h.head === 44 && h.menus === 1)
+      const same = heads.every((h) => h.top === heads[0].top && h.height === heads[0].height && h.head === 32 && h.menus === 1)
       if (!record('H', 'H3_head_stable', same, { heads })) {
-        await fail(page, 'L3', 'H3-head', '页头不是单行 44px / 单个 ···，或各页签抬头行位置不一致', JSON.stringify(heads))
+        await fail(page, 'L3', 'H3-head', '页头不是单行 32px / 单个 ···，或各页签抬头行位置不一致', JSON.stringify(heads))
       }
       await page.click(PAGE_MENU)
       const ids = await page.evaluate(() => Array.from(document.querySelectorAll('.clip-more-menu [data-menu-id]')).map((el) => el.getAttribute('data-menu-id')))

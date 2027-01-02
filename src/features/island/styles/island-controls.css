@@ -113,7 +113,7 @@
   flex: none;
   align-self: center;
   width: calc(var(--content-width) - 2 * var(--content-gutter));
-  margin-bottom: 8px;
+  margin-bottom: 4px;
 }
 .island-viewport.anchor-left .island .island-chrome {
   align-self: flex-start;

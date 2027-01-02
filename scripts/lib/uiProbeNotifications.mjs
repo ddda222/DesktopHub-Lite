@@ -312,9 +312,8 @@ export async function runProbeNotifications(browser, baseUrl, fixtures, ctx) {
         if (s.layoutOpen !== 'true' || s.sheet?.state !== 'open' || !s.sheet.visible) add('L1', 'sys-preview-open', '空格未打开分栏预览', JSON.stringify({ layout: s.layoutOpen, sheet: s.sheet }))
         else {
           pass('sys-preview-open', s.sheet.kind)
-          if (s.layoutMode !== 'split') add('L3', 'sys-preview-mode', '系统通知预览应为分栏', s.layoutMode)
+          if (s.layoutMode !== 'overlay') add('L3', 'sys-preview-mode', '系统通知预览应统一为全覆盖详情页', s.layoutMode)
           if (codeIdx >= 0 && !s.sheet.hasCodeSlots) add('L2', 'sys-preview-code', '验证码通知预览缺少分格验证码', s.sheet.text)
-          if (!s.rows.every((r) => r.compact)) add('L3', 'sys-compact', '分栏预览打开后列表行未切紧凑档', '')
         }
         const drift = sizeDrift(island0, s.island)
         if (drift !== null && drift > 0.5) add('L1', 'sys-island-size', '打开预览后灵动岛外框尺寸变化', `${drift.toFixed(1)}px`)
@@ -629,7 +628,7 @@ async function runReviewRegressions(browser, baseUrl, fixtures, { add, pass, sho
       await focusList(page)
       await page.keyboard.press('Space')
       await settle(page, 380)
-      await tryClick(page.locator(`${ROOT} .quiet-pv-close`))
+      await tryClick(page.locator(`${ROOT} .quiet-pv-back, ${ROOT} .quiet-pv-close`).first())
       await settle(page, 420)
       let f = await focusState(page)
       let s = await state(page)

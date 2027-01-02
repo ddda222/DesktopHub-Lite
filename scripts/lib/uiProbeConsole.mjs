@@ -393,7 +393,7 @@ export async function runProbeConsole(browser, baseUrl, fixtures, ctx) {
     await settle(page, 120)
     await page.keyboard.press(' ')
     await settle(page, 350)
-    await page.click(`${SHEET} button[aria-label="收起预览"]`)
+    await page.locator(`${SHEET} .quiet-pv-back, ${SHEET} button[aria-label="收起预览"]`).first().click()
     await settle(page, 350)
     let fi = await focusInfo(page, '.script-list')
     if (fi.body || !fi.within) issues.push(makeIssue('console', 'L1', 'console-sheet-close-focus', '收起脚本侧板后焦点未回到脚本列表', JSON.stringify(fi)))
@@ -451,12 +451,18 @@ export async function runProbeConsole(browser, baseUrl, fixtures, ctx) {
     if (editorStillOpen) {
       await page.click(`${SHEET} .quiet-primary`)
       await settle(page, 350)
+      const pvStillOpen = await page.evaluate(() => Boolean(document.querySelector('section.quiet-pv[data-state="open"]')))
       fi = await focusInfo(page, '.script-list')
-      if (fi.body || !fi.within) issues.push(makeIssue('console', 'L1', 'console-save-focus', '保存脚本关闭编辑侧板后焦点未回到脚本列表', JSON.stringify(fi)))
-      // 关掉编辑前返回的预览侧板
-      if (await page.evaluate(() => Boolean(document.querySelector('section.quiet-pv[data-state="open"]')))) {
+      if (pvStillOpen) {
+        if (fi.body || !fi.inConsole) {
+          issues.push(makeIssue('console', 'L1', 'console-save-focus', '保存脚本回到详情侧板后焦点丢失', JSON.stringify(fi)))
+        }
         await page.keyboard.press('Escape')
-        await settle(page, 260)
+        await settle(page, 300)
+        fi = await focusInfo(page, '.script-list')
+      }
+      if (fi.body || !fi.within) {
+        issues.push(makeIssue('console', 'L1', 'console-save-focus', '保存脚本并关掉侧板后焦点未回到脚本列表', JSON.stringify(fi)))
       }
     }
     records.push({ check: 'scripts-focus-esc', fi })
@@ -736,7 +742,7 @@ export async function runProbeConsole(browser, baseUrl, fixtures, ctx) {
     await settle(page, 120)
     await page.keyboard.press(' ')
     await settle(page, 350)
-    await page.click(`${SHEET} button[aria-label="收起预览"]`)
+    await page.locator(`${SHEET} .quiet-pv-back, ${SHEET} button[aria-label="收起预览"]`).first().click()
     await settle(page, 350)
     const fiPortClose = await focusInfo(page, '.port-list')
     if (fiPortClose.body || !fiPortClose.within) issues.push(makeIssue('console', 'L1', 'console-port-close-focus', '收起端口详情后焦点未回到端口列表', JSON.stringify(fiPortClose)))
@@ -785,8 +791,8 @@ export async function runProbeConsole(browser, baseUrl, fixtures, ctx) {
     await settle(page, 450)
     const mode100 = await page.evaluate(() => document.querySelector('section.quiet-pv')?.getAttribute('data-preview-mode'))
     records.push({ check: 'pane-mode-rebind', mode75, mode100 })
-    if (mode75 !== 'overlay' || mode100 !== 'split') {
-      issues.push(makeIssue('console', 'L1', 'console-pane-mode-stale', '切页签回脚本后 usePanePreviewMode 未重新绑定 ResizeObserver', JSON.stringify({ mode75, mode100 })))
+    if (mode75 !== 'overlay' || mode100 !== 'overlay') {
+      issues.push(makeIssue('console', 'L1', 'console-pane-mode-stale', '脚本预览模式应统一为全覆盖详情页 overlay', JSON.stringify({ mode75, mode100 })))
     }
 
     errorsAll.push(...island.errors)

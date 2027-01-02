@@ -640,11 +640,11 @@ const MemoSnippetItem = memo(function MemoSnippetItem({
       snippet={snippet}
     />
   )
-  if (!sectionStart) return row
-  // 段首：按原型在首行前插一行普通的 .sec 分组标题（每组一次）
+  if (!sectionStart || !isCred) return row
+  // 仅在账号分组首行显示小标题，短语页签下不再重复显示「短语」
   return (
     <Fragment>
-      <ClipSectionLabel>{isCred ? '账号' : '短语'}</ClipSectionLabel>
+      <ClipSectionLabel>账号</ClipSectionLabel>
       {row}
     </Fragment>
   )
@@ -3417,7 +3417,7 @@ export function ClipboardPopover({ embedded = false, onReadingExplanation }: Cli
                 </div>
               ) : (
                 <ClipPreviewLayout
-                  mode="split"
+                  mode="overlay"
                   open={previewShown}
                   reducedMotion={reducedMotion}
                   list={
@@ -3455,7 +3455,7 @@ export function ClipboardPopover({ embedded = false, onReadingExplanation }: Cli
                     previewShown && previewSubject ? (
                       <ClipPreviewPanel
                         subject={previewSubject}
-                        mode="split"
+                        mode="overlay"
                         primaryLabel="复制"
                         actions={previewActions}
                         onClose={closePreview}
@@ -3869,7 +3869,7 @@ export function ClipboardPopover({ embedded = false, onReadingExplanation }: Cli
             </div>
           ) : (
             <ClipPreviewLayout
-              mode="split"
+              mode="overlay"
               open={previewShown}
               reducedMotion={reducedMotion}
               list={
@@ -3895,7 +3895,7 @@ export function ClipboardPopover({ embedded = false, onReadingExplanation }: Cli
                 previewShown && previewSubject ? (
                   <ClipPreviewPanel
                     subject={previewSubject}
-                    mode="split"
+                    mode="overlay"
                     primaryLabel="复制"
                     actions={previewActions}
                     onClose={closePreview}

@@ -336,7 +336,7 @@ export async function runProbeTranslation(browser, baseUrl, rawFixtures, ctx) {
     if (!m.sheet || m.sheet.state !== 'open') {
       issues.push(makeIssue('translation', 'L1', 'tr-preview-open', '点击翻译行未打开预览侧板', JSON.stringify(m.sheet)))
     } else {
-      if (m.sheet.mode !== 'split') issues.push(makeIssue('translation', 'L3', 'tr-preview-mode', '主岛预览应为分栏', `mode=${m.sheet.mode}`))
+      if (m.sheet.mode !== 'overlay') issues.push(makeIssue('translation', 'L3', 'tr-preview-mode', '主岛预览应统一为全覆盖详情页', `mode=${m.sheet.mode}`))
       if (m.sheet.right > m.panelRight + 0.5 || m.sheet.bottom > m.panelBottom + 0.5) {
         issues.push(makeIssue('translation', 'L2', 'tr-preview-bounds', '预览侧板越出面板', JSON.stringify(m.sheet)))
       }
@@ -387,7 +387,7 @@ export async function runProbeTranslation(browser, baseUrl, rawFixtures, ctx) {
         await settle(page, 360)
       }
       await reopen()
-      await page.click('section.quiet-pv button[aria-label="收起预览"]')
+      await page.locator('section.quiet-pv .quiet-pv-back, section.quiet-pv button[aria-label="收起预览"]').first().click()
       await settle(page, 420)
       const f1 = await activeInfo(page)
       if (f1 !== 'list') issues.push(makeIssue('translation', 'L1', 'tr-focus-close-btn', '点收起预览后焦点未回到列表', `activeElement=${f1}`))
@@ -562,7 +562,7 @@ export async function runProbeTranslation(browser, baseUrl, rawFixtures, ctx) {
   }
 
   /* ---------------- 独立窗：默认 520×620 与最小 360×420 ---------------- */
-  for (const vp of [{ width: 520, height: 620, tag: 'default', mode: 'split' }, { width: 360, height: 420, tag: 'min', mode: 'overlay' }]) {
+  for (const vp of [{ width: 520, height: 620, tag: 'default', mode: 'overlay' }, { width: 360, height: 420, tag: 'min', mode: 'overlay' }]) {
     const win = await openMockWindow(browser, baseUrl, fixtures, {
       windowLabel: 'translation',
       viewport: { width: vp.width, height: vp.height },

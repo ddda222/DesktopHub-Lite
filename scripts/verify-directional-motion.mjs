@@ -335,7 +335,7 @@ test('横向抖动 P0/P1 回归守卫：零字重挤跳、SlidingTabs 防打断�
   assert.ok(geom.includes('retuneAppleSpring(rt.shellSpringW, 0.28, 0.03)'))
 
   const toolbar = read('src/features/island/components/IslandToolbar.tsx')
-  assert.ok(toolbar.includes('d-item more-slot ml-auto'))
+  assert.ok(toolbar.includes('justify-between') && toolbar.includes('d-item more-slot') && !toolbar.includes('d-item more-slot ml-auto'))
   assert.ok(!toolbar.includes('GlassLens'))
 
   const living = read('src/features/island/composables/useIslandLivingMotion.ts')

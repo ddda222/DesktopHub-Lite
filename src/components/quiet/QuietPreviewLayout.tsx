@@ -66,18 +66,30 @@ export function QuietPreviewLayout({
     }
   }, [open, present])
 
-  // 关闭时把焦点还给列表：只在焦点原本在侧板里、或已落到 body 时归还，不抢用户已移走的焦点
+  // 开合焦点管理：打开且底层列表设为 inert 时将焦点迁入侧板避免 Esc 失联；关闭时按需归还列表
   const wasOpen = useRef(open)
   const listWrapRef = useRef<HTMLDivElement | null>(null)
   useLayoutEffect(() => {
+    const opening = !wasOpen.current && open
     const closing = wasOpen.current && !open
     wasOpen.current = open
-    if (!closing) return
     const ae = document.activeElement
     const pane = paneRef.current
+    const wrap = listWrapRef.current
+    if (opening) {
+      if (!pane || !wrap) return
+      const inertEl = wrap.querySelector<HTMLElement>('[inert]')
+      if (!inertEl) return
+      const lost = !ae || ae === document.body || ae === document.documentElement
+      const trappedInInert = Boolean(ae && inertEl.contains(ae))
+      if (lost || trappedInInert) {
+        pane.focus({ preventScroll: true })
+      }
+      return
+    }
+    if (!closing) return
     const lost = !ae || ae === document.body || ae === document.documentElement
     if (!lost && !(pane && ae && pane.contains(ae))) return
-    const wrap = listWrapRef.current
     const target =
       returnFocusRef?.current ??
       wrap?.querySelector<HTMLElement>('[data-quiet-focus-root]') ??
@@ -137,10 +149,12 @@ export function QuietPreviewLayout({
       {present ? (
         <div
           ref={paneRef}
+          tabIndex={-1}
           className="quiet-pv-pane"
           data-state={paneState}
           data-leaving={leaving ? 'true' : undefined}
           aria-hidden={paneState === 'closed' ? true : undefined}
+          onContextMenu={(event) => event.stopPropagation()}
           onTransitionEnd={onPaneTransitionEnd}
         >
           <QuietPreviewStateContext.Provider value={paneState}>{content}</QuietPreviewStateContext.Provider>

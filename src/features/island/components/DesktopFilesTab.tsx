@@ -47,7 +47,6 @@ import {
   isInsideQuietList,
   restoreQuietListFocus,
   useFilePeek,
-  useQuietPreviewMode,
   type DesktopFilesViewMode
 } from '@/features/island/desktopFileUtils'
 import { invokeHost } from '@/lib/desktop/desktop'
@@ -60,8 +59,6 @@ import '@/features/files/files.css'
 import '../styles/island-subcomponents.css'
 
 const DESKTOP_VIEW_ORDER = ['list', 'grid'] as const
-/** 面板宽度低于此值时侧板改为覆盖式（窄宽模式） */
-const SPLIT_PREVIEW_MIN_WIDTH = 440
 /** 拖出起手阈值（px） */
 const DRAG_OUT_THRESHOLD = 6
 /** 行内动作钮、主动作、··· 不起拖 */
@@ -444,7 +441,7 @@ const DesktopFilesTab = forwardRef<DesktopFilesTabHandle, DesktopFilesTabProps>(
     const listRef = useRef<HTMLDivElement | null>(null)
     const gridRef = useRef<HTMLUListElement | null>(null)
     const viewDir = useDirectionalTabDir(viewMode, DESKTOP_VIEW_ORDER)
-    const previewMode = useQuietPreviewMode(rootRef, SPLIT_PREVIEW_MIN_WIDTH)
+    const previewMode = 'overlay' as const
     const listReqSeqRef = useRef(0)
     const noticeTimerRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
     const dragItemPointerRef = useRef<{ item: DesktopFileItem; x: number; y: number } | undefined>(
@@ -797,7 +794,7 @@ const DesktopFilesTab = forwardRef<DesktopFilesTabHandle, DesktopFilesTabProps>(
       }
     }, [releaseItemDrag, loadDesktopFiles])
 
-    const compactRows = previewMode === 'split' && panelOpen
+    const compactRows = false
 
     const renderPreview = (item: DesktopFileItem) => {
       const folder = isFolder(item)

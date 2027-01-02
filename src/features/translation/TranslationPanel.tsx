@@ -51,7 +51,6 @@ import {
 } from '@/components/quiet/QuietPreviewSheet'
 import { QuietCardStackArt, QuietEmptyState } from '@/components/quiet/QuietEmptyState'
 import { useQuietListNav } from '@/components/quiet/useQuietListNav'
-import type { QuietPreviewMode } from '@/components/quiet/types'
 import { RbGradualBlur, RbSpecularButton, RbThoughtLine } from '@/components/rb'
 import { INSTANT_TRANSITION } from '@/lib/motionPresets'
 import { useEscapeLayer } from '@/lib/escapeLayers'
@@ -207,8 +206,6 @@ function summarizePreview(text: string): string {
 
 /** 历史详情在预览侧板里展示（视图键沿用 history-detail） */
 const HISTORY_DETAIL_VIEW = 'history-detail'
-/** 面板宽度不足以分栏时，预览侧板改为覆盖式 */
-const SPLIT_PREVIEW_MIN_WIDTH = 420
 const COPY_DONE_MS = 1200
 
 function askFirstQuestion(item: TranslationHistoryItem): string {
@@ -260,24 +257,6 @@ function useInlineCopy() {
   return { doneKey, failedKey, copy }
 }
 
-/** 按面板实际宽度选分栏 / 覆盖式预览 */
-function usePreviewMode(ref: { current: HTMLElement | null }): QuietPreviewMode {
-  const [mode, setMode] = useState<QuietPreviewMode>('split')
-  useEffect(() => {
-    const el = ref.current
-    if (!el || typeof ResizeObserver === 'undefined') return
-    const apply = () => {
-      const next: QuietPreviewMode = el.clientWidth >= SPLIT_PREVIEW_MIN_WIDTH ? 'split' : 'overlay'
-      setMode((prev) => (prev === next ? prev : next))
-    }
-    apply()
-    const ro = new ResizeObserver(apply)
-    ro.observe(el)
-    return () => ro.disconnect()
-  }, [ref])
-  return mode
-}
-
 export function TranslationPanel({ standalone = false }: TranslationPanelProps) {
   const mode = useHubStore((s) => s.translation.mode)
   const source = useHubStore((s) => s.translation.source)
@@ -317,7 +296,7 @@ export function TranslationPanel({ standalone = false }: TranslationPanelProps) 
   const [sourceExpanded, setSourceExpanded] = useState(false)
   const [langMenuOpen, setLangMenuOpen] = useState(false)
   const inlineCopy = useInlineCopy()
-  const previewMode = usePreviewMode(panelRef)
+  const previewMode = 'overlay' as const
 
   useEffect(() => {
     if (status === 'loading' || status === 'done') {
@@ -958,43 +937,71 @@ export function TranslationPanel({ standalone = false }: TranslationPanelProps) 
         onPointerDown={onHeaderPointerDown}
       >
         <SlidingTabs
-          activeKey={!historyOpen ? mode : null}
-          ariaLabel="翻译与快问模式切换"
+          activeKey={historyOpen ? historyFilter : mode}
+          ariaLabel={historyOpen ? '筛选历史类型' : '翻译与快问模式切换'}
+          measureKey={historyOpen ? 'history' : 'mode'}
           className="tr-tabs quiet-tabs"
         >
-          <button
-            type="button"
-            role="tab"
-            data-dhl-part="tab-item"
-            data-active={!historyOpen && !isAskMode ? 'true' : 'false'}
-            className={`mode-tab dhl-tab-text h-7 min-h-7 pl-0 pr-1.5${!historyOpen && !isAskMode ? ' is-active is-on' : ''}`}
-            aria-selected={!historyOpen && !isAskMode}
-            onClick={() => {
-              setHistoryOpen(false)
-              setDetailHistoryId(null)
-              resetClearHistoryConfirm()
-              setTranslationMode('translate')
-            }}
-          >
-            <span>翻译</span>
-          </button>
-          <button
-            type="button"
-            role="tab"
-            data-dhl-part="tab-item"
-            data-active={!historyOpen && isAskMode ? 'true' : 'false'}
-            className={`mode-tab dhl-tab-text h-7 min-h-7 px-1.5${!historyOpen && isAskMode ? ' is-active is-on' : ''}`}
-            aria-selected={!historyOpen && isAskMode}
-            onClick={() => {
-              setLangMenuOpen(false)
-              setHistoryOpen(false)
-              setDetailHistoryId(null)
-              resetClearHistoryConfirm()
-              setTranslationMode('ask')
-            }}
-          >
-            <span>快问</span>
-          </button>
+          {historyOpen ? (
+            (['all', 'translate', 'ask'] as const).map((filterKey, idx) => {
+              const label =
+                filterKey === 'all' ? '全部' : filterKey === 'translate' ? '翻译' : '快问'
+              const isOn = historyFilter === filterKey
+              return (
+                <button
+                  key={filterKey}
+                  type="button"
+                  role="tab"
+                  data-dhl-part="tab-item"
+                  data-active={isOn ? 'true' : 'false'}
+                  className={`mode-tab dhl-tab-text h-7 min-h-7 ${idx === 0 ? 'pl-0 pr-1.5' : 'px-1.5'}${isOn ? ' is-active is-on' : ''}`}
+                  aria-selected={isOn}
+                  onClick={() => {
+                    setHistoryFilter(filterKey)
+                    setDetailHistoryId(null)
+                  }}
+                >
+                  <span>{label}</span>
+                </button>
+              )
+            })
+          ) : (
+            <>
+              <button
+                type="button"
+                role="tab"
+                data-dhl-part="tab-item"
+                data-active={!isAskMode ? 'true' : 'false'}
+                className={`mode-tab dhl-tab-text h-7 min-h-7 pl-0 pr-1.5${!isAskMode ? ' is-active is-on' : ''}`}
+                aria-selected={!isAskMode}
+                onClick={() => {
+                  setHistoryOpen(false)
+                  setDetailHistoryId(null)
+                  resetClearHistoryConfirm()
+                  setTranslationMode('translate')
+                }}
+              >
+                <span>翻译</span>
+              </button>
+              <button
+                type="button"
+                role="tab"
+                data-dhl-part="tab-item"
+                data-active={isAskMode ? 'true' : 'false'}
+                className={`mode-tab dhl-tab-text h-7 min-h-7 px-1.5${isAskMode ? ' is-active is-on' : ''}`}
+                aria-selected={isAskMode}
+                onClick={() => {
+                  setLangMenuOpen(false)
+                  setHistoryOpen(false)
+                  setDetailHistoryId(null)
+                  resetClearHistoryConfirm()
+                  setTranslationMode('ask')
+                }}
+              >
+                <span>快问</span>
+              </button>
+            </>
+          )}
         </SlidingTabs>
 
         {!historyOpen && !isAskMode && (
@@ -1075,31 +1082,8 @@ export function TranslationPanel({ standalone = false }: TranslationPanelProps) 
           <div
             key="history-view"
             ref={historyScrollRef}
-            className="content history-content flex-1 flex flex-col gap-2 min-h-0 overflow-hidden pt-2 pb-1"
+            className="content history-content flex-1 flex flex-col gap-2 min-h-0 overflow-hidden pt-1 pb-1"
           >
-            <div data-fx-fixed="true" className="top-bar history-top-bar flex h-7 flex-none items-center justify-between gap-2 min-w-0">
-              <SlidingTabs compact activeKey={historyFilter} ariaLabel="筛选历史类型" className="tr-tabs tr-tabs-sm quiet-tabs">
-                {(['all', 'translate', 'ask'] as const).map((filterKey) => {
-                  const label =
-                    filterKey === 'all' ? '全部' : filterKey === 'translate' ? '翻译' : '快问'
-                  const isOn = historyFilter === filterKey
-                  return (
-                    <button
-                      key={filterKey}
-                      type="button"
-                      role="tab"
-                      aria-selected={isOn}
-                      className={`dhl-tab-text${isOn ? ' is-active is-on' : ''}`}
-                      onClick={() => setHistoryFilter(filterKey)}
-                    >
-                      {label}
-                    </button>
-                  )
-                })}
-              </SlidingTabs>
-
-            </div>
-
             <div data-fx-row="item" className="history-search tr-search flex flex-none items-center gap-2 min-w-0">
               <Icon name="search" size={14} className="tr-search-icon" />
               <input
@@ -1180,8 +1164,8 @@ export function TranslationPanel({ standalone = false }: TranslationPanelProps) 
                               index={index}
                               selected={index === historySelSafe}
                               className="history-item"
-                              compact={previewMode === 'split' && detailHistoryItem !== null}
-                              stackedTrail={!(previewMode === 'split' && detailHistoryItem !== null)}
+                              compact={false}
+                              stackedTrail={true}
                               previewInMenu
                               lead={<QuietRowGlyph icon={isAsk ? 'sparkles' : 'translate'} />}
                               main={

@@ -954,6 +954,17 @@
   transition: none;
 }
 
+/* 订阅范围勾选胶囊：素净中性底 + 清晰边框，避免蓝底蓝勾撞色 */
+.routing-panel .routing-st-sub-pill.is-included {
+  background: var(--quiet-chip, var(--glass-chip-bg));
+  border-color: color-mix(in srgb, var(--line-strong) 85%, transparent);
+  color: var(--text);
+}
+
+.routing-panel .routing-st-sub-pill.is-included:hover {
+  border-color: color-mix(in srgb, var(--text-2) 45%, var(--line-strong));
+}
+
 .routing-panel .routing-st-pill-excluded {
   background: transparent;
   border-style: dashed;

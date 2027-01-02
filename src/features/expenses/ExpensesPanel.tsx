@@ -437,12 +437,7 @@ export default function ExpensesPanel({ active = true }: ExpensesPanelProps) {
   const [snapshot, setSnapshot] = useState<ExpenseSnapshot>(() => initialSnap ?? EMPTY_SNAPSHOT)
   const [loaded, setLoaded] = useState(() => initialSnap !== null)
   const [viewMode, setViewMode] = useState<ExpenseViewMode>('month')
-  const [anchorDate, setAnchorDate] = useState<string>(() =>
-    initialSnap && initialSnap.records.length > 0
-      ? resolveDefaultAnchor(initialSnap.records)
-      : getTodayDateKey()
-  )
-  const anchorInitializedRef = useRef(Boolean(initialSnap && initialSnap.records.length > 0))
+  const [anchorDate, setAnchorDate] = useState<string>(() => getTodayDateKey())
   const [filterCategory, setFilterCategory] = useState<string | null>(null)
   const [filterDate, setFilterDate] = useState<string | null>(null)
   const [syncing, setSyncing] = useState(false)
@@ -638,10 +633,6 @@ export default function ExpensesPanel({ active = true }: ExpensesPanelProps) {
     startTransition(() => {
       setSnapshot(normalized)
       setLoaded(true)
-      if (!anchorInitializedRef.current && normalized.records.length > 0) {
-        anchorInitializedRef.current = true
-        setAnchorDate(resolveDefaultAnchor(normalized.records))
-      }
     })
   }, [])
 
@@ -1507,7 +1498,7 @@ export default function ExpensesPanel({ active = true }: ExpensesPanelProps) {
     if (sheetMode === 'manual') {
       previewNode = (
         <QuietPreviewSheet
-          mode="split"
+          mode="overlay"
           title={editingManualRecord ? '编辑补记' : '补记一笔'}
           contentKey={`manual:${editingManualRecord?.id ?? 'new'}`}
           onClose={closePreview}
@@ -1550,7 +1541,7 @@ export default function ExpensesPanel({ active = true }: ExpensesPanelProps) {
               }
       previewNode = (
         <QuietPreviewSheet
-          mode="split"
+          mode="overlay"
           title="消费记录"
           contentKey={`record:${rec.id}`}
           onClose={closePreview}
@@ -1599,7 +1590,7 @@ export default function ExpensesPanel({ active = true }: ExpensesPanelProps) {
       const latest = resolveSubscriptionCharges(sub, snapshot.records)[0]
       previewNode = (
         <QuietPreviewSheet
-          mode="split"
+          mode="overlay"
           title="订阅"
           contentKey={`sub:${sub.id}`}
           onClose={closePreview}
@@ -1802,7 +1793,11 @@ export default function ExpensesPanel({ active = true }: ExpensesPanelProps) {
             compact
             art={null}
             title="这个周期没有记录"
-            action={hasFilter ? { label: '清除筛选', icon: 'close', onClick: clearFilters } : undefined}
+            action={
+              hasFilter
+                ? { label: '清除筛选', icon: 'close', onClick: clearFilters }
+                : { label: '查看最近记录', icon: 'back', onClick: onJumpLatest }
+            }
             dataAttrs={{
               'data-dhl-part': 'expenses-empty',
               'data-empty-kind': hasFilter ? 'filtered' : 'period'
@@ -2111,7 +2106,7 @@ export default function ExpensesPanel({ active = true }: ExpensesPanelProps) {
           onKeyDown={onRegionKeyDown}
         >
           <QuietPreviewLayout
-            mode="split"
+            mode="overlay"
             open={previewShown}
             reducedMotion={reducedMotion}
             list={listColumn}

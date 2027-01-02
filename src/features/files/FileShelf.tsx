@@ -43,8 +43,7 @@ import {
   fileKindLabel,
   isInsideQuietList,
   restoreQuietListFocus,
-  useFilePeek,
-  useQuietPreviewMode
+  useFilePeek
 } from '@/features/island/desktopFileUtils'
 import { useEscapeLayer } from '@/lib/escapeLayers'
 import { invokeHost } from '@/lib/desktop/desktop'
@@ -473,7 +472,7 @@ export const FileShelf = forwardRef<FileShelfHandle, FileShelfProps>(function Fi
   const addBtnLock = useWidthLock(busy && activity === '选择文件中')
   const listRef = useRef<HTMLDivElement | null>(null)
   const viewDir = useDirectionalTabDir(viewMode, SHELF_VIEW_ORDER)
-  const previewMode = useQuietPreviewMode(rootRef)
+  const previewMode = 'overlay' as const
   const [activeId, setActiveId] = useState<string | null>(null)
   const [previewOpen, setPreviewOpen] = useState(false)
   useDirectionalStagger(bodyRef, {
@@ -1278,7 +1277,7 @@ export const FileShelf = forwardRef<FileShelfHandle, FileShelfProps>(function Fi
                       isActive={isActive}
                       isChecked={selectedSet.has(meta.item.id)}
                       selecting={selecting}
-                      compact={previewMode === 'split' && panelOpen}
+                      compact={false}
                       previewOpen={panelOpen && isActive}
                       busy={busy}
                       thumb={cardMetaCache[meta.item.id]?.thumb ?? null}

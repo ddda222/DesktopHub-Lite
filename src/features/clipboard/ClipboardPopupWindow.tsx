@@ -538,9 +538,12 @@ const MemoPopupListBody = memo(function MemoPopupListBody({
     const kind = row.entryKind === 'snippet' && row.isAccount ? 'account' : 'phrase'
     if (kind !== section) {
       section = kind
-      nodes.push(
-        <ClipSectionLabel key={`section:${kind}`}>{kind === 'account' ? '账号' : '短语'}</ClipSectionLabel>
-      )
+      // 仅在账号分组首行显示小标题，短语页签下不再重复显示「短语」
+      if (kind === 'account') {
+        nodes.push(
+          <ClipSectionLabel key={`section:${kind}`}>账号</ClipSectionLabel>
+        )
+      }
     }
     nodes.push(renderItem(row, idx))
   })

@@ -18,6 +18,7 @@ import {
 } from 'react'
 import { Icon } from '@/components/Icon'
 import type { IconName } from '@/components/icon-data'
+import { OverlayScrollbarRail } from '@/components/OverlayScrollbar'
 import { useQuietPreviewState } from './QuietPreviewLayout'
 import type { QuietDataAttrs, QuietFieldValueAttrs, QuietPreviewSheetProps } from './types'
 
@@ -252,39 +253,45 @@ export function QuietPreviewSheet({
             <Icon name="back" size={14} />
             <span>返回</span>
           </button>
+          <span className="quiet-pv-head-title" title={title}>
+            {title}
+          </span>
         </div>
       ) : null}
 
-      <div
-        ref={bodyRef}
-        className="quiet-pv-body"
-        onScroll={(event) => {
-          bodyScrolledRef.current = event.currentTarget.scrollTop > 0
-        }}
-      >
-        <div className="quiet-pv-body-stack">
-          <div
-            key={`in:${enterSeq}:${contentKey}`}
-            className={enterSeq > 0 ? 'quiet-pv-in quiet-pv-in--enter' : 'quiet-pv-in'}
-            data-pv-layer="current"
-            data-pv-key={contentKey}
-          >
-            {children}
-          </div>
-          {leaving ? (
+      <div className="quiet-pv-body-wrap">
+        <div
+          ref={bodyRef}
+          className="quiet-pv-body dhl-overlay-scroll-hide"
+          onScroll={(event) => {
+            bodyScrolledRef.current = event.currentTarget.scrollTop > 0
+          }}
+        >
+          <div className="quiet-pv-body-stack">
             <div
-              key={`out:${leaving.seq}`}
-              className="quiet-pv-in quiet-pv-in--leave"
-              data-pv-layer="leaving"
-              data-pv-key={leaving.key}
-              aria-hidden="true"
-              inert
-              onAnimationEnd={onLeavingAnimationEnd}
+              key={`in:${enterSeq}:${contentKey}`}
+              className={enterSeq > 0 ? 'quiet-pv-in quiet-pv-in--enter' : 'quiet-pv-in'}
+              data-pv-layer="current"
+              data-pv-key={contentKey}
             >
-              {leaving.node}
+              {children}
             </div>
-          ) : null}
+            {leaving ? (
+              <div
+                key={`out:${leaving.seq}`}
+                className="quiet-pv-in quiet-pv-in--leave"
+                data-pv-layer="leaving"
+                data-pv-key={leaving.key}
+                aria-hidden="true"
+                inert
+                onAnimationEnd={onLeavingAnimationEnd}
+              >
+                {leaving.node}
+              </div>
+            ) : null}
+          </div>
         </div>
+        <OverlayScrollbarRail scrollRef={bodyRef} compact />
       </div>
 
       <footer className="quiet-pv-foot">

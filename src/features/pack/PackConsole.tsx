@@ -40,7 +40,7 @@ import { useQuietListNav } from '@/components/quiet/useQuietListNav'
 import { RbCounter, RbHoldButton, RbStatusMark } from '@/components/rb'
 import type { RbStatusKind } from '@/components/rb/RbStatusMark'
 import { parseCountdownParts } from '@/components/rb/rollingFormat'
-import PortSentinel, { usePanePreviewMode, type PortSentinelHandle } from './PortSentinel'
+import PortSentinel, { type PortSentinelHandle } from './PortSentinel'
 import { invokeHost, listenHost, pickApplicationTarget } from '@/lib/desktop/desktop'
 import { useEscapeLayer } from '@/lib/escapeLayers'
 import { openSettings, useHubStore } from '@/store'
@@ -196,7 +196,7 @@ export function PackConsole() {
   const portSearchRef = useRef<HTMLInputElement | null>(null)
   const scriptListRef = useRef<HTMLDivElement | null>(null)
   const subTabDir = useDirectionalTabDir(subTab, PACK_SUBTAB_ORDER)
-  const paneMode = usePanePreviewMode(scriptsAreaRef, subTab === 'scripts')
+  const previewMode = 'overlay' as const
 
   useDirectionalStagger(bodyRef, {
     activeKey: subTab,
@@ -222,14 +222,13 @@ export function PackConsole() {
   const logLines = useMemo(() => log.slice(-80), [log])
   const runKey = `${task.startedAt}:${task.stage}`
   const taskVisible = task.stage !== 'idle' && (running || dismissedRunKey !== runKey)
-  const previewMode = sheet?.kind === 'edit' ? 'overlay' : paneMode
   const sheetScript = useMemo(
     () => (sheet?.kind === 'script' ? scripts.find((s) => s.id === sheet.id) ?? null : null),
     [sheet, scripts]
   )
   const sheetOpen =
     sheet?.kind === 'task' ? task.stage !== 'idle' : sheet?.kind === 'edit' ? editing !== null : sheetScript !== null
-  const compactRows = previewMode === 'split' && sheetOpen
+  const compactRows = false
 
   useDirectionalStagger(scriptListRef, {
     activeKey: 'scripts',
@@ -639,7 +638,15 @@ export function PackConsole() {
     setEditing(null)
     setSheet(editReturn)
     setEditReturn(null)
-    restoreScriptFocus()
+    if (editReturn) {
+      requestAnimationFrame(() => {
+        scriptsAreaRef.current
+          ?.querySelector<HTMLElement>('.quiet-pv-pane')
+          ?.focus({ preventScroll: true })
+      })
+    } else {
+      restoreScriptFocus()
+    }
   }, [editReturn, restoreScriptFocus])
 
   const closeTopSheet = useCallback(() => {
@@ -674,7 +681,15 @@ export function PackConsole() {
       setEditing(null)
       setSheet(editReturn)
       setEditReturn(null)
-      restoreScriptFocus()
+      if (editReturn) {
+        requestAnimationFrame(() => {
+          scriptsAreaRef.current
+            ?.querySelector<HTMLElement>('.quiet-pv-pane')
+            ?.focus({ preventScroll: true })
+        })
+      } else {
+        restoreScriptFocus()
+      }
       flash('脚本已保存', 'success')
     } catch (error) {
       flash(String(error), 'error', 6000)
@@ -1718,8 +1733,8 @@ export function PackConsole() {
               list={
                 <div
                   className="flex flex-1 min-h-0 flex-col overflow-hidden"
-                  inert={previewMode === 'overlay' && sheetOpen ? true : undefined}
-                  aria-hidden={previewMode === 'overlay' && sheetOpen ? true : undefined}
+                  inert={sheetOpen ? true : undefined}
+                  aria-hidden={sheetOpen ? true : undefined}
                 >
                   {loading && !scripts.length ? (
                     <p data-fx-row="item" className="empty-hint m-0 py-5 text-center text-xs text-ink-2">读取中…</p>

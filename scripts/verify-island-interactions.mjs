@@ -168,8 +168,8 @@ test('IslandToolbar.tsx 与 IslandNavRail.tsx 保持 dock/dual/rail 三导航形
   const budget = readIsland('modeNavBudget.ts')
   assert.ok(/NAV_SECTION_COUNT\s*=\s*9/.test(budget), 'modeNavBudget.ts 中 NAV_SECTION_COUNT 应为 9')
   assert.ok(
-    toolbar.includes('d-item more-slot ml-auto') && !toolbar.includes('w-[40px]') && !toolbar.includes('GlassLens'),
-    '9+1 顶栏为纯图标导航：more-slot 以 ml-auto 靠右、不再按 40px 等宽切格、不挂滑动胶囊'
+    toolbar.includes('justify-between') && toolbar.includes('d-item more-slot') && !toolbar.includes('d-item more-slot ml-auto') && !toolbar.includes('w-[40px]') && !toolbar.includes('GlassLens'),
+    '9+1 顶栏为纯图标均匀分布导航：drow 使用 justify-between、more-slot 移除 ml-auto、不再按 40px 等宽切格、不挂滑动胶囊'
   )
   const navCss = readIsland('styles/island-controls.css')
   assert.match(

@@ -201,14 +201,14 @@ export function CrossSubSpeedtestPane({
                 type="button"
                 aria-pressed={included}
                 aria-label={`${included ? '排除' : '包含'}订阅 ${label}`}
-                className={`inline-flex h-6 max-w-[112px] flex-none items-center gap-1 rounded-full border px-2 text-meta whitespace-nowrap transition-[background-color,border-color,color,opacity] duration-[140ms] cursor-pointer ${
+                className={`routing-st-sub-pill inline-flex h-6 max-w-[140px] flex-none items-center gap-1 rounded-full border px-2.5 text-meta whitespace-nowrap transition-[background-color,border-color,color,opacity] duration-[140ms] cursor-pointer ${
                   included
-                    ? 'lg-chip-active font-medium'
+                    ? 'is-included font-medium'
                     : 'routing-st-pill-excluded text-ink-3 hover:text-ink-2'
                 }`}
                 onClick={() => onToggleProfile(prof.profileId)}
               >
-                {included ? <Icon name="check" size={10} className="flex-none text-accent" /> : null}
+                {included ? <Icon name="check" size={11} className="flex-none text-success" /> : null}
                 <span className="min-w-0 truncate">{label}</span>
               </button>
             )
@@ -250,14 +250,14 @@ export function CrossSubSpeedtestPane({
       <div className="relative flex flex-1 min-h-0 flex-col overflow-hidden">
         <div
           ref={scrollRef}
-          className="flex flex-1 min-h-0 flex-col gap-0.5 overflow-x-hidden overflow-y-auto scroll-y [scrollbar-gutter:stable] dhl-overlay-scroll-hide pr-2.5"
+          className="flex flex-1 min-h-0 flex-col gap-1 overflow-x-hidden overflow-y-auto scroll-y [scrollbar-gutter:stable] dhl-overlay-scroll-hide pr-2.5"
         >
           {running && visibleResults.length === 0 ? (
             <div className="flex flex-col gap-1" aria-label="测速准备中">
               {[0, 1, 2, 3, 4].map((idx) => (
                 <div
                   key={idx}
-                  className="h-10 rounded-inner border border-line/40 bg-[var(--glass-chip-bg)] opacity-60"
+                  className="h-[46px] flex-none rounded-inner border border-line/40 bg-[var(--glass-chip-bg)] opacity-60"
                 />
               ))}
             </div>
@@ -272,7 +272,7 @@ export function CrossSubSpeedtestPane({
               }
               const isSelected = isSameOutlet(current, spec)
               const protoTag = formatProtocolTag(item.protocol)
-              const displayName = smartTruncateNodeName(item.nodeName, nodeNames, 22)
+              const displayName = smartTruncateNodeName(item.nodeName, nodeNames, 34)
               const isOk = item.status === 'ok' && item.speedBytesPerSec > 0
               const barRatio = isOk ? computeSpeedBarRatio(item.speedBytesPerSec, maxSpeed) : 0
               const isTop = rank === 1 && isOk
@@ -300,7 +300,7 @@ export function CrossSubSpeedtestPane({
                 <button
                   key={item.kernelName}
                   type="button"
-                  className={`relative flex w-full items-center justify-between gap-2 overflow-hidden rounded-inner border px-2 py-1 text-left transition-colors cursor-pointer ${
+                  className={`relative flex min-h-[46px] w-full flex-none items-center justify-between gap-2 overflow-hidden rounded-inner border px-2.5 py-1.5 text-left transition-colors cursor-pointer ${
                     isSelected
                       ? 'lg-glass-selected text-ink'
                       : 'border-transparent bg-transparent text-ink-2 hover:bg-[var(--hover)] hover:text-ink'

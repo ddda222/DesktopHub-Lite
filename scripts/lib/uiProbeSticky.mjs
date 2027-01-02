@@ -513,14 +513,14 @@ export async function runProbeSticky(browser, baseUrl, fixtures, ctx) {
       const r = el.getBoundingClientRect()
       return { state: el.getAttribute('data-state'), mode: el.getAttribute('data-preview-mode'), right: r.right, bottom: r.bottom, pr: panel.right, pb: panel.bottom }
     }, { sheetSel: SHEET, panelSel: PANEL })
-    if (!pv || pv.state !== 'open' || pv.mode !== 'split') {
-      issues.push(makeIssue('sticky', 'L1', 'st-history-preview', '主岛历史预览未以分栏打开', JSON.stringify(pv)))
+    if (!pv || pv.state !== 'open' || pv.mode !== 'overlay') {
+      issues.push(makeIssue('sticky', 'L1', 'st-history-preview', '主岛历史预览未以全覆盖详情页打开', JSON.stringify(pv)))
     } else if (pv.right > pv.pr + 0.5 || pv.bottom > pv.pb + 0.5) {
       issues.push(makeIssue('sticky', 'L2', 'st-history-preview-bounds', '历史预览越出面板', JSON.stringify(pv)))
     }
     await shot(page, '12_history_preview')
-    // 阻断 1：点「收起预览」后焦点回到列表，↓ 直接可用（不手动 focus）
-    await page.click(`${SHEET} button[aria-label="收起预览"]`)
+    // 阻断 1：点「返回」后焦点回到列表，↓ 直接可用（不手动 focus）
+    await page.locator(`${SHEET} .quiet-pv-back, ${SHEET} button[aria-label="收起预览"]`).first().click()
     await settle(page, 400)
     fi = await focusInfo(page, '.archive-list')
     if (fi.body || !fi.within) issues.push(makeIssue('sticky', 'L1', 'st-history-close-focus', '收起历史预览后焦点未回到归档列表', JSON.stringify(fi)))
@@ -602,7 +602,7 @@ export async function runProbeSticky(browser, baseUrl, fixtures, ctx) {
 
     // 删除归档：行 ··· → 删除该条归档 → 再次点击确认删除 → 历史少一期
     if ((await sheetState(page)) === 'open') {
-      await page.click(`${SHEET} button[aria-label="收起预览"]`)
+      await page.locator(`${SHEET} .quiet-pv-back, ${SHEET} button[aria-label="收起预览"]`).first().click()
       await settle(page, 400)
     }
     const delRow = page.locator(HISTORY_ROW).first()

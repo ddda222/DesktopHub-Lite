@@ -735,16 +735,16 @@ export async function runProbeClipboard(browser, baseUrl, fixtures, ctx) {
         await fail(page, 'bar', 'L2', 'A3-arrow', '按 ↓ 后选中没有移到第 2 条', `期望第 2 行（data-index=${second?.index}）选中；实际 ${s.selected.map((r) => r.index).join(',') || '无'}；焦点 ${s.focus}`)
       }
 
-      // A4 Space 打开分栏预览（贴边抽屉覆盖列表右侧，列表自身几何全程不变）
+      // A4 Space 打开全覆盖详情页预览（盖住列表区域，列表自身几何全程不变）
       const listBefore = s.listRect
       await page.keyboard.press('Space')
       await settle(page, 240)
       s = await readState(page, PANEL_SEL)
       const sel4 = s.selected[0]
       const pv = s.preview
-      const a4open = pv.open && pv.mode === 'split'
-      if (!record('A', 'A4_space_opens_split', a4open, { preview: { ...pv, text: undefined } })) {
-        await fail(page, 'bar', 'L1', 'A4-space-open', '焦点在列表时按空格没有打开右侧预览', `期望 [data-dhl-part="clip-preview"][data-preview-mode="split"][data-state="open"]；实际 ${JSON.stringify({ open: pv.open, mode: pv.mode, nodes: pv.nodes })}；焦点 ${s.focus}`)
+      const a4open = pv.open && pv.mode === 'overlay'
+      if (!record('A', 'A4_space_opens_overlay', a4open, { preview: { ...pv, text: undefined } })) {
+        await fail(page, 'bar', 'L1', 'A4-space-open', '焦点在列表时按空格没有打开全覆盖详情预览', `期望 [data-dhl-part="clip-preview"][data-preview-mode="overlay"][data-state="open"]；实际 ${JSON.stringify({ open: pv.open, mode: pv.mode, nodes: pv.nodes })}；焦点 ${s.focus}`)
       } else {
         if (!record('A', 'A4_preview_matches_row', previewMatchesRow(pv, sel4), { pv: [pv.id, pv.kind], row: [sel4?.id, sel4?.kind] })) {
           await fail(page, 'bar', 'L2', 'A4-preview-mismatch', '预览内容不是当前选中的那条', `预览 id=${pv.id} kind=${pv.kind}；选中行 id=${sel4?.id ?? '（行上无 data-clip-id）'} kind=${sel4?.kind}`)
@@ -755,9 +755,9 @@ export async function runProbeClipboard(browser, baseUrl, fixtures, ctx) {
         }
         const lr = s.listRect
         const listLocked = sameRect(listBefore, lr, 0.5)
-        const placeOk = listLocked && Boolean(lr && pv.rect.left >= lr.left + 190 && pv.rect.right <= lr.right + 1)
-        if (!record('A', 'A4_preview_right_of_list', placeOk, { listBefore, list: lr, preview: pv.rect, listLocked })) {
-          await fail(page, 'bar', 'L2', 'A4-preview-place', '分栏贴边抽屉位置不对，或打开时改变了列表几何', `列表前 ${fmtRect(listBefore)}；列表后 ${fmtRect(lr)}；预览 ${fmtRect(pv.rect)}`)
+        const placeOk = listLocked && Boolean(lr && Math.abs(pv.rect.left - lr.left) <= 1 && Math.abs(pv.rect.right - lr.right) <= 1)
+        if (!record('A', 'A4_preview_covers_list', placeOk, { listBefore, list: lr, preview: pv.rect, listLocked })) {
+          await fail(page, 'bar', 'L2', 'A4-preview-place', '全覆盖详情预览位置不对，或打开时改变了列表几何', `列表前 ${fmtRect(listBefore)}；列表后 ${fmtRect(lr)}；预览 ${fmtRect(pv.rect)}`)
         }
         const sizeOk = sameRect(islandBefore, s.island, 0.5)
         if (!record('A', 'A4_island_size_locked', sizeOk, { before: islandBefore, after: s.island })) {
@@ -832,7 +832,7 @@ export async function runProbeClipboard(browser, baseUrl, fixtures, ctx) {
         await page.keyboard.press('Space')
         await settle(page, 120)
         const exitShield = await page.evaluate(async () => {
-          const close = document.querySelector('.quiet-pv-close')
+          const close = document.querySelector('.quiet-pv-back, .quiet-pv-close')
           if (!(close instanceof HTMLElement)) return { found: false }
           close.click()
           await new Promise((resolve) => requestAnimationFrame(() => resolve()))
@@ -875,7 +875,7 @@ export async function runProbeClipboard(browser, baseUrl, fixtures, ctx) {
         if (!record('A', 'A7_preview_button_opens', a7open, { pressed, preview: [s.preview.id, s.preview.kind], row: [target?.id, target?.kind] })) {
           await fail(page, 'bar', 'L2', 'A7-btn-open', '点第 3 行 ··· 里的「预览」没有打开它的预览', `data-preview-open=${pressed}；预览 ${s.preview.open ? `${s.preview.id}/${s.preview.kind}` : '未打开'}；第 3 行 ${target?.id ?? '-'}/${target?.kind}`)
         }
-        await page.locator(`${PANEL_SEL} .quiet-pv-close`).click({ timeout: 2000 })
+        await page.locator(`${PANEL_SEL} .quiet-pv-back, ${PANEL_SEL} .quiet-pv-close`).first().click({ timeout: 2000 })
         await settle(page, 240)
         s = await readState(page, PANEL_SEL)
         const pressedAfter = await row3.getAttribute('data-preview-open')
@@ -887,15 +887,25 @@ export async function runProbeClipboard(browser, baseUrl, fixtures, ctx) {
         await fail(page, 'bar', 'L2', 'A7-btn-missing', '第 3 行悬停后无法从 ··· 打开预览', `行 ··· 或菜单项「预览」不可点：${String(err?.message || err).split('\n')[0]}`)
       }
 
-      // A12 分栏预览打开时右键行：不能写入残留菜单状态，关闭预览后不得凭空弹出行菜单
+      // A12 全覆盖预览打开时在预览区内右键：不得穿透到底层列表弹出残留行菜单
       try {
         await focusList(page, PANEL_SEL)
         if (!(await readState(page, PANEL_SEL)).preview.open) {
           await page.keyboard.press('Space')
           await settle(page, 240)
         }
-        const r1 = page.locator(`${PANEL_SEL} ${ROW_SEL}`).first()
-        await r1.click({ button: 'right', position: { x: 40, y: 20 }, timeout: 2000 })
+        const pane = page.locator(`${PANEL_SEL} .quiet-pv-pane[data-state="open"]`).first()
+        // 派发右键事件（避免触发无头浏览器原生菜单吞掉后续 Escape），确认不穿透到底层列表弹出残留菜单
+        await pane.evaluate((el) => {
+          const r = el.getBoundingClientRect()
+          el.dispatchEvent(new MouseEvent('contextmenu', {
+            bubbles: true,
+            cancelable: true,
+            button: 2,
+            clientX: r.left + Math.min(80, r.width / 2),
+            clientY: r.top + Math.min(80, r.height / 2)
+          }))
+        })
         await settle(page, 160)
         await focusList(page, PANEL_SEL)
         await page.keyboard.press('Escape')
@@ -903,10 +913,15 @@ export async function runProbeClipboard(browser, baseUrl, fixtures, ctx) {
         const ghost = await page.evaluate(() => document.querySelectorAll('[data-dhl-part="clip-more-menu"]').length)
         const stA12 = await readState(page, PANEL_SEL)
         if (!record('A', 'A12_no_ghost_row_menu', ghost === 0 && !stA12.preview.open, { ghost, previewOpen: stA12.preview.open })) {
-          await fail(page, 'bar', 'L2', 'A12-ghost-menu', '预览中右键行、关闭预览后凭空弹出了行菜单', `关闭预览后 [data-dhl-part="clip-more-menu"] 数量 ${ghost}；预览 open=${stA12.preview.open}`)
+          await fail(page, 'bar', 'L2', 'A12-ghost-menu', '预览中右键、关闭预览后凭空弹出了行菜单', `关闭预览后 [data-dhl-part="clip-more-menu"] 数量 ${ghost}；预览 open=${stA12.preview.open}`)
         }
       } catch (err) {
         record('A', 'A12_no_ghost_row_menu', false, { err: String(err?.message || err) })
+      } finally {
+        if ((await readState(page, PANEL_SEL)).preview.open) {
+          await page.keyboard.press('Escape')
+          await settle(page, 280)
+        }
       }
 
       // A13 列表聚焦时输入数字：落进搜索框，不触发灵动岛 1–9 切页
@@ -1051,8 +1066,8 @@ export async function runProbeClipboard(browser, baseUrl, fixtures, ctx) {
       }
       const st0 = await readState(page, PANEL_SEL)
       record('B', 'B_tab_switched', /短语/.test(st0.activeTab) || st0.rows.some((r) => r.kind === 'phrase' || r.kind === 'account'), { activeTab: st0.activeTab })
-      if (!record('B', 'B_section_titles', seenTitles.短语 && seenTitles.账号, { seenTitles })) {
-        await fail(page, 'bar', 'L3', 'B-sections', '短语页没有同时出现「短语」「账号」两个分组标题', `短语=${seenTitles.短语}，账号=${seenTitles.账号}；当前页签 ${st0.activeTab || '未知'}`)
+      if (!record('B', 'B_section_titles', !seenTitles.短语 && seenTitles.账号, { seenTitles })) {
+        await fail(page, 'bar', 'L3', 'B-sections', '短语页不应再显示多余的「短语」小字，但仍须保留「账号」分组标题', `短语=${seenTitles.短语}，账号=${seenTitles.账号}；当前页签 ${st0.activeTab || '未知'}`)
       }
       if (accountPos < 0) {
         record('B', 'B_account_row', false)

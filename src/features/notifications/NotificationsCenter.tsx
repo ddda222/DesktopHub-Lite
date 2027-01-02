@@ -964,8 +964,8 @@ export default function NotificationsCenter({
   // 选中项变成不可预览的行（Orca 账号 / 微信提醒 / 授权行）或列表清空：预览请求一并复位，不会稍后自己再弹出
   if (previewOpen && previewSubject === null) setPreviewOpen(false)
   const previewShown = previewOpen && previewSubject !== null
-  const previewMode = tab === 'agent' ? 'overlay' : 'split'
-  const compactRows = previewShown && previewMode === 'split'
+  const previewMode = 'overlay' as const
+  const compactRows = false
   const stackedTrail = !compactRows
 
   const currentScrollRef = tab === 'system' ? sysScrollRef : tab === 'agent' ? agentScrollRef : msgScrollRef

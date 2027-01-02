@@ -390,7 +390,7 @@ const IslandToolbar = forwardRef<IslandToolbarHandle, IslandToolbarProps>(functi
           <nav
             ref={setDockModeNavRef}
             data-keep=""
-            className="drow relative flex h-full w-full items-center gap-0.5 px-px"
+            className="drow relative flex h-full w-full items-center justify-between px-px"
             aria-label="灵动岛功能"
             onKeyDown={onDockKeydown}
             onMouseLeave={() => {
@@ -441,7 +441,7 @@ const IslandToolbar = forwardRef<IslandToolbarHandle, IslandToolbarProps>(functi
               id="island-more-trigger"
               ref={moreBtnRef}
               type="button"
-              className={`d-item more-slot ml-auto${moreMenuOpen ? ' is-open' : ''}`}
+              className={`d-item more-slot${moreMenuOpen ? ' is-open' : ''}`}
               aria-label={hideFromCapture ? '更多操作（会议隐身已开启）' : '更多操作'}
               title={hideFromCapture ? '会议/录屏隐身中（共享屏幕不可见）' : undefined}
               aria-haspopup="menu"

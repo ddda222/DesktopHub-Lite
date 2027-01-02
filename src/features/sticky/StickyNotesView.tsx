@@ -1600,7 +1600,7 @@ const StickyNotesView = forwardRef<StickyNotesViewHandle, StickyNotesViewProps>(
       ? Math.min(Math.max(historySel, 0), displayedArchives.length - 1)
       : 0
     const selectedArchive = displayedArchives[historyIndex] ?? null
-    const historyPreviewMode = embedded ? 'split' : 'overlay'
+    const historyPreviewMode = 'overlay' as const
     const historyPreviewShown = historyPreviewOpen && Boolean(selectedArchive)
     const archiveMenuTarget = archiveMenu
       ? activeCategory?.archives.find((a) => a.id === archiveMenu.archiveId) ?? null
@@ -2090,8 +2090,8 @@ const StickyNotesView = forwardRef<StickyNotesViewHandle, StickyNotesViewProps>(
 
     /* ---------- 历史期：安静行 + 预览侧板 ---------- */
 
-    const historyListCovered = historyPreviewShown && historyPreviewMode === 'overlay'
-    const historyCompact = historyPreviewShown && historyPreviewMode === 'split'
+    const historyListCovered = historyPreviewShown
+    const historyCompact = false
     const archiveList = (
       <div
         className="relative flex flex-1 min-h-0 flex-col overflow-hidden"

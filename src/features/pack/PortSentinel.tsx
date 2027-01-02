@@ -112,7 +112,7 @@ export const PortSentinel = forwardRef<PortSentinelHandle, PortSentinelProps>(
     const portListRef = useRef<HTMLDivElement | null>(null)
     const scopeKey = devOnly ? 'dev' : 'all'
     const scopeDir = useDirectionalTabDir(scopeKey, PORT_SCOPE_ORDER)
-    const previewMode = usePanePreviewMode(sectionRef)
+    const previewMode = 'overlay' as const
     const [entries, setEntries] = useState<ListeningPortEntry[]>([])
     const [loading, setLoading] = useState(false)
     const [killingPid, setKillingPid] = useState<number | null>(null)
@@ -146,7 +146,7 @@ export const PortSentinel = forwardRef<PortSentinelHandle, PortSentinelProps>(
       [detailKey, filteredPorts]
     )
     const previewOpen = detailEntry !== null
-    const compactRows = previewMode === 'split' && previewOpen
+    const compactRows = false
 
     useDirectionalStagger(portBodyRef, {
       activeKey: scopeKey,

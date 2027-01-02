@@ -849,7 +849,25 @@ function OutletCascadeSheetInner({
       }}
     >
       <div className="flex flex-none items-center justify-between gap-2 min-w-0">
-        <span className="routing-cas-title flex-1">{title}</span>
+        <div className="flex min-w-0 flex-1 items-center gap-2">
+          {speedtestView ? (
+            <button
+              type="button"
+              className="quiet-pill routing-cas-pill flex-none"
+              aria-label="返回订阅列表"
+              onClick={() => {
+                setSpeedtestView(false)
+                sheetRef.current?.focus({ preventScroll: true })
+              }}
+            >
+              <Icon name="back" size={13} />
+              <span>返回订阅</span>
+            </button>
+          ) : null}
+          <span className="routing-cas-title min-w-0 flex-1 truncate">
+            {speedtestView ? '全订阅找最快' : title}
+          </span>
+        </div>
         <div className="flex flex-none items-center gap-1 min-w-0">
           {!speedtestRunning && (delayBusy || updateBusy || sheetFeedback) ? (
             <span
@@ -862,12 +880,12 @@ function OutletCascadeSheetInner({
               {delayBusy ? '测速中…' : updateBusy ? '更新中…' : sheetFeedback?.text}
             </span>
           ) : null}
-          {profiles.length > 0 ? (
+          {!speedtestView && profiles.length > 0 ? (
             <button
               type="button"
-              className={`quiet-pill routing-cas-pill tabular-nums${speedtestView ? ' is-accent' : ''}`}
+              className="quiet-pill routing-cas-pill tabular-nums"
               aria-label="跨全订阅实测带宽找最快节点"
-              aria-pressed={speedtestView}
+              aria-pressed={false}
               onClick={() => void handleSpeedtestHeaderClick()}
             >
               <Icon
@@ -903,7 +921,7 @@ function OutletCascadeSheetInner({
         </div>
       </div>
 
-      {allowDirect || allowDefault || allowReject ? (
+      {!speedtestView && (allowDirect || allowDefault || allowReject) ? (
         <div className="routing-cas-quick flex flex-none flex-wrap items-center gap-2">
           {allowDirect ? (
             <button
@@ -942,6 +960,30 @@ function OutletCascadeSheetInner({
       ) : null}
 
       {profiles.length > 0 ? (
+        speedtestView ? (
+          <div className="flex flex-1 min-h-0 flex-col overflow-hidden">
+            <CrossSubSpeedtestPane
+              profiles={profiles}
+              current={current}
+              progress={speedtestProgress}
+              visibleResults={visibleSpeedtestResults}
+              regionFilter={speedtestRegion}
+              excludeHighMultiplier={excludeHighMultiplier}
+              excludedProfileIds={effectiveExcludedIds}
+              notice={speedtestNotice}
+              motionReduced={motionReduced}
+              onChangeRegion={(r) => void handleSpeedtestRegionChange(r)}
+              onToggleExcludeHighMultiplier={() => void handleSpeedtestToggleHighMult()}
+              onToggleProfile={(pid) => void handleSpeedtestToggleProfile(pid)}
+              onRun={(force) => void startCrossSubSpeedtest({ forceRefresh: force })}
+              onStop={() => {
+                cancelActiveSpeedtest('已停止测速')
+                sheetRef.current?.focus({ preventScroll: true })
+              }}
+              onPickNode={handleSpeedtestPickNode}
+            />
+          </div>
+        ) : (
         <div className="grid flex-1 min-h-0 grid-cols-[minmax(164px,40%)_1fr] gap-2 overflow-hidden">
           <div
             className="routing-cas-col relative flex min-h-0 flex-col overflow-hidden"
@@ -1023,28 +1065,7 @@ function OutletCascadeSheetInner({
               setHoveredProfileId(null)
             }}
           >
-            {speedtestView ? (
-              <CrossSubSpeedtestPane
-                profiles={profiles}
-                current={current}
-                progress={speedtestProgress}
-                visibleResults={visibleSpeedtestResults}
-                regionFilter={speedtestRegion}
-                excludeHighMultiplier={excludeHighMultiplier}
-                excludedProfileIds={effectiveExcludedIds}
-                notice={speedtestNotice}
-                motionReduced={motionReduced}
-                onChangeRegion={(r) => void handleSpeedtestRegionChange(r)}
-                onToggleExcludeHighMultiplier={() => void handleSpeedtestToggleHighMult()}
-                onToggleProfile={(pid) => void handleSpeedtestToggleProfile(pid)}
-                onRun={(force) => void startCrossSubSpeedtest({ forceRefresh: force })}
-                onStop={() => {
-                  cancelActiveSpeedtest('已停止测速')
-                  sheetRef.current?.focus({ preventScroll: true })
-                }}
-                onPickNode={handleSpeedtestPickNode}
-              />
-            ) : selectedProfile ? (
+            {selectedProfile ? (
               <>
                 <div className="routing-sec-row flex-none">
                   <span className="quiet-sec routing-sec-label">
@@ -1209,6 +1230,7 @@ function OutletCascadeSheetInner({
             )}
           </div>
         </div>
+        )
       ) : (
         <QuietEmptyState
           compact

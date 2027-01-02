@@ -49,7 +49,7 @@
   padding-inline: 8px;
 }
 
-.translation-panel.quiet-calm :is(.history-top-bar, .tr-search) {
+.translation-panel.quiet-calm .tr-search {
   padding-left: 8px;
 }
 
@@ -61,7 +61,7 @@
   padding-left: 0;
 }
 
-/* 页头 44px（calm-head），页签与语种触发器 28px */
+/* 页头 32px（calm-head），页签与语种触发器 28px */
 .translation-panel .calm-head .tr-tabs.quiet-tabs.dhl-tabs-text {
   height: 28px;
   gap: 16px;

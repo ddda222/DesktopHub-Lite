@@ -346,7 +346,7 @@ export async function runProbeApps(browser, baseUrl, fixtures, ctx) {
     if (df.layoutOpen !== 'true' || df.sheetState !== 'open') issue('L1', 'df-pv-open', '预览钮没有打开桌面文件侧板', JSON.stringify({ layout: df.layoutOpen, sheet: df.sheetState }))
     if (!df.keepOpen) issue('L2', 'df-pv-keep-open', '侧板打开时没有 data-island-keep-open，鼠标移出会收起', '')
     if (df.sheetInside === false) issue('L2', 'df-pv-bounds', '桌面文件侧板越出面板', '')
-    if (df.layoutMode !== 'split') issue('L3', 'df-pv-mode', '主岛宽度下桌面文件侧板应为分栏', String(df.layoutMode))
+    if (df.layoutMode !== 'overlay') issue('L3', 'df-pv-mode', '桌面文件侧板应统一为全覆盖详情页', String(df.layoutMode))
     await shot(page, '11_desktop_preview_open')
     await page.keyboard.press('Escape')
     await settle(page, 360)
@@ -358,7 +358,7 @@ export async function runProbeApps(browser, baseUrl, fixtures, ctx) {
     // 阻断 2：点击侧板关闭钮 × 后焦点自动回到列表（禁止手工 focus），并立即可响应方向键 + 空格
     await openRowPreview(page, `${DF_ROW}[data-index="0"]`)
     await settle(page, 320)
-    await page.locator('.desktop-files .quiet-pv-close').click()
+    await page.locator('.desktop-files .quiet-pv-back, .desktop-files .quiet-pv-close').first().click()
     await settle(page, 360)
     let focusInfo = await readActiveFocusInfo(page)
     records.push({ check: 'df-close-focus-return', ...focusInfo })
@@ -398,7 +398,7 @@ export async function runProbeApps(browser, baseUrl, fixtures, ctx) {
     await settle(page, 260)
     await openRowPreview(page, `${DF_ROW}[data-index="0"]`)
     await settle(page, 320)
-    await page.locator('.desktop-files .quiet-pv-close').click()
+    await page.locator('.desktop-files .quiet-pv-back, .desktop-files .quiet-pv-close').first().click()
     await settle(page, 360)
     await page.keyboard.press('Escape')
     await settle(page, 220)
@@ -615,7 +615,7 @@ export async function runProbeApps(browser, baseUrl, fixtures, ctx) {
     }
 
     // 阻断 3：点击侧板关闭钮 × 后焦点回到列表（不手工 focus）
-    await page.locator('.file-shelf .quiet-pv-close').click()
+    await page.locator('.file-shelf .quiet-pv-back, .file-shelf .quiet-pv-close').first().click()
     await settle(page, 360)
     sh = await readListState(page, SHELF_ROW, '.file-shelf')
     let shFocus = await readActiveFocusInfo(page)
