@@ -16,7 +16,9 @@
     "qa:desktop": "pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/qa-desktop.ps1",
     "qa:desktop:fast": "pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/qa-desktop.ps1 -SkipBuild",
     "qa:desktop:synthetic": "pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/qa-desktop.ps1 -SkipBuild -DataMode synthetic",
-    "test:ui": "node scripts/qa-browser-ui.mjs"
+    "test:ui": "node scripts/qa-browser-ui.mjs",
+    "perf:audit": "node scripts/perf-audit.mjs",
+    "perf:audit:desktop": "pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/perf-audit-desktop.ps1 -SkipBuild"
   },
   "dependencies": {
     "@tauri-apps/api": "^2.12.4",
