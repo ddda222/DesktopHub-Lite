@@ -356,6 +356,37 @@ export function outletToneKind(outlet: RouteOutletSpec): 'direct' | 'reject' | '
   return 'neutral'
 }
 
+/** 按 profiles 数组引用缓存 profileId -> 配置项 映射与节点名集合，把列表行 O(P+N) 线性查找降为 O(1)。 */
+const profileLookupCache = new WeakMap<
+  readonly FlClashProfileCatalogItem[],
+  Map<string, FlClashProfileCatalogItem>
+>()
+const profileNodeNameSetCache = new WeakMap<FlClashProfileCatalogItem, Set<string>>()
+
+function findProfileById(
+  profiles: readonly FlClashProfileCatalogItem[],
+  profileId: string
+): FlClashProfileCatalogItem | undefined {
+  if (profiles.length === 0) return undefined
+  let map = profileLookupCache.get(profiles)
+  if (!map) {
+    map = new Map<string, FlClashProfileCatalogItem>()
+    for (const p of profiles) map.set(p.profileId, p)
+    profileLookupCache.set(profiles, map)
+  }
+  return map.get(profileId)
+}
+
+function hasProfileNode(profile: FlClashProfileCatalogItem, nodeName: string): boolean {
+  let set = profileNodeNameSetCache.get(profile)
+  if (!set) {
+    set = new Set<string>()
+    for (const n of profile.nodes) set.add(n.name)
+    profileNodeNameSetCache.set(profile, set)
+  }
+  return set.has(nodeName)
+}
+
 /** 格式化完整出口标签（如 `直连`、`跟随默认`、`配置名 · 自动`、`配置名 · 节点名`）。 */
 export function formatOutletLabel(
   outlet: RouteOutletSpec | null | undefined,
@@ -377,12 +408,12 @@ export function formatOutletLabel(
     case 'default':
       return '跟随默认'
     case 'profile_auto': {
-      const prof = profiles.find((p) => p.profileId === outlet.profileId)
+      const prof = findProfileById(profiles, outlet.profileId)
       const label = prof?.label || outlet.profileLabel || outlet.profileId
       return `${label} · 自动`
     }
     case 'profile_node': {
-      const prof = profiles.find((p) => p.profileId === outlet.profileId)
+      const prof = findProfileById(profiles, outlet.profileId)
       const label = prof?.label || outlet.profileLabel || outlet.profileId
       return `${label} · ${outlet.nodeName}`
     }
@@ -423,13 +454,12 @@ export function resolveOutletStatus(
 ): { kind: OutletHealthKind; label: string } {
   if (!outlet || profiles.length === 0) return { kind: 'ok', label: '' }
   if (outlet.kind === 'profile_auto' || outlet.kind === 'profile_node') {
-    const prof = profiles.find((p) => p.profileId === outlet.profileId)
+    const prof = findProfileById(profiles, outlet.profileId)
     if (!prof) {
       return { kind: 'profile_missing', label: '配置已删' }
     }
     if (outlet.kind === 'profile_node') {
-      const found = prof.nodes.some((n) => n.name === outlet.nodeName)
-      if (!found) {
+      if (!hasProfileNode(prof, outlet.nodeName)) {
         return { kind: 'node_missing', label: '节点下线' }
       }
     }
@@ -855,6 +885,8 @@ export function analyzeDomainRuleOverlaps(
   }
 
   const byRule = new Map<string, ExpandedDomainEntry[]>()
+  const byExactKey = new Map<string, ExpandedDomainEntry[]>()
+  const suffixByDomain = new Map<string, ExpandedDomainEntry[]>()
   for (const item of expanded) {
     let arr = byRule.get(item.ruleId)
     if (!arr) {
@@ -862,6 +894,23 @@ export function analyzeDomainRuleOverlaps(
       byRule.set(item.ruleId, arr)
     }
     arr.push(item)
+
+    const exactKey = `${item.matchType}:${item.domain}`
+    let exactArr = byExactKey.get(exactKey)
+    if (!exactArr) {
+      exactArr = []
+      byExactKey.set(exactKey, exactArr)
+    }
+    exactArr.push(item)
+
+    if (item.matchType === 'DOMAIN-SUFFIX') {
+      let sufArr = suffixByDomain.get(item.domain)
+      if (!sufArr) {
+        sufArr = []
+        suffixByDomain.set(item.domain, sufArr)
+      }
+      sufArr.push(item)
+    }
   }
 
   const result = new Map<string, DomainRuleOverlapInfo>()
@@ -879,20 +928,14 @@ export function analyzeDomainRuleOverlaps(
     let prioDomain = ''
     let prioTier: DomainRuleTier = 'base'
 
-    for (const a of myEntries) {
-      const aTier: DomainRuleTier =
-        a.matchType === 'DOMAIN' ? 'exact' : depthToTier(depthMap.get(a.domain) ?? 0)
-      for (const b of expanded) {
-        if (b.ruleId === a.ruleId) continue
-        if (b.outletIdentity === a.outletIdentity) continue
-        if (a.matchType === b.matchType && a.domain === b.domain) {
-          conflictRuleIds.add(b.ruleId)
-          conflictDomains.add(a.domain)
-          if (tierRank(aTier) > tierRank(conflictTier)) {
-            conflictTier = aTier
-          }
-          continue
-        }
+    const checkPrioCandidates = (
+      a: ExpandedDomainEntry,
+      aTier: DomainRuleTier,
+      candidates: ExpandedDomainEntry[] | undefined
+    ) => {
+      if (!candidates) return
+      for (const b of candidates) {
+        if (b.ruleId === a.ruleId || b.outletIdentity === a.outletIdentity) continue
         if (entryStrictlyMoreSpecific(a.matchType, a.domain, b.matchType, b.domain)) {
           const effTier: DomainRuleTier =
             a.matchType === 'DOMAIN' ? 'exact' : tierRank(aTier) >= 1 ? aTier : 'p1'
@@ -903,6 +946,35 @@ export function analyzeDomainRuleOverlaps(
             prioTier = effTier
           }
         }
+      }
+    }
+
+    for (const a of myEntries) {
+      const aTier: DomainRuleTier =
+        a.matchType === 'DOMAIN' ? 'exact' : depthToTier(depthMap.get(a.domain) ?? 0)
+
+      // 1. 同类型同域冲突：O(1) 哈希直查
+      const exactPeers = byExactKey.get(`${a.matchType}:${a.domain}`)
+      if (exactPeers) {
+        for (const b of exactPeers) {
+          if (b.ruleId === a.ruleId || b.outletIdentity === a.outletIdentity) continue
+          conflictRuleIds.add(b.ruleId)
+          conflictDomains.add(a.domain)
+          if (tierRank(aTier) > tierRank(conflictTier)) {
+            conflictTier = aTier
+          }
+        }
+      }
+
+      // 2. 父子域提权检测：按域名标签逐级上溯后缀哈希表，O(labels) 替代 O(N^2)
+      if (a.matchType === 'DOMAIN') {
+        checkPrioCandidates(a, aTier, suffixByDomain.get(a.domain))
+      }
+      let dotIdx = a.domain.indexOf('.')
+      while (dotIdx >= 0) {
+        const parent = a.domain.slice(dotIdx + 1)
+        checkPrioCandidates(a, aTier, suffixByDomain.get(parent))
+        dotIdx = a.domain.indexOf('.', dotIdx + 1)
       }
     }
 

@@ -1,5 +1,6 @@
 import {
   forwardRef,
+  memo,
   useCallback,
   useEffect,
   useImperativeHandle,
@@ -101,6 +102,340 @@ function formatByteSize(bytes: number | null | undefined): string {
   return `${(bytes / (1024 * 1024 * 1024)).toFixed(2)} GB`
 }
 
+interface ShelfStaticMeta {
+  item: ShelfItem
+  isImage: boolean
+  categoryLabel: string
+  badge: string
+  defaultMetaLine: string
+  shortCardName: string
+  shortListPath: string
+}
+
+function buildShelfStaticMeta(item: ShelfItem): ShelfStaticMeta {
+  const detected = detectPreviewCategory(item.name, item.isDir)
+  const ext = extractFileExtension(item.name)
+  const isArchive = !item.isDir && ARCHIVE_EXTS.has(ext)
+  const categoryLabel = item.isDir
+    ? '文件夹'
+    : detected.kind === 'image'
+      ? '图片'
+      : isArchive
+        ? '压缩包'
+        : detected.kind === 'pdf'
+          ? 'PDF 文档'
+          : detected.kind === 'spreadsheet'
+            ? '数据表格'
+            : detected.kind === 'docx' || detected.kind === 'legacy-office'
+              ? '办公文档'
+              : detected.kind === 'text'
+                ? '文档 / 代码'
+                : detected.kind === 'audio'
+                  ? '音频'
+                  : detected.kind === 'video'
+                    ? '视频'
+                    : '本地文件'
+
+  let defaultMetaLine = ''
+  if (!item.available) {
+    defaultMetaLine = '原文件已失效'
+  } else {
+    const segs = item.path.replace(/\//g, '\\').split('\\').filter(Boolean)
+    const parentName = segs.length > 1 ? segs[segs.length - 2] : ''
+    defaultMetaLine = parentName ? `${categoryLabel} · ${parentName}` : categoryLabel
+  }
+
+  return {
+    item,
+    isImage: detected.kind === 'image',
+    categoryLabel,
+    badge: detected.badge,
+    defaultMetaLine,
+    shortCardName: smartTruncateFilename(item.name, 22),
+    shortListPath: smartTruncatePath(item.path, 42)
+  }
+}
+
+interface ShelfStackCardProps {
+  meta: ShelfStaticMeta
+  cachedMeta?: CardMeta
+  isSelected: boolean
+  busy: boolean
+  onToggleSelect: (id: string) => void
+  onBeginDrag: (event: Pick<PointerEvent, 'button' | 'clientX' | 'clientY'>, item: ShelfItem) => void
+  onPreview: (item: ShelfItem) => void
+  onKeyboardPreview: (item: ShelfItem) => void
+  onReveal: (item: ShelfItem) => void
+  onRemoveOne: (id: string) => void
+}
+
+const ShelfStackCard = memo(function ShelfStackCard({
+  meta,
+  cachedMeta,
+  isSelected,
+  busy,
+  onToggleSelect,
+  onBeginDrag,
+  onPreview,
+  onKeyboardPreview,
+  onReveal,
+  onRemoveOne
+}: ShelfStackCardProps) {
+  const { item, categoryLabel, badge, defaultMetaLine, shortCardName } = meta
+  const sizeFromCache = formatByteSize(cachedMeta?.size)
+  const metaLine = !item.available
+    ? '原文件已失效'
+    : sizeFromCache
+      ? `${categoryLabel} · ${sizeFromCache}`
+      : defaultMetaLine
+  const thumb = cachedMeta?.thumb ?? null
+
+  return (
+    <article
+      data-fx-row="grid-cell"
+      role="listitem"
+      className={`shelf-stack-card fp-card group relative flex flex-col justify-center px-2.5 py-2 text-ink${
+        isSelected ? ' is-selected' : ''
+      }${!item.available ? ' is-missing' : ''}`}
+    >
+      <RbSpringCheck
+        boxOnly
+        size={16}
+        checked={isSelected}
+        disabled={busy}
+        ariaLabel={isSelected ? `取消选择 ${item.name}` : `选择 ${item.name}`}
+        className="stack-select-chip fp-card-check z-[1]"
+        onChange={() => onToggleSelect(item.id)}
+      />
+      <button
+        type="button"
+        className="stack-card-body-row border-0 bg-transparent p-0 text-left cursor-pointer disabled:cursor-not-allowed"
+        data-id={item.id}
+        title={`${item.name}\n${item.path}`}
+        disabled={busy}
+        aria-label={`快速预览 ${item.name}`}
+        onPointerDown={(e) => onBeginDrag(e, item)}
+        onDragStart={(e) => e.preventDefault()}
+        onKeyDown={(e) => {
+          if (e.key === ' ') {
+            e.preventDefault()
+            onKeyboardPreview(item)
+          } else if (e.key === 'Enter') {
+            onKeyboardPreview(item)
+          }
+        }}
+        onClick={() => onPreview(item)}
+      >
+        <span className="stack-thumb-box fp-badge flex-none" aria-hidden="true">
+          {thumb ? <img src={thumb} alt="" decoding="async" draggable={false} /> : badge}
+        </span>
+        <span className="min-w-0 flex-1">
+          <OverflowTooltip
+            as="strong"
+            text={item.name}
+            displayText={shortCardName}
+            group="file-shelf-grid"
+            className="stack-card-name block w-full truncate text-body font-medium leading-snug text-ink"
+          />
+          <small className="stack-card-sub mt-0.5 block truncate text-meta leading-snug text-ink-3 tabular-nums">
+            {metaLine}
+          </small>
+        </span>
+      </button>
+      <div
+        className="stack-card-actions fp-card-acts inline-flex items-center gap-0.5"
+        onClick={(e) => e.stopPropagation()}
+      >
+        <UiButton
+          variant="ghost"
+          size="sm"
+          iconOnly
+          className="stack-act-btn"
+          disabled={busy}
+          title="快速预览 (Space)"
+          aria-label={`快速预览 ${item.name}`}
+          onClick={() => onPreview(item)}
+        >
+          <Icon name="eye" size={12} />
+        </UiButton>
+        <UiButton
+          variant="ghost"
+          size="sm"
+          iconOnly
+          className="stack-act-btn"
+          disabled={!item.available || busy}
+          title="打开所在位置"
+          aria-label={`定位 ${item.name}`}
+          onClick={() => onReveal(item)}
+        >
+          <Icon name="external" size={12} />
+        </UiButton>
+        <UiButton
+          variant="ghost"
+          size="sm"
+          iconOnly
+          className="stack-act-btn hover:!bg-danger-weak hover:!text-danger"
+          disabled={busy}
+          title="移出中转"
+          aria-label={`移出 ${item.name}`}
+          onClick={() => onRemoveOne(item.id)}
+        >
+          <Icon name="close" size={12} />
+        </UiButton>
+      </div>
+    </article>
+  )
+})
+
+interface ShelfListRowProps {
+  meta: ShelfStaticMeta
+  index: number
+  isActive: boolean
+  isChecked: boolean
+  selecting: boolean
+  compact: boolean
+  previewOpen: boolean
+  busy: boolean
+  thumb: string | null
+  onSelectRow: (id: string) => void
+  onActivateRow: (item: ShelfItem) => void
+  onToggleRowPreview: (id: string, isActive: boolean) => void
+  onToggleBatch: (id: string) => void
+  onPreviewNewWindow: (item: ShelfItem) => void
+  onReveal: (item: ShelfItem) => void
+  onRemoveOne: (id: string) => void
+  onToggleSelect: (id: string) => void
+}
+
+const ShelfListRow = memo(function ShelfListRow({
+  meta,
+  index,
+  isActive,
+  isChecked,
+  selecting,
+  compact,
+  previewOpen,
+  busy,
+  thumb,
+  onSelectRow,
+  onActivateRow,
+  onToggleRowPreview,
+  onToggleBatch,
+  onPreviewNewWindow,
+  onReveal,
+  onRemoveOne,
+  onToggleSelect
+}: ShelfListRowProps) {
+  const { item, badge, shortListPath } = meta
+
+  const menuItems = useMemo(
+    () => [
+      {
+        type: 'action' as const,
+        id: 'preview',
+        label: previewOpen ? '收起预览' : '快速预览',
+        icon: 'eye' as const,
+        disabled: !item.available || busy,
+        onSelect: () => onToggleRowPreview(item.id, isActive)
+      },
+      {
+        type: 'action' as const,
+        id: 'new-window',
+        label: '在新窗口预览',
+        icon: 'window-new' as const,
+        disabled: !item.available || busy,
+        onSelect: () => onPreviewNewWindow(item)
+      },
+      {
+        type: 'action' as const,
+        id: 'reveal',
+        label: '打开所在位置',
+        icon: 'external' as const,
+        disabled: !item.available || busy,
+        onSelect: () => onReveal(item)
+      },
+      {
+        type: 'action' as const,
+        id: 'remove',
+        label: '移出中转',
+        icon: 'close' as const,
+        danger: true,
+        disabled: busy,
+        onSelect: () => onRemoveOne(item.id)
+      },
+      {
+        type: 'action' as const,
+        id: 'select',
+        label: isChecked ? '取消选择' : '选择',
+        icon: 'check' as const,
+        disabled: busy,
+        onSelect: () => onToggleSelect(item.id)
+      }
+    ],
+    [
+      previewOpen,
+      isActive,
+      isChecked,
+      busy,
+      item,
+      onToggleRowPreview,
+      onPreviewNewWindow,
+      onReveal,
+      onRemoveOne,
+      onToggleSelect
+    ]
+  )
+
+  const handleSelect = useCallback(() => onSelectRow(item.id), [onSelectRow, item.id])
+  const handleActivate = useCallback(() => onActivateRow(item), [onActivateRow, item])
+  const handleTogglePreview = useCallback(
+    () => onToggleRowPreview(item.id, isActive),
+    [onToggleRowPreview, item.id, isActive]
+  )
+  const handleToggleBatch = useCallback(() => onToggleBatch(item.id), [onToggleBatch, item.id])
+
+  return (
+    <QuietRow
+      index={index}
+      selected={isActive}
+      compact={compact}
+      stackedTrail={!compact}
+      previewInMenu
+      className={`shelf-row dhl-row-flat${!item.available ? ' missing' : ''}`}
+      lead={
+        <span className="file-ext-pill fp-badge" aria-hidden="true">
+          {thumb ? <img src={thumb} alt="" decoding="async" draggable={false} /> : badge}
+        </span>
+      }
+      main={
+        <>
+          <QuietRowTitle>{item.name}</QuietRowTitle>
+          <QuietRowSub>
+            {item.available ? (
+              <span title={item.path}>{shortListPath}</span>
+            ) : (
+              <QuietRowSubEm>原文件已失效</QuietRowSubEm>
+            )}
+          </QuietRowSub>
+        </>
+      }
+      primaryLabel="预览"
+      primaryDisabled={!item.available || busy}
+      onSelect={handleSelect}
+      onActivate={handleActivate}
+      onTogglePreview={handleTogglePreview}
+      previewOpen={previewOpen}
+      selecting={selecting}
+      batchSelected={isChecked}
+      onToggleBatch={handleToggleBatch}
+      dimmed={!item.available}
+      menuSlot={<ClipMoreMenu variant="row" ariaLabel={`更多操作：${item.name}`} items={menuItems} />}
+      ariaLabel={item.available ? item.name : `${item.name}（原文件已失效）`}
+      dataAttrs={{ 'data-fx-row': 'item', 'data-dhl-part': 'shelf-row', 'data-id': item.id }}
+    />
+  )
+})
+
 export const FileShelf = forwardRef<FileShelfHandle, FileShelfProps>(function FileShelf(
   { dragOver, embedded = false, viewMode: controlledViewMode, onViewModeChange, onSummaryChange },
   ref
@@ -155,14 +490,25 @@ export const FileShelf = forwardRef<FileShelfHandle, FileShelfProps>(function Fi
   const selectedRef = useRef<string[]>(selected)
   selectedRef.current = selected
 
+  const selectedSet = useMemo(() => new Set(selected), [selected])
+  const availableEntryIds = useMemo(() => {
+    const set = new Set<string>()
+    for (const e of entries) if (e.available) set.add(e.id)
+    return set
+  }, [entries])
   const availableSelected = useMemo(
-    () => selected.filter((id) => entries.some((e) => e.id === id && e.available)),
-    [selected, entries]
+    () => selected.filter((id) => availableEntryIds.has(id)),
+    [selected, availableEntryIds]
   )
   const availableSelectedRef = useRef<string[]>(availableSelected)
   availableSelectedRef.current = availableSelected
 
   const missingIds = useMemo(() => entries.filter((e) => !e.available).map((e) => e.id), [entries])
+
+  const entryMetas = useMemo<ShelfStaticMeta[]>(
+    () => entries.map(buildShelfStaticMeta),
+    [entries]
+  )
 
   // 当 entries 变更时清理无效选择与过期缩略图缓存
   useEffect(() => {
@@ -189,68 +535,18 @@ export const FileShelf = forwardRef<FileShelfHandle, FileShelfProps>(function Fi
   const stackProgressiveLimit = useProgressiveRows(stackGridRef, {
     count: stackView ? entries.length : 0,
     activeIndex: 0,
-    resetKey: `stack:${entries.length}`
+    resetKey: 'stack'
   })
-  const stackVisibleEntries = useMemo(
-    () => (stackView ? entries.slice(0, stackProgressiveLimit) : []),
-    [stackView, entries, stackProgressiveLimit]
+  const stackVisibleMetas = useMemo(
+    () => (stackView ? entryMetas.slice(0, stackProgressiveLimit) : []),
+    [stackView, entryMetas, stackProgressiveLimit]
   )
   const entriesRef = useRef<ShelfItem[]>(entries)
   entriesRef.current = entries
 
-  function describeStackCard(item: ShelfItem): {
-    categoryLabel: string
-    badge: string
-    thumb: string | null
-    metaLine: string
-  } {
-    const detected = detectPreviewCategory(item.name, item.isDir)
-    const ext = extractFileExtension(item.name)
-    const isArchive = !item.isDir && ARCHIVE_EXTS.has(ext)
-    const categoryLabel = item.isDir
-      ? '文件夹'
-      : detected.kind === 'image'
-        ? '图片'
-        : isArchive
-          ? '压缩包'
-          : detected.kind === 'pdf'
-            ? 'PDF 文档'
-            : detected.kind === 'spreadsheet'
-              ? '数据表格'
-              : detected.kind === 'docx' || detected.kind === 'legacy-office'
-                ? '办公文档'
-                : detected.kind === 'text'
-                  ? '文档 / 代码'
-                  : detected.kind === 'audio'
-                    ? '音频'
-                    : detected.kind === 'video'
-                      ? '视频'
-                      : '本地文件'
-
-    const cached = cardMetaCache[item.id]
-    const sizeFromCache = formatByteSize(cached?.size)
-    let metaLine = ''
-    if (!item.available) {
-      metaLine = '原文件已失效'
-    } else if (sizeFromCache) {
-      metaLine = `${categoryLabel} · ${sizeFromCache}`
-    } else {
-      const segs = item.path.replace(/\//g, '\\').split('\\').filter(Boolean)
-      const parentName = segs.length > 1 ? segs[segs.length - 2] : ''
-      metaLine = parentName ? `${categoryLabel} · ${parentName}` : categoryLabel
-    }
-
-    return {
-      categoryLabel,
-      badge: detected.badge,
-      thumb: cached?.thumb ?? null,
-      metaLine
-    }
-  }
-
-  function toggleSelectCard(id: string): void {
+  const toggleSelectCard = useCallback((id: string): void => {
     setSelected((prev) => (prev.includes(id) ? prev.filter((item) => item !== id) : [...prev, id]))
-  }
+  }, [])
 
   const pick = useCallback(async (): Promise<void> => {
     if (useShelfStore.getState().busy) return
@@ -281,28 +577,28 @@ export const FileShelf = forwardRef<FileShelfHandle, FileShelfProps>(function Fi
 
   useImperativeHandle(ref, () => ({ pick, clearAll }), [pick, clearAll])
 
-  async function remove(ids: string[]): Promise<void> {
+  const remove = useCallback(async (ids: string[]): Promise<void> => {
     await removeShelfFiles([...ids])
     requestAnimationFrame(() => {
       const undoBtn = rootRef.current?.querySelector<HTMLButtonElement>('.undo-button')
       if (undoBtn) undoBtn.focus({ preventScroll: true })
       else restoreQuietListFocus(listRef.current ? listRef : rootRef, rootRef)
     })
-  }
+  }, [])
 
-  async function reveal(item: ShelfItem): Promise<void> {
+  const reveal = useCallback(async (item: ShelfItem): Promise<void> => {
     try {
       await invokeHost('reveal_shelf_file', { id: item.id })
     } catch (err) {
       useShelfStore.setState({ error: String(err) })
       await refreshShelf()
     }
-  }
+  }, [])
 
-  function preview(item: ShelfItem, newWindow = false): void {
+  const preview = useCallback((item: ShelfItem, newWindow = false): void => {
     if (draggedRef.current || useShelfStore.getState().busy) return
     void openQuickLook(item, { newWindow })
-  }
+  }, [])
 
   async function undo(): Promise<void> {
     await undoShelfRemove()
@@ -325,67 +621,78 @@ export const FileShelf = forwardRef<FileShelfHandle, FileShelfProps>(function Fi
   const listProgressiveLimit = useProgressiveRows(listRef, {
     count: listView ? entries.length : 0,
     activeIndex: listView ? activeIndex : 0,
-    resetKey: `list:${entries.length}`
+    resetKey: 'list'
   })
-  const listVisibleEntries = useMemo(
-    () => (listView ? entries.slice(0, listProgressiveLimit) : []),
-    [listView, entries, listProgressiveLimit]
+  const listVisibleMetas = useMemo(
+    () => (listView ? entryMetas.slice(0, listProgressiveLimit) : []),
+    [listView, entryMetas, listProgressiveLimit]
   )
 
-  const thumbPrefetchItems = useMemo(
-    () => (listView ? listVisibleEntries : stackVisibleEntries),
-    [listView, listVisibleEntries, stackVisibleEntries]
+  const thumbPrefetchMetas = useMemo(
+    () => (listView ? listVisibleMetas : stackVisibleMetas),
+    [listView, listVisibleMetas, stackVisibleMetas]
   )
 
-  // 仅按需预拉取可见范围内图片缩略图（网格卡片与列表行首共用），并限制并发数为 2
+  // 仅按需预拉取可见范围内图片缩略图（网格卡片与列表行首共用），限制并发数为 2 并按帧批量合并提交
   useEffect(() => {
     let disposed = false
-    const queue = thumbPrefetchItems.filter((item) => {
-      if (!item.available || prefetchedIdsRef.current.has(item.id)) return false
-      return detectPreviewCategory(item.name, item.isDir).kind === 'image'
-    })
+    const queue = thumbPrefetchMetas.filter(
+      (m) => m.isImage && m.item.available && !prefetchedIdsRef.current.has(m.item.id)
+    )
     if (!queue.length) return
+
+    let pendingBatch: Record<string, CardMeta> = {}
+    let flushRaf = 0
+    const flushBatch = () => {
+      flushRaf = 0
+      if (disposed) return
+      const keys = Object.keys(pendingBatch)
+      if (!keys.length) return
+      const snapshot = pendingBatch
+      pendingBatch = {}
+      startTransition(() => {
+        setCardMetaCache((prev) => ({ ...prev, ...snapshot }))
+      })
+    }
+    const queueMetaUpdate = (id: string, meta: CardMeta) => {
+      pendingBatch[id] = meta
+      if (!flushRaf) flushRaf = requestAnimationFrame(flushBatch)
+    }
 
     let cursor = 0
     const worker = async () => {
       while (!disposed && cursor < queue.length) {
-        const item = queue[cursor++]
-        if (!item || prefetchedIdsRef.current.has(item.id)) continue
+        const entry = queue[cursor++]
+        if (!entry || prefetchedIdsRef.current.has(entry.item.id)) continue
+        const item = entry.item
         prefetchedIdsRef.current.add(item.id)
-        startTransition(() => {
-          setCardMetaCache((prev) => ({ ...prev, [item.id]: { thumb: null, size: null, loaded: true } }))
-        })
         try {
           const previewData = await loadShelfPreview(item)
           if (disposed || !entriesRef.current.some((e) => e.id === item.id)) continue
-          startTransition(() => {
-            setCardMetaCache((prev) => ({
-              ...prev,
-              [item.id]: {
-                thumb: previewData.kind === 'image' ? previewData.dataUri : null,
-                size: typeof previewData.size === 'number' ? previewData.size : null,
-                loaded: true
-              }
-            }))
+          queueMetaUpdate(item.id, {
+            thumb: previewData.kind === 'image' ? previewData.dataUri : null,
+            size: typeof previewData.size === 'number' ? previewData.size : null,
+            loaded: true
           })
         } catch {
           if (disposed || !entriesRef.current.some((e) => e.id === item.id)) continue
-          startTransition(() => {
-            setCardMetaCache((prev) => ({
-              ...prev,
-              [item.id]: { thumb: null, size: null, loaded: true }
-            }))
-          })
+          queueMetaUpdate(item.id, { thumb: null, size: null, loaded: true })
         }
       }
     }
 
     const workers = Array.from({ length: Math.min(2, queue.length) }, () => worker())
-    void Promise.all(workers)
+    void Promise.all(workers).then(() => {
+      if (!disposed && flushRaf) {
+        cancelAnimationFrame(flushRaf)
+        flushBatch()
+      }
+    })
     return () => {
       disposed = true
+      if (flushRaf) cancelAnimationFrame(flushRaf)
     }
-  }, [thumbPrefetchItems])
+  }, [thumbPrefetchMetas])
 
   // 切到网格、列表清空时收起侧板
   useEffect(() => {
@@ -489,24 +796,14 @@ export const FileShelf = forwardRef<FileShelfHandle, FileShelfProps>(function Fi
     }
   }
 
-  function beginDrag(event: Pick<PointerEvent, 'button' | 'clientX' | 'clientY'>, item: ShelfItem): void {
-    draggedRef.current = false
-    if (event.button !== 0 || !item.available || useShelfStore.getState().busy || draggingOutRef.current) return
-    pointerRef.current = { id: item.id, x: event.clientX, y: event.clientY }
-  }
-
-  /** 列表容器上委托 pointerdown：命中哪一行就从哪一行起拖（选中项则拖整批可用项） */
-  function onListPointerDown(event: ReactPointerEvent<HTMLDivElement>): void {
-    const target = event.target instanceof HTMLElement ? event.target : null
-    if (!target || target.closest(NO_DRAG_SELECTOR)) return
-    const row = target.closest<HTMLElement>('[data-quiet-row][data-index]')
-    if (!row) return
-    const item = entries[Number(row.dataset.index)]
-    if (item) beginDrag(event, item)
-  }
+  const dragListenersCleanupRef = useRef<(() => void) | null>(null)
+  const panelOpenRef = useRef(panelOpen)
+  panelOpenRef.current = panelOpen
 
   const releaseDrag = useCallback(() => {
     pointerRef.current = undefined
+    dragListenersCleanupRef.current?.()
+    dragListenersCleanupRef.current = null
     if (draggedRef.current && !draggingOutRef.current) {
       window.setTimeout(() => {
         if (!draggingOutRef.current) draggedRef.current = false
@@ -524,6 +821,8 @@ export const FileShelf = forwardRef<FileShelfHandle, FileShelfProps>(function Fi
       if (Math.hypot(event.clientX - ptr.x, event.clientY - ptr.y) < 6) return
       const id = ptr.id
       pointerRef.current = undefined
+      dragListenersCleanupRef.current?.()
+      dragListenersCleanupRef.current = null
       draggedRef.current = true
       draggingOutRef.current = true
       const ids = selectedRef.current.includes(id) ? availableSelectedRef.current : [id]
@@ -550,75 +849,79 @@ export const FileShelf = forwardRef<FileShelfHandle, FileShelfProps>(function Fi
     [releaseDrag]
   )
 
+  // 仅在按下文件项起拖时按需挂 window pointer 监听，避免日常滚动/悬停常驻全局监听
+  const beginDrag = useCallback(
+    (event: Pick<PointerEvent, 'button' | 'clientX' | 'clientY'>, item: ShelfItem): void => {
+      draggedRef.current = false
+      if (event.button !== 0 || !item.available || useShelfStore.getState().busy || draggingOutRef.current) return
+      releaseDrag()
+      pointerRef.current = { id: item.id, x: event.clientX, y: event.clientY }
+      const onMove = (e: PointerEvent) => {
+        void moveDrag(e)
+      }
+      window.addEventListener('pointermove', onMove)
+      window.addEventListener('pointerup', releaseDrag)
+      window.addEventListener('pointercancel', releaseDrag)
+      dragListenersCleanupRef.current = () => {
+        window.removeEventListener('pointermove', onMove)
+        window.removeEventListener('pointerup', releaseDrag)
+        window.removeEventListener('pointercancel', releaseDrag)
+      }
+    },
+    [moveDrag, releaseDrag]
+  )
+
+  /** 列表容器上委托 pointerdown：命中哪一行就从哪一行起拖（选中项则拖整批可用项） */
+  function onListPointerDown(event: ReactPointerEvent<HTMLDivElement>): void {
+    const target = event.target instanceof HTMLElement ? event.target : null
+    if (!target || target.closest(NO_DRAG_SELECTOR)) return
+    const row = target.closest<HTMLElement>('[data-quiet-row][data-index]')
+    if (!row) return
+    const item = entries[Number(row.dataset.index)]
+    if (item) beginDrag(event, item)
+  }
+
   useEffect(() => {
     void refreshShelf()
     // 进入中转站时自愈校准主窗子 HWND 的原生拖放目标，确保 WebView2 渲染子窗不吞掉外部拖入。
     void invokeHost('ensure_bar_drop_target').catch(() => {})
-    const onMove = (e: PointerEvent) => {
-      void moveDrag(e)
-    }
-    window.addEventListener('pointermove', onMove)
-    window.addEventListener('pointerup', releaseDrag)
-    window.addEventListener('pointercancel', releaseDrag)
     return () => {
       draggingOutRef.current = false
       releaseDrag()
       closeShelfPreview()
-      window.removeEventListener('pointermove', onMove)
-      window.removeEventListener('pointerup', releaseDrag)
-      window.removeEventListener('pointercancel', releaseDrag)
     }
-  }, [moveDrag, releaseDrag])
+  }, [releaseDrag])
 
-  function rowMenuItems(item: ShelfItem, isChecked: boolean, rowActive: boolean, rowPreviewOpen: boolean) {
-    return [
-      {
-        type: 'action' as const,
-        id: 'preview',
-        label: rowPreviewOpen && rowActive ? '收起预览' : '快速预览',
-        icon: 'eye' as const,
-        disabled: !item.available || busy,
-        onSelect: () => {
-          setActiveId(item.id)
-          if (rowPreviewOpen && rowActive) closePreview()
-          else setPreviewOpen(true)
-        }
-      },
-      {
-        type: 'action' as const,
-        id: 'new-window',
-        label: '在新窗口预览',
-        icon: 'window-new' as const,
-        disabled: !item.available || busy,
-        onSelect: () => preview(item, true)
-      },
-      {
-        type: 'action' as const,
-        id: 'reveal',
-        label: '打开所在位置',
-        icon: 'external' as const,
-        disabled: !item.available || busy,
-        onSelect: () => void reveal(item)
-      },
-      {
-        type: 'action' as const,
-        id: 'remove',
-        label: '移出中转',
-        icon: 'close' as const,
-        danger: true,
-        disabled: busy,
-        onSelect: () => void remove([item.id])
-      },
-      {
-        type: 'action' as const,
-        id: 'select',
-        label: isChecked ? '取消选择' : '选择',
-        icon: 'check' as const,
-        disabled: busy,
-        onSelect: () => toggleSelectCard(item.id)
-      }
-    ]
-  }
+  const handleKeyboardPreview = useCallback(
+    (item: ShelfItem) => {
+      draggedRef.current = false
+      preview(item)
+    },
+    [preview]
+  )
+
+  const handlePreviewNewWindow = useCallback((item: ShelfItem) => preview(item, true), [preview])
+  const handleRevealRow = useCallback((item: ShelfItem) => void reveal(item), [reveal])
+  const handleRemoveOne = useCallback((id: string) => void remove([id]), [remove])
+  const handleSelectListRow = useCallback((id: string) => {
+    if (draggedRef.current) return
+    setActiveId(id)
+  }, [])
+  const handleToggleRowPreview = useCallback(
+    (id: string, rowActive: boolean) => {
+      setActiveId(id)
+      if (panelOpenRef.current && rowActive) closePreview()
+      else setPreviewOpen(true)
+    },
+    [closePreview]
+  )
+  const handleToggleBatchRow = useCallback(
+    (id: string) => {
+      if (draggedRef.current || useShelfStore.getState().busy) return
+      toggleSelectCard(id)
+    },
+    [toggleSelectCard]
+  )
 
   // 一条安静状态行：左侧状态文本（拖入提示 / 错误 / 进行中 / 已选 / 撤销 / 结果），右侧保留全部可用动作
   const statusText: { kind: 'drop' | 'error' | 'undo' | 'busy' | 'sel' | 'msg'; text: string } | null =
@@ -926,112 +1229,21 @@ export const FileShelf = forwardRef<FileShelfHandle, FileShelfProps>(function Fi
             role="list"
             aria-label="中转站平铺卡片网格"
           >
-            {stackVisibleEntries.map((item) => {
-              const desc = describeStackCard(item)
-              const isSelected = selected.includes(item.id)
-              return (
-                <article
-                  key={item.id}
-                  data-fx-row="grid-cell"
-                  role="listitem"
-                  className={`shelf-stack-card fp-card group relative flex flex-col justify-center px-2.5 py-2 text-ink${
-                    isSelected ? ' is-selected' : ''
-                  }${!item.available ? ' is-missing' : ''}`}
-                >
-                  <RbSpringCheck
-                    boxOnly
-                    size={16}
-                    checked={isSelected}
-                    disabled={busy}
-                    ariaLabel={isSelected ? `取消选择 ${item.name}` : `选择 ${item.name}`}
-                    className="stack-select-chip fp-card-check z-[1]"
-                    onChange={() => toggleSelectCard(item.id)}
-                  />
-                  <button
-                    type="button"
-                    className="stack-card-body-row border-0 bg-transparent p-0 text-left cursor-pointer disabled:cursor-not-allowed"
-                    data-id={item.id}
-                    title={`${item.name}\n${item.path}`}
-                    disabled={busy}
-                    aria-label={`快速预览 ${item.name}`}
-                    onPointerDown={(e) => beginDrag(e, item)}
-                    onDragStart={(e) => e.preventDefault()}
-                    onKeyDown={(e) => {
-                      if (e.key === ' ') {
-                        e.preventDefault()
-                        draggedRef.current = false
-                        preview(item)
-                      } else if (e.key === 'Enter') {
-                        draggedRef.current = false
-                        preview(item)
-                      }
-                    }}
-                    onClick={() => preview(item)}
-                  >
-                    <span className="stack-thumb-box fp-badge flex-none" aria-hidden="true">
-                      {desc.thumb ? (
-                        <img src={desc.thumb} alt="" decoding="async" draggable={false} />
-                      ) : (
-                        desc.badge
-                      )}
-                    </span>
-                    <span className="min-w-0 flex-1">
-                      <OverflowTooltip
-                        as="strong"
-                        text={item.name}
-                        displayText={smartTruncateFilename(item.name, 22)}
-                        group="file-shelf-grid"
-                        className="stack-card-name block w-full truncate text-body font-medium leading-snug text-ink"
-                      />
-                      <small className="stack-card-sub mt-0.5 block truncate text-meta leading-snug text-ink-3 tabular-nums">
-                        {desc.metaLine}
-                      </small>
-                    </span>
-                  </button>
-                  <div
-                    className="stack-card-actions fp-card-acts inline-flex items-center gap-0.5"
-                    onClick={(e) => e.stopPropagation()}
-                  >
-                    <UiButton
-                      variant="ghost"
-                      size="sm"
-                      iconOnly
-                      className="stack-act-btn"
-                      disabled={busy}
-                      title="快速预览 (Space)"
-                      aria-label={`快速预览 ${item.name}`}
-                      onClick={() => preview(item)}
-                    >
-                      <Icon name="eye" size={12} />
-                    </UiButton>
-                    <UiButton
-                      variant="ghost"
-                      size="sm"
-                      iconOnly
-                      className="stack-act-btn"
-                      disabled={!item.available || busy}
-                      title="打开所在位置"
-                      aria-label={`定位 ${item.name}`}
-                      onClick={() => void reveal(item)}
-                    >
-                      <Icon name="external" size={12} />
-                    </UiButton>
-                    <UiButton
-                      variant="ghost"
-                      size="sm"
-                      iconOnly
-                      className="stack-act-btn hover:!bg-danger-weak hover:!text-danger"
-                      disabled={busy}
-                      title="移出中转"
-                      aria-label={`移出 ${item.name}`}
-                      onClick={() => void remove([item.id])}
-                    >
-                      <Icon name="close" size={12} />
-                    </UiButton>
-                  </div>
-                </article>
-              )
-            })}
+            {stackVisibleMetas.map((meta) => (
+              <ShelfStackCard
+                key={meta.item.id}
+                meta={meta}
+                cachedMeta={cardMetaCache[meta.item.id]}
+                isSelected={selectedSet.has(meta.item.id)}
+                busy={busy}
+                onToggleSelect={toggleSelectCard}
+                onBeginDrag={beginDrag}
+                onPreview={preview}
+                onKeyboardPreview={handleKeyboardPreview}
+                onReveal={handleRevealRow}
+                onRemoveOne={handleRemoveOne}
+              />
+            ))}
           </div>
           <OverlayScrollbarRail scrollRef={stackGridRef} />
           <RbGradualBlur scrollRef={stackGridRef} />
@@ -1056,66 +1268,28 @@ export const FileShelf = forwardRef<FileShelfHandle, FileShelfProps>(function Fi
                 onPointerDown={onListPointerDown}
                 onDragStart={(e) => e.preventDefault()}
               >
-                {listVisibleEntries.map((item) => {
-                  const index = entries.findIndex((e) => e.id === item.id)
-                  const isChecked = selected.includes(item.id)
+                {listVisibleMetas.map((meta, index) => {
                   const isActive = index === activeIndex
-                  const thumb = cardMetaCache[item.id]?.thumb ?? null
                   return (
-                    <QuietRow
-                      key={item.id}
-                      index={index >= 0 ? index : 0}
-                      selected={isActive}
-                      compact={previewMode === 'split' && panelOpen}
-                      stackedTrail={!(previewMode === 'split' && panelOpen)}
-                      previewInMenu
-                      className={`shelf-row dhl-row-flat${!item.available ? ' missing' : ''}`}
-                      lead={
-                        <span className="file-ext-pill fp-badge" aria-hidden="true">
-                          {thumb ? <img src={thumb} alt="" decoding="async" draggable={false} /> : formatBadgeFor(item)}
-                        </span>
-                      }
-                      main={
-                        <>
-                          <QuietRowTitle>{item.name}</QuietRowTitle>
-                          <QuietRowSub>
-                            {item.available ? (
-                              <span title={item.path}>{smartTruncatePath(item.path, 42)}</span>
-                            ) : (
-                              <QuietRowSubEm>原文件已失效</QuietRowSubEm>
-                            )}
-                          </QuietRowSub>
-                        </>
-                      }
-                      primaryLabel="预览"
-                      primaryDisabled={!item.available || busy}
-                      onSelect={() => {
-                        if (draggedRef.current) return
-                        setActiveId(item.id)
-                      }}
-                      onActivate={() => preview(item)}
-                      onTogglePreview={() => {
-                        setActiveId(item.id)
-                        if (panelOpen && isActive) closePreview()
-                        else setPreviewOpen(true)
-                      }}
-                      previewOpen={panelOpen && isActive}
+                    <ShelfListRow
+                      key={meta.item.id}
+                      meta={meta}
+                      index={index}
+                      isActive={isActive}
+                      isChecked={selectedSet.has(meta.item.id)}
                       selecting={selecting}
-                      batchSelected={isChecked}
-                      onToggleBatch={() => {
-                        if (draggedRef.current || busy) return
-                        toggleSelectCard(item.id)
-                      }}
-                      dimmed={!item.available}
-                      menuSlot={
-                        <ClipMoreMenu
-                          variant="row"
-                          ariaLabel={`更多操作：${item.name}`}
-                          items={rowMenuItems(item, isChecked, isActive, panelOpen && isActive)}
-                        />
-                      }
-                      ariaLabel={item.available ? item.name : `${item.name}（原文件已失效）`}
-                      dataAttrs={{ 'data-fx-row': 'item', 'data-dhl-part': 'shelf-row', 'data-id': item.id }}
+                      compact={previewMode === 'split' && panelOpen}
+                      previewOpen={panelOpen && isActive}
+                      busy={busy}
+                      thumb={cardMetaCache[meta.item.id]?.thumb ?? null}
+                      onSelectRow={handleSelectListRow}
+                      onActivateRow={preview}
+                      onToggleRowPreview={handleToggleRowPreview}
+                      onToggleBatch={handleToggleBatchRow}
+                      onPreviewNewWindow={handlePreviewNewWindow}
+                      onReveal={handleRevealRow}
+                      onRemoveOne={handleRemoveOne}
+                      onToggleSelect={toggleSelectCard}
                     />
                   )
                 })}

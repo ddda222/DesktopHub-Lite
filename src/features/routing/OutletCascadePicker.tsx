@@ -8,6 +8,7 @@
  * - 无长篇说明文案、无多余 hover tooltip，列表保持单一内部滚动区。
  */
 import {
+  memo,
   useCallback,
   useEffect,
   useMemo,
@@ -26,6 +27,7 @@ import { invokeHost, listenHost } from '@/lib/desktop/desktop'
 import { useEscapeLayer } from '@/lib/escapeLayers'
 import { smartTruncateNodeName } from '@/lib/smartTruncate'
 import { useDelayedLoading } from '@/lib/useDelayedLoading'
+import { useProgressiveRows } from '@/lib/useProgressiveRows'
 import { useWidthLock } from '@/lib/useWidthLock'
 import {
   CASCADE_STALE_TIMEOUT_MS,
@@ -73,7 +75,7 @@ export interface OutletTriggerButtonProps {
 }
 
 /** 紧凑单行出口触发胶囊（用于快捷切换行、规则行、表单与默认出口栏）。 */
-export function OutletTriggerButton({
+export const OutletTriggerButton = memo(function OutletTriggerButton({
   outlet,
   fallbackTarget,
   profiles,
@@ -124,7 +126,7 @@ export function OutletTriggerButton({
       <Icon name="chevron-down" size={10} className="routing-outlet-chev flex-none" />
     </button>
   )
-}
+})
 
 export interface OutletCascadeSheetProps {
   open: boolean
@@ -143,8 +145,13 @@ export interface OutletCascadeSheetProps {
   onClose: () => void
 }
 
-/** 面板内两级级联选择器浮层：顶排快捷出口 + 左栏配置列表 + 右栏自动选优、测速/更新与节点列表。 */
-export function OutletCascadeSheet({
+/** 面板内两级级联选择器浮层：关闭态零 Hook/Effect 开销，开启时才挂载内部实现。 */
+export function OutletCascadeSheet(props: OutletCascadeSheetProps) {
+  if (!props.open) return null
+  return <OutletCascadeSheetInner {...props} />
+}
+
+function OutletCascadeSheetInner({
   open,
   title,
   current,
@@ -429,10 +436,12 @@ export function OutletCascadeSheet({
     () => (selectedProfile ? filterProfileNodes(selectedProfile.nodes, nodeQuery) : []),
     [selectedProfile, nodeQuery]
   )
-  const filteredNodeNames = useMemo(
-    () => filteredNodes.map((n) => n.name),
-    [filteredNodes]
-  )
+  // 预计算节点智能截断展示名，避免悬停/键盘移动光标时每行重复 O(N^2) 重算
+  const displayNodeNames = useMemo(() => {
+    const names = filteredNodes.map((n) => n.name)
+    return filteredNodes.map((n) => smartTruncateNodeName(n.name, names, 24))
+  }, [filteredNodes])
+  const cascadeRectCacheRef = useRef<{ ts: number; subRect: DOMRect; listRect: DOMRect } | null>(null)
 
   const batchDelayBusy = Boolean(busyKeys?.has('delay:all'))
   const batchUpdateBusy = Boolean(busyKeys?.has('update:all'))
@@ -470,10 +479,18 @@ export function OutletCascadeSheet({
       const listEl = profileListRef.current
       let protectedByTriangle = false
       if (submenuEl && listEl && hoveredId && hoveredId !== selectedProfileId) {
-        const subRect = submenuEl.getBoundingClientRect()
-        const listRect = listEl.getBoundingClientRect()
-        const side: 'right' | 'left' = subRect.left >= listRect.left ? 'right' : 'left'
-        protectedByTriangle = isCursorMovingTowardSubmenu(prevCursorRef.current, curr, subRect, side)
+        const now = performance.now()
+        let cached = cascadeRectCacheRef.current
+        if (!cached || now - cached.ts > 160) {
+          cached = {
+            ts: now,
+            subRect: submenuEl.getBoundingClientRect(),
+            listRect: listEl.getBoundingClientRect()
+          }
+          cascadeRectCacheRef.current = cached
+        }
+        const side: 'right' | 'left' = cached.subRect.left >= cached.listRect.left ? 'right' : 'left'
+        protectedByTriangle = isCursorMovingTowardSubmenu(prevCursorRef.current, curr, cached.subRect, side)
       }
       prevCursorRef.current = curr
 
@@ -528,6 +545,11 @@ export function OutletCascadeSheet({
   }, [open, selectedProfileId, nodeQuery])
 
   const safeNodeCursor = Math.max(0, Math.min(filteredNodes.length, nodeCursor))
+  const visibleNodeLimit = useProgressiveRows(nodeScrollRef, {
+    count: filteredNodes.length,
+    activeIndex: Math.max(0, safeNodeCursor - 1),
+    resetKey: `${selectedProfileId}:${nodeQuery}`
+  })
 
   // 订阅节点列表缩短时夹紧光标，避免越界后 Enter 无响应
   useEffect(() => {
@@ -1124,7 +1146,7 @@ export function OutletCascadeSheet({
                         dataAttrs={{ 'data-cas-node-index': '0', 'data-dhl-part': 'routing-cas-auto' }}
                       />
                       {filteredNodes.length > 0 ? (
-                        filteredNodes.map((node, i) => {
+                        filteredNodes.slice(0, visibleNodeLimit).map((node, i) => {
                           const rowIndex = i + 1
                           const spec: RouteOutletSpec = {
                             kind: 'profile_node',
@@ -1134,7 +1156,7 @@ export function OutletCascadeSheet({
                           }
                           const activeNode = isSameOutlet(current, spec)
                           const protoTag = formatProtocolTag(node.protocol)
-                          const displayNodeName = smartTruncateNodeName(node.name, filteredNodeNames, 24)
+                          const displayNodeName = displayNodeNames[i] ?? node.name
                           const aliveTone = node.alive === true ? 'success' : node.alive === false ? 'danger' : undefined
                           const delayTone =
                             node.delayMs && node.delayMs > 0

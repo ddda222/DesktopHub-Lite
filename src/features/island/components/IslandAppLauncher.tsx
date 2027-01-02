@@ -1,6 +1,7 @@
 import {
   forwardRef,
   lazy,
+  memo,
   Suspense,
   useCallback,
   useEffect,
@@ -154,7 +155,9 @@ interface AppTileButtonProps {
   iconUrl: string
   showAppNames: boolean
   canDragApps: boolean
-  appDrag: AppDragState
+  dragActive: boolean
+  isDragSource: boolean
+  dragOverEdge: 'before' | 'after' | null
   categoryLabel: string
   /** 搜索时的第一个结果（Enter 会启动它）：只加选中浮起视觉 */
   firstHit?: boolean
@@ -169,12 +172,14 @@ interface AppTileButtonProps {
 
 const whiteIconCache = new Map<string, boolean>()
 
-function AppTileButton({
+const AppTileButton = memo(function AppTileButton({
   app,
   iconUrl,
   showAppNames,
   canDragApps,
-  appDrag,
+  dragActive,
+  isDragSource,
+  dragOverEdge,
   categoryLabel,
   firstHit = false,
   hoverPose,
@@ -220,8 +225,8 @@ function AppTileButton({
       // ignore canvas read errors and keep the image
     }
   }, [iconUrl])
-  const hoverRef = useGsapHover<HTMLButtonElement>(appDrag.active ? undefined : hoverPose)
-  const pressRef = useGsapPress<HTMLButtonElement>(appDrag.active ? undefined : tapPose)
+  const hoverRef = useGsapHover<HTMLButtonElement>(dragActive ? undefined : hoverPose)
+  const pressRef = useGsapPress<HTMLButtonElement>(dragActive ? undefined : tapPose)
   const mergedRef = useCallback(
     (node: HTMLButtonElement | null) => {
       ;(hoverRef as { current: HTMLButtonElement | null }).current = node
@@ -234,11 +239,11 @@ function AppTileButton({
   if (firstHit) classes.push('is-first-hit')
   if (app.broken) classes.push('is-broken')
   if (canDragApps) classes.push('is-draggable')
-  if (appDrag.active && appDrag.appId === app.id) classes.push('is-drag-source')
-  if (appDrag.active && appDrag.overId === app.id && appDrag.overEdge === 'before') {
+  if (isDragSource) classes.push('is-drag-source')
+  if (dragOverEdge === 'before') {
     classes.push('is-drag-over-before')
   }
-  if (appDrag.active && appDrag.overId === app.id && appDrag.overEdge === 'after') {
+  if (dragOverEdge === 'after') {
     classes.push('is-drag-over-after')
   }
 
@@ -277,7 +282,7 @@ function AppTileButton({
       {showAppNames && <span className="app-name is-inline w-full truncate text-center text-meta leading-tight text-ink-2">{app.name}</span>}
     </button>
   )
-}
+})
 
 const IslandAppLauncher = forwardRef<IslandAppLauncherHandle, IslandAppLauncherProps>(
   function IslandAppLauncher(
@@ -466,16 +471,22 @@ const IslandAppLauncher = forwardRef<IslandAppLauncherHandle, IslandAppLauncherP
       return set
     }, [isSearchActive, matchedCategoryId, filteredApps])
 
-    function isCategorySearchMatched(categoryId: string): boolean {
-      if (!isSearchActive || categoryId === activeCategoryId) return false
-      if (matchedCategoryId === categoryId) return true
-      if (categoryId === 'all') return false
-      return searchMatchedCategoryIds.has(categoryId)
-    }
-
-    function isPrimaryMatchedCategory(categoryId: string): boolean {
-      return isSearchActive && categoryId !== activeCategoryId && matchedCategoryId === categoryId
-    }
+    // 稳定分类芯片数组引用，避免搜索连打或悬停名签时触发 OverflowChipBar 重复测宽回流
+    const categoryChipItems = useMemo(
+      () =>
+        categories.map((category) => ({
+          id: category.id,
+          label: category.name,
+          dot:
+            isSearchActive &&
+            category.id !== activeCategoryId &&
+            (matchedCategoryId === category.id ||
+              (category.id !== 'all' && searchMatchedCategoryIds.has(category.id))),
+          primaryDot:
+            isSearchActive && category.id !== activeCategoryId && matchedCategoryId === category.id
+        })),
+      [categories, isSearchActive, activeCategoryId, matchedCategoryId, searchMatchedCategoryIds]
+    )
 
     function cardCategoryLabel(app: HubApp): string {
       if (!isSearchActive) return ''
@@ -483,6 +494,8 @@ const IslandAppLauncher = forwardRef<IslandAppLauncherHandle, IslandAppLauncherP
       if (app.categoryId === activeCategoryId) return ''
       return categoryNameMap.get(app.categoryId) ?? ''
     }
+
+    const surfaceRadiusCacheRef = useRef<{ el: HTMLElement | null; radius: number }>({ el: null, radius: 16 })
 
     const hideAppNameTip = useCallback(() => {
       setAppNameTip(null)
@@ -501,7 +514,15 @@ const IslandAppLauncher = forwardRef<IslandAppLauncherHandle, IslandAppLauncherP
         const rect = target.getBoundingClientRect()
         const surface = getDismissSurface()
         const surfaceRect = surface?.getBoundingClientRect()
-        const radius = surface ? parseFloat(getComputedStyle(surface).borderTopLeftRadius) || 16 : 16
+        let radius = 16
+        if (surface) {
+          if (surfaceRadiusCacheRef.current.el === surface) {
+            radius = surfaceRadiusCacheRef.current.radius
+          } else {
+            radius = parseFloat(getComputedStyle(surface).borderTopLeftRadius) || 16
+            surfaceRadiusCacheRef.current = { el: surface, radius }
+          }
+        }
         const vPad = Math.max(12, radius)
         const hPad = 4
         const left = surfaceRect?.left ?? 0
@@ -765,12 +786,7 @@ const IslandAppLauncher = forwardRef<IslandAppLauncherHandle, IslandAppLauncherP
                   ariaLabel="应用分类"
                   activeId={activeCategoryId}
                   onSelect={onSelectCategory}
-                  items={categories.map((category) => ({
-                    id: category.id,
-                    label: category.name,
-                    dot: isCategorySearchMatched(category.id),
-                    primaryDot: isPrimaryMatchedCategory(category.id)
-                  }))}
+                  items={categoryChipItems}
                 />
               </div>
 
@@ -813,7 +829,9 @@ const IslandAppLauncher = forwardRef<IslandAppLauncherHandle, IslandAppLauncherP
                         iconUrl={resolveIcon(app.target)}
                         showAppNames={showAppNames}
                         canDragApps={canDragApps}
-                        appDrag={appDrag}
+                        dragActive={appDrag.active}
+                        isDragSource={appDrag.active && appDrag.appId === app.id}
+                        dragOverEdge={appDrag.active && appDrag.overId === app.id ? appDrag.overEdge : null}
                         categoryLabel={cardCategoryLabel(app)}
                         firstHit={isSearchActive && appPager.page === 0 && offset === 0}
                         hoverPose={actionHoverPose}

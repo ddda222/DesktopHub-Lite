@@ -92,8 +92,18 @@ export function FlClashRoutingPanel({ active = true }: FlClashRoutingPanelProps)
     openScriptDrawer,
     setTopTab,
     setQuickSection,
-    setRulesKind
+    setRulesKind,
+    refreshSnapshot,
+    setRuleQuery
   } = vm
+
+  const handleRetryQuick = useCallback(() => {
+    void refreshSnapshot(false)
+  }, [refreshSnapshot])
+
+  const handleClearRuleQuery = useCallback(() => {
+    setRuleQuery('')
+  }, [setRuleQuery])
 
   const closeAllOverlays = useCallback(() => {
     setDomainFormOpen(false)
@@ -414,7 +424,7 @@ export function FlClashRoutingPanel({ active = true }: FlClashRoutingPanelProps)
                     errorText={vm.snapshot.error}
                     appPreviewName={previewApp?.processName ?? null}
                     listDisabled={listBlocked}
-                    onRetry={() => void vm.refreshSnapshot(false)}
+                    onRetry={handleRetryQuick}
                     onOpenAppPreview={handleOpenAppPreview}
                     scrollRef={vm.scrollRef}
                     onOpenOutletPicker={vm.openOutletPicker}
@@ -444,7 +454,7 @@ export function FlClashRoutingPanel({ active = true }: FlClashRoutingPanelProps)
                     onRemoveAppRule={vm.removeAppRule}
                     onOpenNewDomainForm={vm.openNewDomainForm}
                     onOpenNewAppForm={vm.openNewAppForm}
-                    onClearRuleQuery={() => vm.setRuleQuery('')}
+                    onClearRuleQuery={handleClearRuleQuery}
                     scrollRef={vm.scrollRef}
                   />
                 ) : vm.topTab === 'pools' ? (

@@ -85,6 +85,37 @@ export function ScrollGroupBubble({
     let lastVisible = bubble.dataset.visible ?? 'false'
     let lastTransition = bubble.style.transition
 
+    // 缓存容器尺寸与分组内容区坐标，仅在尺寸变化或子树增删时重测，滚动帧内零强制回流
+    let metricsDirty = true
+    let cachedMaxScroll = 0
+    let cachedClientHeight = 0
+    let cachedGroups: Array<{ label: string; bottom: number }> = []
+    let latestScrollTop = scroller.scrollTop
+
+    const refreshMetrics = () => {
+      const clientH = scroller.clientHeight
+      const scrollH = scroller.scrollHeight
+      const scrollTop = scroller.scrollTop
+      latestScrollTop = scrollTop
+      cachedClientHeight = clientH
+      cachedMaxScroll = Math.max(0, scrollH - clientH)
+
+      const containerRect = scroller.getBoundingClientRect()
+      const nodes = scroller.querySelectorAll<HTMLElement>(itemSelector)
+      const nextGroups: Array<{ label: string; bottom: number }> = []
+      for (const node of nodes) {
+        const label = node.dataset.scrollGroup?.trim()
+        if (!label) continue
+        const rect = node.getBoundingClientRect()
+        nextGroups.push({
+          label,
+          bottom: rect.bottom - containerRect.top + scrollTop
+        })
+      }
+      cachedGroups = nextGroups
+      metricsDirty = false
+    }
+
     const ensureTextNode = (label: string) => {
       if (label === lastLabel) return
       lastLabel = label
@@ -114,41 +145,49 @@ export function ScrollGroupBubble({
       }, hideDelayMs)
     }
 
-    const resolveTopGroup = (): string => {
-      const containerRect = scroller.getBoundingClientRect()
-      const probeY = containerRect.top + 10
-      const nodes = scroller.querySelectorAll<HTMLElement>(itemSelector)
-      let fallback = ''
-      for (const node of nodes) {
-        const label = node.dataset.scrollGroup?.trim()
-        if (!label) continue
-        if (!fallback) fallback = label
-        const rect = node.getBoundingClientRect()
-        if (rect.bottom > probeY) {
-          return label
+    const resolveTopGroup = (scrollTop: number): string => {
+      const len = cachedGroups.length
+      if (len === 0) return ''
+      const probeY = scrollTop + 10
+      // 分组按文档顺序递增，二分查找首个底边落在探测线以下的分组
+      let lo = 0
+      let hi = len - 1
+      let ans = -1
+      while (lo <= hi) {
+        const mid = (lo + hi) >>> 1
+        if (cachedGroups[mid].bottom > probeY) {
+          ans = mid
+          hi = mid - 1
+        } else {
+          lo = mid + 1
         }
       }
-      return fallback
+      return ans >= 0 ? cachedGroups[ans].label : cachedGroups[0].label
     }
 
-    const showForScroll = (force: boolean) => {
-      const maxScroll = scroller.scrollHeight - scroller.clientHeight
-      if (maxScroll <= 24) {
+    const applyForScroll = (force: boolean) => {
+      // 读先于写：所有布局属性读取集中在此，绝不在 scroll 事件中同步读取触发回流
+      if (metricsDirty) {
+        refreshMetrics()
+      } else {
+        latestScrollTop = scroller.scrollTop
+      }
+      if (cachedMaxScroll <= 24) {
         setVisible('false')
         return
       }
       const now = performance.now()
-      const delta = Math.abs(scroller.scrollTop - prevScrollTopRef.current)
+      const delta = Math.abs(latestScrollTop - prevScrollTopRef.current)
       const rapid = force || delta >= 20 || (now - lastScrollAtRef.current < 180 && delta > 2)
-      prevScrollTopRef.current = scroller.scrollTop
+      prevScrollTopRef.current = latestScrollTop
       lastScrollAtRef.current = now
       if (!rapid) return
 
-      const label = resolveTopGroup()
+      const label = resolveTopGroup(latestScrollTop)
       if (!label) return
 
-      const ratio = Math.min(1, Math.max(0, scroller.scrollTop / Math.max(1, maxScroll)))
-      const usableH = Math.max(16, scroller.clientHeight - 30)
+      const ratio = Math.min(1, Math.max(0, latestScrollTop / Math.max(1, cachedMaxScroll)))
+      const usableH = Math.max(16, cachedClientHeight - 30)
       const topY = Math.round(6 + ratio * usableH)
 
       ensureTextNode(label)
@@ -172,17 +211,62 @@ export function ScrollGroupBubble({
         rafId = null
         const runForce = pendingForce
         pendingForce = false
-        showForScroll(runForce)
+        applyForScroll(runForce)
       })
     }
 
-    const onScroll = () => scheduleShow(dragging)
+    // scroll 事件内绝不读取任何布局属性，统一合并到 rAF 执行
+    const onScroll = () => {
+      scheduleShow(dragging)
+    }
+
+    const ro =
+      typeof ResizeObserver !== 'undefined'
+        ? new ResizeObserver(() => {
+            // ResizeObserver 在浏览器完成 Layout 后触发，顺带刷新缓存避免首次滚动时再重测
+            refreshMetrics()
+          })
+        : null
+    ro?.observe(scroller)
+
+    const nodeHasScrollGroup = (node: Node): boolean => {
+      if (!(node instanceof Element)) return false
+      return node.matches(itemSelector) || Boolean(node.querySelector(itemSelector))
+    }
+
+    const mo =
+      typeof MutationObserver !== 'undefined'
+        ? new MutationObserver((records) => {
+            if (metricsDirty) return
+            // 仅当分组容器本身增删时标脏，忽略行内悬停/按钮/菜单等无关子树变更
+            for (const rec of records) {
+              for (const n of rec.addedNodes) {
+                if (nodeHasScrollGroup(n)) {
+                  metricsDirty = true
+                  return
+                }
+              }
+              for (const n of rec.removedNodes) {
+                if (nodeHasScrollGroup(n)) {
+                  metricsDirty = true
+                  return
+                }
+              }
+            }
+          })
+        : null
+    mo?.observe(scroller, { childList: true, subtree: true })
+
     scroller.addEventListener('scroll', onScroll, { passive: true })
-    if (dragging) scheduleShow(true)
+    if (dragging) {
+      scheduleShow(true)
+    }
 
     return () => {
       if (rafId !== null) cancelAnimationFrame(rafId)
       scroller.removeEventListener('scroll', onScroll)
+      ro?.disconnect()
+      mo?.disconnect()
       clearTimer()
     }
   }, [scrollRef, itemSelector, dragging, hideDelayMs, reducedMotion])

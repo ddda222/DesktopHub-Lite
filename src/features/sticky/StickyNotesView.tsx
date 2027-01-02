@@ -50,6 +50,7 @@ import { useEscapeLayer } from '@/lib/escapeLayers'
 import { invokeHost } from '@/lib/desktop/desktop'
 import { useDelayedLoading } from '@/lib/useDelayedLoading'
 import { useElasticDelete } from '@/lib/useElasticDelete'
+import { useProgressiveRows } from '@/lib/useProgressiveRows'
 import { useReducedMotion } from '@/store'
 import { setIslandPageStatus } from '../island/pageStatus'
 import {
@@ -390,12 +391,29 @@ const StickyNotesView = forwardRef<StickyNotesViewHandle, StickyNotesViewProps>(
       () => (activeCategory ? filterStickyArchives(activeCategory.archives, historyQuery) : []),
       [activeCategory, historyQuery]
     )
-    const currentItems = activeCategory?.items ?? []
-    const displayedItems = currentItems
+    const currentItems = useMemo(() => activeCategory?.items ?? [], [activeCategory?.items])
+    const [activeItemIndex, setActiveItemIndex] = useState(0)
+    const itemsProgressiveLimit = useProgressiveRows(itemsScrollRef, {
+      count: viewTab === 'current' && !lockedArchive ? currentItems.length : 0,
+      activeIndex: activeItemIndex,
+      resetKey: `items:${activeCategory?.id ?? ''}:${viewTab}`
+    })
+    const displayedItems = useMemo(
+      () => currentItems.slice(0, itemsProgressiveLimit),
+      [currentItems, itemsProgressiveLimit]
+    )
     const displayedItemOffset = 0
     const displayedItemOffsetRef = useRef(displayedItemOffset)
     displayedItemOffsetRef.current = displayedItemOffset
-    const displayedArchives = filteredArchives
+    const archivesProgressiveLimit = useProgressiveRows(archiveScrollRef, {
+      count: viewTab === 'history' && !lockedArchive ? filteredArchives.length : 0,
+      activeIndex: historySel,
+      resetKey: `archives:${activeCategory?.id ?? ''}:${historyQuery}`
+    })
+    const displayedArchives = useMemo(
+      () => filteredArchives.slice(0, archivesProgressiveLimit),
+      [filteredArchives, archivesProgressiveLimit]
+    )
     const showDelayedLoading = useDelayedLoading(loading)
     const noteElasticDelete = useElasticDelete(
       numberedListRef,
@@ -458,6 +476,8 @@ const StickyNotesView = forwardRef<StickyNotesViewHandle, StickyNotesViewProps>(
 
     const stickyDeferredResizeRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
     const passiveFocusTimerRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
+    const pendingAutoSizeElsRef = useRef(new Set<HTMLTextAreaElement>())
+    const pendingForceResetRef = useRef(false)
 
     const markTextareaActiveEditing = useCallback((el: HTMLTextAreaElement): void => {
       el.dataset.stickyPassiveFocus = 'false'
@@ -467,47 +487,116 @@ const StickyNotesView = forwardRef<StickyNotesViewHandle, StickyNotesViewProps>(
       }, 4000)
     }, [])
 
-    const scheduleAutoSizeAll = useCallback((): void => {
-      if (resizeRafIdRef.current) cancelAnimationFrame(resizeRafIdRef.current)
-      resizeRafIdRef.current = requestAnimationFrame(() => {
-        resizeRafIdRef.current = 0
-        // 灵动岛展开/收起弹簧飞行期跳过强制同步回流，延后一次补测
-        if (workspaceRef.current?.closest('.island-hit-area.moving, .island.is-collapsing')) {
-          clearTimeout(stickyDeferredResizeRef.current)
-          stickyDeferredResizeRef.current = setTimeout(() => scheduleAutoSizeAll(), 260)
-          return
-        }
-        const els = [
-          ...Array.from(itemInputRefs.current.values()),
-          ...Array.from(remarkInputRefs.current.values())
-        ]
-        if (els.length === 0) return
-        // Batch Reads Before Writes：消除循环内读写交替触发布局抖动
-        const borders = els.map((el) => el.offsetHeight - el.clientHeight)
-        for (const el of els) el.style.height = 'auto'
-        const scrollHeights = els.map((el) => el.scrollHeight)
-        for (let i = 0; i < els.length; i += 1) {
-          els[i].style.height = `${Math.max(22, scrollHeights[i] + borders[i])}px`
+    /**
+     * 批量测高并回写 textarea 高度：
+     * - 首次挂载（无内联 height）时先统一只读 offsetHeight/clientHeight/scrollHeight 再按需回写，零强制同步回流；
+     * - 仅在容器宽度确实变化（forceReset=true）且元素已有内联 height 时才执行一次批量 auto 重置与重测。
+     */
+    const flushAutoSizeBatch = useCallback((els: HTMLTextAreaElement[], forceReset: boolean): void => {
+      if (els.length === 0) return
+      const connected = els.filter((el) => el.isConnected)
+      if (connected.length === 0) return
+
+      // Phase 1：纯读阶段（绝不在读之前写样式）
+      const metrics = connected.map((el) => {
+        const offsetH = el.offsetHeight
+        const border = offsetH - el.clientHeight
+        const hasInline = Boolean(el.style.height)
+        return {
+          el,
+          offsetH,
+          border,
+          hasInline,
+          scrollH: hasInline && forceReset ? 0 : el.scrollHeight
         }
       })
+
+      const needReset: typeof metrics = []
+      const directWrites: Array<{ el: HTMLTextAreaElement; nextH: number }> = []
+      for (const m of metrics) {
+        if (m.hasInline && forceReset) {
+          needReset.push(m)
+        } else {
+          const nextH = Math.max(22, m.scrollH + m.border)
+          if (Math.abs(nextH - m.offsetH) >= 1) {
+            directWrites.push({ el: m.el, nextH })
+          }
+        }
+      }
+
+      // Phase 2：写入无需 auto 重置的项（通常涵盖首帧 100% 挂载）
+      for (const w of directWrites) {
+        w.el.style.height = `${w.nextH}px`
+      }
+
+      // Phase 3：仅在容器宽度变化时对已有内联高度的 textarea 执行一次合并重置与批量重测
+      if (needReset.length > 0) {
+        for (const m of needReset) m.el.style.height = 'auto'
+        const nextHeights = needReset.map((m) => Math.max(22, m.el.scrollHeight + m.border))
+        for (let i = 0; i < needReset.length; i += 1) {
+          const nextH = nextHeights[i]
+          if (Math.abs(nextH - needReset[i].offsetH) >= 1 || !needReset[i].el.style.height) {
+            needReset[i].el.style.height = `${nextH}px`
+          }
+        }
+      }
     }, [])
 
+    const scheduleAutoSizePending = useCallback(
+      (all = false, forceReset = false): void => {
+        if (all) {
+          for (const el of itemInputRefs.current.values()) pendingAutoSizeElsRef.current.add(el)
+          for (const el of remarkInputRefs.current.values()) pendingAutoSizeElsRef.current.add(el)
+        }
+        if (forceReset) pendingForceResetRef.current = true
+        if (resizeRafIdRef.current) return
+        resizeRafIdRef.current = requestAnimationFrame(() => {
+          resizeRafIdRef.current = 0
+          // 灵动岛展开/收起弹簧飞行期跳过强制同步回流，延后一次补测
+          if (workspaceRef.current?.closest('.island-hit-area.moving, .island.is-collapsing')) {
+            clearTimeout(stickyDeferredResizeRef.current)
+            stickyDeferredResizeRef.current = setTimeout(() => scheduleAutoSizePending(false, false), 260)
+            return
+          }
+          const batch = Array.from(pendingAutoSizeElsRef.current)
+          const doReset = pendingForceResetRef.current
+          pendingAutoSizeElsRef.current.clear()
+          pendingForceResetRef.current = false
+          flushAutoSizeBatch(batch, doReset)
+        })
+      },
+      [flushAutoSizeBatch]
+    )
+
+    const scheduleAutoSizeAll = useCallback(
+      (forceReset = false): void => {
+        scheduleAutoSizePending(true, forceReset)
+      },
+      [scheduleAutoSizePending]
+    )
+
     useEffect(() => {
-      scheduleAutoSizeAll()
+      setActiveItemIndex(0)
+      scheduleAutoSizeAll(false)
     }, [activeCategory?.id, viewTab, scheduleAutoSizeAll])
 
     const lastWorkspaceWidthRef = useRef<number>(-1)
 
     useEffect(() => {
-      scheduleAutoSizeAll()
       let observer: ResizeObserver | null = null
       if (typeof ResizeObserver !== 'undefined' && workspaceRef.current) {
-        lastWorkspaceWidthRef.current = Math.round(workspaceRef.current.clientWidth)
-        observer = new ResizeObserver(() => {
-          const w = Math.round(workspaceRef.current?.clientWidth ?? 0)
-          if (w <= 0 || w === lastWorkspaceWidthRef.current) return
+        observer = new ResizeObserver((entries) => {
+          const entry = entries[entries.length - 1]
+          const w = Math.round(entry ? entry.contentRect.width : (workspaceRef.current?.clientWidth ?? 0))
+          if (w <= 0) return
+          if (lastWorkspaceWidthRef.current < 0) {
+            // 首次回调仅记录基准宽度，避免与初始挂载测高重复触发
+            lastWorkspaceWidthRef.current = w
+            return
+          }
+          if (w === lastWorkspaceWidthRef.current) return
           lastWorkspaceWidthRef.current = w
-          scheduleAutoSizeAll()
+          scheduleAutoSizeAll(true)
         })
         observer.observe(workspaceRef.current)
       }
@@ -519,41 +608,54 @@ const StickyNotesView = forwardRef<StickyNotesViewHandle, StickyNotesViewProps>(
     const itemRefCallbacksRef = useRef(new Map<string, (el: HTMLTextAreaElement | null) => void>())
     const remarkRefCallbacksRef = useRef(new Map<string, (el: HTMLTextAreaElement | null) => void>())
 
-    const getItemRefCallback = useCallback((id: string) => {
-      let cb = itemRefCallbacksRef.current.get(id)
-      if (!cb) {
-        cb = (el: HTMLTextAreaElement | null) => {
-          if (el) {
-            if (itemInputRefs.current.get(id) === el) return
-            itemInputRefs.current.set(id, el)
-            autoSizeTextarea(el)
-          } else {
-            itemInputRefs.current.delete(id)
-            itemRefCallbacksRef.current.delete(id)
+    // 挂载 ref 仅入队合并至单次 rAF 批处理，彻底消除 React commit 期间逐项同步回流
+    const getItemRefCallback = useCallback(
+      (id: string) => {
+        let cb = itemRefCallbacksRef.current.get(id)
+        if (!cb) {
+          cb = (el: HTMLTextAreaElement | null) => {
+            if (el) {
+              if (itemInputRefs.current.get(id) === el) return
+              itemInputRefs.current.set(id, el)
+              pendingAutoSizeElsRef.current.add(el)
+              scheduleAutoSizePending(false, false)
+            } else {
+              const prev = itemInputRefs.current.get(id)
+              if (prev) pendingAutoSizeElsRef.current.delete(prev)
+              itemInputRefs.current.delete(id)
+              itemRefCallbacksRef.current.delete(id)
+            }
           }
+          itemRefCallbacksRef.current.set(id, cb)
         }
-        itemRefCallbacksRef.current.set(id, cb)
-      }
-      return cb
-    }, [])
+        return cb
+      },
+      [scheduleAutoSizePending]
+    )
 
-    const getRemarkRefCallback = useCallback((id: string) => {
-      let cb = remarkRefCallbacksRef.current.get(id)
-      if (!cb) {
-        cb = (el: HTMLTextAreaElement | null) => {
-          if (el) {
-            if (remarkInputRefs.current.get(id) === el) return
-            remarkInputRefs.current.set(id, el)
-            autoSizeTextarea(el)
-          } else {
-            remarkInputRefs.current.delete(id)
-            remarkRefCallbacksRef.current.delete(id)
+    const getRemarkRefCallback = useCallback(
+      (id: string) => {
+        let cb = remarkRefCallbacksRef.current.get(id)
+        if (!cb) {
+          cb = (el: HTMLTextAreaElement | null) => {
+            if (el) {
+              if (remarkInputRefs.current.get(id) === el) return
+              remarkInputRefs.current.set(id, el)
+              pendingAutoSizeElsRef.current.add(el)
+              scheduleAutoSizePending(false, false)
+            } else {
+              const prev = remarkInputRefs.current.get(id)
+              if (prev) pendingAutoSizeElsRef.current.delete(prev)
+              remarkInputRefs.current.delete(id)
+              remarkRefCallbacksRef.current.delete(id)
+            }
           }
+          remarkRefCallbacksRef.current.set(id, cb)
         }
-        remarkRefCallbacksRef.current.set(id, cb)
-      }
-      return cb
-    }, [])
+        return cb
+      },
+      [scheduleAutoSizePending]
+    )
 
     const focusItem = useCallback((id: string): void => {
       requestAnimationFrame(() => {
@@ -771,6 +873,11 @@ const StickyNotesView = forwardRef<StickyNotesViewHandle, StickyNotesViewProps>(
         const cat = activeCategoryRef.current
         if (!cat) return
         const created = makeItem('')
+        const insertedIdx =
+          afterIndex === undefined || afterIndex >= cat.items.length - 1
+            ? cat.items.length
+            : afterIndex + 1
+        setActiveItemIndex(insertedIdx)
         mutateStore(
           (prev) => ({
             ...prev,
@@ -802,6 +909,7 @@ const StickyNotesView = forwardRef<StickyNotesViewHandle, StickyNotesViewProps>(
         const text = quickAddDraft.trim()
         if (!cat || !text) return
         const created = makeItem(text)
+        setActiveItemIndex(cat.items.length)
         mutateStore(
           (prev) => ({
             ...prev,

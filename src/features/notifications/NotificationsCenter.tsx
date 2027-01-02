@@ -7,7 +7,7 @@
  * 页头：页签靠左，本页「···」靠右（勿扰 / 已读 / 微信开关 / 清空）；行悬停只露一个主动作 + 行内「···」。
  * 键盘：↑↓ 选中、Enter 主动作、空格开合预览、Esc 先收预览再交还灵动岛。
  */
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useDirectionalStagger, useDirectionalTabDir } from '@/components/DirectionalPane'
 import Icon from '@/components/Icon'
 import type { IconName } from '@/components/icon-data'
@@ -32,6 +32,7 @@ import { RbAgentCurveLoader, RbGradualBlur, type AgentLoaderState } from '@/comp
 import '@/components/quiet/quiet-calm.css'
 import { useEscapeLayer } from '@/lib/escapeLayers'
 import { useElasticDelete } from '@/lib/useElasticDelete'
+import { useProgressiveRows } from '@/lib/useProgressiveRows'
 import ApprovalPrompt, { type ApprovalAnswerMeta } from '@/features/island/ApprovalPrompt'
 import OrcaAccountCard from '@/features/island/components/OrcaAccountCard'
 import type { ApprovalAnswer, ApprovalCard } from '@/features/island/useApprovals'
@@ -172,6 +173,387 @@ type SysRow =
 type AgentRow = { kind: 'orca'; acc: OrcaAccountItem } | { kind: 'feed'; item: AgentFeedItem }
 type MsgRow = { kind: 'wechat' } | { kind: 'mail'; item: MailNotice }
 
+interface SysRowItemProps {
+  row: Extract<SysRow, { kind: 'sys' }>
+  index: number
+  selected: boolean
+  compact: boolean
+  stackedTrail: boolean
+  previewOpen: boolean
+  copied: boolean
+  deleting: boolean
+  tickNow: number
+  onActivateRow: (index: number, row: Extract<SysRow, { kind: 'sys' }>) => void
+  onTogglePreview: (index: number) => void
+  onPreviewFromMenu: (index: number) => void
+  onOpenOrigin: (id: number) => void
+  onDismiss: (key: string, id: number) => void
+}
+
+const SysNotifRow = memo(function SysNotifRow({
+  row,
+  index,
+  selected,
+  compact,
+  stackedTrail,
+  previewOpen,
+  copied,
+  deleting,
+  tickNow,
+  onActivateRow,
+  onTogglePreview,
+  onPreviewFromMenu,
+  onOpenOrigin,
+  onDismiss
+}: SysRowItemProps) {
+  const { item, view, code, key } = row
+  const timeLabel = formatRelativeTime(item.createdAt, tickNow)
+  const title = formatNotificationTitle(view.title)
+  const primary = code ? '复制' : '打开'
+
+  const menuItems = useMemo<QuietMenuItem[]>(() => {
+    const list: QuietMenuItem[] = [
+      {
+        type: 'action',
+        id: 'preview',
+        label: previewOpen ? '收起预览' : '预览',
+        icon: 'eye',
+        onSelect: () => onPreviewFromMenu(index)
+      }
+    ]
+    if (code) {
+      list.push({
+        type: 'action',
+        id: 'open',
+        label: '打开原应用',
+        icon: 'external',
+        onSelect: () => onOpenOrigin(item.id)
+      })
+    }
+    list.push(
+      { type: 'separator', id: 'sep-danger' },
+      {
+        type: 'action',
+        id: 'dismiss',
+        label: '清除',
+        icon: 'trash',
+        danger: true,
+        onSelect: () => onDismiss(key, item.id)
+      }
+    )
+    return list
+  }, [previewOpen, code, item.id, key, index, onPreviewFromMenu, onOpenOrigin, onDismiss])
+
+  const handleActivate = useCallback(() => {
+    onActivateRow(index, row)
+  }, [onActivateRow, index, row])
+
+  const handleTogglePreview = useCallback(() => {
+    onTogglePreview(index)
+  }, [onTogglePreview, index])
+
+  return (
+    <QuietRow
+      index={index}
+      selected={selected}
+      compact={compact}
+      stackedTrail={stackedTrail}
+      previewInMenu
+      size="regular"
+      lead={code ? <QuietRowGlyph icon="shield" /> : <QuietRowMono letter={firstLetter(view.appName)} hue={monoHue(view.appName)} />}
+      main={
+        code ? (
+          <>
+            <OtpDigits code={code} />
+            <QuietRowSub>{`${view.appName} · ${title}`}</QuietRowSub>
+          </>
+        ) : (
+          <>
+            <QuietRowTitle>{title}</QuietRowTitle>
+            <QuietRowSub>
+              <QuietRowSubEm>{view.appName}</QuietRowSubEm>
+              {view.body ? ` · ${view.body}` : ''}
+            </QuietRowSub>
+          </>
+        )
+      }
+      meta={timeLabel || undefined}
+      primaryLabel={primary}
+      justDone={copied}
+      doneLabel="已复制"
+      onActivate={handleActivate}
+      onTogglePreview={handleTogglePreview}
+      previewOpen={previewOpen}
+      actions={
+        <QuietRowButton
+          className="calm-primary"
+          done={copied}
+          aria-label={code ? `复制验证码 ${code}` : `打开通知：${title}`}
+          onClick={(e) => {
+            e.stopPropagation()
+            onActivateRow(index, row)
+          }}
+        >
+          {copied ? '已复制' : primary}
+        </QuietRowButton>
+      }
+      menuSlot={<QuietMoreMenu variant="row" ariaLabel={`${title} 更多操作`} items={menuItems} />}
+      ariaLabel={`${view.appName}：${title}${code ? `，验证码 ${code}` : ''}`}
+      className={deleting ? 'notif-row dhl-row-deleting' : 'notif-row'}
+      dataAttrs={{
+        'data-dhl-part': 'notification-card',
+        'data-delete-id': key,
+        'data-scroll-group': formatScrollDateGroup(item.createdAt, tickNow),
+        'data-fx-row': 'item',
+        'data-notif-kind': code ? 'code' : 'system'
+      }}
+    />
+  )
+})
+
+interface AgentFeedRowProps {
+  item: AgentFeedItem
+  index: number
+  selected: boolean
+  previewOpen: boolean
+  deleting: boolean
+  tickNow: number
+  onActivateFeed: (index: number, item: AgentFeedItem) => void
+  onTogglePreview: (index: number) => void
+  onPreviewFromMenu: (index: number) => void
+  onDismissFeed: (id: string) => void
+}
+
+const AgentFeedRow = memo(function AgentFeedRow({
+  item,
+  index,
+  selected,
+  previewOpen,
+  deleting,
+  tickNow,
+  onActivateFeed,
+  onTogglePreview,
+  onPreviewFromMenu,
+  onDismissFeed
+}: AgentFeedRowProps) {
+  const badge = formatAgentSourceBadge(item.source)
+  const timeLabel = formatRelativeTime(item.timestampMs, tickNow)
+  const name = item.projectName || item.workspaceName || badge
+
+  const menuItems = useMemo<QuietMenuItem[]>(
+    () => [
+      {
+        type: 'action',
+        id: 'preview',
+        label: previewOpen ? '收起预览' : '预览',
+        icon: 'eye',
+        onSelect: () => onPreviewFromMenu(index)
+      },
+      { type: 'separator', id: 'sep-danger' },
+      {
+        type: 'action',
+        id: 'dismiss',
+        label: '移除',
+        icon: 'trash',
+        danger: true,
+        onSelect: () => onDismissFeed(item.id)
+      }
+    ],
+    [previewOpen, index, item.id, onPreviewFromMenu, onDismissFeed]
+  )
+
+  const handleActivate = useCallback(() => {
+    onActivateFeed(index, item)
+  }, [onActivateFeed, index, item])
+
+  const handleTogglePreview = useCallback(() => {
+    onTogglePreview(index)
+  }, [onTogglePreview, index])
+
+  return (
+    <QuietRow
+      index={index}
+      selected={selected}
+      stackedTrail
+      previewInMenu
+      lead={<QuietRowMono letter={badge.slice(0, 1)} hue={SOURCE_HUE[badge]} />}
+      main={
+        <>
+          <QuietRowTitle
+            trailing={item.unread ? <span className="notif-dot" role="img" aria-label="未读" /> : undefined}
+          >
+            {name}
+          </QuietRowTitle>
+          <QuietRowSub>
+            <QuietRowSubEm>{badge}</QuietRowSubEm>
+            {` · ${item.summary || item.title}`}
+          </QuietRowSub>
+        </>
+      }
+      meta={timeLabel || undefined}
+      primaryLabel="唤出"
+      onActivate={handleActivate}
+      onTogglePreview={handleTogglePreview}
+      previewOpen={previewOpen}
+      actions={
+        <QuietRowButton
+          className="calm-primary"
+          aria-label={`唤出 ${name}`}
+          onClick={(e) => {
+            e.stopPropagation()
+            onActivateFeed(index, item)
+          }}
+        >
+          唤出
+        </QuietRowButton>
+      }
+      menuSlot={<QuietMoreMenu variant="row" ariaLabel={`${name} 更多操作`} items={menuItems} />}
+      ariaLabel={`${badge} ${name}：${item.summary || item.title}${item.unread ? '（未读）' : ''}`}
+      className={['notif-row', item.unread ? 'is-unread' : '', deleting ? 'dhl-row-deleting' : '']
+        .filter(Boolean)
+        .join(' ')}
+      dataAttrs={{
+        'data-dhl-part': 'notification-card',
+        'data-delete-id': item.id,
+        'data-scroll-group': formatScrollDateGroup(item.timestampMs, tickNow),
+        'data-fx-row': 'item',
+        'data-notif-kind': 'feed',
+        'data-unread': item.unread ? 'true' : undefined
+      }}
+    />
+  )
+})
+
+interface MailMsgRowProps {
+  row: Extract<MsgRow, { kind: 'mail' }>
+  index: number
+  selected: boolean
+  compact: boolean
+  stackedTrail: boolean
+  previewOpen: boolean
+  copied: boolean
+  mailBusy: boolean
+  deleting: boolean
+  onActivateMail: (index: number, row: Extract<MsgRow, { kind: 'mail' }>) => void
+  onTogglePreview: (index: number) => void
+  onPreviewFromMenu: (index: number) => void
+  onOpenBrowser: (item: MailNotice) => void
+  onDismissMail: (id: string) => void
+}
+
+const MailMsgRow = memo(function MailMsgRow({
+  row,
+  index,
+  selected,
+  compact,
+  stackedTrail,
+  previewOpen,
+  copied,
+  mailBusy,
+  deleting,
+  onActivateMail,
+  onTogglePreview,
+  onPreviewFromMenu,
+  onOpenBrowser,
+  onDismissMail
+}: MailMsgRowProps) {
+  const { item } = row
+  const badge = formatMailAccountBadge(item)
+  const subject = item.subject || '无主题邮件'
+  const hasCode = Boolean(item.code)
+  const primary = hasCode ? '复制' : '打开'
+
+  const menuItems = useMemo<QuietMenuItem[]>(() => {
+    const list: QuietMenuItem[] = [
+      {
+        type: 'action',
+        id: 'preview',
+        label: previewOpen ? '收起预览' : '预览',
+        icon: 'eye',
+        onSelect: () => onPreviewFromMenu(index)
+      }
+    ]
+    if (hasCode) {
+      list.push({
+        type: 'action',
+        id: 'open',
+        label: '在浏览器打开',
+        icon: 'external',
+        onSelect: () => onOpenBrowser(item)
+      })
+    }
+    list.push(
+      { type: 'separator', id: 'sep-danger' },
+      {
+        type: 'action',
+        id: 'dismiss',
+        label: '移除',
+        icon: 'trash',
+        danger: true,
+        disabled: mailBusy,
+        onSelect: () => onDismissMail(item.id)
+      }
+    )
+    return list
+  }, [previewOpen, hasCode, mailBusy, item, index, onPreviewFromMenu, onOpenBrowser, onDismissMail])
+
+  const handleActivate = useCallback(() => {
+    onActivateMail(index, row)
+  }, [onActivateMail, index, row])
+
+  const handleTogglePreview = useCallback(() => {
+    onTogglePreview(index)
+  }, [onTogglePreview, index])
+
+  return (
+    <QuietRow
+      index={index}
+      selected={selected}
+      compact={compact}
+      stackedTrail={stackedTrail}
+      previewInMenu
+      size="regular"
+      lead={<QuietRowGlyph icon={hasCode ? 'shield' : 'mail'} />}
+      main={
+        <>
+          {hasCode ? <OtpDigits code={item.code!} /> : <QuietRowTitle>{subject}</QuietRowTitle>}
+          <QuietRowSub>{`${badge.accountLabel} · ${hasCode ? subject : item.sender || '未知发件人'}`}</QuietRowSub>
+        </>
+      }
+      primaryLabel={primary}
+      primaryDisabled={hasCode && mailBusy}
+      justDone={copied}
+      doneLabel="已复制"
+      onActivate={handleActivate}
+      onTogglePreview={handleTogglePreview}
+      previewOpen={previewOpen}
+      actions={
+        <QuietRowButton
+          className="calm-primary"
+          done={copied}
+          disabled={hasCode && mailBusy}
+          aria-label={hasCode ? `复制验证码 ${item.code}` : `打开邮件：${subject}`}
+          onClick={(e) => {
+            e.stopPropagation()
+            onActivateMail(index, row)
+          }}
+        >
+          {copied ? '已复制' : primary}
+        </QuietRowButton>
+      }
+      menuSlot={<QuietMoreMenu variant="row" ariaLabel={`${subject} 更多操作`} items={menuItems} />}
+      ariaLabel={`${subject}，来源 ${badge.accountLabel}${hasCode ? '，回车复制验证码' : '，回车用默认浏览器查看'}`}
+      className={deleting ? 'notif-row dhl-row-deleting' : 'notif-row'}
+      dataAttrs={{
+        'data-dhl-part': 'notification-card',
+        'data-delete-id': item.id,
+        'data-fx-row': 'item',
+        'data-notif-kind': hasCode ? 'mail-code' : 'mail'
+      }}
+    />
+  )
+})
+
 function iconStack(center: IconName, left: IconName, right: IconName) {
   return (
     <QuietCardStackArt
@@ -219,6 +601,8 @@ export default function NotificationsCenter({
   const [orcaError, setOrcaError] = useState('')
   const [orcaNotice, setOrcaNotice] = useState<string | null>(null)
   const [tickNow, setTickNow] = useState(() => Date.now())
+  const tickNowRef = useRef(tickNow)
+  tickNowRef.current = tickNow
   const [mailBusy, setMailBusy] = useState(false)
   const [copiedMailId, setCopiedMailId] = useState<string | null>(null)
   const [copiedSysId, setCopiedSysId] = useState<number | null>(null)
@@ -272,7 +656,11 @@ export default function NotificationsCenter({
     if (enableSystemNotifications) {
       void refreshNotificationList()
     }
-    setTickNow(Date.now())
+    // 刚挂载时 tickNow 已经是当前时间，避免激活首帧额外触发整表重渲染
+    const now = Date.now()
+    if (now - tickNowRef.current >= 15_000) {
+      setTickNow(now)
+    }
   }, [active, enableSystemNotifications])
 
   useEffect(() => {
@@ -585,6 +973,35 @@ export default function NotificationsCenter({
   currentScrollRefRef.current = currentScrollRef
   const sectionRef = useRef<HTMLElement | null>(null)
 
+  // 三段长列表统一接入分批挂载：首屏 24 行完全覆盖常规夹具，高压 100+ 通知时压低首帧 DOM 与样式重算
+  const sysRowLimit = useProgressiveRows(sysScrollRef, {
+    count: tab === 'system' ? sysRows.length : 0,
+    activeIndex: tab === 'system' ? Math.max(0, currentIndex) : 0,
+    resetKey: `sys:${tab}`
+  })
+  const visibleSysRows = useMemo(
+    () => (tab === 'system' ? sysRows.slice(0, sysRowLimit) : []),
+    [tab, sysRows, sysRowLimit]
+  )
+  const agentFeedLimit = useProgressiveRows(agentScrollRef, {
+    count: tab === 'agent' ? feedItems.length : 0,
+    activeIndex: tab === 'agent' ? Math.max(0, currentIndex - feedIndexBase) : 0,
+    resetKey: `agent:${tab}`
+  })
+  const visibleFeedItems = useMemo(
+    () => (tab === 'agent' ? feedItems.slice(0, agentFeedLimit) : []),
+    [tab, feedItems, agentFeedLimit]
+  )
+  const msgRowLimit = useProgressiveRows(msgScrollRef, {
+    count: tab === 'messages' ? msgRows.length : 0,
+    activeIndex: tab === 'messages' ? Math.max(0, currentIndex) : 0,
+    resetKey: `msg:${tab}`
+  })
+  const visibleMsgRows = useMemo(
+    () => (tab === 'messages' ? msgRows.slice(0, msgRowLimit) : []),
+    [tab, msgRows, msgRowLimit]
+  )
+
   /** 焦点交还给当前段的列表容器（预览关闭后侧板 inert + 卸载，焦点否则会掉到 body，键盘导航与 Esc 失灵） */
   const focusActiveList = useCallback(() => {
     const restore = () => {
@@ -827,6 +1244,70 @@ export default function NotificationsCenter({
     />
   ) : null
 
+  const handlePreviewFromMenu = useCallback(
+    (index: number) => {
+      togglePreviewAt(index)
+      focusActiveList()
+    },
+    [togglePreviewAt, focusActiveList]
+  )
+
+  const handleActivateSysRowItem = useCallback(
+    (index: number, row: Extract<SysRow, { kind: 'sys' }>) => {
+      setCurrentIndex(index)
+      activateSysRow(row)
+    },
+    [setCurrentIndex, activateSysRow]
+  )
+
+  const handleOpenSysOrigin = useCallback((id: number) => {
+    void openNotifyItem(id)
+  }, [])
+
+  const handleDismissSysRow = useCallback(
+    (key: string, id: number) => {
+      void sysElasticDelete.runElasticDelete(key, () => dismissNotifyItem(id))
+    },
+    [sysElasticDelete]
+  )
+
+  const handleActivateFeedRow = useCallback(
+    (index: number, item: AgentFeedItem) => {
+      setCurrentIndex(index)
+      void handleFocusFeed(item)
+    },
+    [setCurrentIndex, handleFocusFeed]
+  )
+
+  const handleDismissFeedRow = useCallback(
+    (id: string) => {
+      void agentElasticDelete.runElasticDelete(id, () => dismissFeedItem(id))
+    },
+    [agentElasticDelete]
+  )
+
+  const handleActivateMailRow = useCallback(
+    (index: number, row: Extract<MsgRow, { kind: 'mail' }>) => {
+      setCurrentIndex(index)
+      activateMsgRow(row)
+    },
+    [setCurrentIndex, activateMsgRow]
+  )
+
+  const handleOpenMailBrowserRow = useCallback(
+    (item: MailNotice) => {
+      void handleOpenMailInBrowser(item)
+    },
+    [handleOpenMailInBrowser]
+  )
+
+  const handleDismissMailRow = useCallback(
+    (id: string) => {
+      void mailElasticDelete.runElasticDelete(id, () => handleMailAction(id, 'dismiss'))
+    },
+    [mailElasticDelete, handleMailAction]
+  )
+
   /* ---------------- 三段列表 ---------------- */
 
   const renderSystemList = () => (
@@ -839,7 +1320,7 @@ export default function NotificationsCenter({
         aria-label="Windows 系统通知"
       >
         <div className="notif-list quiet-list" role="listbox" aria-label="Windows 系统通知列表">
-          {sysRows.map((row, index) => {
+          {visibleSysRows.map((row, index) => {
             const selected = index === currentIndex
             if (row.kind === 'auth') {
               const label = notifications.source === 'wpndb' ? '系统通知同步未授权（只读）' : '系统通知同步未授权'
@@ -877,106 +1358,23 @@ export default function NotificationsCenter({
                 />
               )
             }
-            const { item, view, code, key } = row
-            const timeLabel = formatRelativeTime(item.createdAt, tickNow)
-            const title = formatNotificationTitle(view.title)
-            const copied = copiedSysId === item.id
-            const primary = code ? '复制' : '打开'
-            const menuItems: QuietMenuItem[] = [
-              {
-                type: 'action',
-                id: 'preview',
-                label: previewShown && selected ? '收起预览' : '预览',
-                icon: 'eye',
-                onSelect: () => {
-                  togglePreviewAt(index)
-                  focusActiveList()
-                }
-              }
-            ]
-            if (code) {
-              menuItems.push({
-                type: 'action',
-                id: 'open',
-                label: '打开原应用',
-                icon: 'external',
-                onSelect: () => void openNotifyItem(item.id)
-              })
-            }
-            menuItems.push(
-              { type: 'separator', id: 'sep-danger' },
-              {
-                type: 'action',
-                id: 'dismiss',
-                label: '清除',
-                icon: 'trash',
-                danger: true,
-                onSelect: () => void sysElasticDelete.runElasticDelete(key, () => dismissNotifyItem(item.id))
-              }
-            )
             return (
-              <QuietRow
-                key={key}
+              <SysNotifRow
+                key={row.key}
+                row={row}
                 index={index}
                 selected={selected}
                 compact={compactRows}
                 stackedTrail={stackedTrail}
-                previewInMenu
-                size="regular"
-                lead={code ? <QuietRowGlyph icon="shield" /> : <QuietRowMono letter={firstLetter(view.appName)} hue={monoHue(view.appName)} />}
-                main={
-                  code ? (
-                    <>
-                      <OtpDigits code={code} />
-                      <QuietRowSub>{`${view.appName} · ${title}`}</QuietRowSub>
-                    </>
-                  ) : (
-                    <>
-                      <QuietRowTitle>{title}</QuietRowTitle>
-                      <QuietRowSub>
-                        <QuietRowSubEm>{view.appName}</QuietRowSubEm>
-                        {view.body ? ` · ${view.body}` : ''}
-                      </QuietRowSub>
-                    </>
-                  )
-                }
-                meta={timeLabel || undefined}
-                primaryLabel={primary}
-                justDone={copied}
-                doneLabel="已复制"
-                onActivate={() => {
-                  // 鼠标直点未选中行：先选中，行尾「已复制」等回执才看得见
-                  setCurrentIndex(index)
-                  activateSysRow(row)
-                }}
-                onTogglePreview={() => togglePreviewAt(index)}
                 previewOpen={previewShown && selected}
-                actions={
-                  <QuietRowButton
-                    className="calm-primary"
-                    done={copied}
-                    aria-label={code ? `复制验证码 ${code}` : `打开通知：${title}`}
-                    onClick={(e) => {
-                      e.stopPropagation()
-                      setCurrentIndex(index)
-                      activateSysRow(row)
-                    }}
-                  >
-                    {copied ? '已复制' : primary}
-                  </QuietRowButton>
-                }
-                menuSlot={
-                  <QuietMoreMenu variant="row" ariaLabel={`${title} 更多操作`} items={menuItems} />
-                }
-                ariaLabel={`${view.appName}：${title}${code ? `，验证码 ${code}` : ''}`}
-                className={sysElasticDelete.isDeleting(key) ? 'notif-row dhl-row-deleting' : 'notif-row'}
-                dataAttrs={{
-                  'data-dhl-part': 'notification-card',
-                  'data-delete-id': key,
-                  'data-scroll-group': formatScrollDateGroup(item.createdAt, tickNow),
-                  'data-fx-row': 'item',
-                  'data-notif-kind': code ? 'code' : 'system'
-                }}
+                copied={copiedSysId === row.item.id}
+                deleting={sysElasticDelete.isDeleting(row.key)}
+                tickNow={tickNow}
+                onActivateRow={handleActivateSysRowItem}
+                onTogglePreview={togglePreviewAt}
+                onPreviewFromMenu={handlePreviewFromMenu}
+                onOpenOrigin={handleOpenSysOrigin}
+                onDismiss={handleDismissSysRow}
               />
             )
           })}
@@ -1064,92 +1462,22 @@ export default function NotificationsCenter({
 
         {feedItems.length > 0 ? (
           <div className="notif-list quiet-list" role="listbox" aria-label="智能体任务完成与提醒列表">
-            {feedItems.map((item, i) => {
+            {visibleFeedItems.map((item, i) => {
               const index = feedIndexBase + i
               const selected = index === currentIndex
-              const badge = formatAgentSourceBadge(item.source)
-              const timeLabel = formatRelativeTime(item.timestampMs, tickNow)
-              const name = item.projectName || item.workspaceName || badge
-              const menuItems: QuietMenuItem[] = [
-                {
-                  type: 'action',
-                  id: 'preview',
-                  label: previewShown && selected ? '收起预览' : '预览',
-                  icon: 'eye',
-                  onSelect: () => {
-                    togglePreviewAt(index)
-                    focusActiveList()
-                  }
-                },
-                { type: 'separator', id: 'sep-danger' },
-                {
-                  type: 'action',
-                  id: 'dismiss',
-                  label: '移除',
-                  icon: 'trash',
-                  danger: true,
-                  onSelect: () => void agentElasticDelete.runElasticDelete(item.id, () => dismissFeedItem(item.id))
-                }
-              ]
               return (
-                <QuietRow
+                <AgentFeedRow
                   key={item.id}
+                  item={item}
                   index={index}
                   selected={selected}
-                  stackedTrail
-                  previewInMenu
-                  lead={<QuietRowMono letter={badge.slice(0, 1)} hue={SOURCE_HUE[badge]} />}
-                  main={
-                    <>
-                      <QuietRowTitle
-                        trailing={item.unread ? <span className="notif-dot" role="img" aria-label="未读" /> : undefined}
-                      >
-                        {name}
-                      </QuietRowTitle>
-                      <QuietRowSub>
-                        <QuietRowSubEm>{badge}</QuietRowSubEm>
-                        {` · ${item.summary || item.title}`}
-                      </QuietRowSub>
-                    </>
-                  }
-                  meta={timeLabel || undefined}
-                  primaryLabel="唤出"
-                  onActivate={() => {
-                    setCurrentIndex(index)
-                    void handleFocusFeed(item)
-                  }}
-                  onTogglePreview={() => togglePreviewAt(index)}
                   previewOpen={previewShown && selected}
-                  actions={
-                    <QuietRowButton
-                      className="calm-primary"
-                      aria-label={`唤出 ${name}`}
-                      onClick={(e) => {
-                        e.stopPropagation()
-                        setCurrentIndex(index)
-                        void handleFocusFeed(item)
-                      }}
-                    >
-                      唤出
-                    </QuietRowButton>
-                  }
-                  menuSlot={<QuietMoreMenu variant="row" ariaLabel={`${name} 更多操作`} items={menuItems} />}
-                  ariaLabel={`${badge} ${name}：${item.summary || item.title}${item.unread ? '（未读）' : ''}`}
-                  className={[
-                    'notif-row',
-                    item.unread ? 'is-unread' : '',
-                    agentElasticDelete.isDeleting(item.id) ? 'dhl-row-deleting' : ''
-                  ]
-                    .filter(Boolean)
-                    .join(' ')}
-                  dataAttrs={{
-                    'data-dhl-part': 'notification-card',
-                    'data-delete-id': item.id,
-                    'data-scroll-group': formatScrollDateGroup(item.timestampMs, tickNow),
-                    'data-fx-row': 'item',
-                    'data-notif-kind': 'feed',
-                    'data-unread': item.unread ? 'true' : undefined
-                  }}
+                  deleting={agentElasticDelete.isDeleting(item.id)}
+                  tickNow={tickNow}
+                  onActivateFeed={handleActivateFeedRow}
+                  onTogglePreview={togglePreviewAt}
+                  onPreviewFromMenu={handlePreviewFromMenu}
+                  onDismissFeed={handleDismissFeedRow}
                 />
               )
             })}
@@ -1188,7 +1516,7 @@ export default function NotificationsCenter({
       >
         {msgRows.length > 0 ? (
           <div className="notif-list quiet-list" role="listbox" aria-label="微信提醒与邮件验证码列表">
-            {msgRows.map((row, index) => {
+            {visibleMsgRows.map((row, index) => {
               const selected = index === currentIndex
               if (row.kind === 'wechat') {
                 const menuItems: QuietMenuItem[] = [
@@ -1246,97 +1574,23 @@ export default function NotificationsCenter({
                   />
                 )
               }
-              const { item } = row
-              const badge = formatMailAccountBadge(item)
-              const subject = item.subject || '无主题邮件'
-              const hasCode = Boolean(item.code)
-              const codeCopied = copiedMailId === item.id
-              const primary = hasCode ? '复制' : '打开'
-              const menuItems: QuietMenuItem[] = [
-                {
-                  type: 'action',
-                  id: 'preview',
-                  label: previewShown && selected ? '收起预览' : '预览',
-                  icon: 'eye',
-                  onSelect: () => {
-                    togglePreviewAt(index)
-                    focusActiveList()
-                  }
-                }
-              ]
-              if (hasCode) {
-                menuItems.push({
-                  type: 'action',
-                  id: 'open',
-                  label: '在浏览器打开',
-                  icon: 'external',
-                  onSelect: () => void handleOpenMailInBrowser(item)
-                })
-              }
-              menuItems.push(
-                { type: 'separator', id: 'sep-danger' },
-                {
-                  type: 'action',
-                  id: 'dismiss',
-                  label: '移除',
-                  icon: 'trash',
-                  danger: true,
-                  disabled: mailBusy,
-                  onSelect: () => void mailElasticDelete.runElasticDelete(item.id, () => handleMailAction(item.id, 'dismiss'))
-                }
-              )
               return (
-                <QuietRow
-                  key={item.id}
+                <MailMsgRow
+                  key={row.item.id}
+                  row={row}
                   index={index}
                   selected={selected}
                   compact={compactRows}
                   stackedTrail={stackedTrail}
-                  previewInMenu
-                  size="regular"
-                  lead={<QuietRowGlyph icon={hasCode ? 'shield' : 'mail'} />}
-                  main={
-                    <>
-                      {hasCode ? <OtpDigits code={item.code!} /> : <QuietRowTitle>{subject}</QuietRowTitle>}
-                      <QuietRowSub>
-                        {`${badge.accountLabel} · ${hasCode ? subject : item.sender || '未知发件人'}`}
-                      </QuietRowSub>
-                    </>
-                  }
-                  primaryLabel={primary}
-                  primaryDisabled={hasCode && mailBusy}
-                  justDone={codeCopied}
-                  doneLabel="已复制"
-                  onActivate={() => {
-                    setCurrentIndex(index)
-                    activateMsgRow(row)
-                  }}
-                  onTogglePreview={() => togglePreviewAt(index)}
                   previewOpen={previewShown && selected}
-                  actions={
-                    <QuietRowButton
-                      className="calm-primary"
-                      done={codeCopied}
-                      disabled={hasCode && mailBusy}
-                      aria-label={hasCode ? `复制验证码 ${item.code}` : `打开邮件：${subject}`}
-                      onClick={(e) => {
-                        e.stopPropagation()
-                        setCurrentIndex(index)
-                        activateMsgRow(row)
-                      }}
-                    >
-                      {codeCopied ? '已复制' : primary}
-                    </QuietRowButton>
-                  }
-                  menuSlot={<QuietMoreMenu variant="row" ariaLabel={`${subject} 更多操作`} items={menuItems} />}
-                  ariaLabel={`${subject}，来源 ${badge.accountLabel}${hasCode ? '，回车复制验证码' : '，回车用默认浏览器查看'}`}
-                  className={mailElasticDelete.isDeleting(item.id) ? 'notif-row dhl-row-deleting' : 'notif-row'}
-                  dataAttrs={{
-                    'data-dhl-part': 'notification-card',
-                    'data-delete-id': item.id,
-                    'data-fx-row': 'item',
-                    'data-notif-kind': hasCode ? 'mail-code' : 'mail'
-                  }}
+                  copied={copiedMailId === row.item.id}
+                  mailBusy={mailBusy}
+                  deleting={mailElasticDelete.isDeleting(row.item.id)}
+                  onActivateMail={handleActivateMailRow}
+                  onTogglePreview={togglePreviewAt}
+                  onPreviewFromMenu={handlePreviewFromMenu}
+                  onOpenBrowser={handleOpenMailBrowserRow}
+                  onDismissMail={handleDismissMailRow}
                 />
               )
             })}

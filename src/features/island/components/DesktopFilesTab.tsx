@@ -1,5 +1,6 @@
 import {
   forwardRef,
+  memo,
   useCallback,
   useEffect,
   useImperativeHandle,
@@ -53,6 +54,7 @@ import { invokeHost } from '@/lib/desktop/desktop'
 import { useEscapeLayer } from '@/lib/escapeLayers'
 import type { GsapPose } from '@/lib/motionPresets'
 import { matchTextQuery } from '@/lib/pinyinMatch'
+import { useProgressiveRows } from '@/lib/useProgressiveRows'
 import { useReducedMotion } from '@/store'
 import '@/features/files/files.css'
 import '../styles/island-subcomponents.css'
@@ -154,6 +156,262 @@ function formatExactTime(ms: number): string {
   return `${d.getFullYear()}/${d.getMonth() + 1}/${d.getDate()} ${pad(d.getHours())}:${pad(d.getMinutes())}`
 }
 
+interface DesktopFileRowMeta {
+  item: DesktopFileItem
+  folder: boolean
+  htmlFile: boolean
+  icon: IconName
+  badge: string
+  sizeText: string
+  relTime: string
+  exactTime: string
+  shortGridName: string
+}
+
+interface DesktopFileListRowProps {
+  meta: DesktopFileRowMeta
+  index: number
+  selected: boolean
+  compact: boolean
+  previewOpen: boolean
+  onSelectItem: (item: DesktopFileItem) => void
+  onActivateItem: (item: DesktopFileItem) => void
+  onToggleRowPreview: (item: DesktopFileItem, isSelected: boolean) => void
+  onOpenSystem: (item: DesktopFileItem) => void
+  onRevealItem: (item: DesktopFileItem) => void
+  onOpenBrowser: (item: DesktopFileItem) => void
+  onOpenNewWindow: (item: DesktopFileItem) => void
+}
+
+const DesktopFileListRow = memo(function DesktopFileListRow({
+  meta,
+  index,
+  selected,
+  compact,
+  previewOpen,
+  onSelectItem,
+  onActivateItem,
+  onToggleRowPreview,
+  onOpenSystem,
+  onRevealItem,
+  onOpenBrowser,
+  onOpenNewWindow
+}: DesktopFileListRowProps) {
+  const { item, folder, htmlFile, icon, badge, sizeText, relTime, exactTime } = meta
+
+  const menuItems = useMemo<ClipMenuItem[]>(() => {
+    const items: ClipMenuItem[] = []
+    if (!folder) {
+      items.push({
+        type: 'action',
+        id: 'preview',
+        label: previewOpen ? '收起预览' : '快速预览',
+        icon: 'eye',
+        onSelect: () => onToggleRowPreview(item, selected)
+      })
+      items.push({
+        type: 'action',
+        id: 'open',
+        label: '用系统默认程序打开',
+        icon: 'external',
+        onSelect: () => onOpenSystem(item)
+      })
+    }
+    items.push({
+      type: 'action',
+      id: 'reveal',
+      label: '定位所在文件夹',
+      icon: 'folder',
+      onSelect: () => onRevealItem(item)
+    })
+    if (htmlFile) {
+      items.push({
+        type: 'action',
+        id: 'browser',
+        label: '用浏览器打开',
+        icon: 'globe',
+        onSelect: () => onOpenBrowser(item)
+      })
+    }
+    if (!folder) {
+      items.push({
+        type: 'action',
+        id: 'new-window',
+        label: '在新窗口预览',
+        icon: 'window-new',
+        onSelect: () => onOpenNewWindow(item)
+      })
+    }
+    return items
+  }, [
+    folder,
+    htmlFile,
+    item,
+    selected,
+    previewOpen,
+    onToggleRowPreview,
+    onOpenSystem,
+    onRevealItem,
+    onOpenBrowser,
+    onOpenNewWindow
+  ])
+
+  const handleSelect = useCallback(() => onSelectItem(item), [onSelectItem, item])
+  const handleActivate = useCallback(() => onActivateItem(item), [onActivateItem, item])
+  const handleTogglePreview = useCallback(
+    () => onToggleRowPreview(item, selected),
+    [onToggleRowPreview, item, selected]
+  )
+
+  return (
+    <QuietRow
+      index={index}
+      selected={selected}
+      size="dense"
+      compact={compact}
+      stackedTrail={!compact}
+      previewInMenu
+      className={`df-item dhl-row-flat${folder ? ' is-dir' : ''}${htmlFile ? ' is-html' : ''}`}
+      lead={<QuietRowGlyph icon={icon} />}
+      main={
+        <>
+          <QuietRowTitle>{item.name}</QuietRowTitle>
+          <QuietRowSub>
+            {htmlFile ? <QuietRowSubEm>HTML</QuietRowSubEm> : badge}
+            {' · '}
+            {sizeText}
+          </QuietRowSub>
+        </>
+      }
+      meta={<span title={exactTime}>{relTime}</span>}
+      primaryLabel={folder ? '打开' : '预览'}
+      onSelect={handleSelect}
+      onActivate={handleActivate}
+      onTogglePreview={handleTogglePreview}
+      previewOpen={previewOpen}
+      menuSlot={<ClipMoreMenu variant="row" ariaLabel={`更多操作：${item.name}`} items={menuItems} />}
+      ariaLabel={item.isDir ? `文件夹 ${item.name}` : `文件 ${item.name}`}
+      dataAttrs={{ 'data-fx-row': 'item', 'data-dhl-part': 'df-row', 'data-path': item.path }}
+    />
+  )
+})
+
+interface DesktopFileGridCardProps {
+  meta: DesktopFileRowMeta
+  onBeginDrag: (event: PointerEvent, item: DesktopFileItem) => void
+  onActivateItem: (item: DesktopFileItem) => void
+  onKeyboardActivate: (item: DesktopFileItem) => void
+  onOpenBrowser: (item: DesktopFileItem) => void
+  onOpenPreview: (item: DesktopFileItem) => void
+  onOpenSystem: (item: DesktopFileItem) => void
+  onRevealItem: (item: DesktopFileItem) => void
+}
+
+const DesktopFileGridCard = memo(function DesktopFileGridCard({
+  meta,
+  onBeginDrag,
+  onActivateItem,
+  onKeyboardActivate,
+  onOpenBrowser,
+  onOpenPreview,
+  onOpenSystem,
+  onRevealItem
+}: DesktopFileGridCardProps) {
+  const { item, htmlFile, icon, sizeText, relTime, shortGridName } = meta
+  return (
+    <li
+      data-fx-row="grid-cell"
+      className={`df-item fp-card is-grid-card group relative flex h-[72px] cursor-pointer flex-col justify-between px-3 py-2 text-ink${item.isDir ? ' is-dir' : ''}${htmlFile ? ' is-html' : ''}`}
+      tabIndex={0}
+      role="button"
+      aria-label={
+        item.isDir
+          ? `打开文件夹 ${item.name}，按住拖动超过 6 像素可拖出到外部软件`
+          : `快速预览 ${item.name}，按住拖动超过 6 像素可拖出到外部软件`
+      }
+      onPointerDown={(e) => onBeginDrag(e.nativeEvent, item)}
+      onDragStart={(e) => e.preventDefault()}
+      onClick={() => onActivateItem(item)}
+      onKeyDown={(e) => {
+        if (e.target !== e.currentTarget) return
+        if (e.key === 'Enter' || e.key === ' ') {
+          e.preventDefault()
+          onKeyboardActivate(item)
+        }
+      }}
+    >
+      <div className="flex min-w-0 items-center gap-2">
+        <span className="fp-badge flex-none" aria-hidden="true">
+          <Icon name={icon} size={15} />
+        </span>
+        <OverflowTooltip
+          text={item.name}
+          displayText={shortGridName}
+          group="desktop-files-grid"
+          className="df-item-name min-w-0 flex-1 truncate text-body font-medium text-ink"
+        />
+      </div>
+      <div className="flex items-center justify-between gap-1.5">
+        <span className="df-item-meta flex min-w-0 items-center gap-1 overflow-hidden whitespace-nowrap text-meta text-ink-3 tabular-nums">
+          <span>{relTime}</span>
+          <span aria-hidden="true">·</span>
+          <span>{sizeText}</span>
+        </span>
+        <div className="df-item-actions fp-card-acts flex flex-none items-center gap-0.5" onClick={(e) => e.stopPropagation()}>
+          {htmlFile && (
+            <UiButton
+              variant="ghost"
+              size="sm"
+              iconOnly
+              className="df-row-btn df-browser-btn"
+              title="用默认浏览器打开"
+              aria-label="用默认浏览器打开"
+              onClick={() => onOpenBrowser(item)}
+            >
+              <Icon name="globe" size={12} />
+            </UiButton>
+          )}
+          {!item.isDir && (
+            <UiButton
+              variant="ghost"
+              size="sm"
+              iconOnly
+              className="df-row-btn"
+              title="快速预览（与文件中转同源）"
+              aria-label="快速预览文件"
+              onClick={() => onOpenPreview(item)}
+            >
+              <Icon name="eye" size={12} />
+            </UiButton>
+          )}
+          <UiButton
+            variant="ghost"
+            size="sm"
+            iconOnly
+            className="df-row-btn"
+            title={item.isDir ? '在资源管理器中打开文件夹' : '用系统默认程序打开'}
+            aria-label={item.isDir ? '打开文件夹' : '用系统默认程序打开'}
+            onClick={() => onOpenSystem(item)}
+          >
+            <Icon name="external" size={12} />
+          </UiButton>
+          <UiButton
+            variant="ghost"
+            size="sm"
+            iconOnly
+            className="df-row-btn"
+            title="定位所在文件夹"
+            aria-label="定位所在文件夹"
+            onClick={() => onRevealItem(item)}
+          >
+            <Icon name="folder" size={12} />
+          </UiButton>
+        </div>
+      </div>
+    </li>
+  )
+})
+
 /**
  * 桌面临时文件列表 Tab（纯 Tauri 桌面路径）：
  * - 浏览当前用户桌面目录的真实文件与文件夹，支持拼音首字母搜索、原生 OLE 拖出到外部软件、
@@ -223,11 +481,31 @@ const DesktopFilesTab = forwardRef<DesktopFilesTabHandle, DesktopFilesTabProps>(
 
     useImperativeHandle(ref, () => ({ refresh: loadDesktopFiles }), [loadDesktopFiles])
 
-    const filteredFiles = useMemo(() => {
+    const filesWithMeta = useMemo<DesktopFileRowMeta[]>(
+      () =>
+        files.map((item) => ({
+          item,
+          folder: isFolder(item),
+          htmlFile: isHtmlDesktopFile(item),
+          icon: iconForItem(item),
+          badge: badgeForItem(item),
+          sizeText: formatFileSize(item.size, item.isDir),
+          relTime: formatRelativeTime(item.modifiedMs) || '未知时间',
+          exactTime: formatExactTime(item.modifiedMs),
+          shortGridName: smartTruncateFilename(item.name, 18)
+        })),
+      [files]
+    )
+
+    const filteredMetas = useMemo(() => {
       const q = searchQuery.trim()
-      if (!q) return files
-      return files.filter((item) => matchTextQuery(item.name, q))
-    }, [files, searchQuery])
+      if (!q) return filesWithMeta
+      return filesWithMeta.filter((m) => matchTextQuery(m.item.name, q))
+    }, [filesWithMeta, searchQuery])
+
+    const filteredFiles = useMemo(() => filteredMetas.map((m) => m.item), [filteredMetas])
+    const filteredFilesRef = useRef<DesktopFileItem[]>(filteredFiles)
+    filteredFilesRef.current = filteredFiles
 
     useDirectionalStagger(dfBodyRef, {
       activeKey: viewMode,
@@ -253,6 +531,28 @@ const DesktopFilesTab = forwardRef<DesktopFilesTabHandle, DesktopFilesTabProps>(
 
     const listView = viewMode === 'list'
     const panelOpen = listView && previewOpen && selectedItem !== null
+    const panelOpenRef = useRef(panelOpen)
+    panelOpenRef.current = panelOpen
+
+    // 列表与网格均启用分批挂载：首屏 24 项完整覆盖常规夹具，120 项高压下消除全量挂载与样式重算
+    const listProgressiveLimit = useProgressiveRows(listRef, {
+      count: listView ? filteredMetas.length : 0,
+      activeIndex: listView ? selectedIndex : 0,
+      resetKey: `df-list:${searchQuery}`
+    })
+    const visibleListMetas = useMemo(
+      () => (listView ? filteredMetas.slice(0, listProgressiveLimit) : []),
+      [listView, filteredMetas, listProgressiveLimit]
+    )
+    const gridProgressiveLimit = useProgressiveRows(gridRef, {
+      count: !listView ? filteredMetas.length : 0,
+      activeIndex: 0,
+      resetKey: `df-grid:${searchQuery}`
+    })
+    const visibleGridMetas = useMemo(
+      () => (!listView ? filteredMetas.slice(0, gridProgressiveLimit) : []),
+      [listView, filteredMetas, gridProgressiveLimit]
+    )
 
     // 列表为空或切到网格时收起侧板
     useEffect(() => {
@@ -281,8 +581,12 @@ const DesktopFilesTab = forwardRef<DesktopFilesTabHandle, DesktopFilesTabProps>(
       selectedItem ? `${selectedItem.modifiedMs}:${selectedItem.size}` : ''
     )
 
+    const dragListenersCleanupRef = useRef<(() => void) | null>(null)
+
     const releaseItemDrag = useCallback(() => {
       dragItemPointerRef.current = undefined
+      dragListenersCleanupRef.current?.()
+      dragListenersCleanupRef.current = null
     }, [])
 
     const moveItemDrag = useCallback(
@@ -309,13 +613,27 @@ const DesktopFilesTab = forwardRef<DesktopFilesTabHandle, DesktopFilesTabProps>(
       [releaseItemDrag, showInlineNotice]
     )
 
-    function beginItemDrag(event: PointerEvent, item: DesktopFileItem): void {
-      itemDraggedRef.current = false
-      if (event.button !== 0 || itemDraggingOutRef.current) return
-      const target = event.target instanceof HTMLElement ? event.target : null
-      if (target?.closest(NO_DRAG_SELECTOR)) return
-      dragItemPointerRef.current = { item, x: event.clientX, y: event.clientY }
-    }
+    // 仅在按下文件行起拖时按需挂 window pointer 监听，避免日常滚动/悬停常驻全局监听
+    const beginItemDrag = useCallback(
+      (event: PointerEvent, item: DesktopFileItem): void => {
+        itemDraggedRef.current = false
+        if (event.button !== 0 || itemDraggingOutRef.current) return
+        const target = event.target instanceof HTMLElement ? event.target : null
+        if (target?.closest(NO_DRAG_SELECTOR)) return
+        releaseItemDrag()
+        dragItemPointerRef.current = { item, x: event.clientX, y: event.clientY }
+        const handleMove = (e: PointerEvent) => void moveItemDrag(e)
+        window.addEventListener('pointermove', handleMove)
+        window.addEventListener('pointerup', releaseItemDrag)
+        window.addEventListener('pointercancel', releaseItemDrag)
+        dragListenersCleanupRef.current = () => {
+          window.removeEventListener('pointermove', handleMove)
+          window.removeEventListener('pointerup', releaseItemDrag)
+          window.removeEventListener('pointercancel', releaseItemDrag)
+        }
+      },
+      [moveItemDrag, releaseItemDrag]
+    )
 
     /** 列表容器上委托 pointerdown：命中哪一行就从哪一行起拖 */
     function onListPointerDown(event: ReactPointerEvent<HTMLDivElement>): void {
@@ -326,62 +644,100 @@ const DesktopFilesTab = forwardRef<DesktopFilesTabHandle, DesktopFilesTabProps>(
       if (item) beginItemDrag(event.nativeEvent, item)
     }
 
-    async function openWithSystem(item: DesktopFileItem): Promise<void> {
-      try {
-        await invokeHost('open_desktop_file', { path: item.path })
-      } catch (err) {
-        showInlineNotice(err instanceof Error ? err.message : String(err))
-      }
-    }
+    const openWithSystem = useCallback(
+      async (item: DesktopFileItem): Promise<void> => {
+        try {
+          await invokeHost('open_desktop_file', { path: item.path })
+        } catch (err) {
+          showInlineNotice(err instanceof Error ? err.message : String(err))
+        }
+      },
+      [showInlineNotice]
+    )
 
-    async function openPreview(item: DesktopFileItem, newWindow = false): Promise<void> {
-      if (isFolder(item)) {
-        await openWithSystem(item)
-        return
-      }
-      try {
-        await openDesktopQuickLook(item, filteredFiles, { newWindow })
-      } catch (err) {
-        showInlineNotice(err instanceof Error ? err.message : String(err))
-      }
-    }
+    const openPreview = useCallback(
+      async (item: DesktopFileItem, newWindow = false): Promise<void> => {
+        if (isFolder(item)) {
+          await openWithSystem(item)
+          return
+        }
+        try {
+          await openDesktopQuickLook(item, filteredFilesRef.current, { newWindow })
+        } catch (err) {
+          showInlineNotice(err instanceof Error ? err.message : String(err))
+        }
+      },
+      [openWithSystem, showInlineNotice]
+    )
 
-    async function openHtmlInBrowser(item: DesktopFileItem): Promise<void> {
-      if (!isHtmlDesktopFile(item)) return
-      try {
-        await invokeHost('open_desktop_html_in_browser', { path: item.path })
-      } catch (err) {
-        showInlineNotice(err instanceof Error ? err.message : String(err))
-      }
-    }
+    const openHtmlInBrowser = useCallback(
+      async (item: DesktopFileItem): Promise<void> => {
+        if (!isHtmlDesktopFile(item)) return
+        try {
+          await invokeHost('open_desktop_html_in_browser', { path: item.path })
+        } catch (err) {
+          showInlineNotice(err instanceof Error ? err.message : String(err))
+        }
+      },
+      [showInlineNotice]
+    )
 
-    async function revealInExplorer(item: DesktopFileItem): Promise<void> {
-      try {
-        await invokeHost('reveal_desktop_file', { path: item.path })
-      } catch (err) {
-        showInlineNotice(err instanceof Error ? err.message : String(err))
-      }
-    }
+    const revealInExplorer = useCallback(
+      async (item: DesktopFileItem): Promise<void> => {
+        try {
+          await invokeHost('reveal_desktop_file', { path: item.path })
+        } catch (err) {
+          showInlineNotice(err instanceof Error ? err.message : String(err))
+        }
+      },
+      [showInlineNotice]
+    )
 
-    function onItemClick(item: DesktopFileItem): void {
-      if (itemDraggedRef.current) {
+    const onItemClick = useCallback(
+      (item: DesktopFileItem): void => {
+        if (itemDraggedRef.current) {
+          itemDraggedRef.current = false
+          return
+        }
+        if (isFolder(item)) {
+          void openWithSystem(item)
+          return
+        }
+        void openPreview(item)
+      },
+      [openWithSystem, openPreview]
+    )
+
+    const onKeyboardActivate = useCallback(
+      (item: DesktopFileItem): void => {
         itemDraggedRef.current = false
-        return
-      }
-      if (isFolder(item)) {
-        void openWithSystem(item)
-        return
-      }
-      void openPreview(item)
-    }
+        onItemClick(item)
+      },
+      [onItemClick]
+    )
 
-    function selectItem(item: DesktopFileItem): void {
+    const selectItem = useCallback((item: DesktopFileItem): void => {
       if (itemDraggedRef.current) {
         itemDraggedRef.current = false
         return
       }
       setSelectedPath(item.path)
-    }
+    }, [])
+
+    const handleToggleRowPreview = useCallback(
+      (item: DesktopFileItem, rowSelected: boolean) => {
+        setSelectedPath(item.path)
+        if (panelOpenRef.current && rowSelected) closePreview()
+        else setPreviewOpen(true)
+      },
+      [closePreview]
+    )
+
+    const handleOpenSystemRow = useCallback((item: DesktopFileItem) => void openWithSystem(item), [openWithSystem])
+    const handleRevealRow = useCallback((item: DesktopFileItem) => void revealInExplorer(item), [revealInExplorer])
+    const handleOpenBrowserRow = useCallback((item: DesktopFileItem) => void openHtmlInBrowser(item), [openHtmlInBrowser])
+    const handleOpenPreviewRow = useCallback((item: DesktopFileItem) => void openPreview(item), [openPreview])
+    const handleOpenNewWindowRow = useCallback((item: DesktopFileItem) => void openPreview(item, true), [openPreview])
 
     function scrollRowIntoView(index: number): void {
       const row = listRef.current?.querySelector<HTMLElement>(`[data-quiet-row][data-index="${index}"]`)
@@ -434,70 +790,12 @@ const DesktopFilesTab = forwardRef<DesktopFilesTabHandle, DesktopFilesTabProps>(
     }
 
     useEffect(() => {
-      const handleMove = (e: PointerEvent) => void moveItemDrag(e)
-      window.addEventListener('pointermove', handleMove)
-      window.addEventListener('pointerup', releaseItemDrag)
-      window.addEventListener('pointercancel', releaseItemDrag)
       void loadDesktopFiles()
       return () => {
         releaseItemDrag()
-        window.removeEventListener('pointermove', handleMove)
-        window.removeEventListener('pointerup', releaseItemDrag)
-        window.removeEventListener('pointercancel', releaseItemDrag)
         clearTimeout(noticeTimerRef.current)
       }
-    }, [moveItemDrag, releaseItemDrag, loadDesktopFiles])
-
-    function rowMenuItems(item: DesktopFileItem, rowSelected: boolean, pvOpen: boolean): ClipMenuItem[] {
-      const folder = isFolder(item)
-      const items: ClipMenuItem[] = []
-      if (!folder) {
-        items.push({
-          type: 'action',
-          id: 'preview',
-          label: pvOpen && rowSelected ? '收起预览' : '快速预览',
-          icon: 'eye',
-          onSelect: () => {
-            setSelectedPath(item.path)
-            if (pvOpen && rowSelected) closePreview()
-            else setPreviewOpen(true)
-          }
-        })
-        items.push({
-          type: 'action',
-          id: 'open',
-          label: '用系统默认程序打开',
-          icon: 'external',
-          onSelect: () => void openWithSystem(item)
-        })
-      }
-      items.push({
-        type: 'action',
-        id: 'reveal',
-        label: '定位所在文件夹',
-        icon: 'folder',
-        onSelect: () => void revealInExplorer(item)
-      })
-      if (isHtmlDesktopFile(item)) {
-        items.push({
-          type: 'action',
-          id: 'browser',
-          label: '用浏览器打开',
-          icon: 'globe',
-          onSelect: () => void openHtmlInBrowser(item)
-        })
-      }
-      if (!folder) {
-        items.push({
-          type: 'action',
-          id: 'new-window',
-          label: '在新窗口预览',
-          icon: 'window-new',
-          onSelect: () => void openPreview(item, true)
-        })
-      }
-      return items
-    }
+    }, [releaseItemDrag, loadDesktopFiles])
 
     const compactRows = previewMode === 'split' && panelOpen
 
@@ -617,103 +915,19 @@ const DesktopFilesTab = forwardRef<DesktopFilesTabHandle, DesktopFilesTabProps>(
                   className="df-list is-grid scroll-y dhl-overlay-scroll-hide overscroll-contain m-0 grid min-h-0 flex-1 list-none grid-cols-2 content-start gap-2 overflow-y-auto overflow-x-hidden p-1 pr-3.5"
                   aria-label="桌面临时文件网格"
                 >
-                  {filteredFiles.map((item) => {
-                  const htmlFile = isHtmlDesktopFile(item)
-                  return (
-                    <li
-                      key={item.path}
-                      data-fx-row="grid-cell"
-                      className={`df-item fp-card is-grid-card group relative flex h-[72px] cursor-pointer flex-col justify-between px-3 py-2 text-ink${item.isDir ? ' is-dir' : ''}${htmlFile ? ' is-html' : ''}`}
-                      tabIndex={0}
-                      role="button"
-                      aria-label={
-                        item.isDir
-                          ? `打开文件夹 ${item.name}，按住拖动超过 6 像素可拖出到外部软件`
-                          : `快速预览 ${item.name}，按住拖动超过 6 像素可拖出到外部软件`
-                      }
-                      onPointerDown={(e) => beginItemDrag(e.nativeEvent, item)}
-                      onDragStart={(e) => e.preventDefault()}
-                      onClick={() => onItemClick(item)}
-                      onKeyDown={(e) => {
-                        if (e.target !== e.currentTarget) return
-                        if (e.key === 'Enter' || e.key === ' ') {
-                          e.preventDefault()
-                          itemDraggedRef.current = false
-                          onItemClick(item)
-                        }
-                      }}
-                    >
-                      <div className="flex min-w-0 items-center gap-2">
-                        <span className="fp-badge flex-none" aria-hidden="true">
-                          <Icon name={iconForItem(item)} size={15} />
-                        </span>
-                        <OverflowTooltip
-                          text={item.name}
-                          displayText={smartTruncateFilename(item.name, 18)}
-                          group="desktop-files-grid"
-                          className="df-item-name min-w-0 flex-1 truncate text-body font-medium text-ink"
-                        />
-                      </div>
-                      <div className="flex items-center justify-between gap-1.5">
-                        <span className="df-item-meta flex min-w-0 items-center gap-1 overflow-hidden whitespace-nowrap text-meta text-ink-3 tabular-nums">
-                          <span>{formatRelativeTime(item.modifiedMs) || '未知时间'}</span>
-                          <span aria-hidden="true">·</span>
-                          <span>{formatFileSize(item.size, item.isDir)}</span>
-                        </span>
-                        <div className="df-item-actions fp-card-acts flex flex-none items-center gap-0.5" onClick={(e) => e.stopPropagation()}>
-                          {htmlFile && (
-                            <UiButton
-                              variant="ghost"
-                              size="sm"
-                              iconOnly
-                              className="df-row-btn df-browser-btn"
-                              title="用默认浏览器打开"
-                              aria-label="用默认浏览器打开"
-                              onClick={() => void openHtmlInBrowser(item)}
-                            >
-                              <Icon name="globe" size={12} />
-                            </UiButton>
-                          )}
-                          {!item.isDir && (
-                            <UiButton
-                              variant="ghost"
-                              size="sm"
-                              iconOnly
-                              className="df-row-btn"
-                              title="快速预览（与文件中转同源）"
-                              aria-label="快速预览文件"
-                              onClick={() => void openPreview(item)}
-                            >
-                              <Icon name="eye" size={12} />
-                            </UiButton>
-                          )}
-                          <UiButton
-                            variant="ghost"
-                            size="sm"
-                            iconOnly
-                            className="df-row-btn"
-                            title={item.isDir ? '在资源管理器中打开文件夹' : '用系统默认程序打开'}
-                            aria-label={item.isDir ? '打开文件夹' : '用系统默认程序打开'}
-                            onClick={() => void openWithSystem(item)}
-                          >
-                            <Icon name="external" size={12} />
-                          </UiButton>
-                          <UiButton
-                            variant="ghost"
-                            size="sm"
-                            iconOnly
-                            className="df-row-btn"
-                            title="定位所在文件夹"
-                            aria-label="定位所在文件夹"
-                            onClick={() => void revealInExplorer(item)}
-                          >
-                            <Icon name="folder" size={12} />
-                          </UiButton>
-                        </div>
-                      </div>
-                    </li>
-                  )
-                })}
+                  {visibleGridMetas.map((meta) => (
+                    <DesktopFileGridCard
+                      key={meta.item.path}
+                      meta={meta}
+                      onBeginDrag={beginItemDrag}
+                      onActivateItem={onItemClick}
+                      onKeyboardActivate={onKeyboardActivate}
+                      onOpenBrowser={handleOpenBrowserRow}
+                      onOpenPreview={handleOpenPreviewRow}
+                      onOpenSystem={handleOpenSystemRow}
+                      onRevealItem={handleRevealRow}
+                    />
+                  ))}
                 </ul>
                 <OverlayScrollbarRail scrollRef={gridRef} />
                 <RbGradualBlur scrollRef={gridRef} />
@@ -737,51 +951,23 @@ const DesktopFilesTab = forwardRef<DesktopFilesTabHandle, DesktopFilesTabProps>(
                       onPointerDown={onListPointerDown}
                       onDragStart={(e) => e.preventDefault()}
                     >
-                      {filteredFiles.map((item, index) => {
-                        const folder = isFolder(item)
-                        const htmlFile = isHtmlDesktopFile(item)
+                      {visibleListMetas.map((meta, index) => {
                         const isSelected = index === selectedIndex
-                        const menuItems = rowMenuItems(item, isSelected, panelOpen)
                         return (
-                          <QuietRow
-                            key={item.path}
+                          <DesktopFileListRow
+                            key={meta.item.path}
+                            meta={meta}
                             index={index}
                             selected={isSelected}
-                            size="dense"
                             compact={compactRows}
-                            stackedTrail={!compactRows}
-                            previewInMenu
-                            className={`df-item dhl-row-flat${folder ? ' is-dir' : ''}${htmlFile ? ' is-html' : ''}`}
-                            lead={<QuietRowGlyph icon={iconForItem(item)} />}
-                            main={
-                              <>
-                                <QuietRowTitle>{item.name}</QuietRowTitle>
-                                <QuietRowSub>
-                                  {htmlFile ? <QuietRowSubEm>HTML</QuietRowSubEm> : badgeForItem(item)}
-                                  {' · '}
-                                  {formatFileSize(item.size, item.isDir)}
-                                </QuietRowSub>
-                              </>
-                            }
-                            meta={
-                              <span title={formatExactTime(item.modifiedMs)}>
-                                {formatRelativeTime(item.modifiedMs) || '未知时间'}
-                              </span>
-                            }
-                            primaryLabel={folder ? '打开' : '预览'}
-                            onSelect={() => selectItem(item)}
-                            onActivate={() => onItemClick(item)}
-                            onTogglePreview={() => {
-                              setSelectedPath(item.path)
-                              if (panelOpen && isSelected) closePreview()
-                              else setPreviewOpen(true)
-                            }}
                             previewOpen={panelOpen && isSelected}
-                            menuSlot={
-                              <ClipMoreMenu variant="row" ariaLabel={`更多操作：${item.name}`} items={menuItems} />
-                            }
-                            ariaLabel={item.isDir ? `文件夹 ${item.name}` : `文件 ${item.name}`}
-                            dataAttrs={{ 'data-fx-row': 'item', 'data-dhl-part': 'df-row', 'data-path': item.path }}
+                            onSelectItem={selectItem}
+                            onActivateItem={onItemClick}
+                            onToggleRowPreview={handleToggleRowPreview}
+                            onOpenSystem={handleOpenSystemRow}
+                            onRevealItem={handleRevealRow}
+                            onOpenBrowser={handleOpenBrowserRow}
+                            onOpenNewWindow={handleOpenNewWindowRow}
                           />
                         )
                       })}

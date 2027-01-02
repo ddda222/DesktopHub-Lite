@@ -3,7 +3,7 @@
  * - 网站行：首字母徽标 + 站名 / 域名，行尾常驻出口触发器（点击或 ↵ 切出口），「直连 / 代理」收进行 ···；
  * - 应用行：进程名 + 站点数，行尾常驻出口触发器，行 ··· 直连 / 查看子域名（空格同样打开子域名侧板）。
  */
-import type { RefObject } from 'react'
+import { memo, useCallback, useMemo, type RefObject } from 'react'
 import ThemedSelect, { type SelectOption } from '@/components/ThemedSelect'
 import { QuietMoreMenu } from '@/components/quiet/QuietMoreMenu'
 import { QuietEmptyState } from '@/components/quiet/QuietEmptyState'
@@ -70,7 +70,238 @@ function siteNameOf(item: FlClashActiveDomain) {
   return { siteName: hasDistinctLabel ? rawLabel : rawDomain, rawDomain, hasDistinctLabel }
 }
 
-export function QuickRoutingTab({
+interface QuickSiteRowProps {
+  item: FlClashActiveDomain
+  idx: number
+  selected: boolean
+  isBusy: boolean
+  profiles: FlClashProfileCatalogItem[]
+  quickTargets: FlClashSnapshot['proxyGroups']
+  onSelectIndex: (idx: number) => void
+  onOpenSitePicker: (item: FlClashActiveDomain) => void
+  onQuickAssignDomain: (
+    item: FlClashActiveDomain,
+    target: string,
+    outlet?: RouteOutletSpec
+  ) => void | Promise<unknown>
+}
+
+const QuickSiteRow = memo(function QuickSiteRow({
+  item,
+  idx,
+  selected,
+  isBusy,
+  profiles,
+  quickTargets,
+  onSelectIndex,
+  onOpenSitePicker,
+  onQuickAssignDomain
+}: QuickSiteRowProps) {
+  const activeOutlet =
+    item.configuredOutlet ??
+    resolveRuleOutlet({ target: item.configuredTarget ?? item.currentTarget })
+  const activeTarget = item.configuredTarget || item.currentTarget
+  const isDirect = activeOutlet.kind === 'direct' || activeTarget.toUpperCase() === 'DIRECT'
+  const { siteName, rawDomain, hasDistinctLabel } = siteNameOf(item)
+
+  const handleSelect = useCallback(() => onSelectIndex(idx), [onSelectIndex, idx])
+  const handleActivate = useCallback(() => onOpenSitePicker(item), [onOpenSitePicker, item])
+
+  const menuItems = useMemo(
+    () => [
+      {
+        type: 'action' as const,
+        id: 'direct',
+        label: isDirect ? '改回代理' : '直连',
+        icon: 'swap' as const,
+        disabled: isBusy,
+        onSelect: () => {
+          if (isDirect) {
+            if (profiles.length > 0) {
+              onOpenSitePicker(item)
+            } else {
+              const fallback = quickTargets.find((g) => g.name !== 'DIRECT')?.name
+              if (fallback) void onQuickAssignDomain(item, fallback)
+            }
+            return
+          }
+          void onQuickAssignDomain(item, 'DIRECT', { kind: 'direct' })
+        }
+      }
+    ],
+    [isDirect, isBusy, profiles.length, onOpenSitePicker, item, quickTargets, onQuickAssignDomain]
+  )
+
+  return (
+    <QuietRow
+      index={idx}
+      selected={selected}
+      size="dense"
+      ariaLabel={siteName}
+      busy={isBusy}
+      lead={<QuietRowMono letter={siteName.slice(0, 1).toUpperCase()} hue={routingHueFor(rawDomain)} />}
+      main={
+        <>
+          <QuietRowTitle>{siteName}</QuietRowTitle>
+          {hasDistinctLabel ? <QuietRowSub>{rawDomain}</QuietRowSub> : null}
+        </>
+      }
+      onSelect={handleSelect}
+      onActivate={handleActivate}
+      fixedTrail={
+        <>
+          <OutletTriggerButton
+            outlet={item.configuredOutlet ?? null}
+            fallbackTarget={activeTarget}
+            profiles={profiles}
+            compact
+            maxWidthClass="max-w-[176px]"
+            disabled={isBusy}
+            ariaLabel={`切换 ${siteName} 出口`}
+            onClick={handleActivate}
+          />
+          <span className="quiet-row-menu" data-quiet-interactive="">
+            <QuietMoreMenu variant="row" ariaLabel={`${siteName} 更多操作`} items={menuItems} />
+          </span>
+        </>
+      }
+      dataAttrs={{ 'data-dhl-part': 'routing-row', 'data-row-kind': 'site', 'data-fx-row': 'item' }}
+    />
+  )
+})
+
+interface QuickAppRowProps {
+  item: FlClashActiveApp
+  idx: number
+  selected: boolean
+  isBusy: boolean
+  previewOpen: boolean
+  profiles: FlClashProfileCatalogItem[]
+  targetSelectOptions: SelectOption[]
+  onSelectIndex: (idx: number) => void
+  onOpenAppPicker: (item: FlClashActiveApp) => void
+  onOpenAppPreview: (processName: string | null) => void
+  onQuickAssignApp: (
+    item: FlClashActiveApp,
+    target: string,
+    outlet?: RouteOutletSpec
+  ) => void | Promise<unknown>
+}
+
+const QuickAppRow = memo(function QuickAppRow({
+  item,
+  idx,
+  selected,
+  isBusy,
+  previewOpen,
+  profiles,
+  targetSelectOptions,
+  onSelectIndex,
+  onOpenAppPicker,
+  onOpenAppPreview,
+  onQuickAssignApp
+}: QuickAppRowProps) {
+  const activeTarget = item.configuredTarget || item.currentTarget
+  const isDirect =
+    item.configuredOutlet?.kind === 'direct' || activeTarget.toUpperCase() === 'DIRECT'
+
+  const handleSelect = useCallback(() => onSelectIndex(idx), [onSelectIndex, idx])
+  const handleActivate = useCallback(() => onOpenAppPicker(item), [onOpenAppPicker, item])
+
+  const menuItems = useMemo(
+    () => [
+      {
+        type: 'action' as const,
+        id: 'direct',
+        label: isDirect ? '直连（当前）' : '直连',
+        icon: 'swap' as const,
+        disabled: isBusy,
+        onSelect: () => void onQuickAssignApp(item, 'DIRECT', { kind: 'direct' })
+      },
+      ...(item.domains.length
+        ? [
+            {
+              type: 'action' as const,
+              id: 'app-domains',
+              label: previewOpen ? '收起子域名' : '查看子域名',
+              icon: 'eye' as const,
+              onSelect: () => {
+                onSelectIndex(idx)
+                onOpenAppPreview(previewOpen ? null : item.processName)
+              }
+            }
+          ]
+        : [])
+    ],
+    [isDirect, isBusy, item, onQuickAssignApp, previewOpen, onSelectIndex, idx, onOpenAppPreview]
+  )
+
+  return (
+    <QuietRow
+      index={idx}
+      selected={selected}
+      size="dense"
+      ariaLabel={item.processName}
+      busy={isBusy}
+      lead={<QuietRowGlyph icon="terminal" />}
+      main={
+        <>
+          <QuietRowTitle>{item.processName}</QuietRowTitle>
+          {item.isRecentForeground || item.domains.length ? (
+            <QuietRowSub className="tabular-nums">
+              {[
+                item.isRecentForeground ? '当前' : null,
+                item.domains.length ? `${item.domains.length} 个站点` : null
+              ]
+                .filter(Boolean)
+                .join(' · ')}
+            </QuietRowSub>
+          ) : null}
+        </>
+      }
+      onSelect={handleSelect}
+      onActivate={handleActivate}
+      previewOpen={previewOpen}
+      fixedTrail={
+        <>
+          {profiles.length > 0 ? (
+            <OutletTriggerButton
+              outlet={item.configuredOutlet ?? null}
+              fallbackTarget={activeTarget}
+              profiles={profiles}
+              compact
+              maxWidthClass="max-w-[176px]"
+              disabled={isBusy}
+              ariaLabel={`选择 ${item.processName} 出口`}
+              onClick={handleActivate}
+            />
+          ) : (
+            <span data-quiet-interactive="">
+              <ThemedSelect
+                value={activeTarget}
+                options={targetSelectOptions}
+                size="xs"
+                className="min-w-[74px] max-w-[116px]"
+                disabled={isBusy}
+                ariaLabel={`选择 ${item.processName} 出口`}
+                onChange={(val) => {
+                  const t = String(val || '').trim()
+                  if (t) void onQuickAssignApp(item, t)
+                }}
+              />
+            </span>
+          )}
+          <span className="quiet-row-menu" data-quiet-interactive="">
+            <QuietMoreMenu variant="row" ariaLabel={`${item.processName} 更多操作`} items={menuItems} />
+          </span>
+        </>
+      }
+      dataAttrs={{ 'data-dhl-part': 'routing-row', 'data-row-kind': 'app', 'data-fx-row': 'item' }}
+    />
+  )
+})
+
+export const QuickRoutingTab = memo(function QuickRoutingTab({
   quickSection,
   browserSites,
   otherApps,
@@ -92,37 +323,43 @@ export function QuickRoutingTab({
 }: QuickRoutingTabProps) {
   const isSites = quickSection === 'sites'
 
-  const openSitePicker = (item: FlClashActiveDomain) => {
-    const activeTarget = item.configuredTarget || item.currentTarget
-    const { siteName } = siteNameOf(item)
-    if (profiles.length > 0) {
+  const openSitePicker = useCallback(
+    (item: FlClashActiveDomain) => {
+      const activeTarget = item.configuredTarget || item.currentTarget
+      const { siteName } = siteNameOf(item)
+      if (profiles.length > 0) {
+        onOpenOutletPicker({
+          title: `切换 ${siteName} 出口`,
+          current: item.configuredOutlet ?? { kind: 'default' },
+          allowDefault: true,
+          allowDirect: true,
+          allowReject: true,
+          onSelect: (chosen) => void onQuickAssignDomain(item, outletToTargetMirror(chosen), chosen)
+        })
+        return
+      }
+      if (!quickTargets.length) return
+      const curIdx = quickTargets.findIndex((g) => g.name === activeTarget)
+      const nextGrp = quickTargets[(curIdx + 1) % quickTargets.length]
+      if (nextGrp) void onQuickAssignDomain(item, nextGrp.name)
+    },
+    [profiles.length, onOpenOutletPicker, onQuickAssignDomain, quickTargets]
+  )
+
+  const openAppPicker = useCallback(
+    (item: FlClashActiveApp) => {
+      if (profiles.length === 0) return
       onOpenOutletPicker({
-        title: `切换 ${siteName} 出口`,
+        title: `选择 ${item.processName} 出口`,
         current: item.configuredOutlet ?? { kind: 'default' },
         allowDefault: true,
         allowDirect: true,
         allowReject: true,
-        onSelect: (chosen) => void onQuickAssignDomain(item, outletToTargetMirror(chosen), chosen)
+        onSelect: (chosen) => void onQuickAssignApp(item, outletToTargetMirror(chosen), chosen)
       })
-      return
-    }
-    if (!quickTargets.length) return
-    const curIdx = quickTargets.findIndex((g) => g.name === activeTarget)
-    const nextGrp = quickTargets[(curIdx + 1) % quickTargets.length]
-    if (nextGrp) void onQuickAssignDomain(item, nextGrp.name)
-  }
-
-  const openAppPicker = (item: FlClashActiveApp) => {
-    if (profiles.length === 0) return
-    onOpenOutletPicker({
-      title: `选择 ${item.processName} 出口`,
-      current: item.configuredOutlet ?? { kind: 'default' },
-      allowDefault: true,
-      allowDirect: true,
-      allowReject: true,
-      onSelect: (chosen) => void onQuickAssignApp(item, outletToTargetMirror(chosen), chosen)
-    })
-  }
+    },
+    [profiles.length, onOpenOutletPicker, onQuickAssignApp]
+  )
 
   const count = isSites ? browserSites.length : otherApps.length
   const nav = useRoutingListNav({
@@ -191,177 +428,36 @@ export function QuickRoutingTab({
       onPointerMove={nav.onPointerMove}
     >
       {isSites
-        ? browserSites.slice(0, limit).map((item, idx) => {
-            const activeOutlet =
-              item.configuredOutlet ??
-              resolveRuleOutlet({ target: item.configuredTarget ?? item.currentTarget })
-            const activeTarget = item.configuredTarget || item.currentTarget
-            const isDirect = activeOutlet.kind === 'direct' || activeTarget.toUpperCase() === 'DIRECT'
-            const { siteName, rawDomain, hasDistinctLabel } = siteNameOf(item)
-            const isBusy = busyKeys.has(`dom:${item.domain}`)
-
-            const toggleDirect = () => {
-              if (isDirect) {
-                if (profiles.length > 0) {
-                  openSitePicker(item)
-                } else {
-                  const fallback = quickTargets.find((g) => g.name !== 'DIRECT')?.name
-                  if (fallback) void onQuickAssignDomain(item, fallback)
-                }
-                return
-              }
-              void onQuickAssignDomain(item, 'DIRECT', { kind: 'direct' })
-            }
-
-            return (
-              <QuietRow
-                key={item.domain}
-                index={idx}
-                selected={idx === nav.index}
-                size="dense"
-                ariaLabel={siteName}
-                busy={isBusy}
-                lead={<QuietRowMono letter={siteName.slice(0, 1).toUpperCase()} hue={routingHueFor(rawDomain)} />}
-                main={
-                  <>
-                    <QuietRowTitle>{siteName}</QuietRowTitle>
-                    {hasDistinctLabel ? <QuietRowSub>{rawDomain}</QuietRowSub> : null}
-                  </>
-                }
-                onSelect={() => nav.setIndex(idx)}
-                onActivate={() => openSitePicker(item)}
-                fixedTrail={
-                  <>
-                    <OutletTriggerButton
-                      outlet={item.configuredOutlet ?? null}
-                      fallbackTarget={activeTarget}
-                      profiles={profiles}
-                      compact
-                      maxWidthClass="max-w-[176px]"
-                      disabled={isBusy}
-                      ariaLabel={`切换 ${siteName} 出口`}
-                      onClick={() => openSitePicker(item)}
-                    />
-                    <span className="quiet-row-menu" data-quiet-interactive="">
-                      <QuietMoreMenu
-                        variant="row"
-                        ariaLabel={`${siteName} 更多操作`}
-                        items={[
-                          {
-                            type: 'action',
-                            id: 'direct',
-                            label: isDirect ? '改回代理' : '直连',
-                            icon: 'swap',
-                            disabled: isBusy,
-                            onSelect: toggleDirect
-                          }
-                        ]}
-                      />
-                    </span>
-                  </>
-                }
-                dataAttrs={{ 'data-dhl-part': 'routing-row', 'data-row-kind': 'site', 'data-fx-row': 'item' }}
-              />
-            )
-          })
-        : otherApps.slice(0, limit).map((item, idx) => {
-            const activeTarget = item.configuredTarget || item.currentTarget
-            const isDirect =
-              item.configuredOutlet?.kind === 'direct' || activeTarget.toUpperCase() === 'DIRECT'
-            const isBusy = busyKeys.has(`app:${item.processName}`)
-            const previewOpen = appPreviewName === item.processName
-            return (
-              <QuietRow
-                key={item.processName}
-                index={idx}
-                selected={idx === nav.index}
-                size="dense"
-                ariaLabel={item.processName}
-                busy={isBusy}
-                lead={<QuietRowGlyph icon="terminal" />}
-                main={
-                  <>
-                    <QuietRowTitle>{item.processName}</QuietRowTitle>
-                    {item.isRecentForeground || item.domains.length ? (
-                      <QuietRowSub className="tabular-nums">
-                        {[
-                          item.isRecentForeground ? '当前' : null,
-                          item.domains.length ? `${item.domains.length} 个站点` : null
-                        ]
-                          .filter(Boolean)
-                          .join(' · ')}
-                      </QuietRowSub>
-                    ) : null}
-                  </>
-                }
-                onSelect={() => nav.setIndex(idx)}
-                onActivate={() => openAppPicker(item)}
-                previewOpen={previewOpen}
-                fixedTrail={
-                  <>
-                    {profiles.length > 0 ? (
-                      <OutletTriggerButton
-                        outlet={item.configuredOutlet ?? null}
-                        fallbackTarget={activeTarget}
-                        profiles={profiles}
-                        compact
-                        maxWidthClass="max-w-[176px]"
-                        disabled={isBusy}
-                        ariaLabel={`选择 ${item.processName} 出口`}
-                        onClick={() => openAppPicker(item)}
-                      />
-                    ) : (
-                      <span data-quiet-interactive="">
-                        <ThemedSelect
-                          value={activeTarget}
-                          options={targetSelectOptions}
-                          size="xs"
-                          className="min-w-[74px] max-w-[116px]"
-                          disabled={isBusy}
-                          ariaLabel={`选择 ${item.processName} 出口`}
-                          onChange={(val) => {
-                            const t = String(val || '').trim()
-                            if (t) void onQuickAssignApp(item, t)
-                          }}
-                        />
-                      </span>
-                    )}
-                    <span className="quiet-row-menu" data-quiet-interactive="">
-                      <QuietMoreMenu
-                        variant="row"
-                        ariaLabel={`${item.processName} 更多操作`}
-                        items={[
-                          {
-                            type: 'action',
-                            id: 'direct',
-                            label: isDirect ? '直连（当前）' : '直连',
-                            icon: 'swap',
-                            disabled: isBusy,
-                            onSelect: () => void onQuickAssignApp(item, 'DIRECT', { kind: 'direct' })
-                          },
-                          ...(item.domains.length
-                            ? [
-                                {
-                                  type: 'action' as const,
-                                  id: 'app-domains',
-                                  label: previewOpen ? '收起子域名' : '查看子域名',
-                                  icon: 'eye' as const,
-                                  onSelect: () => {
-                                    nav.setIndex(idx)
-                                    onOpenAppPreview(previewOpen ? null : item.processName)
-                                  }
-                                }
-                              ]
-                            : [])
-                        ]}
-                      />
-                    </span>
-                  </>
-                }
-                dataAttrs={{ 'data-dhl-part': 'routing-row', 'data-row-kind': 'app', 'data-fx-row': 'item' }}
-              />
-            )
-          })}
+        ? browserSites.slice(0, limit).map((item, idx) => (
+            <QuickSiteRow
+              key={item.domain}
+              item={item}
+              idx={idx}
+              selected={idx === nav.index}
+              isBusy={busyKeys.has(`dom:${item.domain}`)}
+              profiles={profiles}
+              quickTargets={quickTargets}
+              onSelectIndex={nav.setIndex}
+              onOpenSitePicker={openSitePicker}
+              onQuickAssignDomain={onQuickAssignDomain}
+            />
+          ))
+        : otherApps.slice(0, limit).map((item, idx) => (
+            <QuickAppRow
+              key={item.processName}
+              item={item}
+              idx={idx}
+              selected={idx === nav.index}
+              isBusy={busyKeys.has(`app:${item.processName}`)}
+              previewOpen={appPreviewName === item.processName}
+              profiles={profiles}
+              targetSelectOptions={targetSelectOptions}
+              onSelectIndex={nav.setIndex}
+              onOpenAppPicker={openAppPicker}
+              onOpenAppPreview={onOpenAppPreview}
+              onQuickAssignApp={onQuickAssignApp}
+            />
+          ))}
     </div>
   )
-}
+})

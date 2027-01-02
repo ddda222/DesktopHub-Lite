@@ -8,6 +8,7 @@
  * - 秒开读本地缓存（expenses.json），面板打开且超过 30 分钟未同步时静默拉取招行明细。
  */
 import {
+  memo,
   startTransition,
   useCallback,
   useEffect,
@@ -168,6 +169,265 @@ function formatCompactDateTag(dateKey: string): string {
   return `${Number(parts[1])}/${Number(parts[2])}`
 }
 
+interface ExpenseChartStageProps {
+  summary: ReturnType<typeof buildExpenseSummary>
+  periodMode: ExpensePeriodMode
+  anchorDate: string
+  filterCategory: string | null
+  filterDate: string | null
+  onToggleCategoryFilter: (cat: string) => void
+  onSelectBar: (dateKey: string) => void
+}
+
+/** 独立缓存的消费图表区（环图 + 图例 + 日柱图）：悬停分类仅局部重渲染图表自身，列表滚动/折图/选中变更零波及。 */
+const ExpenseChartStage = memo(function ExpenseChartStage({
+  summary,
+  periodMode,
+  anchorDate,
+  filterCategory,
+  filterDate,
+  onToggleCategoryFilter,
+  onSelectBar
+}: ExpenseChartStageProps) {
+  const [hoveredCat, setHoveredCat] = useState<string | null>(null)
+  const entranceKey = `${periodMode}:${anchorDate}`
+
+  return (
+    <div data-fx-row="item" className="expenses-chart-stage flex flex-none items-stretch gap-3">
+      {/* 左：48 段放射刻度分类环图 + 联动图例 */}
+      <div
+        data-dhl-part="expenses-donut"
+        className="expenses-donut flex flex-none items-center gap-2"
+        onMouseLeave={() => setHoveredCat(null)}
+      >
+        <RbContextMeterRing
+          slices={summary.donut.slices}
+          totalCents={summary.donut.totalPositiveCents}
+          hoveredCategory={hoveredCat}
+          selectedCategory={filterCategory}
+          entranceKey={entranceKey}
+          size={80}
+          ariaLabel="消费分类占比环形图"
+          onHoverCategory={setHoveredCat}
+          onSelectCategory={onToggleCategoryFilter}
+        />
+
+        <div className="flex min-w-0 flex-1 flex-col justify-center overflow-hidden">
+          {summary.donut.slices.length === 0 ? (
+            <span className="expenses-legend-empty">暂无正额消费</span>
+          ) : (
+            summary.donut.slices.slice(0, 5).map((slice) => {
+              const selected = filterCategory === slice.category
+              const dimmed =
+                (hoveredCat !== null && hoveredCat !== slice.category) ||
+                (hoveredCat === null && filterCategory !== null && !selected)
+              return (
+                <button
+                  key={slice.category}
+                  type="button"
+                  className="expenses-legend-item"
+                  data-selected={selected ? 'true' : undefined}
+                  data-dimmed={dimmed ? 'true' : undefined}
+                  aria-pressed={selected}
+                  onMouseEnter={() => setHoveredCat(slice.category)}
+                  onFocus={() => setHoveredCat(slice.category)}
+                  onBlur={() => setHoveredCat(null)}
+                  onClick={() => onToggleCategoryFilter(slice.category)}
+                >
+                  <span className="flex min-w-0 items-center gap-1.5">
+                    <span
+                      className="expenses-dot"
+                      style={{ background: slice.color }}
+                      aria-hidden="true"
+                    />
+                    <span className="truncate">{slice.category}</span>
+                  </span>
+                  <span className="expenses-legend-share tabular-nums">
+                    {slice.sharePercent.toFixed(0)}%
+                  </span>
+                </button>
+              )
+            })
+          )}
+        </div>
+      </div>
+
+      {/* 右：每日消费柱图（X 轴绝对定位零截断） */}
+      <RbDailyBarRibbon
+        dataPart="expenses-bars"
+        title={
+          periodMode === 'day'
+            ? '近 7 日'
+            : periodMode === 'week'
+              ? '本周每日'
+              : '本月每日'
+        }
+        bars={summary.bars}
+        maxBarCents={summary.maxBarCents}
+        dailyAvgCents={summary.dailyAvgCents}
+        showAvgLine={periodMode !== 'day'}
+        selectedDate={filterDate}
+        entranceKey={entranceKey}
+        formatFullCny={formatCny}
+        formatCompactCny={formatCnyCompact}
+        onSelectBar={onSelectBar}
+      />
+    </div>
+  )
+})
+
+interface ExpenseRecordRowProps {
+  item: ExpenseRecord
+  flatIndex: number
+  selected: boolean
+  compact: boolean
+  previewOpen: boolean
+  kbdFocus: boolean
+  highlighted: boolean
+  deleting: boolean
+  categoryMenuOpen: boolean
+  onActivateRecord: (id: string) => void
+  onOpenCategoryPicker: (record: ExpenseRecord, anchor: HTMLElement | null) => void
+  onOpenFxEditor: (record: ExpenseRecord) => void
+  onOpenEditManual: (record: ExpenseRecord) => void
+  onDeleteRecord: (record: ExpenseRecord) => void
+}
+
+/** 单条消费流水行：memo 隔离图表折展、滚动条拖拽与兄弟行选中变化，避免整表重渲染。 */
+const ExpenseRecordRow = memo(function ExpenseRecordRow({
+  item,
+  flatIndex,
+  selected,
+  compact,
+  previewOpen,
+  kbdFocus,
+  highlighted,
+  deleting,
+  categoryMenuOpen,
+  onActivateRecord,
+  onOpenCategoryPicker,
+  onOpenFxEditor,
+  onOpenEditManual,
+  onDeleteRecord
+}: ExpenseRecordRowProps) {
+  const catName = resolveCategoryName(item)
+  const isUncat = catName === UNCATEGORIZED_LABEL
+  const isFx = item.currency.toUpperCase() !== 'CNY'
+  const cnyDisplay = formatEffectiveCnyDisplay(item)
+  const subText = useMemo(() => {
+    const parts = [
+      item.time.slice(0, 5),
+      isFx ? formatOriginalCurrency(item.amountCents, item.currency) : null,
+      item.source === 'manual' ? item.channel || '手动' : null,
+      item.note || null
+    ].filter(Boolean)
+    return parts.length > 0 ? ` · ${parts.join(' · ')}` : ''
+  }, [item.time, isFx, item.amountCents, item.currency, item.source, item.channel, item.note])
+
+  const menuItems = useMemo<QuietMenuItem[]>(() => {
+    const isManual = item.source === 'manual'
+    const items: QuietMenuItem[] = [
+      { type: 'action', id: 'view', icon: 'eye', label: '查看详情', onSelect: () => onActivateRecord(item.id) },
+      {
+        type: 'action',
+        id: 'category',
+        icon: 'edit',
+        label: '修改分类',
+        onSelect: () => onOpenCategoryPicker(item, document.activeElement as HTMLElement | null)
+      }
+    ]
+    if (isFx) {
+      items.push({ type: 'action', id: 'fx', icon: 'wallet', label: '校准入账人民币', onSelect: () => onOpenFxEditor(item) })
+    }
+    if (isManual) {
+      items.push({ type: 'action', id: 'edit', icon: 'edit', label: '编辑补记', onSelect: () => onOpenEditManual(item) })
+    }
+    items.push(
+      { type: 'separator', id: 'sep-delete' },
+      {
+        type: 'action',
+        id: 'delete',
+        icon: 'trash',
+        danger: true,
+        label: isManual ? '删除此条补记' : '删除此条记录',
+        confirmLabel: '再点一次删除',
+        onSelect: () => onDeleteRecord(item)
+      }
+    )
+    return items
+  }, [item, isFx, onActivateRecord, onOpenCategoryPicker, onOpenFxEditor, onOpenEditManual, onDeleteRecord])
+
+  const handleActivate = useCallback(() => onActivateRecord(item.id), [onActivateRecord, item.id])
+
+  return (
+    <QuietRow
+      index={flatIndex}
+      size="dense"
+      selected={selected}
+      compact={compact}
+      previewOpen={previewOpen}
+      className={[
+        kbdFocus ? 'is-kbd-focus' : '',
+        highlighted ? 'expense-row-jump-highlight' : '',
+        deleting ? 'dhl-row-deleting' : ''
+      ]
+        .filter(Boolean)
+        .join(' ')}
+      ariaLabel={`${item.merchant} ${cnyDisplay.text}`}
+      dataAttrs={{
+        'data-fx-row': 'item',
+        'data-expense-record-id': item.id,
+        'data-delete-id': item.id,
+        'data-expense-category': catName
+      }}
+      lead={<ExpenseMono merchant={item.merchant} category={catName} />}
+      main={
+        <>
+          <QuietRowTitle
+            trailing={
+              item.isRefund ? (
+                <span className="expenses-row-tag" data-tone="success">
+                  退
+                </span>
+              ) : undefined
+            }
+          >
+            {item.merchant}
+          </QuietRowTitle>
+          <QuietRowSub>
+            {isUncat ? <span className="expenses-sub-warn">{catName}</span> : catName}
+            {subText}
+          </QuietRowSub>
+        </>
+      }
+      actionsPinned={categoryMenuOpen}
+      fixedTrail={
+        <span
+          className="expenses-row-amount tabular-nums"
+          data-tone={cnyDisplay.cents < 0 ? 'refund' : undefined}
+        >
+          {cnyDisplay.text}
+        </span>
+      }
+      actions={
+        <QuietRowButton
+          className="calm-primary"
+          aria-label={`修改分类：${catName}`}
+          aria-expanded={categoryMenuOpen}
+          onClick={(e) => {
+            e.stopPropagation()
+            onOpenCategoryPicker(item, e.currentTarget)
+          }}
+        >
+          分类
+        </QuietRowButton>
+      }
+      menuSlot={<QuietMoreMenu variant="row" ariaLabel="更多记录操作" title="更多" items={menuItems} />}
+      onActivate={handleActivate}
+    />
+  )
+})
+
 export default function ExpensesPanel({ active = true }: ExpensesPanelProps) {
   const initialCachedSnapshot = useRef<ExpenseSnapshot | null | undefined>(undefined)
   if (initialCachedSnapshot.current === undefined) {
@@ -185,7 +445,6 @@ export default function ExpensesPanel({ active = true }: ExpensesPanelProps) {
   const anchorInitializedRef = useRef(Boolean(initialSnap && initialSnap.records.length > 0))
   const [filterCategory, setFilterCategory] = useState<string | null>(null)
   const [filterDate, setFilterDate] = useState<string | null>(null)
-  const [hoveredCat, setHoveredCat] = useState<string | null>(null)
   const [syncing, setSyncing] = useState(false)
   const [classifying, setClassifying] = useState(false)
   const showSyncSpinner = useDelayedLoading(syncing)
@@ -231,6 +490,12 @@ export default function ExpensesPanel({ active = true }: ExpensesPanelProps) {
   const chartLockUntilRef = useRef(0)
   const chartMotionSkipRef = useRef(false)
   const chartReconcileTimerRef = useRef<number | null>(null)
+  const chartScrollRafRef = useRef<number>(0)
+  const chartScrollMetricsRef = useRef<{ scrollH: number; clientH: number; dirty: boolean }>({
+    scrollH: 0,
+    clientH: 0,
+    dirty: true
+  })
   const previewShownRef = useRef(false)
   const [chartCollapsed, setChartCollapsed] = useState(false)
   const feedbackTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
@@ -628,19 +893,22 @@ export default function ExpensesPanel({ active = true }: ExpensesPanelProps) {
   )
 
   /** 打开外币校准：先打开该记录的预览，再把「入账」字段切成输入框。 */
-  const openFxEditor = (record: ExpenseRecord) => {
-    setEditingRowRecord(null)
-    setConfirmDeleteId(null)
-    openItemPreview(record.id)
-    const existingCents = record.settledCnyCents
-    setFxDraft(
-      typeof existingCents === 'number' && Number.isFinite(existingCents)
-        ? (Math.abs(existingCents) / 100).toFixed(2)
-        : ''
-    )
-    setFxError(null)
-    setFxEditingId(record.id)
-  }
+  const openFxEditor = useCallback(
+    (record: ExpenseRecord) => {
+      setEditingRowRecord(null)
+      setConfirmDeleteId(null)
+      openItemPreview(record.id)
+      const existingCents = record.settledCnyCents
+      setFxDraft(
+        typeof existingCents === 'number' && Number.isFinite(existingCents)
+          ? (Math.abs(existingCents) / 100).toFixed(2)
+          : ''
+      )
+      setFxError(null)
+      setFxEditingId(record.id)
+    },
+    [openItemPreview]
+  )
 
   const handleSubmitFx = async (e: FormEvent, record: ExpenseRecord) => {
     e.preventDefault()
@@ -713,9 +981,14 @@ export default function ExpensesPanel({ active = true }: ExpensesPanelProps) {
   )
 
   const viewRecordIds = useMemo(() => dayGroups.flatMap((g) => g.items.map((item) => item.id)), [dayGroups])
+  const viewRecordIndexMap = useMemo(() => {
+    const map = new Map<string, number>()
+    for (let i = 0; i < viewRecordIds.length; i += 1) map.set(viewRecordIds[i], i)
+    return map
+  }, [viewRecordIds])
   const rowLimit = useProgressiveRows(expensesScrollRef, {
     count: viewMode === 'subscriptions' ? 0 : viewRecordIds.length,
-    activeIndex: selectedKey ? viewRecordIds.indexOf(selectedKey) : -1,
+    activeIndex: selectedKey ? (viewRecordIndexMap.get(selectedKey) ?? -1) : -1,
     resetKey: `${periodMode}|${anchorDate}|${filterCategory ?? ''}|${filterDate ?? ''}`
   })
   // 按行数截断分组；分组标题的笔数与小计仍是整天的
@@ -731,7 +1004,28 @@ export default function ExpensesPanel({ active = true }: ExpensesPanelProps) {
   }, [dayGroups, rowLimit])
 
   useEffect(() => {
+    chartScrollMetricsRef.current.dirty = true
+  }, [visibleDayGroups, viewMode, chartCollapsed])
+
+  useEffect(() => {
+    const el = expensesScrollRef.current
+    if (!el || typeof ResizeObserver === 'undefined') return undefined
+    const ro = new ResizeObserver((entries) => {
+      const entry = entries[entries.length - 1]
+      const m = chartScrollMetricsRef.current
+      if (entry) m.clientH = Math.round(entry.contentRect.height)
+      m.dirty = true
+    })
+    ro.observe(el)
+    return () => ro.disconnect()
+  }, [viewMode])
+
+  useEffect(() => {
     return () => {
+      if (chartScrollRafRef.current) {
+        cancelAnimationFrame(chartScrollRafRef.current)
+        chartScrollRafRef.current = 0
+      }
       if (chartReconcileTimerRef.current !== null) {
         window.clearTimeout(chartReconcileTimerRef.current)
         chartReconcileTimerRef.current = null
@@ -744,6 +1038,10 @@ export default function ExpensesPanel({ active = true }: ExpensesPanelProps) {
     if (chartCollapsedRef.current && !previewShownRef.current) chartMotionSkipRef.current = true
     chartCollapsedRef.current = false
     chartLockUntilRef.current = 0
+    if (chartScrollRafRef.current) {
+      cancelAnimationFrame(chartScrollRafRef.current)
+      chartScrollRafRef.current = 0
+    }
     if (chartReconcileTimerRef.current !== null) {
       window.clearTimeout(chartReconcileTimerRef.current)
       chartReconcileTimerRef.current = null
@@ -763,11 +1061,21 @@ export default function ExpensesPanel({ active = true }: ExpensesPanelProps) {
     if (!el || viewMode === 'subscriptions') return
     const nowMs = performance.now()
     if (nowMs < chartLockUntilRef.current) return
+    const scrollTop = el.scrollTop
+    // 仅在可能越过双阈值时才读取 scrollHeight/clientHeight 并计算折叠状态
+    if (!chartCollapsedRef.current && scrollTop <= EXPENSE_CHART_COLLAPSE_SCROLL_TOP) return
+    if (chartCollapsedRef.current && scrollTop > EXPENSE_CHART_EXPAND_SCROLL_TOP) return
+    const m = chartScrollMetricsRef.current
+    if (m.dirty || m.clientH <= 0) {
+      m.scrollH = el.scrollHeight
+      m.clientH = el.clientHeight
+      m.dirty = false
+    }
     const next = stepExpenseChartCollapse({
       collapsed: chartCollapsedRef.current,
-      scrollTop: el.scrollTop,
-      scrollHeight: el.scrollHeight,
-      clientHeight: el.clientHeight,
+      scrollTop,
+      scrollHeight: m.scrollH,
+      clientHeight: m.clientH,
       nowMs,
       lockUntilMs: chartLockUntilRef.current,
       reducedMotion
@@ -775,6 +1083,7 @@ export default function ExpensesPanel({ active = true }: ExpensesPanelProps) {
     chartLockUntilRef.current = next.lockUntilMs
     if (next.changed) {
       chartCollapsedRef.current = next.collapsed
+      m.dirty = true
       setChartCollapsed(next.collapsed)
     }
   }, [reducedMotion, viewMode])
@@ -788,20 +1097,23 @@ export default function ExpensesPanel({ active = true }: ExpensesPanelProps) {
     }, delayMs)
   }, [evaluateChartCollapse])
 
+  // 将滚动折图判定合并到每帧一次 rAF，消除 React 合成 onScroll 同步读取 scrollTop 触发的强制回流
   const handleExpenseScroll = useCallback(() => {
-    const el = expensesScrollRef.current
-    if (!el) return
     if (viewMode === 'subscriptions') return
     if (performance.now() < chartLockUntilRef.current) {
       // 快速回顶可能发生在过渡锁内，锁到期后按最终 scrollTop 复核一次。
       queueChartReconcile()
       return
     }
-    const scrollTop = el.scrollTop
-    // 仅在可能越过双阈值时才读取 scrollHeight/clientHeight 并计算折叠状态
-    if (!chartCollapsedRef.current && scrollTop <= EXPENSE_CHART_COLLAPSE_SCROLL_TOP) return
-    if (chartCollapsedRef.current && scrollTop > EXPENSE_CHART_EXPAND_SCROLL_TOP) return
-    evaluateChartCollapse()
+    if (chartScrollRafRef.current) return
+    chartScrollRafRef.current = requestAnimationFrame(() => {
+      chartScrollRafRef.current = 0
+      if (performance.now() < chartLockUntilRef.current) {
+        queueChartReconcile()
+        return
+      }
+      evaluateChartCollapse()
+    })
   }, [evaluateChartCollapse, queueChartReconcile, viewMode])
 
   const subStats = useMemo(
@@ -822,7 +1134,13 @@ export default function ExpensesPanel({ active = true }: ExpensesPanelProps) {
       viewMode === 'subscriptions' ? activeSubs.map((s) => s.id) : viewRecordIds,
     [viewMode, activeSubs, viewRecordIds]
   )
-  const selectedIndex = selectedKey ? navIds.indexOf(selectedKey) : -1
+  const navIndexMap = useMemo(() => {
+    if (viewMode !== 'subscriptions') return viewRecordIndexMap
+    const map = new Map<string, number>()
+    for (let i = 0; i < navIds.length; i += 1) map.set(navIds[i], i)
+    return map
+  }, [viewMode, viewRecordIndexMap, navIds])
+  const selectedIndex = selectedKey ? (navIndexMap.get(selectedKey) ?? -1) : -1
 
   const recordById = useMemo(() => {
     const map = new Map<string, ExpenseRecord>()
@@ -897,9 +1215,9 @@ export default function ExpensesPanel({ active = true }: ExpensesPanelProps) {
     const stillListed =
       viewMode === 'subscriptions'
         ? previewSub !== null
-        : previewRecord !== null && viewRecordIds.includes(previewRecord.id)
+        : previewRecord !== null && viewRecordIndexMap.has(previewRecord.id)
     if (!stillListed) closePreview()
-  }, [previewOpen, sheetMode, viewMode, previewSub, previewRecord, viewRecordIds, closePreview])
+  }, [previewOpen, sheetMode, viewMode, previewSub, previewRecord, viewRecordIndexMap, closePreview])
 
   const setPreviewOpen = useCallback(
     (open: boolean) => {
@@ -1049,41 +1367,47 @@ export default function ExpensesPanel({ active = true }: ExpensesPanelProps) {
 
   /* ---------------- 筛选 / 周期 ---------------- */
 
-  const toggleCategoryFilter = (cat: string) => {
-    const isClearing = filterCategory === cat
-    const sliceOrder = summary.donut.slices.map((s) => s.category)
-    const nextDir: DirectionalNavDir = isClearing
-      ? -1
-      : filterCategory
-        ? resolveDirectionalNavDir(sliceOrder, filterCategory, cat, 1)
-        : 1
-    setFilterTurn((p) => ({ seq: p.seq + 1, dir: nextDir }))
-    setFilterCategory((prev) => (prev === cat ? null : cat))
-  }
+  const toggleCategoryFilter = useCallback(
+    (cat: string) => {
+      const isClearing = filterCategory === cat
+      const sliceOrder = summary.donut.slices.map((s) => s.category)
+      const nextDir: DirectionalNavDir = isClearing
+        ? -1
+        : filterCategory
+          ? resolveDirectionalNavDir(sliceOrder, filterCategory, cat, 1)
+          : 1
+      setFilterTurn((p) => ({ seq: p.seq + 1, dir: nextDir }))
+      setFilterCategory((prev) => (prev === cat ? null : cat))
+    },
+    [filterCategory, summary.donut.slices]
+  )
 
-  const onBarClick = (dateKey: string) => {
-    if (periodMode === 'day') {
-      if (dateKey !== anchorDate) {
-        setPeriodTurn((p) => ({
-          seq: p.seq + 1,
-          dir: dateKey.localeCompare(anchorDate) >= 0 ? 1 : -1
-        }))
+  const onBarClick = useCallback(
+    (dateKey: string) => {
+      if (periodMode === 'day') {
+        if (dateKey !== anchorDate) {
+          setPeriodTurn((p) => ({
+            seq: p.seq + 1,
+            dir: dateKey.localeCompare(anchorDate) >= 0 ? 1 : -1
+          }))
+        }
+        setAnchorDate(dateKey)
+        setFilterDate(null)
+        return
       }
-      setAnchorDate(dateKey)
-      setFilterDate(null)
-      return
-    }
-    const isClearing = filterDate === dateKey
-    const nextDir: DirectionalNavDir = isClearing
-      ? -1
-      : filterDate
-        ? dateKey.localeCompare(filterDate) >= 0
-          ? 1
-          : -1
-        : 1
-    setFilterTurn((p) => ({ seq: p.seq + 1, dir: nextDir }))
-    setFilterDate((prev) => (prev === dateKey ? null : dateKey))
-  }
+      const isClearing = filterDate === dateKey
+      const nextDir: DirectionalNavDir = isClearing
+        ? -1
+        : filterDate
+          ? dateKey.localeCompare(filterDate) >= 0
+            ? 1
+            : -1
+          : 1
+      setFilterTurn((p) => ({ seq: p.seq + 1, dir: nextDir }))
+      setFilterDate((prev) => (prev === dateKey ? null : dateKey))
+    },
+    [periodMode, anchorDate, filterDate]
+  )
 
   const onSwitchView = (nextView: ExpenseViewMode) => {
     setViewMode(nextView)
@@ -1138,7 +1462,7 @@ export default function ExpensesPanel({ active = true }: ExpensesPanelProps) {
     setPreviewOpenState(true)
   }
 
-  const openEditManual = (record: ExpenseRecord) => {
+  const openEditManual = useCallback((record: ExpenseRecord) => {
     setEditingRowRecord(null)
     setFxEditingId(null)
     setConfirmDeleteId(null)
@@ -1147,13 +1471,28 @@ export default function ExpensesPanel({ active = true }: ExpensesPanelProps) {
     setEditingManualRecord(record)
     setSheetMode('manual')
     setPreviewOpenState(true)
-  }
+  }, [])
 
-  const openCategoryPicker = (record: ExpenseRecord, anchor: HTMLElement | null) => {
+  const openCategoryPicker = useCallback((record: ExpenseRecord, anchor: HTMLElement | null) => {
     setConfirmDeleteId(null)
     catAnchorRef.current = anchor
     setEditingRowRecord((prev) => (prev?.id === record.id ? null : record))
-  }
+  }, [])
+
+  const handleActivateRecordRow = useCallback(
+    (id: string) => {
+      setKbdNav(false)
+      openItemPreview(id)
+    },
+    [openItemPreview]
+  )
+
+  const handleDeleteRecordRow = useCallback(
+    (record: ExpenseRecord) => {
+      void handleDeleteRecord(record)
+    },
+    [handleDeleteRecord]
+  )
 
   const uncategorizedCount = snapshot.meta.uncategorizedCount
   const hasMonthlyBudget =
@@ -1360,40 +1699,6 @@ export default function ExpensesPanel({ active = true }: ExpensesPanelProps) {
     }
   ]
 
-  const recordMenuItems = (record: ExpenseRecord): QuietMenuItem[] => {
-    const isManual = record.source === 'manual'
-    const items: QuietMenuItem[] = [
-      { type: 'action', id: 'view', icon: 'eye', label: '查看详情', onSelect: () => openItemPreview(record.id) },
-      {
-        type: 'action',
-        id: 'category',
-        icon: 'edit',
-        label: '修改分类',
-        // 菜单执行动作前已把焦点还给行内 ···，分类气泡就锚在它上面
-        onSelect: () => openCategoryPicker(record, document.activeElement as HTMLElement | null)
-      }
-    ]
-    if (record.currency.toUpperCase() !== 'CNY') {
-      items.push({ type: 'action', id: 'fx', icon: 'wallet', label: '校准入账人民币', onSelect: () => openFxEditor(record) })
-    }
-    if (isManual) {
-      items.push({ type: 'action', id: 'edit', icon: 'edit', label: '编辑补记', onSelect: () => openEditManual(record) })
-    }
-    items.push(
-      { type: 'separator', id: 'sep-delete' },
-      {
-        type: 'action',
-        id: 'delete',
-        icon: 'trash',
-        danger: true,
-        label: isManual ? '删除此条补记' : '删除此条记录',
-        confirmLabel: '再点一次删除',
-        onSelect: () => void handleDeleteRecord(record)
-      }
-    )
-    return items
-  }
-
   /* ---------------- 流水列表 ---------------- */
 
   let flatIndex = -1
@@ -1428,89 +1733,24 @@ export default function ExpensesPanel({ active = true }: ExpensesPanelProps) {
               <div className="quiet-list">
                 {group.items.map((item) => {
                   flatIndex += 1
-                  const catName = resolveCategoryName(item)
-                  const isUncat = catName === UNCATEGORIZED_LABEL
-                  const isFx = item.currency.toUpperCase() !== 'CNY'
-                  const cnyDisplay = formatEffectiveCnyDisplay(item)
                   const selected = selectedKey === item.id
-                  const subParts = [
-                    item.time.slice(0, 5),
-                    isFx ? formatOriginalCurrency(item.amountCents, item.currency) : null,
-                    item.source === 'manual' ? item.channel || '手动' : null,
-                    item.note || null
-                  ].filter(Boolean)
-
                   return (
-                    <QuietRow
+                    <ExpenseRecordRow
                       key={item.id}
-                      index={flatIndex}
-                      size="dense"
+                      item={item}
+                      flatIndex={flatIndex}
                       selected={selected}
                       compact={previewShown}
                       previewOpen={previewShown && sheetMode === 'item' && selected}
-                      className={[
-                        kbdNav && selected ? 'is-kbd-focus' : '',
-                        highlightedRecordId === item.id ? 'expense-row-jump-highlight' : '',
-                        expenseElasticDelete.isDeleting(item.id) ? 'dhl-row-deleting' : ''
-                      ]
-                        .filter(Boolean)
-                        .join(' ')}
-                      ariaLabel={`${item.merchant} ${cnyDisplay.text}`}
-                      dataAttrs={{
-                        'data-fx-row': 'item',
-                        'data-expense-record-id': item.id,
-                        'data-delete-id': item.id,
-                        'data-expense-category': catName
-                      }}
-                      lead={<ExpenseMono merchant={item.merchant} category={catName} />}
-                      main={
-                        <>
-                          <QuietRowTitle
-                            trailing={
-                              item.isRefund ? (
-                                <span className="expenses-row-tag" data-tone="success">
-                                  退
-                                </span>
-                              ) : undefined
-                            }
-                          >
-                            {item.merchant}
-                          </QuietRowTitle>
-                          <QuietRowSub>
-                            {isUncat ? <span className="expenses-sub-warn">{catName}</span> : catName}
-                            {subParts.length > 0 ? ` · ${subParts.join(' · ')}` : ''}
-                          </QuietRowSub>
-                        </>
-                      }
-                      actionsPinned={editingRowRecord?.id === item.id}
-                      fixedTrail={
-                        <span
-                          className="expenses-row-amount tabular-nums"
-                          data-tone={cnyDisplay.cents < 0 ? 'refund' : undefined}
-                        >
-                          {cnyDisplay.text}
-                        </span>
-                      }
-                      actions={
-                        <QuietRowButton
-                          className="calm-primary"
-                          aria-label={`修改分类：${catName}`}
-                          aria-expanded={editingRowRecord?.id === item.id}
-                          onClick={(e) => {
-                            e.stopPropagation()
-                            openCategoryPicker(item, e.currentTarget)
-                          }}
-                        >
-                          分类
-                        </QuietRowButton>
-                      }
-                      menuSlot={
-                        <QuietMoreMenu variant="row" ariaLabel="更多记录操作" title="更多" items={recordMenuItems(item)} />
-                      }
-                      onActivate={() => {
-                        setKbdNav(false)
-                        openItemPreview(item.id)
-                      }}
+                      kbdFocus={kbdNav && selected}
+                      highlighted={highlightedRecordId === item.id}
+                      deleting={expenseElasticDelete.isDeleting(item.id)}
+                      categoryMenuOpen={editingRowRecord?.id === item.id}
+                      onActivateRecord={handleActivateRecordRow}
+                      onOpenCategoryPicker={openCategoryPicker}
+                      onOpenFxEditor={openFxEditor}
+                      onOpenEditManual={openEditManual}
+                      onDeleteRecord={handleDeleteRecordRow}
                     />
                   )
                 })}
@@ -1850,86 +2090,15 @@ export default function ExpensesPanel({ active = true }: ExpensesPanelProps) {
             inert={chartHidden ? true : undefined}
           >
             <div className="expenses-chart-collapsible-inner">
-              <div data-fx-row="item" className="expenses-chart-stage flex flex-none items-stretch gap-3">
-                {/* 左：48 段放射刻度分类环图 + 联动图例 */}
-                <div
-                  data-dhl-part="expenses-donut"
-                  className="expenses-donut flex flex-none items-center gap-2"
-                  onMouseLeave={() => setHoveredCat(null)}
-                >
-                  <RbContextMeterRing
-                    slices={summary.donut.slices}
-                    totalCents={summary.donut.totalPositiveCents}
-                    hoveredCategory={hoveredCat}
-                    selectedCategory={filterCategory}
-                    entranceKey={`${periodMode}:${anchorDate}`}
-                    size={80}
-                    ariaLabel="消费分类占比环形图"
-                    onHoverCategory={setHoveredCat}
-                    onSelectCategory={toggleCategoryFilter}
-                  />
-
-                  <div className="flex min-w-0 flex-1 flex-col justify-center overflow-hidden">
-                    {summary.donut.slices.length === 0 ? (
-                      <span className="expenses-legend-empty">暂无正额消费</span>
-                    ) : (
-                      summary.donut.slices.slice(0, 5).map((slice) => {
-                        const selected = filterCategory === slice.category
-                        const dimmed =
-                          (hoveredCat !== null && hoveredCat !== slice.category) ||
-                          (hoveredCat === null && filterCategory !== null && !selected)
-                        return (
-                          <button
-                            key={slice.category}
-                            type="button"
-                            className="expenses-legend-item"
-                            data-selected={selected ? 'true' : undefined}
-                            data-dimmed={dimmed ? 'true' : undefined}
-                            aria-pressed={selected}
-                            onMouseEnter={() => setHoveredCat(slice.category)}
-                            onFocus={() => setHoveredCat(slice.category)}
-                            onBlur={() => setHoveredCat(null)}
-                            onClick={() => toggleCategoryFilter(slice.category)}
-                          >
-                            <span className="flex min-w-0 items-center gap-1.5">
-                              <span
-                                className="expenses-dot"
-                                style={{ background: slice.color }}
-                                aria-hidden="true"
-                              />
-                              <span className="truncate">{slice.category}</span>
-                            </span>
-                            <span className="expenses-legend-share tabular-nums">
-                              {slice.sharePercent.toFixed(0)}%
-                            </span>
-                          </button>
-                        )
-                      })
-                    )}
-                  </div>
-                </div>
-
-                {/* 右：每日消费柱图（X 轴绝对定位零截断） */}
-                <RbDailyBarRibbon
-                  dataPart="expenses-bars"
-                  title={
-                    periodMode === 'day'
-                      ? '近 7 日'
-                      : periodMode === 'week'
-                        ? '本周每日'
-                        : '本月每日'
-                  }
-                  bars={summary.bars}
-                  maxBarCents={summary.maxBarCents}
-                  dailyAvgCents={summary.dailyAvgCents}
-                  showAvgLine={periodMode !== 'day'}
-                  selectedDate={filterDate}
-                  entranceKey={`${periodMode}:${anchorDate}`}
-                  formatFullCny={formatCny}
-                  formatCompactCny={formatCnyCompact}
-                  onSelectBar={onBarClick}
-                />
-              </div>
+              <ExpenseChartStage
+                summary={summary}
+                periodMode={periodMode}
+                anchorDate={anchorDate}
+                filterCategory={filterCategory}
+                filterDate={filterDate}
+                onToggleCategoryFilter={toggleCategoryFilter}
+                onSelectBar={onBarClick}
+              />
             </div>
           </div>
         )}

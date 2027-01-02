@@ -228,7 +228,52 @@ const APP_ALIAS_GROUPS: ReadonlyArray<AliasGroup> = [
   { triggers: ['7-zip', '7z', 'winrar', 'bandizip'], aliases: ['7zip', '7z', 'winrar', 'bandizip', 'yasuo'] }
 ]
 
+interface CompiledAliasTrigger {
+  raw: string
+  hasNonAscii: boolean
+  hasPunct: boolean
+  isShort: boolean
+}
+
+interface CompiledAliasEntry {
+  raw: string
+  compact: string
+}
+
+interface CompiledAliasGroup {
+  triggers: ReadonlyArray<CompiledAliasTrigger>
+  aliases: ReadonlyArray<CompiledAliasEntry>
+}
+
+// 启动时预编译触发词分类与紧缩别名，避免每次击键对全量应用重复跑正则与 replace
+const COMPILED_ALIAS_GROUPS: ReadonlyArray<CompiledAliasGroup> = APP_ALIAS_GROUPS.map((group) => ({
+  triggers: group.triggers.map((raw) => ({
+    raw,
+    hasNonAscii: /[^\x00-\x7f]/.test(raw),
+    hasPunct: raw.includes(' ') || raw.includes('.') || raw.includes('-'),
+    isShort: raw.length <= 3
+  })),
+  aliases: group.aliases.map((raw) => ({
+    raw,
+    compact: raw.replace(/[\s\-_.]+/g, '')
+  }))
+}))
+
 const singleCharCache = new Map<string, string>()
+const pinyinInitialsCache = new Map<string, string>()
+const initialTokensCache = new Map<string, InitialTokens>()
+
+interface AppSearchIndexEntry {
+  nameLower: string
+  targetLower: string
+  baseNameLower: string
+  baseInitials: string
+  tokens: InitialTokens
+  aliases: ReadonlyArray<CompiledAliasEntry>
+}
+
+const appSearchIndexCache = new Map<string, AppSearchIndexEntry>()
+const SEARCH_CACHE_MAX = 512
 
 function isCjkChar(ch: string): boolean {
   const code = ch.charCodeAt(0)
@@ -290,6 +335,8 @@ function getSingleCharInitial(ch: string): string {
  */
 export function getPinyinInitials(text: string): string {
   if (!text) return ''
+  const cached = pinyinInitialsCache.get(text)
+  if (cached !== undefined) return cached
   let out = ''
   let i = 0
   while (i < text.length) {
@@ -309,6 +356,10 @@ export function getPinyinInitials(text: string): string {
     if (init) out += init
     i += ch.length
   }
+  if (pinyinInitialsCache.size >= SEARCH_CACHE_MAX) {
+    pinyinInitialsCache.clear()
+  }
+  pinyinInitialsCache.set(text, out)
   return out
 }
 
@@ -321,8 +372,10 @@ interface InitialTokens {
   acronymCandidates: string[]
 }
 
-/** 提取主拼音首字母、多音字候选集合与英文驼峰/分词首字母序列。 */
+/** 提取主拼音首字母、多音字候选集合与英文驼峰/分词首字母序列（带上限缓存）。 */
 function buildInitialTokens(text: string): InitialTokens {
+  const cached = initialTokensCache.get(text)
+  if (cached) return cached
   const candidates: string[] = []
   const acronymCandidates: string[] = []
   let primary = ''
@@ -384,7 +437,12 @@ function buildInitialTokens(text: string): InitialTokens {
     i += ch.length
   }
 
-  return { primary, candidates, acronymCandidates }
+  const res: InitialTokens = { primary, candidates, acronymCandidates }
+  if (initialTokensCache.size >= SEARCH_CACHE_MAX) {
+    initialTokensCache.clear()
+  }
+  initialTokensCache.set(text, res)
+  return res
 }
 
 function mergeChars(first: string, extra: string): string {
@@ -450,34 +508,43 @@ function extractFileStem(filename: string): string {
   return dot > 0 ? filename.slice(0, dot) : filename
 }
 
-/** 收集与指定应用匹配的常见软件别名列表。 */
-function resolveAppAliases(name: string, target: string): string[] {
-  const nameLower = name.toLowerCase()
-  const baseName = extractTargetBase(target).toLowerCase()
-  const stem = extractFileStem(baseName)
+/** 收集与指定应用匹配的常见软件别名列表（复用预编译触发规则）。 */
+function resolveAppAliases(
+  nameLower: string,
+  targetLower: string,
+  baseNameLower: string
+): CompiledAliasEntry[] {
+  const stem = extractFileStem(baseNameLower)
   const wordTokens = tokenizeWords(`${nameLower} ${stem}`)
-  const out: string[] = []
+  const out: CompiledAliasEntry[] = []
 
-  for (const group of APP_ALIAS_GROUPS) {
+  for (const group of COMPILED_ALIAS_GROUPS) {
     let hit = false
     for (const trigger of group.triggers) {
-      const hasNonAscii = /[^\x00-\x7f]/.test(trigger)
-      if (hasNonAscii) {
-        if (nameLower.includes(trigger) || baseName.includes(trigger)) {
+      if (trigger.hasNonAscii) {
+        if (nameLower.includes(trigger.raw) || baseNameLower.includes(trigger.raw)) {
           hit = true
           break
         }
-      } else if (trigger.includes(' ') || trigger.includes('.') || trigger.includes('-')) {
-        if (nameLower.includes(trigger) || baseName.includes(trigger) || target.toLowerCase().includes(trigger)) {
+      } else if (trigger.hasPunct) {
+        if (
+          nameLower.includes(trigger.raw) ||
+          baseNameLower.includes(trigger.raw) ||
+          targetLower.includes(trigger.raw)
+        ) {
           hit = true
           break
         }
-      } else if (trigger.length <= 3) {
-        if (wordTokens.has(trigger)) {
+      } else if (trigger.isShort) {
+        if (wordTokens.has(trigger.raw)) {
           hit = true
           break
         }
-      } else if (wordTokens.has(trigger) || nameLower.includes(trigger) || stem.includes(trigger)) {
+      } else if (
+        wordTokens.has(trigger.raw) ||
+        nameLower.includes(trigger.raw) ||
+        stem.includes(trigger.raw)
+      ) {
         hit = true
         break
       }
@@ -489,6 +556,30 @@ function resolveAppAliases(name: string, target: string): string[] {
     }
   }
   return out
+}
+
+/** 按 name + target 缓存应用的检索索引，消除连续击键时重复构造拼音、词表与别名数组。 */
+function getAppSearchIndex(name: string, target: string): AppSearchIndexEntry {
+  const cacheKey = `${name}\0${target}`
+  const cached = appSearchIndexCache.get(cacheKey)
+  if (cached) return cached
+
+  const nameLower = name.toLowerCase()
+  const targetLower = target.toLowerCase()
+  const baseNameLower = targetLower ? extractTargetBase(targetLower) : ''
+  const entry: AppSearchIndexEntry = {
+    nameLower,
+    targetLower,
+    baseNameLower,
+    baseInitials: baseNameLower ? getPinyinInitials(baseNameLower) : '',
+    tokens: buildInitialTokens(name),
+    aliases: resolveAppAliases(nameLower, targetLower, baseNameLower)
+  }
+  if (appSearchIndexCache.size >= SEARCH_CACHE_MAX) {
+    appSearchIndexCache.clear()
+  }
+  appSearchIndexCache.set(cacheKey, entry)
+  return entry
 }
 
 /**
@@ -509,6 +600,9 @@ function normalizeSearchQuery(raw: string): string {
   return out.trim().toLowerCase()
 }
 
+const COMPACT_STRIP_RE = /[\s\-_.'’‘·]+/g
+const ASCII_ALNUM_RE = /^[a-z0-9]+$/
+
 /**
  * 评估单条应用是否匹配搜索词并返回相关性得分（分数越高越靠前）。
  */
@@ -520,10 +614,11 @@ export function matchAppQuery(app: MatchAppInput, query: string): MatchAppResult
 
   const name = app.name ?? ''
   const target = app.target ?? ''
-  const nameLower = name.toLowerCase()
-  const targetLower = target.toLowerCase()
+  const index = getAppSearchIndex(name, target)
+  const { nameLower, targetLower, baseNameLower, baseInitials, tokens, aliases } = index
   // 同步剔除 Windows 拼音输入法组字期常见音节分隔符（如 w'x / wei'xin）
-  const qCompact = rawQuery.replace(/[\s\-_.'’‘·]+/g, '')
+  const qCompact = rawQuery.replace(COMPACT_STRIP_RE, '')
+  const isAlnumCompact = qCompact.length > 0 && ASCII_ALNUM_RE.test(qCompact)
 
   let bestScore = -1
   const bump = (score: number) => {
@@ -543,8 +638,7 @@ export function matchAppQuery(app: MatchAppInput, query: string): MatchAppResult
   }
 
   // 2. 名称拼音首字母与英文首字母缩写匹配
-  if (qCompact.length > 0 && /^[a-z0-9]+$/.test(qCompact)) {
-    const tokens = buildInitialTokens(name)
+  if (isAlnumCompact) {
     if (tokens.primary) {
       if (tokens.primary === qCompact) {
         bump(680)
@@ -584,28 +678,30 @@ export function matchAppQuery(app: MatchAppInput, query: string): MatchAppResult
   }
 
   // 3. 常见软件全拼与中英文别名词典匹配
-  const aliases = resolveAppAliases(name, target)
   for (const alias of aliases) {
-    const aliasCompact = alias.replace(/[\s\-_.]+/g, '')
-    if (alias === rawQuery || (qCompact && aliasCompact === qCompact)) {
+    if (alias.raw === rawQuery || (qCompact && alias.compact === qCompact)) {
       bump(580)
-    } else if (rawQuery.length >= 2 && (alias.startsWith(rawQuery) || (qCompact && aliasCompact.startsWith(qCompact)))) {
-      bump(515 - Math.min(aliasCompact.length, 35))
-    } else if (rawQuery.length >= 3 && (alias.includes(rawQuery) || (qCompact && aliasCompact.includes(qCompact)))) {
+    } else if (
+      rawQuery.length >= 2 &&
+      (alias.raw.startsWith(rawQuery) || (qCompact && alias.compact.startsWith(qCompact)))
+    ) {
+      bump(515 - Math.min(alias.compact.length, 35))
+    } else if (
+      rawQuery.length >= 3 &&
+      (alias.raw.includes(rawQuery) || (qCompact && alias.compact.includes(qCompact)))
+    ) {
       bump(450)
     }
   }
 
   // 4. 目标可执行文件名与完整路径匹配
   if (targetLower) {
-    const baseName = extractTargetBase(targetLower)
-    if (baseName) {
-      if (baseName.startsWith(rawQuery)) {
+    if (baseNameLower) {
+      if (baseNameLower.startsWith(rawQuery)) {
         bump(470)
-      } else if (baseName.includes(rawQuery)) {
+      } else if (baseNameLower.includes(rawQuery)) {
         bump(410)
-      } else if (qCompact.length >= 2 && /^[a-z0-9]+$/.test(qCompact)) {
-        const baseInitials = getPinyinInitials(baseName)
+      } else if (qCompact.length >= 2 && isAlnumCompact) {
         if (baseInitials.startsWith(qCompact)) {
           bump(380)
         } else if (baseInitials.includes(qCompact)) {
