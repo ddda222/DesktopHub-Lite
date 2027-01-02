@@ -57,13 +57,16 @@
   padding-left: 8px;
 }
 
-.translation-panel.quiet-calm .tr-fill-clip.quiet-qb:not(.is-icon) {
+.translation-panel .tr-fill-clip.quiet-qb:not(.is-icon) {
   padding-left: 0;
 }
 
-/* 页头 32px（calm-head），页签与语种触发器 28px */
+.translation-panel:not(.quiet-calm) .tr-tabs.quiet-tabs.dhl-tabs-text .dhl-tab-text:not(.is-active, .is-on, [aria-selected='true']) {
+  font-weight: 400;
+}
+
+/* 岛内页签高度用共用的 40px 槽，下划线与其它页同高；独立窗标题栏紧凑，仍收在 28px */
 .translation-panel .calm-head .tr-tabs.quiet-tabs.dhl-tabs-text {
-  height: 28px;
   gap: 16px;
 }
 
@@ -72,7 +75,7 @@
   gap: 16px;
 }
 
-.translation-panel .tr-tabs.quiet-tabs.dhl-tabs-text .dhl-tab-text {
+.translation-panel > header:not(.calm-head) .tr-tabs.quiet-tabs.dhl-tabs-text .dhl-tab-text {
   height: 28px;
   min-height: 28px;
 }
@@ -93,6 +96,7 @@
 }
 
 .translation-panel .tr-submit-btn.dhl-btn {
+  border-radius: var(--r-control, 8px);
   height: 28px;
   min-height: 28px;
 }
@@ -116,7 +120,7 @@
 
 /* 小分组标题（原型 .sec 的字形，去掉行内边距以对齐正文基准线） */
 .translation-panel .tr-sec-label {
-  font-size: calc(11.5px * var(--font-scale, 1));
+  font-size: calc(12px * var(--font-scale, 1));
   line-height: 16px;
   font-weight: 600;
   letter-spacing: 0.04em;
@@ -142,7 +146,7 @@
 .translation-panel .tr-fl {
   flex: none;
   min-width: 28px;
-  font-size: calc(11.5px * var(--font-scale, 1));
+  font-size: calc(12px * var(--font-scale, 1));
   font-weight: 600;
   letter-spacing: 0.02em;
   color: var(--text-3);
@@ -161,7 +165,7 @@
   margin: 0 -8px;
   padding: 0 8px;
   border: 0;
-  border-radius: 10px;
+  border-radius: 8px;
   background: transparent;
   color: var(--text-2);
   text-align: left;
@@ -240,7 +244,7 @@
   flex: 1 1 auto;
   overflow: hidden;
   font-family: var(--font-mono);
-  font-size: calc(11.5px * var(--font-scale, 1));
+  font-size: calc(12px * var(--font-scale, 1));
   line-height: 1.45;
   color: var(--text-3);
   text-overflow: ellipsis;
@@ -323,7 +327,7 @@
 }
 
 .translation-panel .tr-search-input {
-  height: 30px;
+  height: 28px;
   margin: 0;
   padding: 0;
   border: 0;
@@ -395,7 +399,7 @@
 }
 
 .translation-panel .tr-pv-label {
-  font-size: calc(11.5px * var(--font-scale, 1));
+  font-size: calc(12px * var(--font-scale, 1));
   font-weight: 600;
   letter-spacing: 0.04em;
   color: var(--text-3);
@@ -403,7 +407,7 @@
 
 .translation-panel .tr-pv-text {
   margin: 2px 0 0;
-  font-size: calc(13.5px * var(--font-scale, 1));
+  font-size: calc(14px * var(--font-scale, 1));
   line-height: 1.65;
   color: var(--text);
   white-space: pre-wrap;
@@ -444,8 +448,22 @@
   padding-left: 1.35em;
 }
 
+/* 基础样式清掉了列表符号，这里补回，否则步骤编号会丢 */
+.translation-panel .ask-markdown ol {
+  list-style: decimal;
+}
+
+.translation-panel .ask-markdown ul {
+  list-style: disc;
+}
+
 .translation-panel .ask-markdown li {
   margin-bottom: 0.2em;
+}
+
+.translation-panel .ask-markdown li::marker {
+  color: var(--text-2);
+  font-variant-numeric: tabular-nums;
 }
 
 .translation-panel .ask-markdown h1,

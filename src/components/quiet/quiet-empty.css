@@ -11,12 +11,70 @@
   display: flex;
   flex-direction: column;
   align-items: center;
-  justify-content: center;
-  padding: 0 0 24px;
+  padding: 0;
   text-align: center;
   color: var(--text);
   line-height: 1.4;
   animation: quiet-empty-rise 240ms var(--quiet-ease, cubic-bezier(0.22, 1, 0.36, 1)) both;
+}
+
+/* 上下留白按 2 : 3 分，各页空状态的位置一致（约在内容区上方四成处） */
+.quiet-empty::before,
+.quiet-empty::after {
+  content: '';
+  min-height: 0;
+}
+
+.quiet-empty::before {
+  flex: 2 1 0;
+}
+
+.quiet-empty::after {
+  flex: 3 1 0;
+}
+
+/* ---------- 列表读取占位（QuietListSkeleton） ---------- */
+.quiet-skeleton {
+  display: flex;
+  flex: 1 1 0;
+  flex-direction: column;
+  gap: 2px;
+  min-height: 0;
+  overflow: hidden;
+  padding-top: 2px;
+}
+
+.quiet-skeleton-row {
+  display: grid;
+  flex: none;
+  grid-template-columns: 20px minmax(0, 1fr);
+  align-items: center;
+  gap: 12px;
+  height: 44px;
+  padding: 0 8px;
+}
+
+.quiet-skeleton-lead {
+  width: 20px;
+  height: 20px;
+  border-radius: 4px;
+  background: var(--quiet-chip, var(--glass-chip-bg));
+}
+
+.quiet-skeleton-lines {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.quiet-skeleton-lines > span {
+  height: 8px;
+  border-radius: 4px;
+  background: var(--quiet-chip, var(--glass-chip-bg));
+}
+
+.quiet-skeleton-lines > span + span {
+  opacity: 0.6;
 }
 
 /* ---------- 插画：三张叠放卡片（.stack） ---------- */
@@ -79,7 +137,7 @@
 /* ---------- 文案 ---------- */
 .quiet-empty-title {
   margin: 0;
-  font-size: calc(15px * var(--font-scale, 1));
+  font-size: calc(14px * var(--font-scale, 1));
   font-weight: 600;
 }
 
@@ -87,27 +145,27 @@
   margin: 6px 0 0;
   max-width: 260px;
   color: var(--text-2);
-  font-size: calc(12.5px * var(--font-scale, 1));
+  font-size: calc(12px * var(--font-scale, 1));
   line-height: 1.55;
   text-wrap: balance;
 }
 
-/* ---------- 文字按钮（.link） ---------- */
+/* ---------- 动作按钮：与详情底栏的次要动作同款（灰底、高 28、圆角跟随控件） ---------- */
 .quiet-empty-action {
   position: relative;
   display: inline-flex;
   align-items: center;
   justify-content: center;
   gap: 5px;
-  height: 30px;
+  height: 28px;
   margin-top: 14px;
   padding: 0 14px;
   border: 0;
-  border-radius: 999px;
+  border-radius: var(--r-control, 8px);
   background: none;
-  color: var(--accent);
+  color: var(--text);
   font: inherit;
-  font-size: calc(12.5px * var(--font-scale, 1));
+  font-size: calc(12px * var(--font-scale, 1));
   font-weight: 600;
   white-space: nowrap;
   cursor: pointer;
@@ -120,7 +178,7 @@
   position: absolute;
   inset: 0;
   border-radius: inherit;
-  background: var(--quiet-glow);
+  background: var(--quiet-chip);
   opacity: 0.7;
   transition: opacity 160ms var(--quiet-ease, cubic-bezier(0.22, 1, 0.36, 1));
 }
@@ -177,7 +235,7 @@
 }
 
 .quiet-empty.is-compact .quiet-empty-title {
-  font-size: calc(13.5px * var(--font-scale, 1));
+  font-size: calc(14px * var(--font-scale, 1));
 }
 
 .quiet-empty.is-compact .quiet-empty-action {

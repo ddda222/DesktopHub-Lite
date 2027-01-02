@@ -1195,7 +1195,7 @@
 .island-hit-area:not(.expanded) .island {
   --font-scale: 1 !important;
   --fs-hero: 26px !important;
-  --fs-tab: 13.5px !important;
+  --fs-tab: 14px !important;
   --fs-body: 13px !important;
   --fs-ctrl: 12px !important;
   --fs-meta: 11px !important;

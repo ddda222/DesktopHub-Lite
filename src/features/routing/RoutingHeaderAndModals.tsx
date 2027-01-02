@@ -57,6 +57,10 @@ export interface RoutingHeaderAndModalsProps {
   primarySelectOptions: SelectOption[]
   defaultOutletSpec: RouteOutletSpec
   defaultQuotaText: string
+  /** 首次快照是否已读完 */
+  settled: boolean
+  /** 操作反馈：就地显示在次级行右侧，不盖住列表 */
+  feedback: { tone: string; text: string } | null
   heroOutletLabel: string
   heroOutletDelayMs: number | null
   totalRulesCount: number
@@ -561,7 +565,12 @@ export function RoutingHeaderAndModals(props: RoutingHeaderAndModalsProps) {
         <div className="routing-live-left">{liveLeft}</div>
 
         <div className="routing-live-right">
-          {profiles.length > 0 ? (
+          {props.feedback ? (
+            <span className={`routing-feedback is-${props.feedback.tone} flex min-w-0 items-center`} role="status">
+              <span className="routing-feedback-dot" aria-hidden="true" />
+              <span className="min-w-0 truncate" title={props.feedback.text}>{props.feedback.text}</span>
+            </span>
+          ) : profiles.length > 0 ? (
             <button
               type="button"
               className="dhl-live-trigger routing-default-trigger"
@@ -576,11 +585,11 @@ export function RoutingHeaderAndModals(props: RoutingHeaderAndModalsProps) {
             </button>
           ) : (
             <span className="min-w-0 truncate text-ctrl text-ink-2" title={defaultQuotaText || undefined}>
-              {snapshot.connected ? effectivePrimaryGroup || '已连接' : '未连接'}
+              {!props.settled ? '读取中…' : snapshot.connected ? effectivePrimaryGroup || '已连接' : '未连接'}
             </span>
           )}
 
-          {statusPill ? (
+          {statusPill && !props.feedback ? (
             <button
               type="button"
               className={`routing-status-pill is-${statusPill.severity}`}

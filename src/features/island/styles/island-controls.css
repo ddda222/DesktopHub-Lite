@@ -261,10 +261,10 @@
   mask-image: linear-gradient(to right, transparent 0, #000 20px, #000 calc(100% - 22px), transparent 100%);
 }
 .island .categories button {
-  display: inline-flex; align-items: center; flex: none; height: 26px; padding: 0 8px;
+  display: inline-flex; align-items: center; flex: none; height: 28px; padding: 0 8px;
   border-radius: var(--r-inner, 6px); border: 0;
   background: transparent; box-shadow: none;
-  color: var(--text-2); font-size: var(--fs-ctrl, 12px); font-weight: 500; line-height: 1;
+  color: var(--text-3); font-size: var(--fs-ctrl, 12px); font-weight: 400; line-height: 1;
   cursor: pointer; white-space: nowrap;
   transition: background-color 110ms ease-out, color 110ms ease-out, transform 120ms var(--ease-out);
 }
@@ -276,7 +276,7 @@
 .island .categories button:active:not(:disabled) { transform: scale(0.97); }
 .island .categories button.selected {
   background: color-mix(in srgb, var(--text) 6%, transparent); border: 0;
-  box-shadow: none; color: var(--text); font-weight: 500;
+  box-shadow: none; color: var(--text); font-weight: 400;
 }
 .island .categories button.selected:hover {
   background: color-mix(in srgb, var(--text) 9%, transparent); box-shadow: none; color: var(--text);
@@ -292,7 +292,7 @@
   border: 0;
   box-shadow: none;
   color: var(--text);
-  font-weight: 500;
+  font-weight: 400;
 }
 .island .categories.overflow-chip-bar button.selected:hover {
   background: color-mix(in srgb, var(--text) 7%, transparent);
@@ -305,9 +305,11 @@
 .island .app-grid.with-names { grid-template-columns: repeat(6, minmax(0, 1fr)); }
 .island-hit-area.narrow .island .app-grid.with-names { grid-template-columns: repeat(5, minmax(0, 1fr)); }
 .island .app-tile { height: 40px; }
-.island .app-grid.with-names .app-tile { height: 52px; padding-inline: 4px; }
+.island .app-grid.with-names .app-tile { height: 56px; padding: 2px; }
 .island .app-grid.with-names .app-tile span { font-size: var(--fs-meta, 11px); line-height: 1.2; }
-.island .app-tile img { width: 24px; height: 24px; object-fit: contain; border-radius: 5px; }
+/* 名字行留足下伸部：g、p、y 的尾巴不被裁掉 */
+.island .app-grid.with-names .app-tile .app-name { flex: none; line-height: 15px; }
+.island .app-tile img { width: 28px; height: 28px; object-fit: contain; border-radius: 6px; }
 .island .app-tile.is-broken { opacity: 0.62; }
 
 /* 功能子页共享容器与等高约束 */

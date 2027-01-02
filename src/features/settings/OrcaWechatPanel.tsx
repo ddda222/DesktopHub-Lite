@@ -79,9 +79,9 @@ function formatUpdatedAge(ms: number | null | undefined, fallbackMs?: number | n
   if (!ts) return '--'
   const diff = Math.max(0, Date.now() - ts)
   if (diff < 60_000) return '刚刚'
-  if (diff < 3_600_000) return `${Math.floor(diff / 60_000)}分钟前`
-  if (diff < 86_400_000) return `${Math.floor(diff / 3_600_000)}小时前`
-  return `${Math.floor(diff / 86_400_000)}天前`
+  if (diff < 3_600_000) return `${Math.floor(diff / 60_000)} 分钟前`
+  if (diff < 86_400_000) return `${Math.floor(diff / 3_600_000)} 小时前`
+  return `${Math.floor(diff / 86_400_000)} 天前`
 }
 
 function agyRowStatusText(quota: OrcaAccountQuota): string {

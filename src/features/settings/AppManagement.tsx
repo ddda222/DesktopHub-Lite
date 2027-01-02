@@ -628,7 +628,7 @@ export default function AppManagement({
       {/* 新安装应用待分类高亮引导卡片（仅增量新装，绝不倾倒系统预装） */}
       {(discovery.pending.length > 0 || discovery.dismissed.length > 0) && (
         <section
-          className={`discovery-card lg-glass-card mt-4 mb-1 p-3 rounded-card flex flex-col gap-2 ${discovery.pending.length > 0 ? 'has-pending border-[color-mix(in_srgb,var(--accent)_45%,var(--line-strong))] bg-[color-mix(in_srgb,var(--accent-weak)_45%,var(--surface-2))]' : 'border-line bg-surface-2'}`}
+          className={`discovery-card lg-glass-card p-3 rounded-card flex flex-col gap-2 ${discovery.pending.length > 0 ? 'has-pending border-[color-mix(in_srgb,var(--accent)_45%,var(--line-strong))] bg-[color-mix(in_srgb,var(--accent-weak)_45%,var(--surface-2))]' : 'border-line bg-surface-2'}`}
           aria-label="新安装应用待分类引导"
         >
           <div className="discovery-head flex items-center justify-between gap-2 flex-wrap">
@@ -750,7 +750,7 @@ export default function AppManagement({
       )}
 
       {hiddenApps.length > 0 && (filter === '__hidden__' || hiddenPanelOpen) && (
-        <section className="hidden-apps-card lg-glass-card mt-3 mb-1 p-3 rounded-card flex flex-col gap-2" aria-label="已隐藏应用管理">
+        <section className="hidden-apps-card lg-glass-card p-3 rounded-card flex flex-col gap-2" aria-label="已隐藏应用管理">
           <div className="hidden-apps-head flex items-center justify-between gap-2 flex-wrap">
             <div className="hidden-apps-title flex flex-col gap-1 min-w-0">
               <strong>已隐藏 {hiddenApps.length} 个应用</strong>
@@ -812,7 +812,7 @@ export default function AppManagement({
         </section>
       )}
 
-      <div className="app-tools flex items-end gap-3 mt-5 mb-4">
+      <div className="app-tools flex items-end gap-3">
         <label className="field search-field flex flex-col gap-1 min-w-0 flex-1" htmlFor="app-search">
           <span className="field-label text-sm font-medium text-ink-2 break-words">搜索应用</span>
           <span className="search-control relative block">
@@ -1038,7 +1038,7 @@ export default function AppManagement({
         ))}
       </div>
 
-      <div className="result-summary flex justify-between items-baseline flex-wrap gap-2 mt-5 mb-2">
+      <div className="result-summary flex justify-between items-baseline flex-wrap gap-2">
         <p role="status">
           {filterName}
           <span>
@@ -1097,7 +1097,7 @@ export default function AppManagement({
       )}
 
       {renderedGroups.map((group) => (
-        <section key={group.id} className="app-group mt-4 mb-6" aria-label={group.name}>
+        <section key={group.id} className="app-group" aria-label={group.name}>
           <h4 className="app-group-heading m-0 mb-2 flex items-baseline gap-2 text-base text-ink-2 break-words">
             <span>{group.name}</span>
             <span className="count shrink-0 min-w-[20px] px-1 text-sm text-ink-3 tabular-nums">{group.total}</span>

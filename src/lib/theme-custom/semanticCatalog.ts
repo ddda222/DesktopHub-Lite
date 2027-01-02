@@ -821,7 +821,7 @@ export const DHL_CSS_VAR_GROUPS: readonly DhlCssVarGroupMeta[] = [
       { name: '--text-3', fallback: 'rgba(226, 224, 219, 0.58)', label: '弱提示文字色（占位符/时间戳）' },
       { name: '--text-link', fallback: '#f4f4f5', label: '链接强调文字色' },
       { name: '--font-sans', fallback: '"Segoe UI Variable Text", "Noto Sans SC", system-ui, sans-serif', label: '全局无衬线主字体栈' },
-      { name: '--font-mono', fallback: "'Cascadia Mono', 'Consolas', ui-monospace, monospace", label: '等宽代码与读数字体栈' },
+      { name: '--font-mono', fallback: "'Cascadia Mono', 'Consolas', 'Noto Sans SC', 'Microsoft YaHei UI', ui-monospace, monospace", label: '等宽代码与读数字体栈' },
       { name: '--fw-base', fallback: '400', label: '正文字重（300–600）' },
       { name: '--fw-strong', fallback: '600', label: '标题与强调字重（500–800）' },
       { name: '--tracking', fallback: '0em', label: '全局字距调整' },

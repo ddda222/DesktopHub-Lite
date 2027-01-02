@@ -75,7 +75,7 @@
 
 .audio-mixer .audio-conn-status {
   color: var(--text-2);
-  font-size: 12.5px;
+  font-size: 12px;
 }
 
 /* 抽屉空状态与混音区空状态：单图标插画，矮容器里不撑出滚动 */
@@ -95,7 +95,7 @@
 }
 
 .audio-mixer :is(.audio-empty-slot, .audio-conn-empty) .quiet-empty-title {
-  font-size: 13.5px;
+  font-size: 14px;
 }
 
 .audio-mixer :is(.audio-empty-slot, .audio-conn-empty) .quiet-empty-action {
@@ -130,7 +130,6 @@
 }
 
 .audio-mixer .audio-num {
-  font-family: var(--font-mono);
   font-variant-numeric: tabular-nums;
 }
 
@@ -283,7 +282,7 @@
   color: var(--text);
   caret-color: var(--caret-color, var(--accent));
   font: inherit;
-  font-size: 12.5px;
+  font-size: 13px;
 }
 
 .audio-mixer .audio-pwd-input::placeholder {
@@ -436,7 +435,7 @@
   background: var(--quiet-chip, var(--hover));
   color: var(--text);
   font-family: var(--font-mono);
-  font-size: 10.5px;
+  font-size: 11px;
   font-variant-numeric: tabular-nums;
   line-height: 1;
 }

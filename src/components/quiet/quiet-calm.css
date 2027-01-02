@@ -103,7 +103,7 @@
 .quiet-calm .quiet-row[data-size] .quiet-row-swatch {
   width: 18px;
   height: 18px;
-  border-radius: 5px;
+  border-radius: 4px;
   background: var(--quiet-sw, var(--text-3));
   box-shadow: inset 0 0 0 0.5px var(--line-strong);
 }
@@ -111,7 +111,7 @@
 .quiet-calm .quiet-row[data-size] .quiet-row-mono {
   width: 20px;
   height: 20px;
-  border-radius: 5px;
+  border-radius: 4px;
   font-size: 11px;
   box-shadow: none;
 }

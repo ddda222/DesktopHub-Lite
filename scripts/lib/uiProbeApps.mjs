@@ -935,7 +935,7 @@ export async function runProbeApps(browser, baseUrl, fixtures, ctx) {
     await page.evaluate(() => window.__TAURI_MOCK__.setAsyncDelay(2500))
     await clickSubTab(page, '桌面文件')
     await page.waitForTimeout(260)
-    const loadingTitle = await page.evaluate(() => document.querySelector('.desktop-files .quiet-empty-title')?.textContent || '')
+    const loadingTitle = await page.evaluate(() => document.querySelector('.desktop-files .quiet-skeleton[role="status"]')?.textContent || '')
     if (!loadingTitle.includes('正在读取')) issue('L3', 'df-loading', '桌面文件加载中没有显示加载态', loadingTitle)
     await shot(page, '32_desktop_loading')
     await page.evaluate(() => {

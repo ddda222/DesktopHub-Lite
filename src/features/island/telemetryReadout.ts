@@ -114,25 +114,26 @@ export function countTelemetryMetrics(prefs: TelemetryPrefs): number {
 
 /**
  * 将字节/秒格式化为紧凑单行速率。
- * `verboseUnit = true` 用于单指标模式（如 `12.4 MB/s`），多指标并排使用紧凑单位（如 `2.6M/s`）。
+ * `verboseUnit = true` 用于单指标模式（如 `12.4 MB/s`）；多指标并排时省去「/s」（如 `12.4M`），
+ * 否则两位数网速会超出 53px 固定槽宽被切掉末尾。悬停提示与无障碍播报始终用完整单位。
  */
 export function formatCompactSpeed(bps: number, verboseUnit: boolean): string {
   const safe = Number.isFinite(bps) && bps > 0 ? bps : 0
   const kb = safe / 1024
   if (kb < 1000) {
     const rounded = Math.round(kb)
-    return verboseUnit ? `${rounded} KB/s` : `${rounded}K/s`
+    return verboseUnit ? `${rounded} KB/s` : `${rounded}K`
   }
   const mb = kb / 1024
   if (mb < 100) {
-    return verboseUnit ? `${mb.toFixed(1)} MB/s` : `${mb.toFixed(1)}M/s`
+    return verboseUnit ? `${mb.toFixed(1)} MB/s` : `${mb.toFixed(1)}M`
   }
   if (mb < 1000) {
     const rounded = Math.round(mb)
-    return verboseUnit ? `${rounded} MB/s` : `${rounded}M/s`
+    return verboseUnit ? `${rounded} MB/s` : `${rounded}M`
   }
   const gb = mb / 1024
-  return verboseUnit ? `${gb.toFixed(1)} GB/s` : `${gb.toFixed(1)}G/s`
+  return verboseUnit ? `${gb.toFixed(1)} GB/s` : `${gb.toFixed(1)}G`
 }
 
 /**

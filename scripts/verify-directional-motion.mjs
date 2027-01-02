@@ -255,7 +255,10 @@ test('横向抖动 P0/P1 回归守卫：零字重挤跳、SlidingTabs 防打断�
   const settingsCss = read('src/features/settings/settings.css')
   assert.match(settingsCss, /\.settings-ui \.seg-item\.is-on\s*\{[^}]*font-weight:\s*500;/s)
   const islandControlsCss = read('src/features/island/styles/island-controls.css')
-  assert.match(islandControlsCss, /\.island \.categories button\s*\{[^}]*font-weight:\s*500;/s)
+  // 分类按钮常态与选中必须同字重（2027-01 起统一为 400），否则切换时整排会被挤动
+  assert.match(islandControlsCss, /\.island \.categories button\s*\{[^}]*font-weight:\s*400;/s)
+  assert.match(islandControlsCss, /\.island \.categories button\.selected\s*\{[^}]*font-weight:\s*400;/s)
+  assert.match(islandControlsCss, /\.island \.categories\.overflow-chip-bar button\.selected\s*\{[^}]*font-weight:\s*400;/s)
 
   const qlViewer = read('src/features/files/QuickLookViewer.tsx')
   assert.ok(qlViewer.includes('ql-counter min-w-[48px]'))
@@ -325,7 +328,8 @@ test('横向抖动 P0/P1 回归守卫：零字重挤跳、SlidingTabs 防打断�
   const stickyWin = read('src/windows/StickyNoteWindow.tsx')
   assert.ok(stickyWin.includes('min-w-[42px] px-1.5 text-center tabular-nums'))
   const audioMixer = read('src/features/audio/AudioMixer.tsx')
-  assert.ok(audioMixer.includes('w-9 flex-none text-right font-mono text-ctrl font-medium tabular-nums'))
+  // 主音量与分应用两处百分比：定宽 + 等宽数字（字体随全站 Segoe UI，不再单独用等宽字体）
+  assert.equal((audioMixer.match(/audio-num (?:mr-1 )?w-9 flex-none text-right text-ctrl font-medium tabular-nums/g) ?? []).length, 2)
 
   // 壳体偶数宽度对齐、低过冲、顶栏整数格宽与 livingMotion 零 setShiftX / 零 CSS 变量守卫
   const geom = read('src/features/island/composables/useIslandGeometry.ts')

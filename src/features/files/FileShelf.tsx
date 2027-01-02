@@ -16,7 +16,7 @@ import Icon from '@/components/Icon'
 import { OverlayScrollbarRail } from '@/components/OverlayScrollbar'
 import { OverflowTooltip } from '@/components/OverflowTooltip'
 import { useProgressiveRows } from '@/lib/useProgressiveRows'
-import { smartTruncateFilename, smartTruncatePath } from '@/lib/smartTruncate'
+import { smartTruncateFilenameToUnits, smartTruncatePath } from '@/lib/smartTruncate'
 import { useWidthLock } from '@/lib/useWidthLock'
 import SlidingTabs from '@/components/SlidingTabs'
 import UiButton from '@/components/UiButton'
@@ -150,7 +150,7 @@ function buildShelfStaticMeta(item: ShelfItem): ShelfStaticMeta {
     categoryLabel,
     badge: detected.badge,
     defaultMetaLine,
-    shortCardName: smartTruncateFilename(item.name, 22),
+    shortCardName: smartTruncateFilenameToUnits(item.name, 22),
     shortListPath: smartTruncatePath(item.path, 42)
   }
 }

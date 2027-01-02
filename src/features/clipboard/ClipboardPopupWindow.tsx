@@ -30,14 +30,16 @@ import { RbGradualBlur } from '@/components/rb'
 import { runClipThumbnailBatch } from './thumbnailBatch'
 import { isSafeHttpUrl } from './clipSmartDetect'
 import { AccountRow, ClipHistoryRow, ClipSectionLabel, SnippetRow } from './premium/ClipRows'
+import { QuietListSkeleton } from '@/components/quiet/QuietListSkeleton'
 import { QuietRowButton } from '@/components/quiet/QuietRow'
+import '@/components/quiet/quiet-calm.css'
 import { useQuietListNav } from '@/components/quiet/useQuietListNav'
 import { ClipPreviewLayout, ClipPreviewPanel } from './premium/ClipPreview'
 import { ClipEmptyState } from './premium/ClipEmptyState'
 import { ClipMoreMenu } from './premium/ClipMoreMenu'
 import {
   buildClipView,
-  CLIP_ROW_HEIGHTS,
+  CALM_CLIP_ROW_HEIGHTS,
   extractAccountUrl,
   getClipSearchText,
   isCredentialLike,
@@ -244,22 +246,36 @@ const MemoPopupRow = memo(function MemoPopupRow({
     rowRef: handleRef,
     onActivate: handleActivate,
     onTogglePreview: handleTogglePreview,
+    previewInMenu: true,
     onContextMenu: handleContextMenu,
     menuSlot,
     justCopied
   }
+
+  const pasteAction = (
+    <QuietRowButton
+      className="calm-primary"
+      aria-label="粘贴这一条"
+      onClick={(e) => {
+        e.stopPropagation()
+        handleActivate()
+      }}
+    >
+      {PRIMARY_LABEL}
+    </QuietRowButton>
+  )
 
   if (row.entryKind === 'clip') {
     const view =
       row.clip.kind === 'image' && thumb !== undefined
         ? buildClipView(toClipLike(row.clip, thumb))
         : row.view
-    let quickActions: ReactNode = null
+    let quickActions: ReactNode = pasteAction
     if (view.kind === 'otp') {
       const otpCode = view.code
       quickActions = (
         <QuietRowButton
-          icon="copy"
+          className="calm-primary"
           title={`复制验证码 ${otpCode}`}
           aria-label={`复制验证码 ${otpCode}`}
           onClick={(e) => {
@@ -274,7 +290,7 @@ const MemoPopupRow = memo(function MemoPopupRow({
       const targetUrl = view.url
       quickActions = (
         <QuietRowButton
-          icon="external"
+          className="calm-primary"
           title="在浏览器打开链接"
           aria-label="在浏览器打开链接"
           onClick={(e) => {
@@ -289,7 +305,7 @@ const MemoPopupRow = memo(function MemoPopupRow({
       const targetPath = view.fullPath
       quickActions = (
         <QuietRowButton
-          icon="folder"
+          className="calm-primary"
           title="在资源管理器定位"
           aria-label="在资源管理器定位路径"
           onClick={(e) => {
@@ -306,7 +322,6 @@ const MemoPopupRow = memo(function MemoPopupRow({
         <>
           <QuietRowButton
             disabled={missing || ocrBusy}
-            icon="scan-text"
             title="识别文字并复制"
             aria-label="识别图片文字并复制"
             onClick={(e) => {
@@ -318,7 +333,7 @@ const MemoPopupRow = memo(function MemoPopupRow({
           </QuietRowButton>
           <QuietRowButton
             disabled={missing}
-            icon="pin"
+            className="calm-primary"
             title="贴图到桌面最前"
             aria-label="贴图到桌面最前"
             onClick={(e) => {
@@ -351,6 +366,7 @@ const MemoPopupRow = memo(function MemoPopupRow({
         copiedAt={row.clip.copiedAt}
         favorite={Boolean(row.clip.favorite)}
         now={now}
+        stackedTrail
         quickActions={quickActions}
         onOpenImage={handleOpenImage}
       />
@@ -370,7 +386,7 @@ const MemoPopupRow = memo(function MemoPopupRow({
     )
   }
 
-  return <SnippetRow {...common} snippet={row.snippet} />
+  return <SnippetRow {...common} stackedTrail quickActions={pasteAction} snippet={row.snippet} />
 })
 
 interface MemoPopupListBodyProps {
@@ -448,8 +464,8 @@ const MemoPopupListBody = memo(function MemoPopupListBody({
   const getRowHeight = useCallback(
     (idx: number) => {
       const row = rows[idx]
-      if (!row || row.entryKind !== 'clip') return 55
-      return CLIP_ROW_HEIGHTS[row.view.kind]
+      if (!row || row.entryKind !== 'clip') return 48
+      return CALM_CLIP_ROW_HEIGHTS[row.view.kind]
     },
     [rows]
   )
@@ -462,9 +478,7 @@ const MemoPopupListBody = memo(function MemoPopupListBody({
   })
   if (loading) {
     return (
-      <div className="clip-popup-empty" role="status">
-        加载中…
-      </div>
+      <QuietListSkeleton label="正在读取剪贴板记录" rows={6} />
     )
   }
   if (rows.length === 0) {
@@ -1294,7 +1308,16 @@ export function ClipboardPopupView() {
   const rowMenuItems = (row: PopupRow): ClipMenuItem[] => {
     const marked = row.entryKind === 'clip' ? Boolean(row.clip.favorite) : row.snippet.pinned
     const markLabel = row.entryKind === 'clip' ? (marked ? '取消收藏' : '收藏') : marked ? '取消置顶' : '置顶'
+    const rowIndex = rows.findIndex((item) => item.rowKey === row.rowKey)
     return [
+      {
+        type: 'action',
+        id: 'preview',
+        label: previewOpen && rowIndex === activeIndex ? '收起预览' : '预览',
+        icon: 'eye',
+        disabled: rowIndex < 0,
+        onSelect: () => toggleRowPreview(rowIndex)
+      },
       {
         type: 'action',
         id: 'pin',
@@ -1384,8 +1407,27 @@ export function ClipboardPopupView() {
 
   const filterActive = tab === 'history' && historyFilter !== 'all'
 
+  const tabsNode = (
+    <SlidingTabs activeKey={tab} ariaLabel="剪贴板分类" className="clip-popup-tabs quiet-tabs">
+      {TAB_ORDER.map((key) => (
+        <button
+          key={key}
+          type="button"
+          role="tab"
+          data-dhl-part="tab-item"
+          data-active={tab === key ? 'true' : 'false'}
+          aria-selected={tab === key}
+          className={`dhl-tab-text${tab === key ? ' is-active' : ''}`}
+          onClick={() => switchTab(key)}
+        >
+          {TAB_LABELS[key]}
+        </button>
+      ))}
+    </SlidingTabs>
+  )
+
   return (
-    <main ref={rootRef} className="clip-popup-root" onKeyDown={handleKeyDown} onPointerDown={() => setKbdNav(false)}>
+    <main ref={rootRef} className="clip-popup-root quiet-calm" onKeyDown={handleKeyDown} onPointerDown={() => setKbdNav(false)}>
       <LiquidAmbientBackdrop intensity="vivid" inset={14} radius={18} />
       <LiquidSurface variant="shell" data-dhl-part="clipboard-popup-shell" className="clip-popup-shell rounded-shell">
         {/* 顶部透明拖动区：叠在面板上沿，视觉上不多出一条 */}
@@ -1401,8 +1443,9 @@ export function ClipboardPopupView() {
           data-tauri-drag-region
           onPointerDown={handleStartDrag}
         >
+          {tabsNode}
           <div data-dhl-part="input" className="clip-popup-search">
-            <Icon name="search" size={18} className="clip-popup-search-icon" aria-hidden="true" />
+            <Icon name="search" size={14} className="clip-popup-search-icon" aria-hidden="true" />
             <input
               ref={searchRef}
               className="dhl-bare-input"
@@ -1431,22 +1474,6 @@ export function ClipboardPopupView() {
               />
             ) : null}
           </div>
-          <SlidingTabs activeKey={tab} ariaLabel="剪贴板分类" className="clip-popup-tabs quiet-tabs">
-            {TAB_ORDER.map((key) => (
-              <button
-                key={key}
-                type="button"
-                role="tab"
-                data-dhl-part="tab-item"
-                data-active={tab === key ? 'true' : 'false'}
-                aria-selected={tab === key}
-                className={`dhl-tab-text${tab === key ? ' is-active' : ''}`}
-                onClick={() => switchTab(key)}
-              >
-                {TAB_LABELS[key]}
-              </button>
-            ))}
-          </SlidingTabs>
           <ClipMoreMenu
             variant="toolbar"
             ariaLabel="更多：类型筛选、固定窗口与关闭"

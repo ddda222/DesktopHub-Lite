@@ -72,22 +72,22 @@
 
 /* ---------------- 顶栏 ---------------- */
 
-/* 页签沿用 quiet 文字页签皮肤，高度收进 28px 顶栏行（不再占 40px） */
+/* 岛内页签沿用共用的 40px 槽，下划线与其它页同高；独立窗仍收在 28px 顶栏行 */
 .sticky-workspace .sticky-tabs.quiet-tabs.dhl-tabs-text {
-  height: 28px;
   gap: 16px;
 }
 
-.sticky-workspace .sticky-tabs.quiet-tabs.dhl-tabs-text .dhl-tab-text {
+.sticky-workspace:not(.is-embedded) .sticky-tabs.quiet-tabs.dhl-tabs-text {
   height: 28px;
-  min-height: 28px;
-  gap: 4px;
 }
 
-.sticky-workspace .sticky-tabs .dhl-tab-count {
-  min-width: 0;
-  color: var(--text-3);
-  font-weight: 500;
+.sticky-workspace:not(.is-embedded) .sticky-tabs.quiet-tabs.dhl-tabs-text .dhl-tab-text {
+  height: 28px;
+  min-height: 28px;
+}
+
+.sticky-workspace:not(.is-embedded) .sticky-tabs.quiet-tabs.dhl-tabs-text .dhl-tab-text:not(.is-active) {
+  font-weight: 400;
 }
 
 .sticky-workspace .quiet-head-btn.is-copied,
@@ -232,7 +232,7 @@
   border-radius: 999px;
   background: var(--quiet-sel-bg, var(--surface));
   box-shadow: var(--quiet-sel-shadow, none);
-  font-size: 11.5px;
+  font-size: 11px;
   color: var(--text-2);
 }
 
@@ -266,7 +266,7 @@
 /* 面板内反馈条：同步错误保留警示色，轻反馈只用次级文字 */
 .sticky-workspace .banner-strip {
   padding: 6px 12px 6px 10px;
-  border-radius: 10px;
+  border-radius: 8px;
   background: var(--quiet-chip, var(--glass-chip-bg));
   font-size: 12px;
   font-weight: 500;
@@ -611,7 +611,7 @@
   height: 36px;
   padding: 0 12px;
   border: 0;
-  border-radius: 10px;
+  border-radius: 8px;
   background: var(--quiet-chip, var(--glass-chip-bg));
   outline: none;
   font-family: inherit;
@@ -704,7 +704,7 @@
 
 .sticky-workspace .history-time-text {
   flex: none;
-  font-size: 11.5px;
+  font-size: 12px;
   color: var(--text-3);
   white-space: nowrap;
 }
@@ -781,6 +781,22 @@
   font-weight: 400;
   letter-spacing: 0;
   color: var(--text-3);
+}
+
+/*
+ * 归档与历史详情从页签下方开始，连周期行一起盖住；
+ * 有提示条或内联面板时不盖，免得把归档失败之类的提示挡在下面。
+ */
+.sticky-workspace.is-embedded .wb {
+  position: relative;
+}
+
+.sticky-workspace.is-embedded .wb:not(:has(.banner-strip, .sticky-inline-panel)) :is(.wb-main, .quiet-pv-layout) {
+  position: static;
+}
+
+.sticky-workspace.is-embedded .wb:not(:has(.banner-strip, .sticky-inline-panel)) .quiet-pv-layout > .quiet-pv-pane {
+  top: 36px;
 }
 
 .sticky-workspace.is-embedded :is(.sticky-cycle-count, .sticky-saving) {

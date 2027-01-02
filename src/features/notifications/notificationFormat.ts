@@ -3,7 +3,7 @@
  */
 import type { NotificationItem, NotificationsSnapshot } from '@/lib/desktop/desktop'
 
-/** 通知相对时间：刚刚 / N分钟前 / N小时前 / 昨天 / M月D日。 */
+/** 通知相对时间：刚刚 / N 分钟前 / N 小时前 / 昨天 / M月D日。 */
 export function formatRelativeTime(createdAt: number, now: number = Date.now()): string {
   if (!Number.isFinite(createdAt) || createdAt <= 0) return ''
   const diff = Math.max(0, now - createdAt)
@@ -11,8 +11,8 @@ export function formatRelativeTime(createdAt: number, now: number = Date.now()):
   const hour = 60 * minute
   const day = 24 * hour
   if (diff < minute) return '刚刚'
-  if (diff < hour) return `${Math.floor(diff / minute)}分钟前`
-  if (diff < day) return `${Math.floor(diff / hour)}小时前`
+  if (diff < hour) return `${Math.floor(diff / minute)} 分钟前`
+  if (diff < day) return `${Math.floor(diff / hour)} 小时前`
   if (diff < 2 * day) return '昨天'
   const d = new Date(createdAt)
   return `${d.getMonth() + 1}月${d.getDate()}日`

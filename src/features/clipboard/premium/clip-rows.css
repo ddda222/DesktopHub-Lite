@@ -46,7 +46,7 @@
   margin: 0;
   padding: 0;
   border: 0;
-  border-radius: 9px;
+  border-radius: 8px;
   overflow: hidden;
   background: var(--quiet-chip, var(--hover));
   color: var(--text-3);
@@ -111,7 +111,7 @@
   min-height: 28px;
   padding: 0;
   border: 0;
-  border-radius: 9px;
+  border-radius: 8px;
   background: transparent;
   box-shadow: none;
   color: var(--text-3);

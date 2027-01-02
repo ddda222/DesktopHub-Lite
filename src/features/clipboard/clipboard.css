@@ -48,7 +48,7 @@
   align-items: center;
   gap: 4px;
   min-width: 0;
-  height: 44px;
+  height: 32px;
   margin-inline: calc(-1 * var(--clip-gutter));
   padding: 0 18px 0 24px;
 }
@@ -66,6 +66,31 @@
   padding: 0 2px 0 8px;
   border-radius: 8px;
   background: var(--well-bg);
+}
+
+/* 正在筛选：搜索框左侧的小标签，点一下清除 */
+.clipboard-pop .clip-filter-chip {
+  display: inline-flex;
+  flex: 0 1 auto;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  max-width: 120px;
+  height: 24px;
+  margin-left: auto;
+  padding: 0 8px;
+  border: 0;
+  border-radius: 6px;
+  background: var(--accent-weak);
+  color: var(--text);
+  font-family: inherit;
+  font-size: 12px;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.clipboard-pop .clip-filter-chip + .clip-search-box {
+  margin-left: 4px;
 }
 
 .clipboard-pop .clip-head-search-icon {
@@ -135,6 +160,17 @@
   overflow: clip !important;
   overflow-clip-margin: 10px;
   margin-inline: calc(10px - var(--clip-gutter));
+}
+
+/* 岛内行宽与其它页一致（左右各 16px），文字左边线仍是 24px */
+.island .clipboard-pop .clip-stage {
+  --clip-pv-bleed: var(--clip-gutter);
+  overflow-clip-margin: var(--clip-gutter);
+  margin-inline: 0;
+}
+
+.island .clipboard-pop.quiet-calm .quiet-row[data-size] {
+  padding-left: 8px;
 }
 
 /*

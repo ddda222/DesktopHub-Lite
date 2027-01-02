@@ -46,6 +46,12 @@ function normalizeStyle(raw?: string | null): AltTabStyle {
   return raw === 'spotlight' ? 'spotlight' : 'coverflow'
 }
 
+/** 窗口标题是否已经带着应用名（忽略大小写与 .exe 后缀）。 */
+function titleIncludesApp(title: string, app: string): boolean {
+  const name = app.replace(/\.exe$/i, '').trim().toLowerCase()
+  return name.length > 0 && title.toLowerCase().includes(name)
+}
+
 function getInitialChar(win: SwitchWindowItem): string {
   return (win.appName || win.title || '?').trim().slice(0, 1).toUpperCase()
 }
@@ -510,7 +516,10 @@ export function AltTabSwitcherView() {
             <div className="alttab-cf-meta" data-dhl-part="alttab-caption">
               {renderAppIcon(current, 'alttab-cap-icon')}
               <span className="alttab-cf-title">{current.title}</span>
-              <span className="alttab-cf-sub">{current.appName || current.exeName}</span>
+              {/* 多数窗口标题已带应用名（「… — VS Code」），重复时不再显示第二遍 */}
+              {titleIncludesApp(current.title, current.appName || current.exeName) ? null : (
+                <span className="alttab-cf-sub">{current.appName || current.exeName}</span>
+              )}
             </div>
           ) : null}
 

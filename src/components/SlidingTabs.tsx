@@ -21,6 +21,9 @@ import { useReducedMotion } from '@/store'
 const DEFAULT_ACTIVE_SELECTOR =
   '.dhl-tab-text:is(.is-active, .is-on, [aria-selected="true"]), [role="tab"][aria-selected="true"], [aria-pressed="true"]'
 
+/** .dhl-tab-text 内文字与计数之间的间距（var(--sp-1)）。 */
+const TAB_COUNT_GAP_PX = 4
+
 const INITIAL_INDICATOR_STYLE: CSSProperties = {
   opacity: 0,
   pointerEvents: 'none',
@@ -86,8 +89,12 @@ export function useSlidingTabIndicator(
     if (!target) {
       return { rect: null, containerWidth: container.offsetWidth }
     }
+    const rect = measureTabOffsetWithinContainer(target, container)
+    // 带计数的页签：底线只对准文字，不把数字算进宽度，否则会偏向数字一侧
+    const count = target.querySelector<HTMLElement>('.dhl-tab-count, [data-tab-count]')
+    const labelWidth = count ? count.offsetLeft - TAB_COUNT_GAP_PX : 0
     return {
-      rect: measureTabOffsetWithinContainer(target, container),
+      rect: rect && labelWidth > 0 ? { ...rect, width: labelWidth } : rect,
       containerWidth: container.offsetWidth
     }
   }, [containerRef, activeKey, activeSelector])

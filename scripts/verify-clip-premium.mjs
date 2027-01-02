@@ -515,7 +515,7 @@ test('quiet 第一波通用能力：行角色、展开区、行内图标按钮�
 
   // compact 档：控制中心原先在 audio.css 局部压的三项收进通用样式
   assert.match(emptyCss, /\.quiet-empty\.is-compact \{\s*padding:\s*0;/)
-  assert.match(emptyCss, /\.quiet-empty\.is-compact \.quiet-empty-title \{\s*font-size:\s*calc\(13\.5px \* var\(--font-scale, 1\)\);/)
+  assert.match(emptyCss, /\.quiet-empty\.is-compact \.quiet-empty-title \{\s*font-size:\s*calc\(14px \* var\(--font-scale, 1\)\);/)
   assert.match(emptyCss, /\.quiet-empty\.is-compact \.quiet-empty-action \{\s*margin-top:\s*12px;/)
 
   // 文字字号跟随 --font-scale（与预览侧板一致）；固定尺寸徽标里的字母不缩放

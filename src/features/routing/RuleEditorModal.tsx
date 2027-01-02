@@ -11,7 +11,6 @@ import ThemedSelect, { type SelectOption } from '@/components/ThemedSelect'
 import { QuietPill, QuietPillRow, QuietPreviewSheet } from '@/components/quiet/QuietPreviewSheet'
 import { useEscapeLayer } from '@/lib/escapeLayers'
 import { OutletTriggerButton } from './OutletCascadePicker'
-import { RoutingSheetHeading } from './RoutingQuietParts'
 import { outletToTargetMirror, resolveRuleOutlet } from './routingHealth'
 import {
   MATCH_TYPE_OPTIONS,
@@ -129,6 +128,7 @@ export function RuleEditorModal({
         primary={{
           label: submitting ? '保存中…' : '保存',
           icon: 'check',
+          submit: true,
           disabled: submitting,
           loading: submitting,
           onClick: submit
@@ -136,7 +136,6 @@ export function RuleEditorModal({
         onClose={onClose}
         dataAttrs={{ 'data-dhl-part': 'routing-rule-editor', 'data-island-keep-open': 'true' }}
       >
-        <RoutingSheetHeading>{`${isEditing ? '编辑' : '新建'}${title}`}</RoutingSheetHeading>
         {isDomain ? (
           <form ref={formRef} className="routing-form" onSubmit={(e) => void onSubmitDomainForm(e)}>
             {presets.length > 0 ? (

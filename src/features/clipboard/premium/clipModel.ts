@@ -502,6 +502,19 @@ export function describeClipView(view: ClipView): string {
  * 行距由列表容器 gap 提供，宿主分页传 gapPx: 2）。换算见 clip-rows.css 顶部：
  * 色值 54、验证码 62、链接 / 路径 / 报错 / JSON / 代码 55、截图 79、两行文本 58。
  */
+/** 素净档（.quiet-calm：灵动岛剪贴板页、Win+V 弹窗）的历史行高，长列表虚拟窗口估算用 */
+export const CALM_CLIP_ROW_HEIGHTS: Record<ClipViewKind, number> = {
+  color: 48,
+  otp: 50,
+  link: 48,
+  path: 48,
+  image: 57,
+  error: 48,
+  json: 48,
+  code: 48,
+  text: 48
+}
+
 export const CLIP_ROW_HEIGHTS: Record<ClipViewKind, number> = {
   color: 54,
   otp: 62,

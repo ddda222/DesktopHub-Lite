@@ -546,7 +546,8 @@ function TelemetryCapsuleReadoutInner({
                       <RbCounter
                         value={metricDisplayValue(seg.metric as PercentMetric)}
                         decimals={0}
-                        suffix="%"
+                        // 到 100 时省去百分号：三位数加百分号会超出固定槽宽，被切掉末尾
+                        suffix={(metricDisplayValue(seg.metric as PercentMetric) ?? 0) >= 100 ? '' : '%'}
                         compact
                         reduced={reduced}
                         throttleMs={

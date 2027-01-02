@@ -572,6 +572,14 @@ function isTargetMutedInConfig(
   )
 }
 
+/** 按提醒原因给出短标：流量或到期问题直接说明，其余才笼统称「订阅异常」。 */
+function subscriptionAlertLabel(title: string): string {
+  if (/过期|到期/.test(title)) return '订阅到期'
+  if (/耗尽/.test(title)) return '流量耗尽'
+  if (/流量|余量/.test(title)) return '流量不足'
+  return '订阅异常'
+}
+
 /**
  * 将「未连 FlClash / 未接管 / 在用订阅异常 / 代理请求报错」合并为顶栏唯一的紧凑状态小标签。
  * - 全正常时返回 `null`（隐藏）；
@@ -685,7 +693,7 @@ export function summarizeRoutingStatusPill(
       id: alert.id,
       kind: 'subscription',
       severity: alert.severity === 'error' ? 'error' : 'warning',
-      shortLabel: '订阅异常',
+      shortLabel: subscriptionAlertLabel(alert.title),
       title: alert.title,
       detail: alert.detail,
       target: alert.target,

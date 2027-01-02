@@ -177,6 +177,8 @@ interface ExpenseChartStageProps {
   filterDate: string | null
   onToggleCategoryFilter: (cat: string) => void
   onSelectBar: (dateKey: string) => void
+  /** 首次读取完成前只画占位，不下「暂无」的结论 */
+  loaded: boolean
 }
 
 /** 独立缓存的消费图表区（环图 + 图例 + 日柱图）：悬停分类仅局部重渲染图表自身，列表滚动/折图/选中变更零波及。 */
@@ -187,7 +189,8 @@ const ExpenseChartStage = memo(function ExpenseChartStage({
   filterCategory,
   filterDate,
   onToggleCategoryFilter,
-  onSelectBar
+  onSelectBar,
+  loaded
 }: ExpenseChartStageProps) {
   const [hoveredCat, setHoveredCat] = useState<string | null>(null)
   const entranceKey = `${periodMode}:${anchorDate}`
@@ -213,7 +216,13 @@ const ExpenseChartStage = memo(function ExpenseChartStage({
         />
 
         <div className="flex min-w-0 flex-1 flex-col justify-center overflow-hidden">
-          {summary.donut.slices.length === 0 ? (
+          {!loaded ? (
+            <span className="expenses-legend-skeleton" aria-hidden="true">
+              <i />
+              <i />
+              <i />
+            </span>
+          ) : summary.donut.slices.length === 0 ? (
             <span className="expenses-legend-empty">暂无正额消费</span>
           ) : (
             summary.donut.slices.slice(0, 5).map((slice) => {
@@ -1507,6 +1516,7 @@ export default function ExpensesPanel({ active = true }: ExpensesPanelProps) {
           primary={{
             label: savingManual ? '保存中…' : editingManualRecord ? '更新' : '保存',
             icon: 'check',
+            submit: true,
             onClick: () => {
               if (!savingManual) manualFormRef.current?.requestSubmit()
             }
@@ -1939,9 +1949,9 @@ export default function ExpensesPanel({ active = true }: ExpensesPanelProps) {
       )}
 
       {/* 抬头 + 图表 + 列表：翻页视角逐行错峰 */}
-      <div ref={viewBodyRef} className="flex flex-1 min-h-0 flex-col gap-1.5 overflow-hidden">
+      <div ref={viewBodyRef} className="expenses-view-body flex flex-1 min-h-0 flex-col gap-1.5 overflow-hidden">
         {viewMode === 'subscriptions' ? (
-          <div data-fx-row="item" data-dhl-part="expenses-hero" className="expenses-hero flex flex-none flex-col gap-1">
+          <div data-fx-row="item" data-dhl-part="expenses-hero" inert={previewShown || undefined} className="expenses-hero flex flex-none flex-col gap-1">
             <div className="expenses-hero-row flex min-h-[28px] items-center justify-between gap-2 py-0.5 min-w-0">
               <ExpenseSubscriptionsSummary subscriptions={snapshot.subscriptions} />
               <span className="flex min-w-0 justify-end" aria-live="polite">
@@ -1950,7 +1960,7 @@ export default function ExpensesPanel({ active = true }: ExpensesPanelProps) {
             </div>
           </div>
         ) : (
-          <div data-fx-row="item" data-dhl-part="expenses-hero" className="expenses-hero flex flex-none flex-col gap-1">
+          <div data-fx-row="item" data-dhl-part="expenses-hero" inert={previewShown || undefined} className="expenses-hero flex flex-none flex-col gap-1">
             {/* 抬头一行：大数字 · 环比 · 笔数/日均 | ‹ 周期 › */}
             <div className="expenses-hero-row flex min-h-[28px] items-center justify-between gap-2 py-0.5 min-w-0">
               <div className="flex min-w-0 flex-1 items-baseline gap-2 whitespace-nowrap">
@@ -2086,6 +2096,7 @@ export default function ExpensesPanel({ active = true }: ExpensesPanelProps) {
           >
             <div className="expenses-chart-collapsible-inner">
               <ExpenseChartStage
+                loaded={loaded}
                 summary={summary}
                 periodMode={periodMode}
                 anchorDate={anchorDate}

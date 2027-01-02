@@ -2048,6 +2048,7 @@ const StickyNotesView = forwardRef<StickyNotesViewHandle, StickyNotesViewProps>(
           primary={{
             label: archiving ? '归档中…' : '确认归档',
             icon: 'bookmark',
+            submit: true,
             onClick: () => void confirmArchiveNow()
           }}
           dataAttrs={{ 'data-dhl-part': 'sticky-archive-sheet' }}

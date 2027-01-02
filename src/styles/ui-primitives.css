@@ -444,7 +444,7 @@
   background: transparent;
   color: var(--tab-fg, var(--text-2));
   font-family: inherit;
-  font-size: var(--fs-tab, 13.5px);
+  font-size: var(--fs-tab, 14px);
   font-weight: 500;
   line-height: 1;
   white-space: nowrap;
@@ -474,21 +474,15 @@
 .dhl-tab-count {
   display: inline-flex;
   align-items: center;
-  justify-content: center;
+  /* 预留两位数的宽度，9 变 10 时旁边的页签不会被挤动；数字靠左贴着页签文字 */
+  justify-content: flex-start;
   min-width: 18px;
-  text-align: center;
-  font-family: var(--font-mono);
-  font-size: var(--fs-meta, 11px);
-  font-weight: 500;
+  font-family: inherit;
+  font-size: 11px;
+  font-weight: 400;
   font-variant-numeric: tabular-nums;
-  color: var(--text-2);
-  opacity: 0.82;
+  color: var(--text-3);
   line-height: 1;
-}
-
-.dhl-tab-text:is(.is-active, .is-on, [aria-selected='true']) .dhl-tab-count {
-  color: var(--text);
-  opacity: 1;
 }
 
 .dhl-btn-verb {

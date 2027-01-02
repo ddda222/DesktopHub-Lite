@@ -1160,29 +1160,31 @@ export default function SettingsWindow({ standalone = false }: SettingsWindowPro
                       disabled={shortcutsBusy}
                       active={activeSection === 'apps' && ui.settingsOpen}
                       onChange={(next) => setShortcutDraft((prev) => ({ ...prev, ...next }))}
+                      footerStatus={
+                        <p role="status" className={`m-0 mr-auto text-sm ${shortcutsError || shortcutsHasConflict ? 'error text-danger' : 'text-ink-3'}`}>
+                          {shortcutsHasConflict
+                            ? '存在重复快捷键'
+                            : shortcutsDirty
+                              ? '未保存'
+                              : shortcutsFeedback}
+                          {!shortcutsHasConflict && shortcutsDirty && shortcutsError && (
+                            <span> · {shortcutsFeedback}</span>
+                          )}
+                        </p>
+                      }
+                      footerAction={
+                        <MotionSaveButton
+                          label="保存快捷键"
+                          busy={shortcutsBusy}
+                          done={shortcutsSaved}
+                          disabled={shortcutsBusy || shortcutsHasConflict}
+                          onClick={() => void applyShortcuts()}
+                        />
+                      }
                     />
                   ) : (
                     <div className="min-h-[180px]" aria-hidden="true" />
                   )}
-                  <div className="save-row flex justify-between items-center flex-wrap gap-2 mt-2">
-                    <p role="status" className={shortcutsError || shortcutsHasConflict ? 'error m-0 text-sm text-danger' : 'm-0 text-sm text-ink-3'}>
-                      {shortcutsHasConflict
-                        ? '存在重复快捷键'
-                        : shortcutsDirty
-                          ? '未保存'
-                          : shortcutsFeedback}
-                      {!shortcutsHasConflict && shortcutsDirty && shortcutsError && (
-                        <span> · {shortcutsFeedback}</span>
-                      )}
-                    </p>
-                    <MotionSaveButton
-                      label="保存快捷键"
-                      busy={shortcutsBusy}
-                      done={shortcutsSaved}
-                      disabled={shortcutsBusy || shortcutsHasConflict}
-                      onClick={() => void applyShortcuts()}
-                    />
-                  </div>
                   {shortcuts.errors.map((error) => (
                     <p key={error} className="inline-feedback error my-2 py-2 px-3 bg-[var(--glass-chip-bg)] border border-line border-l-2 border-l-current rounded-chip text-sm text-danger break-words">
                       {error}

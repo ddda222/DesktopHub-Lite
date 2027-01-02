@@ -76,14 +76,8 @@ export default function ApprovalPrompt({
   const displayCount = Math.max(count, resolvedItems.length)
   const replyMode = useMemo(() => resolvePromptReplyMode(activeCard), [activeCard])
   const projectTitle = activeCard.projectName?.trim() || activeCard.source
-  const roleText = useMemo(() => {
-    if (activeCard.roleLabel?.trim()) return activeCard.roleLabel.trim()
-    if (activeCard.kind === 'approval') return '权限审批'
-    if (activeCard.source === 'Orca') return '主会话'
-    return activeCard.tool || activeCard.source
-  }, [activeCard])
-
-  const showChannelBadge = activeCard.kind === 'questions' || Boolean(activeCard.replyMode)
+  // 只说这张卡要做什么；工具名、会话角色是内部代号，不放进标题
+  const roleText = activeCard.kind === 'approval' ? '权限审批' : '提问'
   const details = useMemo(() => {
     try {
       const args = JSON.parse(activeCard.details)
@@ -232,16 +226,10 @@ export default function ApprovalPrompt({
         <div className="header-main notif-approval-title">
           <strong className="project-name notif-approval-project">{projectTitle}</strong>
           <span className="role-badge notif-chip">{roleText}</span>
-          {showChannelBadge && (
-            <span
-              className={`channel-badge notif-chip ${replyMode === 'jump-confirm' ? 'is-jump' : 'is-direct'}`}
-              data-tone={replyMode === 'jump-confirm' ? 'warning' : 'success'}
-            >
-              {replyMode === 'jump-confirm' ? '跳转确认' : '直点即回'}
+          {replyMode === 'jump-confirm' && (
+            <span className="channel-badge notif-chip is-jump" data-tone="warning">
+              跳转确认
             </span>
-          )}
-          {activeCard.tool && activeCard.tool !== roleText && (
-            <span className="tool-label notif-chip is-mono">{activeCard.tool}</span>
           )}
         </div>
 

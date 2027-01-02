@@ -191,6 +191,8 @@ export interface QuietPreviewPrimary {
   loading?: boolean
   /** 危险动作（删除 / 结束进程）：警示色 */
   danger?: boolean
+  /** 提交动作（保存 / 归档 / 确认）：强调色实底；其余动作保持中性灰底 */
+  submit?: boolean
   /** 悬停提示（例如说明为何不可用） */
   title?: string
 }

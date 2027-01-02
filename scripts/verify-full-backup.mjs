@@ -164,8 +164,8 @@ test('4. 辅助纯函数校验（默认勾选 / 体积与时间格式化）', as
     false
   )
   assert.equal(mod.formatBackupSize(512), '512 B')
-  assert.equal(mod.formatBackupSize(2048), '2.0 KiB')
-  assert.equal(mod.formatBackupSize(2 * 1024 * 1024), '2.00 MiB')
+  assert.equal(mod.formatBackupSize(2048), '2.0 KB')
+  assert.equal(mod.formatBackupSize(2 * 1024 * 1024), '2.00 MB')
   assert.equal(mod.formatBackupTimestamp(''), '未知时间')
   assert.match(mod.formatBackupTimestamp('2026-12-25T06:30:00Z'), /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}$/)
 })

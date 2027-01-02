@@ -9,6 +9,7 @@ import {
   useState
 } from 'react'
 import type { KeyboardEvent as ReactKeyboardEvent } from 'react'
+import { createPortal } from 'react-dom'
 import GsapPresence from '@/components/GsapPresence'
 import Icon from '@/components/Icon'
 import type { IconName } from '@/components/icon-data'
@@ -204,6 +205,28 @@ const IslandToolbar = forwardRef<IslandToolbarHandle, IslandToolbarProps>(functi
   const moreMenuRef = useRef<HTMLDivElement | null>(null)
   const dockTabStopIndex = activeSectionIndex >= 0 ? activeSectionIndex : 0
 
+  // 悬停 300ms 显示「名称 · Alt+数字」：图标没有文字，数字键切页也没有别处写明
+  const [navTip, setNavTip] = useState<{ x: number; y: number; text: string } | null>(null)
+  const navTipTimerRef = useRef<number | null>(null)
+  const hideNavTip = useCallback(() => {
+    if (navTipTimerRef.current !== null) window.clearTimeout(navTipTimerRef.current)
+    navTipTimerRef.current = null
+    setNavTip(null)
+  }, [])
+  const scheduleNavTip = useCallback((el: HTMLElement, text: string) => {
+    if (navTipTimerRef.current !== null) window.clearTimeout(navTipTimerRef.current)
+    setNavTip(null)
+    navTipTimerRef.current = window.setTimeout(() => {
+      navTipTimerRef.current = null
+      const rect = el.getBoundingClientRect()
+      setNavTip({ x: rect.left + rect.width / 2, y: rect.bottom + 6, text })
+    }, 300)
+  }, [])
+  useEffect(() => hideNavTip, [hideNavTip])
+  useEffect(() => {
+    if (!expanded) hideNavTip()
+  }, [expanded, hideNavTip])
+
   const closeMoreMenu = useCallback((restoreFocus = false) => {
     if (!moreMenuOpenRef.current) return
     setMoreMenuOpen(false)
@@ -394,6 +417,7 @@ const IslandToolbar = forwardRef<IslandToolbarHandle, IslandToolbarProps>(functi
             aria-label="灵动岛功能"
             onKeyDown={onDockKeydown}
             onMouseLeave={() => {
+              hideNavTip()
               onNavHoverChange?.(null)
             }}
           >
@@ -410,13 +434,17 @@ const IslandToolbar = forwardRef<IslandToolbarHandle, IslandToolbarProps>(functi
                   tabIndex={index === dockTabStopIndex ? 0 : -1}
                   aria-label={section.label}
                   aria-pressed={selected}
-                  onMouseEnter={() => {
+                  onMouseEnter={(event) => {
+                    scheduleNavTip(event.currentTarget, `${section.label} · Alt+${index + 1}`)
                     onNavHoverChange?.(section.value)
                   }}
                   onFocus={() => {
                     onNavHoverChange?.(section.value)
                   }}
-                  onClick={() => onDockTabClick(section.value)}
+                  onClick={() => {
+                    hideNavTip()
+                    onDockTabClick(section.value)
+                  }}
                 >
                   <span className="d-glyph">
                     <Icon name={section.icon} size={17} stroke={1.75} />
@@ -441,6 +469,7 @@ const IslandToolbar = forwardRef<IslandToolbarHandle, IslandToolbarProps>(functi
               id="island-more-trigger"
               ref={moreBtnRef}
               type="button"
+              onMouseEnter={hideNavTip}
               className={`d-item more-slot${moreMenuOpen ? ' is-open' : ''}`}
               aria-label={hideFromCapture ? '更多操作（会议隐身已开启）' : '更多操作'}
               title={hideFromCapture ? '会议/录屏隐身中（共享屏幕不可见）' : undefined}
@@ -463,6 +492,19 @@ const IslandToolbar = forwardRef<IslandToolbarHandle, IslandToolbarProps>(functi
               </span>
             </button>
           </nav>
+
+          {navTip && typeof document !== 'undefined'
+            ? createPortal(
+                <div
+                  className="app-name-tip quiet-float pointer-events-none fixed z-[95] whitespace-nowrap rounded-control px-2 py-0.5 text-ctrl font-medium text-ink"
+                  style={{ left: `${navTip.x}px`, top: `${navTip.y}px` }}
+                  aria-hidden="true"
+                >
+                  {navTip.text}
+                </div>,
+                document.body
+              )
+            : null}
 
           <GsapPresence
             show={moreMenuOpen}

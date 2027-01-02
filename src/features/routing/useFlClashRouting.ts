@@ -208,8 +208,9 @@ export function useFlClashRouting(active = true) {
   const healthMap = useMemo(() => buildSubscriptionHealthMap(health), [health])
 
   const statusPill = useMemo(
-    () => summarizeRoutingStatusPill(snapshot, health),
-    [snapshot, health]
+    // 首次读取完成前快照还是空的，此时下「未连接」「N 项提醒」的结论是误报
+    () => (snapshotSettled ? summarizeRoutingStatusPill(snapshot, health) : null),
+    [snapshot, health, snapshotSettled]
   )
 
   const selectableSubscriptions = useMemo(

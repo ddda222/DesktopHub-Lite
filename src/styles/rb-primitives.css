@@ -921,6 +921,17 @@
   outline: none;
 }
 
+/* 16px 方框太小不好点：透明热区补到 24px，不影响排版 */
+.rb-spring-check::after {
+  content: '';
+  position: absolute;
+  left: calc(var(--rb-sc-size) / 2 - 12px);
+  top: 50%;
+  width: 24px;
+  height: 24px;
+  margin-top: -12px;
+}
+
 .rb-spring-check:disabled {
   opacity: 0.48;
   cursor: not-allowed;

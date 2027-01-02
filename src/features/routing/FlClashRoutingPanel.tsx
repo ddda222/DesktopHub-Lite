@@ -324,6 +324,8 @@ export function FlClashRoutingPanel({ active = true }: FlClashRoutingPanelProps)
       aria-label="FlClash 分流管理"
     >
       <RoutingHeaderAndModals
+        settled={vm.snapshotSettled}
+        feedback={overlayKind ? null : vm.feedback}
         motionReduced={vm.motionReduced}
         snapshot={vm.snapshot}
         traffic={vm.traffic}
@@ -501,17 +503,6 @@ export function FlClashRoutingPanel({ active = true }: FlClashRoutingPanelProps)
       />
 
       {/* 面板内底部轻量反馈条（不弹出独立 Toast 遮挡灵动岛）；侧板打开时反馈改进侧板底栏 */}
-      {vm.feedback && !overlayKind ? (
-        <div
-          data-fx-ignore="true"
-          className={`routing-feedback is-${vm.feedback.tone} pointer-events-none absolute left-2 right-2 bottom-2 z-30 flex items-center`}
-          role="status"
-        >
-          <span className="routing-feedback-dot" aria-hidden="true" />
-          <span className="min-w-0 truncate">{vm.feedback.text}</span>
-        </div>
-      ) : null}
-
       <OutletCascadeSheet
         open={Boolean(vm.pickerState)}
         title={vm.pickerState?.title ?? '选择出口'}

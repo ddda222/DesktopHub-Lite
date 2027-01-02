@@ -186,7 +186,7 @@ export function TrafficChartView({
           {peakDownloadBps > 0 ? (
             <span className="flex-none" title={`会话峰值下行 ${formatDownloadSpeed(peakDownloadBps)}`}>
               {(() => {
-                const peak = splitSpeedMetric(peakDownloadBps, false)
+                const peak = splitSpeedMetric(peakDownloadBps, true)
                 return (
                   <RbCounter
                     prefix="峰值 "

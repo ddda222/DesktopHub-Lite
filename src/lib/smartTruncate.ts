@@ -77,6 +77,24 @@ export function smartTruncateFilename(filename: string, maxChars = 26): string {
   return `${stemChars.slice(0, keepStartStem).join('')}${ellipsis}${stemChars.slice(stemChars.length - keepEndStem).join('')}${ext}`
 }
 
+/** 显示宽度：中日韩等全角字符算 2，其余算 1。 */
+export function displayUnits(text: string): number {
+  let units = 0
+  for (const ch of String(text ?? '')) units += /[\u1100-\u115f\u2e80-\ua4cf\uac00-\ud7a3\uf900-\ufaff\ufe30-\ufe6f\uff00-\uff60\uffe0-\uffe6]/.test(ch) ? 2 : 1
+  return units
+}
+
+/** 按显示宽度截断文件名：汉字比字母宽，用固定字数截断会一头截多、一头截少。 */
+export function smartTruncateFilenameToUnits(filename: string, maxUnits: number): string {
+  const raw = String(filename ?? '').trim()
+  if (displayUnits(raw) <= maxUnits) return raw
+  for (let limit = toChars(raw).length - 1; limit > 8; limit -= 1) {
+    const candidate = smartTruncateFilename(raw, limit)
+    if (candidate !== raw && displayUnits(candidate) <= maxUnits) return candidate
+  }
+  return smartTruncateFilename(raw, 8)
+}
+
 /** 判断文本是否呈 Windows / POSIX 路径形态。 */
 export function isFilePathLike(text: string): boolean {
   const s = String(text ?? '').trim()

@@ -107,8 +107,9 @@
   order: 1;
 }
 
+/* ··· 排在主动作左侧，时间戳才能贴住右边线 */
 .applications.quiet-calm .quiet-row[data-stacked-trail='true'] .quiet-row-actions {
-  order: 2;
+  order: 0;
 }
 
 @media (hover: hover) {
@@ -125,6 +126,11 @@
     opacity: 1;
     transform: none;
     pointer-events: auto;
+  }
+
+  /* 悬停主动作与其它页同色 */
+  .applications.quiet-calm .quiet-row[data-stacked-trail='true']:hover .quiet-row-go:not([data-done='true']) {
+    color: color-mix(in srgb, var(--accent) 65%, var(--text));
   }
 }
 
@@ -216,13 +222,13 @@
 .applications .fp-badge {
   display: grid;
   place-items: center;
-  width: 32px;
-  height: 32px;
+  width: 28px;
+  height: 28px;
   overflow: hidden;
-  border-radius: 10px;
+  border-radius: 6px;
   background: var(--quiet-chip, var(--glass-chip-bg));
   color: var(--text-2);
-  font: 600 var(--fs-2xs, 10px) / 1 var(--font-mono);
+  font: 600 9px / 1 var(--font-mono);
   letter-spacing: 0.02em;
   text-transform: uppercase;
 }
@@ -241,13 +247,32 @@
   font-size: 8px;
 }
 
+/* 文件中转的行首是扩展名徽标，比素净行默认的 20px 图标列宽：列宽跟着徽标走，文字才不会贴上去 */
+.applications .quiet-row.shelf-row[data-size] {
+  --shelf-lead: 28px;
+  grid-template-columns: var(--shelf-lead) minmax(0, 1fr) auto;
+}
+
+.applications .quiet-row.shelf-row[data-size][data-compact='true'] {
+  --shelf-lead: 24px;
+}
+
+.applications .quiet-row.shelf-row[data-size][data-selecting='true'] {
+  grid-template-columns: auto var(--shelf-lead) minmax(0, 1fr) auto;
+}
+
+.applications .quiet-row.shelf-row[data-size] .quiet-row-lead {
+  width: var(--shelf-lead);
+  height: var(--shelf-lead);
+}
+
 /* 侧板内容：缩略图 / 文本摘要 / 大图标 + 文件名 */
 .fp-peek-media {
   display: grid;
   place-items: center;
   height: 112px;
   overflow: hidden;
-  border-radius: 10px;
+  border-radius: 8px;
   background: var(--quiet-chip, var(--glass-chip-bg));
 }
 
@@ -275,7 +300,7 @@
 }
 
 .fp-peek-media[data-variant='text'] > .quiet-pv-mono {
-  font-size: calc(11.5px * var(--font-scale, 1));
+  font-size: calc(12px * var(--font-scale, 1));
   line-height: 1.55;
   color: var(--text-2);
   -webkit-mask-image: linear-gradient(to bottom, #000 70%, transparent);
@@ -356,8 +381,8 @@
 .applications .shelf-stack-card .stack-thumb-box {
   width: 40px;
   height: 40px;
-  border-radius: 10px;
-  font-size: 10px;
+  border-radius: 8px;
+  font-size: 11px;
 }
 
 .applications .shelf-stack-card .stack-thumb-box > img {

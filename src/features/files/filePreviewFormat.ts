@@ -245,12 +245,12 @@ export function writeStoredReaderTheme(theme: QuickLookReaderTheme): void {
   }
 }
 
-/** 格式化文件体积（B / KiB / MiB）。 */
+/** 格式化文件体积（B / KB / MB）。 */
 export function formatFileSize(bytes: number | null | undefined, isDir = false): string {
   if (bytes == null) return isDir ? '文件夹' : '文件'
   if (bytes < 1024) return `${bytes} B`
-  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KiB`
-  return `${(bytes / 1024 / 1024).toFixed(1)} MiB`
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`
+  return `${(bytes / 1024 / 1024).toFixed(1)} MB`
 }
 
 /** RFC-4180 兼容 CSV 解析器，支持引号字段、转义双引号与行数/列数截断上限。 */

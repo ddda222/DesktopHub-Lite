@@ -13,10 +13,28 @@
 
 /* 页头、抬头、图表与行共用 24px 左边线：外壳留白 16px + 8px */
 .expenses-panel .calm-head {
+  position: relative;
+  z-index: 3;
   padding-left: 8px;
 }
 
+/* 「日 / 周 / 月」单字页签只有 14px 宽，左右各补 6px 透明热区 */
+.expenses-panel .quiet-tabs .dhl-tab-text::after {
+  content: '';
+  position: absolute;
+  inset: 0 -6px;
+}
+
 /* 四个页签的抬头行同高同位 */
+/* 详情从页签下方开始，连总额与预算线一起盖住：补记表单多出约 58px，一屏放得下 */
+.expenses-panel .expenses-view-body {
+  position: relative;
+}
+
+.expenses-panel .expenses-view-body :is(.expenses-list-region, .quiet-pv-layout) {
+  position: static;
+}
+
 .expenses-panel .expenses-hero {
   padding-left: 8px;
 }
@@ -34,7 +52,7 @@
 
 .expenses-hero-delta {
   flex: none;
-  font-size: calc(11.5px * var(--font-scale, 1));
+  font-size: calc(12px * var(--font-scale, 1));
   font-weight: 500;
   line-height: 1;
   color: var(--text-3);
@@ -79,6 +97,7 @@
 /* ---------------- 月预算细线 ---------------- */
 
 .expenses-budget-line {
+  position: relative;
   box-sizing: border-box;
   display: flex;
   align-items: center;
@@ -93,6 +112,12 @@
   color: var(--text-3);
   cursor: pointer;
   outline: none;
+}
+
+.expenses-budget-line::after {
+  content: '';
+  position: absolute;
+  inset: -4px 0;
 }
 
 .expenses-budget-line:focus-visible {
@@ -163,7 +188,7 @@
 
 .expenses-budget-error {
   width: 100%;
-  font-size: calc(11.5px * var(--font-scale, 1));
+  font-size: calc(12px * var(--font-scale, 1));
   color: var(--danger-text, var(--danger));
 }
 
@@ -281,7 +306,7 @@
 .expenses-panel .expenses-donut .rb-cm-ring__center > span {
   max-width: 100%;
   font-family: var(--quiet-font, var(--font-sans));
-  font-size: calc(10.5px * var(--font-scale, 1));
+  font-size: calc(11px * var(--font-scale, 1));
   font-weight: 400;
 }
 
@@ -301,7 +326,10 @@
   justify-content: space-between;
   gap: 4px;
   width: 100%;
-  height: 18px;
+  /* 图例最多五行，均分图表高度：四类及以下每行 24px，五类时约 19px */
+  flex: 1 1 18px;
+  min-height: 18px;
+  max-height: 24px;
   margin: 0;
   padding: 0 6px;
   border: 0;
@@ -309,7 +337,7 @@
   background: transparent;
   color: var(--text-2);
   font: inherit;
-  font-size: calc(11.5px * var(--font-scale, 1));
+  font-size: calc(12px * var(--font-scale, 1));
   font-weight: 400;
   text-align: left;
   cursor: pointer;
@@ -355,8 +383,22 @@
   color: var(--text-3);
 }
 
+.expenses-legend-skeleton {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.expenses-legend-skeleton > i {
+  display: block;
+  width: 88px;
+  height: 8px;
+  border-radius: 4px;
+  background: var(--quiet-chip, var(--glass-chip-bg));
+}
+
 .expenses-legend-empty {
-  font-size: calc(11.5px * var(--font-scale, 1));
+  font-size: calc(12px * var(--font-scale, 1));
   color: var(--text-3);
 }
 
@@ -395,7 +437,7 @@
 
 .expenses-day-total {
   flex: none;
-  font-size: calc(11.5px * var(--font-scale, 1));
+  font-size: calc(12px * var(--font-scale, 1));
   color: var(--text-3);
   white-space: nowrap;
 }
@@ -471,7 +513,7 @@
   border-radius: var(--r-inner, 6px);
   background: transparent;
   font-family: var(--quiet-font, var(--font-sans));
-  font-size: calc(11.5px * var(--font-scale, 1));
+  font-size: calc(12px * var(--font-scale, 1));
   font-weight: 400;
   line-height: 16px;
   color: var(--text-3);
@@ -637,7 +679,7 @@
   color: var(--text);
   caret-color: var(--caret-color, var(--accent));
   font: inherit;
-  font-size: calc(12.5px * var(--font-scale, 1));
+  font-size: calc(13px * var(--font-scale, 1));
   line-height: 1;
   outline: none;
 }
@@ -645,7 +687,7 @@
 .expenses-field-input:focus-visible,
 .expenses-field-input:focus {
   border-color: var(--input-bd-focus, var(--accent));
-  box-shadow: inset 0 0 0 1px var(--input-bd-focus, var(--accent));
+  box-shadow: none !important;
 }
 
 .expenses-field-input[aria-invalid='true'] {

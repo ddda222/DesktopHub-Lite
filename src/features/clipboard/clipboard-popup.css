@@ -1,6 +1,6 @@
 /*
  * Win+V 独立剪贴板副窗（420×520）。逐项复刻 prototypes/clipboard-premium/a.css 的 .winv：
- * 面板 padding 4px 10px 8px；.head 54px，横贯面板的 1px --line 分隔线，左 24 / 右 22；
+ * 面板 padding 4px 10px 8px；顶栏 54px，横贯面板的 1px --line 分隔线；页签靠左、搜索靠右，与灵动岛剪贴板页同序；
  * 列表 padding 8px 0 18px（左右 10px 由面板提供），底部 16px 渐隐（RbGradualBlur），细滚动条（OverlayScrollbarRail）。
  * 列表行样式见 src/components/quiet/quiet-row.css。
  */
@@ -57,11 +57,11 @@
   display: flex;
   flex: none;
   align-items: center;
-  gap: 12px;
+  gap: 8px;
   min-width: 0;
   height: 54px;
   margin: 0 -10px;
-  padding: 0 22px 0 24px;
+  padding: 0 16px 0 24px;
   cursor: grab;
 }
 
@@ -81,28 +81,30 @@
   pointer-events: none;
 }
 
-/* 无框大搜索：18px 图标 --text-3 + 17px 输入，高 40 */
+/* 搜索框与灵动岛剪贴板页同款：宽 200、高 28、浅井底 */
 .clip-popup-search {
   display: flex;
   align-items: center;
-  gap: 12px;
-  flex: 1 1 0;
+  gap: 8px;
+  flex: 0 1 200px;
+  box-sizing: border-box;
   contain: layout style;
   min-width: 0;
-  height: 40px;
-  min-height: 40px;
-  padding: 0;
+  height: 28px;
+  min-height: 28px;
+  margin-left: auto;
+  padding: 0 2px 0 8px;
   border: 0;
-  border-radius: 0;
-  background: transparent;
+  border-radius: var(--r-control, 8px);
+  background: var(--well-bg);
   box-shadow: none;
   cursor: text;
 }
 
 .clip-popup-search-icon {
   flex: none;
-  width: 18px;
-  height: 18px;
+  width: 14px;
+  height: 14px;
   color: var(--text-3);
 }
 
@@ -113,7 +115,7 @@
 .clip-popup-search input:active {
   flex: 1 1 0;
   min-width: 0;
-  height: 40px;
+  height: 28px;
   padding: 0;
   appearance: none !important;
   -webkit-appearance: none !important;
@@ -129,8 +131,7 @@
   color: var(--text);
   caret-color: var(--accent);
   font-family: inherit;
-  font-size: 17px;
-  letter-spacing: -0.005em;
+  font-size: calc(13px * var(--font-scale, 1));
   line-height: 1.25;
 }
 
@@ -205,6 +206,20 @@
   background: color-mix(in srgb, var(--danger) 14%, transparent);
   color: var(--danger);
   font-size: var(--fs-2xs, 10px);
+}
+
+/* 素净档里的专属行：验证码在弹窗里仍要一眼看清，比正文大一档；截图缩略图与页面同尺寸 */
+.clip-popup-root.quiet-calm .clip-otp {
+  gap: 6px;
+  font: 500 calc(18px * var(--font-scale, 1))/1.1 var(--quiet-font, var(--font-sans));
+  letter-spacing: 0.04em;
+}
+
+.clip-popup-root.quiet-calm .clip-shot {
+  width: 80px;
+  height: 45px;
+  border-radius: 6px;
+  box-shadow: 0 0 0 0.5px var(--quiet-shot-ring, var(--line-strong));
 }
 
 /* 操作反馈只给读屏（原型无页脚）：视觉隐藏的 live 区域 */

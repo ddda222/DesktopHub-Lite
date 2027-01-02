@@ -10,6 +10,7 @@ import {
 } from 'react'
 import { useShallow } from 'zustand/react/shallow'
 import GsapPresence from '@/components/GsapPresence'
+import Icon from '@/components/Icon'
 import MotionSwitch from '@/components/MotionSwitch'
 import SegmentedControl, { type SegmentedOption } from '@/components/SegmentedControl'
 import UiButton from '@/components/UiButton'
@@ -736,7 +737,7 @@ const DesktopFeatures = forwardRef<DesktopFeaturesHandle, DesktopFeaturesProps>(
             <div data-setting-anchor="collapsed-items" className="row-block">
               <div className="set-row relative min-h-[44px] py-2 px-3 flex items-center justify-between gap-3 flex-wrap">
                 <span className="set-label text-base font-medium text-ink whitespace-nowrap">收起态显示</span>
-                <div className="seg seg-wrap" role="group" aria-label="收起态显示项">
+                <div className="seg-multi" role="group" aria-label="收起态显示项">
                   <label className={`seg-item${appearance.showWeather ? ' is-on' : ''}`}>
                     <input
                       checked={appearance.showWeather}
@@ -746,6 +747,7 @@ const DesktopFeatures = forwardRef<DesktopFeaturesHandle, DesktopFeaturesProps>(
                       className="sr-only"
                       type="checkbox"
                     />
+                    <Icon name="check" size={12} stroke={2.25} className="seg-multi-check" />
                     天气
                   </label>
                   <label className={`seg-item${appearance.showClock !== false ? ' is-on' : ''}`}>
@@ -757,6 +759,7 @@ const DesktopFeatures = forwardRef<DesktopFeaturesHandle, DesktopFeaturesProps>(
                       className="sr-only"
                       type="checkbox"
                     />
+                    <Icon name="check" size={12} stroke={2.25} className="seg-multi-check" />
                     时间
                   </label>
                   <label className={`seg-item${appearance.telemetryMode !== 'off' && appearance.telemetryNet ? ' is-on' : ''}`}>
@@ -775,6 +778,7 @@ const DesktopFeatures = forwardRef<DesktopFeaturesHandle, DesktopFeaturesProps>(
                       className="sr-only"
                       type="checkbox"
                     />
+                    <Icon name="check" size={12} stroke={2.25} className="seg-multi-check" />
                     网速
                   </label>
                   <label className={`seg-item${appearance.telemetryMode !== 'off' && appearance.telemetryCpu ? ' is-on' : ''}`}>
@@ -793,6 +797,7 @@ const DesktopFeatures = forwardRef<DesktopFeaturesHandle, DesktopFeaturesProps>(
                       className="sr-only"
                       type="checkbox"
                     />
+                    <Icon name="check" size={12} stroke={2.25} className="seg-multi-check" />
                     CPU
                   </label>
                   <label className={`seg-item${appearance.telemetryMode !== 'off' && appearance.telemetryGpu ? ' is-on' : ''}`}>
@@ -811,6 +816,7 @@ const DesktopFeatures = forwardRef<DesktopFeaturesHandle, DesktopFeaturesProps>(
                       className="sr-only"
                       type="checkbox"
                     />
+                    <Icon name="check" size={12} stroke={2.25} className="seg-multi-check" />
                     GPU
                   </label>
                   <label className={`seg-item${appearance.telemetryMode !== 'off' && appearance.telemetryMemory ? ' is-on' : ''}`}>
@@ -829,6 +835,7 @@ const DesktopFeatures = forwardRef<DesktopFeaturesHandle, DesktopFeaturesProps>(
                       className="sr-only"
                       type="checkbox"
                     />
+                    <Icon name="check" size={12} stroke={2.25} className="seg-multi-check" />
                     RAM
                   </label>
                   <label className={`seg-item${appearance.telemetryPeripherals ? ' is-on' : ''}`}>
@@ -843,40 +850,28 @@ const DesktopFeatures = forwardRef<DesktopFeaturesHandle, DesktopFeaturesProps>(
                       className="sr-only"
                       type="checkbox"
                     />
+                    <Icon name="check" size={12} stroke={2.25} className="seg-multi-check" />
                     外设电量
                   </label>
                 </div>
               </div>
             </div>
             <div data-setting-anchor="weather-panel" className="row-block">
-              <label className="set-row switch-row relative min-h-[44px] py-2 px-3 flex items-center justify-between gap-3">
-                <span className="set-label text-base font-medium text-ink whitespace-nowrap">今日天气</span>
-                <input
-                  checked={appearance.showWeather}
-                  onChange={(e) =>
-                    setAppearance((prev) => ({ ...prev, showWeather: e.target.checked }))
-                  }
-                  className="sr-only"
-                  type="checkbox"
+              <div className="set-row relative min-h-[44px] py-2 px-3 flex items-center justify-between gap-3">
+                <span className="set-label text-base font-medium text-ink whitespace-nowrap">天气定位</span>
+                <SegmentedControl
+                  value={weatherManualMode ? 'manual' : 'auto'}
+                  options={[
+                    { value: 'auto', label: '自动' },
+                    { value: 'manual', label: '手动' },
+                  ]}
+                  name="weather-location-mode"
+                  label="定位方式"
+                  onChange={onWeatherModeChange}
                 />
-                <MotionSwitch checked={appearance.showWeather} asDecorative />
-              </label>
-              {appearance.showWeather && (
+              </div>
+              {weatherManualMode && (
                 <div className="sub-drawer py-2 px-3 border-t border-line bg-[color-mix(in_srgb,var(--glass-chip-bg)_55%,transparent)] flex flex-col gap-2">
-                  <div className="sub-drawer-row flex items-center justify-between gap-3">
-                    <span className="sub-drawer-label text-sm text-ink-2 whitespace-nowrap">定位方式</span>
-                    <SegmentedControl
-                      value={weatherManualMode ? 'manual' : 'auto'}
-                      options={[
-                        { value: 'auto', label: '自动' },
-                        { value: 'manual', label: '手动' },
-                      ]}
-                      name="weather-location-mode"
-                      label="定位方式"
-                      onChange={onWeatherModeChange}
-                    />
-                  </div>
-                  {weatherManualMode && (
                     <div className="flex flex-col gap-1.5">
                       <div className="flex items-center gap-2">
                         <input
@@ -920,7 +915,6 @@ const DesktopFeatures = forwardRef<DesktopFeaturesHandle, DesktopFeaturesProps>(
                         </div>
                       )}
                     </div>
-                  )}
                 </div>
               )}
             </div>
@@ -938,66 +932,20 @@ const DesktopFeatures = forwardRef<DesktopFeaturesHandle, DesktopFeaturesProps>(
               </div>
 
               <GsapPresence
-                presentKey={appearance.telemetryMode !== 'off' ? 'telemetry-config' : null}
+                presentKey={
+                  appearance.telemetryMode !== 'off' &&
+                  (appearance.telemetryCpu || appearance.telemetryGpu || appearance.telemetryMemory)
+                    ? 'telemetry-config'
+                    : null
+                }
                 initial={storeUi.islandReducedMotion ? false : { opacity: 0, y: -4 }}
                 animate={{ opacity: 1, y: 0 }}
                 exit={storeUi.islandReducedMotion ? { opacity: 0 } : { opacity: 0, y: -4 }}
                 transition={presenceTransition}
               >
-                {appearance.telemetryMode !== 'off' && (
+                {appearance.telemetryMode !== 'off' &&
+                  (appearance.telemetryCpu || appearance.telemetryGpu || appearance.telemetryMemory) && (
                   <div className="sub-drawer py-2 px-3 border-t border-line bg-[color-mix(in_srgb,var(--glass-chip-bg)_55%,transparent)] flex flex-col gap-2">
-                    <div className="sub-drawer-row flex items-center justify-between gap-3 flex-wrap">
-                      <span className="sub-drawer-label text-sm text-ink-2 whitespace-nowrap">显示指标</span>
-                      <div className="seg seg-wrap" role="group" aria-label="微读数指标">
-                        <label className={`seg-item${appearance.telemetryNet ? ' is-on' : ''}`}>
-                          <input
-                            checked={appearance.telemetryNet}
-                            onChange={(e) =>
-                              setAppearance((prev) => ({ ...prev, telemetryNet: e.target.checked }))
-                            }
-                            className="sr-only"
-                            type="checkbox"
-                          />
-                          网速
-                        </label>
-                        <label className={`seg-item${appearance.telemetryCpu ? ' is-on' : ''}`}>
-                          <input
-                            checked={appearance.telemetryCpu}
-                            onChange={(e) =>
-                              setAppearance((prev) => ({ ...prev, telemetryCpu: e.target.checked }))
-                            }
-                            className="sr-only"
-                            type="checkbox"
-                          />
-                          处理器
-                        </label>
-                        <label className={`seg-item${appearance.telemetryGpu ? ' is-on' : ''}`}>
-                          <input
-                            checked={appearance.telemetryGpu}
-                            onChange={(e) =>
-                              setAppearance((prev) => ({ ...prev, telemetryGpu: e.target.checked }))
-                            }
-                            className="sr-only"
-                            type="checkbox"
-                          />
-                          显卡
-                        </label>
-                        <label className={`seg-item${appearance.telemetryMemory ? ' is-on' : ''}`}>
-                          <input
-                            checked={appearance.telemetryMemory}
-                            onChange={(e) =>
-                              setAppearance((prev) => ({
-                                ...prev,
-                                telemetryMemory: e.target.checked,
-                              }))
-                            }
-                            className="sr-only"
-                            type="checkbox"
-                          />
-                          内存
-                        </label>
-                      </div>
-                    </div>
                     {(appearance.telemetryCpu ||
                       appearance.telemetryGpu ||
                       appearance.telemetryMemory) && (
@@ -1041,20 +989,9 @@ const DesktopFeatures = forwardRef<DesktopFeaturesHandle, DesktopFeaturesProps>(
             </div>
 
             <div data-setting-anchor="peripheral-battery" className="row-block">
-              <label className="set-row switch-row relative min-h-[44px] py-2 px-3 flex items-center justify-between gap-3">
-                <span className="set-label text-base font-medium text-ink whitespace-nowrap">无线键鼠电量</span>
-                <input
-                  checked={appearance.telemetryPeripherals}
-                  onChange={(e) =>
-                    setAppearance((prev) => ({ ...prev, telemetryPeripherals: e.target.checked }))
-                  }
-                  className="sr-only"
-                  type="checkbox"
-                />
-                <MotionSwitch checked={appearance.telemetryPeripherals} asDecorative />
-              </label>
               {appearance.telemetryPeripherals && (
-                <div className="peripheral-settings-row flex items-center justify-between gap-2 py-2 px-3 border-t border-line bg-[color-mix(in_srgb,var(--glass-chip-bg)_55%,transparent)] flex-wrap">
+                <div className="peripheral-settings-row flex min-h-[44px] flex-wrap items-center justify-between gap-2 px-3 py-2">
+                  <span className="set-label text-base font-medium text-ink whitespace-nowrap">外设检测</span>
                   <div className="peripheral-settings-list flex flex-wrap gap-1 flex-1 min-w-[160px]">
                     {peripherals.length === 0 ? (
                       <span className="hint hint-flush my-1 text-sm text-ink-3 leading-[1.5] break-words !m-0">未检测到无线键鼠</span>

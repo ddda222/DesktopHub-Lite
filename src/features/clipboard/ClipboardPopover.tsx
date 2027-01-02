@@ -51,7 +51,7 @@ import type {
 import { formatJson } from './format-json'
 import { useErrorExplanation } from './error-explanation'
 import { isSafeHttpUrl } from './clipSmartDetect'
-import { buildClipView, extractAccountUrl, getClipSearchText, isCredentialLike, type ClipView } from './premium/clipModel'
+import { CALM_CLIP_ROW_HEIGHTS, buildClipView, extractAccountUrl, getClipSearchText, isCredentialLike, type ClipView } from './premium/clipModel'
 import { CLIP_VIRTUAL_THRESHOLD, useClipVirtualWindow } from './useClipVirtualWindow'
 import { AccountRow, ClipHistoryRow, ClipSectionLabel, SnippetRow } from './premium/ClipRows'
 import { QuietRowButton } from '@/components/quiet/QuietRow'
@@ -156,19 +156,6 @@ function filterSnippetSections(
 /** 行根节点打上错峰入场标记（共享行组件不透传任意 data-* 属性，这里经 ref 补上）。 */
 function markFxRow(el: HTMLDivElement | null) {
   if (el && !el.hasAttribute('data-fx-row')) el.setAttribute('data-fx-row', 'item')
-}
-
-/** 素净档历史行估算高度（用于超长列表虚拟窗口前缀和，不含 2px gap） */
-const CALM_CLIP_ROW_HEIGHTS: Record<ClipView['kind'], number> = {
-  color: 48,
-  otp: 50,
-  link: 48,
-  path: 48,
-  image: 57,
-  error: 48,
-  json: 48,
-  code: 48,
-  text: 48
 }
 
 /** 长列表连续键入过滤合批延迟（ms）：输入框 0ms 即时回显，避免 360 条快速连打中途反复重建列表 DOM */
@@ -2547,6 +2534,17 @@ export function ClipboardPopover({ embedded = false, onReadingExplanation }: Cli
   }, [clips.length, groups.length, group, groupFilters, favoritesOnly, paused, selecting, stopSelecting])
 
   const snippetFilterActive = snippetGroup !== '全部' || snippetPinnedOnly
+  const headFilterLabel = isHistoryView
+    ? [group !== '全部' ? group : '', favoritesOnly ? '收藏' : ''].filter(Boolean).join(' · ')
+    : [snippetGroup !== '全部' ? snippetGroup : '', snippetPinnedOnly ? '置顶' : ''].filter(Boolean).join(' · ')
+  // 只清筛选，保留已输入的搜索词
+  const clearHeadFilter = useCallback(() => {
+    useHubStore.setState((prev) => ({
+      ui: isHistoryView
+        ? { ...prev.ui, group: '全部', favoritesOnly: false, activeIndex: 0 }
+        : { ...prev.ui, snippetGroup: '全部', snippetPinnedOnly: false, snippetActiveIndex: 0 }
+    }))
+  }, [isHistoryView])
   const snippetMenuItems = useMemo<ClipMenuItem[]>(() => {
     const items: ClipMenuItem[] = [
       {
@@ -2871,6 +2869,19 @@ export function ClipboardPopover({ embedded = false, onReadingExplanation }: Cli
               短语
             </button>
           </SlidingTabs>
+
+          {headFilterLabel ? (
+            <button
+              type="button"
+              className="clip-filter-chip"
+              aria-label={`正在筛选「${headFilterLabel}」，点击清除`}
+              title="清除筛选"
+              onClick={clearHeadFilter}
+            >
+              <span className="min-w-0 truncate">{headFilterLabel}</span>
+              <Icon name="close" size={10} stroke={2} />
+            </button>
+          ) : null}
 
           <div className="clip-search-box" data-dhl-part="search">
             <Icon className="clip-head-search-icon" name="search" size={14} />

@@ -314,6 +314,7 @@ export function QuietPreviewSheet({
             type="button"
             className="quiet-primary"
             data-danger={primary.danger ? 'true' : undefined}
+            data-submit={primary.submit ? 'true' : undefined}
             data-loading={primary.loading ? 'true' : undefined}
             disabled={primaryInert}
             aria-busy={primary.loading || undefined}

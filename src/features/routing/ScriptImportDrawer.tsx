@@ -4,7 +4,7 @@
 import { useEffect, useRef } from 'react'
 import { QuietEmptyState } from '@/components/quiet/QuietEmptyState'
 import { QuietField, QuietFields, QuietIconButton, QuietPillRow, QuietPreviewSheet } from '@/components/quiet/QuietPreviewSheet'
-import { RoutingPill, RoutingSheetHeading } from './RoutingQuietParts'
+import { RoutingPill } from './RoutingQuietParts'
 import type { ScriptImportPreview } from './types'
 
 export interface ScriptImportDrawerProps {
@@ -73,6 +73,7 @@ export function ScriptImportDrawer({
             ? {
                 label: scriptBusy ? '处理中…' : '升级通用脚本',
                 icon: 'download',
+                submit: true,
                 disabled: scriptBusy,
                 loading: scriptBusy,
                 onClick: () => {
@@ -84,7 +85,6 @@ export function ScriptImportDrawer({
         onClose={onClose}
         dataAttrs={{ 'data-dhl-part': 'routing-script-sheet' }}
       >
-        <RoutingSheetHeading>脚本导入与接管</RoutingSheetHeading>
         {loadingPreview ? (
           <QuietFields>
             <QuietField label="规则" value="解析中…" variant="dim" />

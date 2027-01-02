@@ -17,6 +17,7 @@ import { GlassSearch } from '@/components/liquid-glass'
 import ThemedSelect from '@/components/ThemedSelect'
 import UiButton from '@/components/UiButton'
 import { QuietCardStackArt, QuietEmptyState } from '@/components/quiet/QuietEmptyState'
+import { QuietListSkeleton } from '@/components/quiet/QuietListSkeleton'
 import { QuietMoreMenu } from '@/components/quiet/QuietMoreMenu'
 import { QuietPreviewLayout } from '@/components/quiet/QuietPreviewLayout'
 import {
@@ -1269,6 +1270,7 @@ export function PackConsole() {
           : {
               label: sheetScript.env === 'remote' && sheetScript.kind === 'pack' ? '确认运行' : '运行',
               icon: 'play',
+              submit: sheetScript.env === 'remote' && sheetScript.kind === 'pack',
               onClick: () => void doStart(sheetScript)
             }
       }
@@ -1379,6 +1381,7 @@ export function PackConsole() {
         primary={{
           label: savingScript ? '保存中…' : '保存',
           icon: 'save',
+          submit: true,
           onClick: () => void saveScript()
         }}
         dataAttrs={{ 'data-dhl-part': 'console-script-editor' }}
@@ -1618,7 +1621,7 @@ export function PackConsole() {
         </div>
       </div>
 
-      <div ref={bodyRef} className="flex flex-1 min-h-0 flex-col gap-1 overflow-hidden">
+      <div ref={bodyRef} className="pack-body relative flex flex-1 min-h-0 flex-col gap-1 overflow-hidden">
       {subTab === 'ports' ? (
         <div className="pack-scroll flex flex-1 min-h-0 flex-col overflow-hidden">
           <PortSentinel
@@ -1737,7 +1740,7 @@ export function PackConsole() {
                   aria-hidden={sheetOpen ? true : undefined}
                 >
                   {loading && !scripts.length ? (
-                    <p data-fx-row="item" className="empty-hint m-0 py-5 text-center text-xs text-ink-2">读取中…</p>
+                    <QuietListSkeleton label="正在读取脚本" />
                   ) : !scripts.length && loadFailed ? (
                     <QuietEmptyState
                       compact

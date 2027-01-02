@@ -1978,7 +1978,7 @@ export function AudioMixer({ active = true }: AudioMixerProps) {
             onCommit={handleMasterVolumeCommit}
           />
           <output
-            className="w-9 flex-none text-right font-mono text-ctrl font-medium tabular-nums text-ink"
+            className="audio-num mr-1 w-9 flex-none text-right text-ctrl font-medium tabular-nums text-ink"
             aria-hidden="true"
           >
             {masterReady ? `${displayedMasterVolume}%` : '--'}
@@ -2114,7 +2114,7 @@ export function AudioMixer({ active = true }: AudioMixerProps) {
                           onCommit={(nextVol) => void updateSession(session, nextVol)}
                         />
                         <output
-                          className={`w-9 flex-none text-right font-mono text-ctrl font-medium tabular-nums ${
+                          className={`audio-num w-9 flex-none text-right text-ctrl font-medium tabular-nums ${
                             session.muted ? 'text-ink-3' : 'text-ink-2'
                           }`}
                           aria-hidden="true"

@@ -27,6 +27,7 @@ import { GlassSearch } from '@/components/liquid-glass'
 import { QuietMoreMenu } from '@/components/quiet/QuietMoreMenu'
 import type { QuietMenuItem } from '@/components/quiet/types'
 import { QuietCardStackArt, QuietEmptyState } from '@/components/quiet/QuietEmptyState'
+import { QuietListSkeleton } from '@/components/quiet/QuietListSkeleton'
 import {
   DESKTOP_FILES_VIEW_STORAGE_KEY,
   normalizeDesktopFilesViewMode,
@@ -235,7 +236,7 @@ const AppTileButton = memo(function AppTileButton({
     [hoverRef, pressRef]
   )
 
-  const classes = ['app-tile quiet-tile relative flex flex-col items-center justify-center gap-0.5 rounded-tile p-1 text-ink select-none']
+  const classes = ['app-tile quiet-tile relative flex flex-col items-center justify-center gap-1.5 rounded-tile p-1 text-ink select-none']
   if (firstHit) classes.push('is-first-hit')
   if (app.broken) classes.push('is-broken')
   if (canDragApps) classes.push('is-draggable')
@@ -273,7 +274,7 @@ const AppTileButton = memo(function AppTileButton({
       )}
       {app.broken && <span className="broken-dot absolute right-1 top-1 h-1.5 w-1.5 rounded-full bg-danger" aria-hidden="true" />}
       {!iconUrl || iconBad ? (
-        <span className="fallback inline-flex h-6 w-6 items-center justify-center rounded-inner bg-[var(--quiet-chip,var(--glass-chip-bg))] text-ctrl font-medium text-ink">
+        <span className="fallback inline-flex h-7 w-7 items-center justify-center rounded-inner bg-[var(--quiet-chip,var(--glass-chip-bg))] text-ctrl font-medium text-ink">
           {app.initials}
         </span>
       ) : (
@@ -423,7 +424,7 @@ const IslandAppLauncher = forwardRef<IslandAppLauncherHandle, IslandAppLauncherP
     )
 
     const gridCols = showAppNames ? (narrow ? 5 : 6) : (narrow ? 6 : 7)
-    const tileRowHeight = showAppNames ? 52 : 40
+    const tileRowHeight = showAppNames ? 56 : 40
     const appRowsPerPage = useContainerPageSize(
       appGridRef,
       tileRowHeight,
@@ -856,7 +857,7 @@ const IslandAppLauncher = forwardRef<IslandAppLauncherHandle, IslandAppLauncherP
               </div>
             </>
           ) : activeTab === 'files' ? (
-            <Suspense fallback={<QuietEmptyState compact art={null} title="正在加载桌面文件…" dataAttrs={{ 'data-dhl-part': 'df-empty' }} />}>
+            <Suspense fallback={<QuietListSkeleton label="正在读取桌面文件" dataAttrs={{ 'data-dhl-part': 'df-loading' }} />}>
               <ResolvedDesktopFilesTab
                 ref={desktopFilesRef}
                 actionTapPose={actionTapPose}
@@ -868,7 +869,7 @@ const IslandAppLauncher = forwardRef<IslandAppLauncherHandle, IslandAppLauncherP
               />
             </Suspense>
           ) : (
-            <Suspense fallback={<QuietEmptyState compact art={null} title="正在加载文件中转…" dataAttrs={{ 'data-dhl-part': 'shelf-empty' }} />}>
+            <Suspense fallback={<QuietListSkeleton label="正在读取文件中转" dataAttrs={{ 'data-dhl-part': 'shelf-loading' }} />}>
               <ResolvedFileShelfTab
                 ref={fileShelfRef}
                 embedded

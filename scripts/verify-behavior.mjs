@@ -243,7 +243,7 @@ test('notificationFormat: 剥离的 Win11 通知格式化与未读逻辑可用',
     await loadTsModule('src/features/notifications/notificationFormat.ts')
   const now = 1_700_000_000_000
   assert.equal(formatRelativeTime(now - 20_000, now), '刚刚')
-  assert.equal(formatRelativeTime(now - 5 * 60_000, now), '5分钟前')
+  assert.equal(formatRelativeTime(now - 5 * 60_000, now), '5 分钟前')
   assert.deepEqual(
     resolveNoticeView({ id: 7, appName: 'Slack', title: '新消息', body: 'HelloWorld123你好', createdAt: now }),
     { appName: 'Slack', title: '新消息', body: 'HelloWorld123 你好' }

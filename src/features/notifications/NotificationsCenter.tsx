@@ -894,7 +894,8 @@ export default function NotificationsCenter({
   }, [orcaError, busyAnswering, pendingPrompts.length, orcaRefreshing, orcaStatus, feedItems])
 
   const agentCurveLabel = useMemo(() => {
-    if (orcaError) return `Orca 连接异常：${orcaError}`
+    // 具体原因与「重试」在下方账号区给出，这里只说状态，不把同一句话写两遍
+    if (orcaError) return 'Orca 未连接'
     if (pendingPrompts.length > 0) return `等待确认（${pendingPrompts.length} 项）`
     if (busyAnswering) return '正在提交答复…'
     if (orcaRefreshing) return '正在同步 Orca 状态…'
@@ -1314,7 +1315,7 @@ export default function NotificationsCenter({
     <div className="relative flex min-h-0 flex-1 flex-col overflow-hidden">
       <div
         ref={sysScrollRef}
-        className="scroll-y dhl-overlay-scroll-hide flex min-h-0 flex-1 flex-col gap-0 overflow-x-hidden overflow-y-auto [scrollbar-gutter:stable] pr-3.5"
+        className="scroll-y dhl-overlay-scroll-hide flex min-h-0 flex-1 flex-col gap-0 overflow-x-hidden overflow-y-auto [scrollbar-gutter:stable]"
         tabIndex={0}
         data-quiet-focus-root=""
         aria-label="Windows 系统通知"
@@ -1401,7 +1402,7 @@ export default function NotificationsCenter({
     <div className="relative flex min-h-0 flex-1 flex-col overflow-hidden">
       <div
         ref={agentScrollRef}
-        className="scroll-y dhl-overlay-scroll-hide flex min-h-0 flex-1 flex-col gap-1 overflow-x-hidden overflow-y-auto [scrollbar-gutter:stable] pr-3.5"
+        className="scroll-y dhl-overlay-scroll-hide flex min-h-0 flex-1 flex-col gap-1 overflow-x-hidden overflow-y-auto [scrollbar-gutter:stable]"
         tabIndex={0}
         data-quiet-focus-root=""
         aria-label="智能体"
@@ -1409,12 +1410,17 @@ export default function NotificationsCenter({
         {/* Orca 智能体单色数学曲线实时状态行（空闲/完成后零 rAF） */}
         <div data-fx-row="item" className="notif-agent-status" role="status" aria-live="polite">
           <div className="notif-agent-status-main">
-            <RbAgentCurveLoader
-              state={agentCurveState}
-              size={18}
-              tone={agentCurveState === 'working' ? 'accent' : 'ink'}
-              label={agentCurveLabel}
-            />
+            {orcaError ? (
+              // 曲线加载器的出错图形是叉号，容易被当成关闭按钮，连接失败统一用警告三角
+              <QuietRowGlyph icon="alert" tone="danger" />
+            ) : (
+              <RbAgentCurveLoader
+                state={agentCurveState}
+                size={18}
+                tone={agentCurveState === 'working' ? 'accent' : 'ink'}
+                label={agentCurveLabel}
+              />
+            )}
             <span className="notif-agent-status-text">{agentCurveLabel}</span>
           </div>
           {orcaStatus?.enabled && orcaStatus.running && orcaStatus.workingCount > 0 ? (
@@ -1509,7 +1515,7 @@ export default function NotificationsCenter({
     <div className="relative flex min-h-0 flex-1 flex-col overflow-hidden">
       <div
         ref={msgScrollRef}
-        className="scroll-y dhl-overlay-scroll-hide flex min-h-0 flex-1 flex-col gap-0 overflow-x-hidden overflow-y-auto [scrollbar-gutter:stable] pr-3.5"
+        className="scroll-y dhl-overlay-scroll-hide flex min-h-0 flex-1 flex-col gap-0 overflow-x-hidden overflow-y-auto [scrollbar-gutter:stable]"
         tabIndex={0}
         data-quiet-focus-root=""
         aria-label="微信与邮件"
@@ -1694,9 +1700,10 @@ export default function NotificationsCenter({
             <span>智能体</span>
             {agentBadgeCount > 0 && (
               <span
+                data-tab-count=""
                 className={
                   pendingPrompts.length > 0
-                    ? 'inline-flex min-w-[18px] items-center justify-center rounded-pill bg-[var(--danger-solid)] px-1 font-mono text-meta font-medium text-[var(--danger-solid-text)] tabular-nums'
+                    ? 'inline-flex min-w-[18px] items-center justify-center rounded-pill bg-[var(--danger-solid)] px-1 text-meta font-medium text-[var(--danger-solid-text)] tabular-nums'
                     : 'dhl-tab-count'
                 }
               >
@@ -1716,9 +1723,10 @@ export default function NotificationsCenter({
             <span>微信与邮件</span>
             {messagesBadgeCount > 0 && (
               <span
+                data-tab-count=""
                 className={
                   wechatAttention
-                    ? 'inline-flex min-w-[18px] items-center justify-center rounded-pill bg-warning-weak px-1 font-mono text-meta font-medium text-ink tabular-nums'
+                    ? 'inline-flex min-w-[18px] items-center justify-center rounded-pill bg-warning-weak px-1 text-meta font-medium text-ink tabular-nums'
                     : 'dhl-tab-count'
                 }
               >

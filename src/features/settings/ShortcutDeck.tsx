@@ -4,7 +4,7 @@
  * - 支持唤出图标条 / 剪贴板 / 翻译 / 截图识字全部 4 组快捷键，提供单条「清空（禁用）」与底部「恢复默认」；
  * - 实时检测重复组合键冲突；切换分区、窗口隐藏或失焦时自动停录并释放捕获监听器。
  */
-import { forwardRef, useCallback, useEffect, useImperativeHandle, useMemo, useRef, useState } from 'react'
+import { forwardRef, useCallback, useEffect, useImperativeHandle, useMemo, useRef, useState, type ReactNode } from 'react'
 import { gsap } from '@/lib/gsapMotion'
 import UiButton from '@/components/UiButton'
 import { useHubStore } from '@/store'
@@ -48,6 +48,9 @@ export interface ShortcutDeckProps {
   disabled?: boolean
   /** 当前所在分区/窗口是否处于活跃可见状态；变为 false 时自动停止录制并卸载捕获监听。 */
   active?: boolean
+  /** 与「恢复默认」同一行：左侧状态文字、右侧保存按钮 */
+  footerStatus?: ReactNode
+  footerAction?: ReactNode
 }
 
 export interface ShortcutDeckHandle {
@@ -112,7 +115,7 @@ function normalizeMainKey(event: KeyboardEvent): string | null {
 }
 
 export const ShortcutDeck = forwardRef<ShortcutDeckHandle, ShortcutDeckProps>(function ShortcutDeck(
-  { value, onChange, disabled = false, active = true },
+  { value, onChange, disabled = false, active = true, footerStatus, footerAction },
   ref
 ) {
   const reducedMotion = useHubStore((s) => s.ui.islandReducedMotion)
@@ -346,7 +349,8 @@ export const ShortcutDeck = forwardRef<ShortcutDeckHandle, ShortcutDeckProps>(fu
         })}
       </div>
 
-      <div className="deck-footer">
+      <div className="deck-footer flex flex-wrap items-center justify-end gap-2">
+        {footerStatus}
         <UiButton
           variant="secondary"
           size="md"
@@ -355,6 +359,7 @@ export const ShortcutDeck = forwardRef<ShortcutDeckHandle, ShortcutDeckProps>(fu
         >
           恢复默认
         </UiButton>
+        {footerAction}
       </div>
     </div>
   )

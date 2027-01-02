@@ -27,6 +27,11 @@ function isRecommendedOption(option: IslandQuestion['options'][number]): boolean
   return /(Recommended|（推荐）|\(推荐\))/i.test(`${option.label} ${option.description ?? ''}`)
 }
 
+/** 已有「推荐」徽标时，选项文字里的「（推荐）」不再重复；发回的仍是原文 */
+function displayOptionLabel(label: string): string {
+  return label.replace(/\s*[（(]\s*(?:推荐|Recommended)\s*[）)]/gi, '').trim() || label
+}
+
 function isDraftDone(draft: QuestionDraft | undefined): boolean {
   return Boolean(draft && (draft.skipped || draft.selected.length > 0 || draft.text.trim().length > 0))
 }
@@ -218,17 +223,19 @@ export default function QuestionForm({
       {activeQuestion && activeDraft && (
         <div className="question-stage scroll-y flex max-h-[220px] flex-col gap-2 overflow-y-auto pr-0.5">
           <div className="question-head flex items-center justify-between gap-2">
-            <div className="question-tags flex flex-wrap items-center gap-1">
-              {activeQuestion.header && <span className="q-tag">{activeQuestion.header}</span>}
-              {activeQuestion.options.length > 0 && (
-                <span className="q-tag">
-                  {activeQuestion.multiSelect
+            <div className="question-hint min-w-0 truncate">
+              {[
+                activeQuestion.header,
+                activeQuestion.options.length === 0
+                  ? ''
+                  : activeQuestion.multiSelect
                     ? '多选'
                     : questions.length === 1
-                      ? '单选 · 点击即回'
-                      : '单选'}
-                </span>
-              )}
+                      ? '单选，点击即回'
+                      : '单选'
+              ]
+                .filter(Boolean)
+                .join(' · ')}
             </div>
             {questions.length > 1 && !activeQuestion.fixed && (
               <button
@@ -274,7 +281,7 @@ export default function QuestionForm({
                     </span>
                     <span className="option-content flex min-w-0 flex-1 flex-col gap-0.5">
                       <span className="option-title-row flex items-center gap-1.5">
-                        <strong className="option-label">{option.label}</strong>
+                        <strong className="option-label">{recommended ? displayOptionLabel(option.label) : option.label}</strong>
                         {recommended && <span className="rec-badge">推荐</span>}
                       </span>
                       {option.description && (

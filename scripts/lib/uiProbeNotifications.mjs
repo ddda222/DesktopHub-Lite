@@ -462,7 +462,7 @@ export async function runProbeNotifications(browser, baseUrl, fixtures, ctx) {
       await clickTab(page, '智能体')
       await settle(page, 300)
       const s = await state(page)
-      if (!s.orcaError || !/连接异常/.test(s.statusText)) add('L2', 'agent-error', 'Orca 错误未在状态行与看板就近显示', JSON.stringify({ e: s.orcaError, t: s.statusText }))
+      if (!s.orcaError || !/Orca 未连接/.test(s.statusText)) add('L2', 'agent-error', 'Orca 错误未在状态行与看板就近显示', JSON.stringify({ e: s.orcaError, t: s.statusText }))
       else pass('agent-error', s.statusText)
       await shot(page, 'agent_error')
     } finally {

@@ -228,12 +228,12 @@ export function hasAnyImportOptionSelected(options: FullBackupImportOptions): bo
   )
 }
 
-/** 格式化备份包字节体积（B / KiB / MiB）。 */
+/** 格式化备份包字节体积（B / KB / MB）。 */
 export function formatBackupSize(bytes: number): string {
   if (!Number.isFinite(bytes) || bytes < 0) return '0 B'
   if (bytes < 1024) return `${Math.round(bytes)} B`
-  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KiB`
-  return `${(bytes / 1024 / 1024).toFixed(2)} MiB`
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`
+  return `${(bytes / 1024 / 1024).toFixed(2)} MB`
 }
 
 /** 将 ISO8601 时间戳格式化为简洁本地时间文本。 */

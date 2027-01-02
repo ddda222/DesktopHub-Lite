@@ -712,7 +712,7 @@ export const FONT_SANS_OPTIONS: ReadonlyArray<{
     id: 'system',
     label: '系统默认',
     stack:
-      '"Neue Haas Grotesk Text Pro", "Segoe UI Variable Text", "Noto Sans SC", "Microsoft YaHei UI", system-ui, sans-serif',
+      '"Segoe UI Variable Text", "Segoe UI", "Noto Sans SC", "Microsoft YaHei UI", system-ui, sans-serif',
   },
   {
     id: 'segoe',
@@ -738,7 +738,7 @@ export const FONT_SANS_OPTIONS: ReadonlyArray<{
     id: 'custom',
     label: '自定义字体',
     stack:
-      '"Neue Haas Grotesk Text Pro", "Segoe UI Variable Text", "Noto Sans SC", "Microsoft YaHei UI", system-ui, sans-serif',
+      '"Segoe UI Variable Text", "Segoe UI", "Noto Sans SC", "Microsoft YaHei UI", system-ui, sans-serif',
   },
 ] as const
 
@@ -750,22 +750,22 @@ export const FONT_MONO_OPTIONS: ReadonlyArray<{
   {
     id: 'cascadia',
     label: 'Cascadia Mono',
-    stack: "'Cascadia Mono', 'Consolas', ui-monospace, monospace",
+    stack: "'Cascadia Mono', 'Consolas', 'Noto Sans SC', 'Microsoft YaHei UI', ui-monospace, monospace",
   },
   {
     id: 'jetbrains',
     label: 'JetBrains Mono',
-    stack: "'JetBrains Mono', 'Cascadia Mono', ui-monospace, monospace",
+    stack: "'JetBrains Mono', 'Cascadia Mono', 'Noto Sans SC', 'Microsoft YaHei UI', ui-monospace, monospace",
   },
   {
     id: 'consolas',
     label: 'Consolas',
-    stack: "'Consolas', 'Courier New', ui-monospace, monospace",
+    stack: "'Consolas', 'Courier New', 'Noto Sans SC', 'Microsoft YaHei UI', ui-monospace, monospace",
   },
   {
     id: 'sarasa',
     label: 'Sarasa Mono',
-    stack: "'Sarasa Mono SC', 'Cascadia Mono', ui-monospace, monospace",
+    stack: "'Sarasa Mono SC', 'Cascadia Mono', 'Noto Sans SC', 'Microsoft YaHei UI', ui-monospace, monospace",
   },
 ] as const
 

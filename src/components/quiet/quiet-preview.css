@@ -46,6 +46,8 @@
 }
 
 .quiet-pv-list {
+  /* 隔离层级：列表的悬浮滚动条（z-index 8）不能透到详情面板（z-index 2）上面 */
+  isolation: isolate;
   display: flex;
   flex-direction: column;
   flex: 1 1 0;
@@ -201,7 +203,7 @@
   flex: 1 1 auto;
   overflow: hidden;
   color: var(--text-2);
-  font-size: calc(12.5px * var(--font-scale, 1));
+  font-size: calc(13px * var(--font-scale, 1));
   font-weight: 500;
   line-height: 1.25;
   text-overflow: ellipsis;
@@ -322,7 +324,7 @@
 .quiet-pv-time {
   min-width: 0;
   overflow: hidden;
-  font-size: calc(11.5px * var(--font-scale, 1));
+  font-size: calc(12px * var(--font-scale, 1));
   color: var(--text-3);
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -340,13 +342,13 @@
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  height: 30px;
+  height: 28px;
   padding: 0 10px 0 12px;
   border: 0;
-  border-radius: 9px;
+  border-radius: var(--r-control, 8px);
   background: none;
   font: inherit;
-  font-size: calc(12.5px * var(--font-scale, 1));
+  font-size: calc(12px * var(--font-scale, 1));
   font-weight: 600;
   color: var(--text);
   cursor: pointer;
@@ -393,13 +395,13 @@
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  height: 30px;
+  height: 28px;
   padding: 0 12px 0 10px;
   border: 0;
   border-radius: 999px;
   background: none;
   font: inherit;
-  font-size: calc(12.5px * var(--font-scale, 1));
+  font-size: calc(12px * var(--font-scale, 1));
   font-weight: 600;
   line-height: 1;
   color: var(--text-2);
@@ -568,7 +570,7 @@
 .quiet-fl {
   flex: none;
   width: var(--quiet-fl-w, 36px);
-  font-size: calc(11.5px * var(--font-scale, 1));
+  font-size: calc(12px * var(--font-scale, 1));
   font-weight: 600;
   letter-spacing: 0.02em;
   color: var(--text-3);
@@ -585,7 +587,7 @@
 
 .quiet-fv[data-variant='num'] {
   font-family: var(--font-mono);
-  font-size: calc(12.5px * var(--font-scale, 1));
+  font-size: calc(13px * var(--font-scale, 1));
 }
 
 .quiet-fv[data-variant='dim'] {
@@ -598,7 +600,7 @@
 
 .quiet-fv[data-variant='pw'][data-plain='true'] {
   font-family: var(--font-mono);
-  font-size: calc(12.5px * var(--font-scale, 1));
+  font-size: calc(13px * var(--font-scale, 1));
   letter-spacing: 0;
 }
 
@@ -625,11 +627,28 @@
 
 .quiet-pv-meta {
   margin-top: 14px;
-  font-size: calc(11.5px * var(--font-scale, 1));
+  font-size: calc(12px * var(--font-scale, 1));
   color: var(--text-3);
 }
 
 /* ---------------- 主动作状态：危险 / 不可用 / 进行中；底栏状态语气 ---------------- */
+
+.quiet-primary[data-submit='true'] {
+  color: var(--accent-text);
+}
+
+.quiet-primary[data-submit='true']::before {
+  background: var(--accent);
+  opacity: 1;
+}
+
+.quiet-primary[data-submit='true']:hover::before {
+  background: var(--accent-hover, var(--accent));
+}
+
+.quiet-primary[data-submit='true'] svg {
+  color: currentColor;
+}
 
 .quiet-primary[data-danger='true'] {
   color: var(--quiet-danger, var(--danger));

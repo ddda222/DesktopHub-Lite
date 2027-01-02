@@ -231,20 +231,20 @@ export async function runProbeTranslation(browser, baseUrl, rawFixtures, ctx) {
     await settle(page, 400)
     await shot(page, '01_translate_empty')
 
-    // 顶栏同高
+    // 顶栏同高：页签与其它页共用 32px 点击高度，其余控件 28px，全部同一中线
     const head = await page.evaluate((panelSel) => {
       const header = document.querySelector(`${panelSel} > header`)
       if (!header) return null
       const els = Array.from(header.querySelectorAll('button')).filter((b) => b.getBoundingClientRect().width > 0)
       return els.map((b) => {
         const r = b.getBoundingClientRect()
-        return { label: b.getAttribute('aria-label') || b.textContent?.trim() || '', h: r.height, cy: r.top + r.height / 2 }
+        return { label: b.getAttribute('aria-label') || b.textContent?.trim() || '', tab: b.getAttribute('role') === 'tab', h: r.height, cy: r.top + r.height / 2 }
       })
     }, PANEL)
     if (!head || head.length === 0) {
       issues.push(makeIssue('translation', 'L1', 'tr-head-missing', '翻译顶栏未渲染', '未找到 header 按钮'))
     } else {
-      const bad = head.filter((b) => Math.abs(b.h - 28) > 0.5)
+      const bad = head.filter((b) => Math.abs(b.h - (b.tab ? 32 : 28)) > 0.5)
       const cy0 = head[0].cy
       const off = head.filter((b) => Math.abs(b.cy - cy0) > 1)
       if (bad.length || off.length) {

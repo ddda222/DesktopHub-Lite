@@ -21,6 +21,7 @@ import {
 } from '@/components/DirectionalPane'
 import OverlayScrollbarRail from '@/components/OverlayScrollbar'
 import { QuietCardStackArt, QuietEmptyState } from '@/components/quiet/QuietEmptyState'
+import { QuietListSkeleton } from '@/components/quiet/QuietListSkeleton'
 import { QuietMoreMenu } from '@/components/quiet/QuietMoreMenu'
 import { QuietPreviewLayout } from '@/components/quiet/QuietPreviewLayout'
 import {
@@ -487,7 +488,7 @@ export const PortSentinel = forwardRef<PortSentinelHandle, PortSentinelProps>(
       aria-hidden={listInert ? true : undefined}
     >
       {loading && !entries.length ? (
-        <p data-fx-row="item" className="empty-hint m-0 py-6 text-center text-xs text-ink-2">正在扫描…</p>
+        <QuietListSkeleton label="正在扫描端口" />
       ) : !filteredPorts.length ? (
         query.trim() ? (
           <QuietEmptyState

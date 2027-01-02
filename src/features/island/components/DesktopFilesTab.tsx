@@ -17,7 +17,7 @@ import Icon from '@/components/Icon'
 import { OverlayScrollbarRail } from '@/components/OverlayScrollbar'
 import { OverflowTooltip } from '@/components/OverflowTooltip'
 import { RbGradualBlur } from '@/components/rb'
-import { smartTruncateFilename } from '@/lib/smartTruncate'
+import { smartTruncateFilenameToUnits } from '@/lib/smartTruncate'
 import UiButton from '@/components/UiButton'
 import type { IconName } from '@/components/icon-data'
 import {
@@ -36,6 +36,7 @@ import {
   QuietPreviewSheet
 } from '@/components/quiet/QuietPreviewSheet'
 import { QuietEmptyState } from '@/components/quiet/QuietEmptyState'
+import { QuietListSkeleton } from '@/components/quiet/QuietListSkeleton'
 import { useQuietListNav } from '@/components/quiet/useQuietListNav'
 import { ClipMoreMenu } from '@/features/clipboard/premium/ClipMoreMenu'
 import type { ClipMenuItem } from '@/features/clipboard/premium/types'
@@ -116,7 +117,7 @@ function formatRelativeTime(ms: number): string {
   const now = Date.now()
   const diff = Math.max(0, now - ms)
   if (diff < 60_000) return '刚刚'
-  if (diff < 3_600_000) return `${Math.floor(diff / 60_000)}分钟前`
+  if (diff < 3_600_000) return `${Math.floor(diff / 60_000)} 分钟前`
 
   const today = new Date(now)
   const target = new Date(ms)
@@ -125,7 +126,7 @@ function formatRelativeTime(ms: number): string {
     target.getMonth() === today.getMonth() &&
     target.getDate() === today.getDate()
   if (sameDay) {
-    return `${Math.floor(diff / 3_600_000)}小时前`
+    return `${Math.floor(diff / 3_600_000)} 小时前`
   }
 
   const yesterday = new Date(today)
@@ -489,7 +490,7 @@ const DesktopFilesTab = forwardRef<DesktopFilesTabHandle, DesktopFilesTabProps>(
           sizeText: formatFileSize(item.size, item.isDir),
           relTime: formatRelativeTime(item.modifiedMs) || '未知时间',
           exactTime: formatExactTime(item.modifiedMs),
-          shortGridName: smartTruncateFilename(item.name, 18)
+          shortGridName: smartTruncateFilenameToUnits(item.name, 24)
         })),
       [files]
     )
@@ -875,12 +876,7 @@ const DesktopFilesTab = forwardRef<DesktopFilesTabHandle, DesktopFilesTabProps>(
         )}
 
         {loading && !files.length ? (
-          <QuietEmptyState
-            compact
-            art={null}
-            title="正在读取桌面文件…"
-            dataAttrs={{ 'data-fx-row': 'item', 'data-dhl-part': 'df-empty' }}
-          />
+          <QuietListSkeleton label="正在读取桌面文件" dataAttrs={{ 'data-dhl-part': 'df-loading' }} />
         ) : loadError ? (
           <QuietEmptyState
             art={null}
