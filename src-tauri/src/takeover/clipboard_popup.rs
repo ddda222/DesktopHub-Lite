@@ -19,7 +19,21 @@ static PINNED: AtomicBool = AtomicBool::new(false);
 static DRAGGING: AtomicBool = AtomicBool::new(false);
 static DRAG_ENDED_AT_MS: AtomicU64 = AtomicU64::new(0);
 static SHOWN_AT_MS: AtomicU64 = AtomicU64::new(0);
+static PREWARM_SUSPEND_GEN: AtomicU64 = AtomicU64::new(0);
 static POPUP_GATE: OnceLock<Mutex<()>> = OnceLock::new();
+
+/// 预热隐藏副窗完成前端水合后自动执行 `SetIsVisible(false) + TrySuspend()` 的延迟毫秒数。
+const PREWARM_SUSPEND_DELAY_MS: u64 = 2500;
+
+/// 纯函数：判定预热完成后的延迟挂起任务是否仍应执行（期间未呼出、窗口仍隐藏且应用仍在运行）。
+pub(crate) fn should_suspend_after_prewarm(
+    expected_gen: u64,
+    current_gen: u64,
+    visible: bool,
+    running: bool,
+) -> bool {
+    running && !visible && expected_gen == current_gen
+}
 
 /// 纯函数：判断当前失焦事件是否应被忽略（固定态、原生拖动中、拖动刚结束或刚打开）。
 pub(crate) fn should_ignore_blur(
@@ -312,12 +326,44 @@ fn send_ctrl_v_input() {
 #[cfg(not(windows))]
 fn send_ctrl_v_input() {}
 
-/// 在后台线程静默预热创建隐藏 `clipboard-popup` 副窗，确保首次 `Win+V` 0ms 瞬开。
+/// 在后台线程静默预热创建隐藏 `clipboard-popup` 副窗，确保首次 `Win+V` 0ms 瞬开；
+/// 水合完成后自动调用 `SetIsVisible(false) + TrySuspend()` 冻结渲染进程，避免后台常驻耗电。
 pub fn prewarm(app: &AppHandle) {
-    let _guard = popup_gate().lock().unwrap_or_else(|e| e.into_inner());
-    if let Err(err) = crate::windows::ensure_clipboard_popup(app) {
-        crate::log_warn!("预热剪贴板副窗失败：{err}");
+    let created_hidden = {
+        let _guard = popup_gate().lock().unwrap_or_else(|e| e.into_inner());
+        let existed = app
+            .get_webview_window(crate::windows::CLIPBOARD_POPUP)
+            .is_some();
+        if let Err(err) = crate::windows::ensure_clipboard_popup(app) {
+            crate::log_warn!("预热剪贴板副窗失败：{err}");
+            return;
+        }
+        !existed
+    };
+    if !created_hidden {
+        return;
     }
+    let expected_gen = PREWARM_SUSPEND_GEN.fetch_add(1, Ordering::SeqCst).wrapping_add(1);
+    let handle = app.clone();
+    tauri::async_runtime::spawn(async move {
+        tokio::time::sleep(Duration::from_millis(PREWARM_SUSPEND_DELAY_MS)).await;
+        let running = handle
+            .try_state::<crate::AppState>()
+            .map(|s| s.running.load(Ordering::Relaxed))
+            .unwrap_or(false);
+        let visible = crate::windows::is_window_visible_fast(&handle, crate::windows::CLIPBOARD_POPUP);
+        if !should_suspend_after_prewarm(
+            expected_gen,
+            PREWARM_SUSPEND_GEN.load(Ordering::SeqCst),
+            visible,
+            running,
+        ) {
+            return;
+        }
+        if let Some(window) = handle.get_webview_window(crate::windows::CLIPBOARD_POPUP) {
+            crate::windows::suspend_hidden_webview(&window);
+        }
+    });
 }
 
 /// 关闭 `Win+V` 接管开关时销毁隐藏副窗以释放 WebView2 内存。
@@ -347,6 +393,7 @@ pub fn handle_hotkey_toggle(app: &AppHandle, captured_hwnd: isize) {
 }
 
 fn show_inner(app: &AppHandle) -> Result<(), String> {
+    PREWARM_SUSPEND_GEN.fetch_add(1, Ordering::SeqCst);
     let _guard = popup_gate().lock().unwrap_or_else(|e| e.into_inner());
     let window = crate::windows::ensure_clipboard_popup(app)?;
     let _ = crate::capture_privacy::sync_new_window(app, &window);
@@ -574,5 +621,13 @@ mod tests {
         // 固定态或自检态始终忽略
         assert!(should_ignore_blur(true, false, false, 5_300, 1_000, 0));
         assert!(should_ignore_blur(false, false, true, 5_300, 1_000, 0));
+    }
+
+    #[test]
+    fn prewarm_suspend_guard_aborts_if_shown_or_stopped() {
+        assert!(should_suspend_after_prewarm(3, 3, false, true));
+        assert!(!should_suspend_after_prewarm(3, 4, false, true));
+        assert!(!should_suspend_after_prewarm(3, 3, true, true));
+        assert!(!should_suspend_after_prewarm(3, 3, false, false));
     }
 }

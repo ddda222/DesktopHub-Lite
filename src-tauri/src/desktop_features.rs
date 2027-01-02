@@ -292,7 +292,7 @@ impl IslandAppearance {
     }
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn save_island_appearance(
     app: AppHandle,
     appearance: IslandAppearance,
@@ -1609,7 +1609,7 @@ pub fn startup_exe_dir() -> Option<std::path::PathBuf> {
     parse_startup_exe_path(&raw)?.parent().map(|p| p.to_path_buf())
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn startup_status() -> Result<StartupStatus, String> {
     let current_exe = current_exe_path()?;
     let actual = read_startup_command()?;
@@ -1719,7 +1719,7 @@ pub fn heal_startup_on_boot(app: &AppHandle) {
     }
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn set_startup_enabled(
     app: AppHandle,
     enabled: bool,
@@ -1878,7 +1878,7 @@ pub fn last_deskhub_update(state: State<'_, AppState>) -> Option<UpdateStatus> {
         .clone()
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn open_deskhub_release_page() -> Result<(), String> {
     crate::launcher::launch(RELEASE_PAGE)
 }

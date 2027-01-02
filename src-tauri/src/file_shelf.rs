@@ -32,19 +32,35 @@ pub struct AddResult { entries: Vec<ShelfItem>, added: usize }
 #[serde(rename_all = "camelCase")]
 pub struct ShelfSnapshot { pub entries: Vec<ShelfItem>, pub undo_count: usize }
 
-fn snapshot(index: &ShelfIndex, history: &[Vec<(usize, ShelfEntry)>]) -> ShelfSnapshot {
-    ShelfSnapshot { entries: items(index), undo_count: history.last().map_or(0, Vec::len) }
+fn snapshot_from_parts(entries: &[ShelfEntry], undo_count: usize) -> ShelfSnapshot {
+    ShelfSnapshot { entries: items_from_slice(entries), undo_count }
 }
 
 /// 供同进程其他窗口命令（如 Quick Look 初始拉取）复用完整中转站快照。
+/// 先在锁内完成浅拷贝并立即释放互斥锁，再于锁外探测各文件元数据，避免慢盘/网络盘阻塞锁竞争。
 pub(crate) fn current_snapshot(state: &AppState, history: &ShelfHistory) -> ShelfSnapshot {
-    let index = state.file_shelf.lock().unwrap_or_else(|e| e.into_inner());
-    let undo_history = history.0.lock().unwrap_or_else(|e| e.into_inner());
-    snapshot(&index, &undo_history)
+    let entries = state
+        .file_shelf
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .entries
+        .clone();
+    let undo_count = history
+        .0
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .last()
+        .map_or(0, Vec::len);
+    snapshot_from_parts(&entries, undo_count)
 }
 
+#[cfg(test)]
 fn items(index: &ShelfIndex) -> Vec<ShelfItem> {
-    index.entries.iter().map(|entry| {
+    items_from_slice(&index.entries)
+}
+
+fn items_from_slice(entries: &[ShelfEntry]) -> Vec<ShelfItem> {
+    entries.iter().map(|entry| {
         let path = Path::new(&entry.path);
         let metadata = path.metadata().ok();
         ShelfItem { id: entry.id.clone(), path: entry.path.clone(),
@@ -53,7 +69,7 @@ fn items(index: &ShelfIndex) -> Vec<ShelfItem> {
             source: Some("shelf".into()) }
     }).collect()
 }
-#[tauri::command]
+#[tauri::command(async)]
 pub fn list_shelf_files(state: State<'_, AppState>, history: State<'_, ShelfHistory>) -> ShelfSnapshot {
     current_snapshot(&state, &history)
 }
@@ -112,8 +128,9 @@ pub fn add_shelf_files(app: AppHandle, window: tauri::WebviewWindow, paths: Vec<
     }
     let added = next.entries.len() - before;
     if added > 0 { state.store.write(INDEX_FILE, &next)?; *current = next; }
-    let entries = items(&current);
+    let snapshot_entries = current.entries.clone();
     drop(current);
+    let entries = items_from_slice(&snapshot_entries);
     if added > 0 {
         crate::windows::emit_to_matching(
             &app,
@@ -124,30 +141,36 @@ pub fn add_shelf_files(app: AppHandle, window: tauri::WebviewWindow, paths: Vec<
     }
     Ok(AddResult { entries, added })
 }
-#[tauri::command]
+#[tauri::command(async)]
 pub fn remove_shelf_files(app: AppHandle, ids: Vec<String>) -> Result<ShelfSnapshot, String> {
     let state = app.state::<AppState>();
-    let mut current = state.file_shelf.lock().unwrap_or_else(|e| e.into_inner());
-    let mut next = current.clone();
-    let removed: Vec<_> = next.entries.iter().enumerate().filter(|(_, entry)| ids.contains(&entry.id))
-        .map(|(position, entry)| (position, entry.clone())).collect();
     let history_state = app.state::<ShelfHistory>();
-    let mut history = history_state.0.lock().unwrap_or_else(|e| e.into_inner());
-    if removed.is_empty() { return Ok(snapshot(&current, &history)); }
-    next.entries.retain(|entry| !ids.contains(&entry.id));
-    state.store.write(INDEX_FILE, &next)?;
-    *current = next;
-    history.push(removed);
-    if history.len() > 10 { history.remove(0); }
-    let result = snapshot(&current, &history);
-    drop(history);
-    drop(current);
-    crate::windows::emit_to_matching(
-        &app,
-        |label, _| label == crate::windows::BAR || crate::quick_look::is_quick_look_label(label),
-        "file-shelf-changed",
-        &(),
-    );
+    let (snapshot_entries, undo_count, changed) = {
+        let mut current = state.file_shelf.lock().unwrap_or_else(|e| e.into_inner());
+        let mut next = current.clone();
+        let removed: Vec<_> = next.entries.iter().enumerate().filter(|(_, entry)| ids.contains(&entry.id))
+            .map(|(position, entry)| (position, entry.clone())).collect();
+        let mut history = history_state.0.lock().unwrap_or_else(|e| e.into_inner());
+        if removed.is_empty() {
+            (current.entries.clone(), history.last().map_or(0, Vec::len), false)
+        } else {
+            next.entries.retain(|entry| !ids.contains(&entry.id));
+            state.store.write(INDEX_FILE, &next)?;
+            *current = next;
+            history.push(removed);
+            if history.len() > 10 { history.remove(0); }
+            (current.entries.clone(), history.last().map_or(0, Vec::len), true)
+        }
+    };
+    let result = snapshot_from_parts(&snapshot_entries, undo_count);
+    if changed {
+        crate::windows::emit_to_matching(
+            &app,
+            |label, _| label == crate::windows::BAR || crate::quick_look::is_quick_look_label(label),
+            "file-shelf-changed",
+            &(),
+        );
+    }
     Ok(result)
 }
 
@@ -243,22 +266,23 @@ mod tests {
     }
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn undo_shelf_remove(app: AppHandle) -> Result<ShelfSnapshot, String> {
     let state = app.state::<AppState>();
-    let mut current = state.file_shelf.lock().unwrap_or_else(|e| e.into_inner());
     let history_state = app.state::<ShelfHistory>();
-    let mut history = history_state.0.lock().unwrap_or_else(|e| e.into_inner());
-    let removed = history.last().ok_or("没有可以撤销的移出操作")?;
-    let mut next = current.clone();
-    restore_entries(&mut next, removed);
-    // 文件失效也恢复引用；列表重新检查可用性。保存成功后才消费撤销记录。
-    state.store.write(INDEX_FILE, &next)?;
-    *current = next;
-    history.pop();
-    let result = snapshot(&current, &history);
-    drop(history);
-    drop(current);
+    let (snapshot_entries, undo_count) = {
+        let mut current = state.file_shelf.lock().unwrap_or_else(|e| e.into_inner());
+        let mut history = history_state.0.lock().unwrap_or_else(|e| e.into_inner());
+        let removed = history.last().ok_or("没有可以撤销的移出操作")?;
+        let mut next = current.clone();
+        restore_entries(&mut next, removed);
+        // 文件失效也恢复引用；列表重新检查可用性。保存成功后才消费撤销记录。
+        state.store.write(INDEX_FILE, &next)?;
+        *current = next;
+        history.pop();
+        (current.entries.clone(), history.last().map_or(0, Vec::len))
+    };
+    let result = snapshot_from_parts(&snapshot_entries, undo_count);
     crate::windows::emit_to_matching(
         &app,
         |label, _| label == crate::windows::BAR || crate::quick_look::is_quick_look_label(label),

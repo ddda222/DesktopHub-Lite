@@ -164,6 +164,17 @@ fn spawn_prewarm_windows(app: &AppHandle, delay_ms: u64, clip: bool, sw: bool) {
             .await;
         }
         if sw {
+            // 若同时预热两枚隐藏副窗，错峰 600ms 避免启动阶段并发拉起两个 WebView2 渲染进程争夺 CPU/IO。
+            if clip {
+                tokio::time::sleep(std::time::Duration::from_millis(600)).await;
+                let still_running_sw = handle
+                    .try_state::<crate::AppState>()
+                    .map(|s| s.running.load(std::sync::atomic::Ordering::Relaxed))
+                    .unwrap_or(false);
+                if !still_running_sw {
+                    return;
+                }
+            }
             let h_sw = handle.clone();
             let _ = tauri::async_runtime::spawn_blocking(move || {
                 let enabled = h_sw
@@ -184,7 +195,12 @@ fn dispatch_key_action(app: &AppHandle, action: TakeoverKeyAction) {
         TakeoverKeyAction::Clipboard => {
             let hwnd = keys::last_foreground_hwnd();
             let payload = ClipboardHotkeyPayload { hwnd };
-            let _ = app.emit(TAKEOVER_HOTKEY_CLIPBOARD_EVENT, payload);
+            crate::windows::emit_to_visible(
+                app,
+                &[crate::windows::BAR, crate::windows::CLIPBOARD_POPUP],
+                TAKEOVER_HOTKEY_CLIPBOARD_EVENT,
+                &payload,
+            );
             clipboard_popup::handle_hotkey_toggle(app, hwnd);
         }
         TakeoverKeyAction::OpenNotifications => {
@@ -242,7 +258,12 @@ fn dispatch_key_action(app: &AppHandle, action: TakeoverKeyAction) {
             Err(err) => crate::log_warn!("静音键切换失败：{err}"),
         },
         TakeoverKeyAction::AltTabStep { reverse } => {
-            let _ = app.emit(TAKEOVER_ALTTAB_STEP_EVENT, AltTabStepPayload { reverse });
+            crate::windows::emit_to_visible(
+                app,
+                &[crate::windows::BAR, crate::windows::ALT_TAB_SWITCHER],
+                TAKEOVER_ALTTAB_STEP_EVENT,
+                &AltTabStepPayload { reverse },
+            );
             switcher::handle_key_action(app, action);
         }
         TakeoverKeyAction::AltTabNav { .. }
@@ -252,11 +273,21 @@ fn dispatch_key_action(app: &AppHandle, action: TakeoverKeyAction) {
             switcher::handle_key_action(app, action);
         }
         TakeoverKeyAction::AltTabCommit => {
-            let _ = app.emit(TAKEOVER_ALTTAB_COMMIT_EVENT, ());
+            crate::windows::emit_to_visible(
+                app,
+                &[crate::windows::BAR, crate::windows::ALT_TAB_SWITCHER],
+                TAKEOVER_ALTTAB_COMMIT_EVENT,
+                &(),
+            );
             switcher::handle_key_action(app, action);
         }
         TakeoverKeyAction::AltTabCancel => {
-            let _ = app.emit(TAKEOVER_ALTTAB_CANCEL_EVENT, ());
+            crate::windows::emit_to_visible(
+                app,
+                &[crate::windows::BAR, crate::windows::ALT_TAB_SWITCHER],
+                TAKEOVER_ALTTAB_CANCEL_EVENT,
+                &(),
+            );
             switcher::handle_key_action(app, action);
         }
     }

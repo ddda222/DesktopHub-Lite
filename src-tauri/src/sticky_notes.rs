@@ -450,7 +450,7 @@ pub fn get_sticky_notes(state: State<'_, AppState>) -> StickyNotesStore {
 /// 保存便利贴变更并广播至灵动岛与全部已打开的独立便利贴窗。
 /// 支持传入 `dirty_category_ids` / `deleted_category_ids` / `update_active_category` 执行按类别粒度安全合并，
 /// 防止多窗并发编辑时互相抹掉其他类别或历史归档。
-#[tauri::command]
+#[tauri::command(async)]
 pub fn save_sticky_notes(
     app: AppHandle,
     state: State<'_, AppState>,
@@ -486,7 +486,7 @@ pub fn save_sticky_notes(
 }
 
 /// 归档指定类别的当前周期要点为历史记录，并开启下一周期。
-#[tauri::command]
+#[tauri::command(async)]
 pub fn archive_sticky_category(
     app: AppHandle,
     state: State<'_, AppState>,
@@ -514,7 +514,7 @@ pub fn archive_sticky_category(
 }
 
 /// 删除某条历史归档记录。
-#[tauri::command]
+#[tauri::command(async)]
 pub fn delete_sticky_archive(
     app: AppHandle,
     state: State<'_, AppState>,

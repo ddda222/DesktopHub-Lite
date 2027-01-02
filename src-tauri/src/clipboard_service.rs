@@ -924,7 +924,7 @@ fn mutate(
     Ok(())
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn set_clipboard_capture_images(app: AppHandle, enabled: bool) -> Result<(), String> {
     mutate(&app, |index| {
         index.capture_images = enabled;
@@ -932,7 +932,7 @@ pub fn set_clipboard_capture_images(app: AppHandle, enabled: bool) -> Result<(),
     })
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn set_clipboard_history_limit(
     app: AppHandle,
     limit: usize,
@@ -952,7 +952,7 @@ pub fn set_clipboard_history_limit(
     })
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn edit_clipboard_entry(
     app: AppHandle,
     id: String,
@@ -976,7 +976,7 @@ pub fn edit_clipboard_entry(
     })
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn delete_clipboard_entries(
     app: AppHandle,
     ids: Vec<String>,
@@ -998,11 +998,11 @@ pub fn delete_clipboard_entries(
     })
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn delete_clipboard_entry(app: AppHandle, id: String) -> Result<(), String> {
     delete_clipboard_entries(app, vec![id], 0)
 }
-#[tauri::command]
+#[tauri::command(async)]
 pub fn clear_clipboard_entries(app: AppHandle) -> Result<(), String> {
     mutate(&app, |index| {
         index.entries.clear();
@@ -1020,7 +1020,7 @@ fn group_name(group: &str) -> Result<String, String> {
     }
     Ok(group.into())
 }
-#[tauri::command]
+#[tauri::command(async)]
 pub fn create_clipboard_group(app: AppHandle, group: String) -> Result<(), String> {
     let group = group_name(&group)?;
     mutate(&app, |index| {
@@ -1030,7 +1030,7 @@ pub fn create_clipboard_group(app: AppHandle, group: String) -> Result<(), Strin
         Ok(())
     })
 }
-#[tauri::command]
+#[tauri::command(async)]
 pub fn remove_clipboard_group(app: AppHandle, group: String) -> Result<(), String> {
     if group == "未分组" {
         return Err("默认分组不能删除".into());
@@ -1045,7 +1045,7 @@ pub fn remove_clipboard_group(app: AppHandle, group: String) -> Result<(), Strin
         Ok(())
     })
 }
-#[tauri::command]
+#[tauri::command(async)]
 pub fn assign_clipboard_group(app: AppHandle, id: String, group: String) -> Result<(), String> {
     let group = group_name(&group)?;
     mutate(&app, |index| {

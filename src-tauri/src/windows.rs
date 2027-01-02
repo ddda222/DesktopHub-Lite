@@ -30,6 +30,8 @@ pub const ALT_TAB_SWITCHER: &str = "alt-tab-switcher";
 
 /// 副窗（`pop` / `settings` / `translation`）持续隐藏后自动销毁回收 WebView2 内存的延迟秒数。
 pub const SECONDARY_IDLE_RECYCLE_SECS: u64 = 45;
+/// 主岛 `bar` 收起进入静息后切换至低内存目标档位的防抖延迟毫秒数（避开收起动效窗口）。
+pub const BAR_COLLAPSED_LOW_MEM_DELAY_MS: u64 = 450;
 
 /// 全应用统一的 WebView2 精简浏览器参数（同 `user-data-dir` 下所有窗口必须逐字节一致）。
 pub const WEBVIEW2_BROWSER_ARGS: &str = "--disable-background-networking --disable-component-update --disable-default-apps --disable-domain-reliability --disable-sync --disable-speech-api --metrics-recording-only --disk-cache-size=16777216 --media-cache-size=4194304 --num-raster-threads=1 --js-flags=--max-old-space-size=384";
@@ -542,6 +544,41 @@ struct PopFocusState {
     ticket: Option<(u64, String)>,
 }
 
+/// 主岛 `bar` 的 WebView2 内存目标档位代数追踪器（展开切回 Normal，收起稳态切至 Low）。
+#[derive(Debug, Default)]
+pub(crate) struct BarMemoryTargetTracker {
+    generation: u64,
+    is_low: bool,
+}
+
+impl BarMemoryTargetTracker {
+    /// 预约一次收起态低内存目标切换，返回本轮代次以自动取消过期任务。
+    pub(crate) fn schedule_low(&mut self) -> u64 {
+        self.generation = self.generation.wrapping_add(1);
+        self.generation
+    }
+
+    /// 展开或聚焦时立即作废所有待执行的低内存切换；仅当当前处于低内存档位时返回 `true` 提示切回 Normal。
+    pub(crate) fn cancel_and_need_normal(&mut self) -> bool {
+        self.generation = self.generation.wrapping_add(1);
+        if self.is_low {
+            self.is_low = false;
+            true
+        } else {
+            false
+        }
+    }
+
+    /// 延迟到期时校验代次与展开状态：仍未展开且尚未处于低内存档位时返回 `true` 并记为 Low。
+    pub(crate) fn should_apply_low(&mut self, expected_gen: u64, expanded: bool) -> bool {
+        if expanded || self.generation != expected_gen || self.is_low {
+            return false;
+        }
+        self.is_low = true;
+        true
+    }
+}
+
 pub struct WindowsHandle {
     state: Mutex<WindowState>,
     /// 用户本轮拖动后，开合沿用当前窗口中心，不再按顶部停靠重新定位。
@@ -574,6 +611,8 @@ pub struct WindowsHandle {
     pop_focus: Mutex<PopFocusState>,
     /// 副窗空闲回收代数追踪器。
     idle_recycle: Mutex<IdleRecycleTracker>,
+    /// 主岛 `bar` 收起态低内存目标档位追踪器。
+    bar_mem_target: Mutex<BarMemoryTargetTracker>,
     /// 隐藏态副窗跳过的脏事件集合，待 240s 内再次显示复用时精准补推最新快照。
     hidden_dirty: Mutex<HashMap<String, HashSet<String>>>,
 }
@@ -620,8 +659,33 @@ impl WindowsHandle {
             last_auto_close: Mutex::new(None),
             pop_focus: Mutex::new(PopFocusState::default()),
             idle_recycle: Mutex::new(IdleRecycleTracker::default()),
+            bar_mem_target: Mutex::new(BarMemoryTargetTracker::default()),
             hidden_dirty: Mutex::new(HashMap::new()),
         }
+    }
+
+    /// 预约 `bar` 收起态低内存目标切换，返回单调代次。
+    pub fn schedule_bar_low_memory(&self) -> u64 {
+        self.bar_mem_target
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .schedule_low()
+    }
+
+    /// 展开 `bar` 时取消待执行的低内存任务，若当前已处于低内存档位则返回 `true` 需切回 Normal。
+    pub fn cancel_bar_low_memory_and_need_normal(&self) -> bool {
+        self.bar_mem_target
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .cancel_and_need_normal()
+    }
+
+    /// 校验延迟任务是否仍应把 `bar` 切至低内存目标档位。
+    pub fn should_apply_bar_low_memory(&self, expected_gen: u64, expanded: bool) -> bool {
+        self.bar_mem_target
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .should_apply_low(expected_gen, expanded)
     }
 
     pub fn schedule_idle_recycle(&self, label: &str) -> u64 {
@@ -1861,6 +1925,7 @@ mod webview2_mem {
     const IID_PROCESS_FAILED_HANDLER: GUID = GUID::from_u128(0x79e0aea4_990b_42d9_aa1d_0fcc2e5bc7f1);
     const IID_PROCESS_FAILED_ARGS2: GUID = GUID::from_u128(0x4dab9422_46fa_4c3e_a5d2_41d2071d3680);
     const IID_IUNKNOWN: GUID = GUID::from_u128(0x00000000_0000_0000_c000_000000000046);
+    const MEMORY_USAGE_TARGET_LEVEL_NORMAL: i32 = 0;
     const MEMORY_USAGE_TARGET_LEVEL_LOW: i32 = 1;
     const S_OK: HRESULT = HRESULT(0);
     const E_NOINTERFACE: HRESULT = HRESULT(0x8000_4002u32 as i32);
@@ -2077,18 +2142,26 @@ mod webview2_mem {
         }
     }
 
-    pub fn set_low_memory(window: &tauri::WebviewWindow) {
-        let _ = window.with_webview(|wv| unsafe {
+    fn set_memory_usage_target_level(window: &tauri::WebviewWindow, level: i32) {
+        let _ = window.with_webview(move |wv| unsafe {
             let Ok(core) = wv.controller().CoreWebView2() else {
                 return;
             };
             let raw = core.as_raw();
             if let Some(wv19) = query_interface(raw, &IID_ICOREWEBVIEW2_19) {
                 let set_level: SetMemoryUsageTargetLevelFn = vtbl_slot(wv19, 120);
-                let _ = set_level(wv19, MEMORY_USAGE_TARGET_LEVEL_LOW);
+                let _ = set_level(wv19, level);
                 release(wv19);
             }
         });
+    }
+
+    pub fn set_low_memory(window: &tauri::WebviewWindow) {
+        set_memory_usage_target_level(window, MEMORY_USAGE_TARGET_LEVEL_LOW);
+    }
+
+    pub fn set_normal_memory(window: &tauri::WebviewWindow) {
+        set_memory_usage_target_level(window, MEMORY_USAGE_TARGET_LEVEL_NORMAL);
     }
 
     pub fn try_suspend(window: &tauri::WebviewWindow) {
@@ -2173,6 +2246,15 @@ pub(crate) fn disable_webview_default_context_menus(window: &WebviewWindow) {
 pub fn apply_low_memory_target(window: &WebviewWindow) {
     #[cfg(windows)]
     webview2_mem::set_low_memory(window);
+    #[cfg(not(windows))]
+    let _ = window;
+}
+
+/// 为指定 WebView2 窗口恢复常规内存目标档位（`COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_NORMAL`），
+/// 用于 `bar` 展开进入重交互阶段时避免低内存档位触发额外 GC 抖动。
+pub fn apply_normal_memory_target(window: &WebviewWindow) {
+    #[cfg(windows)]
+    webview2_mem::set_normal_memory(window);
     #[cfg(not(windows))]
     let _ = window;
 }
@@ -2598,5 +2680,27 @@ mod tests {
         .join()
         .expect("工作线程不应 panic");
         assert!(from_worker);
+    }
+
+    #[test]
+    fn bar_memory_target_tracker_switches_low_on_idle_and_cancels_on_expand() {
+        let mut tracker = BarMemoryTargetTracker::default();
+        // 初始处于 Normal 态，展开无需重复切回 Normal
+        assert!(!tracker.cancel_and_need_normal());
+
+        // 预约收起态低内存，但中途展开应取消旧代次
+        let g1 = tracker.schedule_low();
+        assert!(!tracker.cancel_and_need_normal());
+        assert!(!tracker.should_apply_low(g1, false));
+
+        // 再次收起且保持未展开：允许切至 Low，并阻止重复下发
+        let g2 = tracker.schedule_low();
+        assert!(!tracker.should_apply_low(g2, true));
+        assert!(tracker.should_apply_low(g2, false));
+        assert!(!tracker.should_apply_low(g2, false));
+
+        // 展开时从 Low 态切回 Normal，且仅触发一次
+        assert!(tracker.cancel_and_need_normal());
+        assert!(!tracker.cancel_and_need_normal());
     }
 }

@@ -31,7 +31,21 @@ const THUMB_WORKERS: usize = 4;
 
 static CURRENT_GENERATION: AtomicU64 = AtomicU64::new(0);
 static SHOWN_AT_MS: AtomicU64 = AtomicU64::new(0);
+static PREWARM_SUSPEND_GEN: AtomicU64 = AtomicU64::new(0);
 static SWITCHER_GATE: OnceLock<Mutex<()>> = OnceLock::new();
+
+/// 预热隐藏切换器副窗完成前端水合后自动执行 `SetIsVisible(false) + TrySuspend()` 的延迟毫秒数。
+const PREWARM_SUSPEND_DELAY_MS: u64 = 2500;
+
+/// 纯函数：判定预热完成后的延迟挂起任务是否仍应执行（期间未呼出、窗口仍隐藏且应用仍在运行）。
+pub(crate) fn should_suspend_after_prewarm(
+    expected_gen: u64,
+    current_gen: u64,
+    visible: bool,
+    running: bool,
+) -> bool {
+    running && !visible && expected_gen == current_gen
+}
 static SESSION: OnceLock<Mutex<SwitcherSession>> = OnceLock::new();
 static APP_META_CACHE: OnceLock<Mutex<HashMap<String, CachedAppMeta>>> = OnceLock::new();
 static ICON_CACHE: OnceLock<Mutex<HashMap<String, Option<String>>>> = OnceLock::new();
@@ -1058,22 +1072,59 @@ mod win_enum {
     pub fn close_window_async(_raw_hwnd: isize) {}
 }
 
-/// 启动期或开关开启后后台预热隐藏切换器副窗并缓存一次常见进程图标。
+/// 启动期或开关开启后后台预热隐藏切换器副窗并缓存一次常见进程图标；
+/// 水合完成后自动调用 `SetIsVisible(false) + TrySuspend()` 冻结渲染进程，避免后台常驻耗电。
 pub fn prewarm(app: &AppHandle) {
-    let _guard = switcher_gate().lock().unwrap_or_else(|e| e.into_inner());
-    if let Err(err) = crate::windows::ensure_alt_tab_switcher(app) {
-        crate::log_warn!("预热窗口切换器副窗失败：{err}");
+    let created_hidden = {
+        let _guard = switcher_gate().lock().unwrap_or_else(|e| e.into_inner());
+        let existed = app
+            .get_webview_window(crate::windows::ALT_TAB_SWITCHER)
+            .is_some();
+        if let Err(err) = crate::windows::ensure_alt_tab_switcher(app) {
+            crate::log_warn!("预热窗口切换器副窗失败：{err}");
+            return;
+        }
+        for (_, exe) in win_enum::list_windows_fast().into_iter().take(12) {
+            let _ = win_enum::load_or_cache_icon(&exe);
+        }
+        !existed
+    };
+    if !created_hidden {
+        return;
     }
-    for (_, exe) in win_enum::list_windows_fast().into_iter().take(12) {
-        let _ = win_enum::load_or_cache_icon(&exe);
-    }
+    let expected_gen = PREWARM_SUSPEND_GEN.fetch_add(1, Ordering::SeqCst).wrapping_add(1);
+    let handle = app.clone();
+    tauri::async_runtime::spawn(async move {
+        tokio::time::sleep(Duration::from_millis(PREWARM_SUSPEND_DELAY_MS)).await;
+        let running = handle
+            .try_state::<crate::AppState>()
+            .map(|s| s.running.load(Ordering::Relaxed))
+            .unwrap_or(false);
+        let visible =
+            crate::windows::is_window_visible_fast(&handle, crate::windows::ALT_TAB_SWITCHER);
+        if !should_suspend_after_prewarm(
+            expected_gen,
+            PREWARM_SUSPEND_GEN.load(Ordering::SeqCst),
+            visible,
+            running,
+        ) {
+            return;
+        }
+        if let Some(window) = handle.get_webview_window(crate::windows::ALT_TAB_SWITCHER) {
+            crate::windows::suspend_hidden_webview(&window);
+        }
+    });
 }
 
 /// 关闭 `Alt+Tab` 接管开关时销毁隐藏副窗并无条件复位状态。
 pub fn destroy_if_exists(app: &AppHandle) {
+    PREWARM_SUSPEND_GEN.fetch_add(1, Ordering::SeqCst);
     keys::reset_switcher_flags();
     session_lock().lock().unwrap_or_else(|e| e.into_inner()).cancel();
     let _ = next_generation();
+    if let Some(cache) = THUMB_CACHE.get() {
+        cache.lock().unwrap_or_else(|e| e.into_inner()).clear();
+    }
     let handle = app.clone();
     let _ = app.run_on_main_thread(move || {
         if let Some(window) = handle.get_webview_window(crate::windows::ALT_TAB_SWITCHER) {
@@ -1205,6 +1256,7 @@ pub fn sync_window_style_if_visible(app: &AppHandle, style: &str) {
 }
 
 fn show_switcher_window(app: &AppHandle, payload: &SwitchWindowListPayload) -> Result<(), String> {
+    PREWARM_SUSPEND_GEN.fetch_add(1, Ordering::SeqCst);
     let _guard = switcher_gate().lock().unwrap_or_else(|e| e.into_inner());
     let window = crate::windows::ensure_alt_tab_switcher(app)?;
     let _ = crate::capture_privacy::sync_new_window(app, &window);
@@ -1236,6 +1288,11 @@ fn hide_switcher_window(app: &AppHandle) {
     if let Some(window) = app.get_webview_window(crate::windows::ALT_TAB_SWITCHER) {
         let _ = window.hide();
         crate::windows::suspend_hidden_webview(&window);
+    }
+    // 清理已过期的窗口预览缩略图缓存，避免大块 base64 长期滞留内存。
+    if let Some(cache) = THUMB_CACHE.get() {
+        let mut guard = cache.lock().unwrap_or_else(|e| e.into_inner());
+        guard.retain(|_, (at, _)| at.elapsed() < THUMB_HOT_TTL);
     }
 }
 
@@ -1638,5 +1695,13 @@ mod tests {
         let g2 = next_generation();
         assert!(!is_generation_current(g1));
         assert!(is_generation_current(g2));
+    }
+
+    #[test]
+    fn prewarm_suspend_guard_aborts_if_shown_or_stopped() {
+        assert!(should_suspend_after_prewarm(2, 2, false, true));
+        assert!(!should_suspend_after_prewarm(2, 3, false, true));
+        assert!(!should_suspend_after_prewarm(2, 2, true, true));
+        assert!(!should_suspend_after_prewarm(2, 2, false, false));
     }
 }

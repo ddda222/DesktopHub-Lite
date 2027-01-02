@@ -1112,6 +1112,113 @@ pub fn compute_telemetry_poll_interval_ms(active: bool, expanded: bool, tucked: 
     }
 }
 
+/// 将网速字节/秒量化为前端 `formatCompactSpeed` 对应的显示档位键，
+/// 用于过滤不改变界面文字的亚 KB/s 抖动，避免无意义 IPC 唤醒 WebView2 重绘。
+pub fn speed_display_bucket(bps: Option<u64>) -> Option<u64> {
+    let raw = bps?;
+    let kb = raw as f64 / 1024.0;
+    if kb < 1000.0 {
+        // 0..999 KB/s 按整 KB 显示
+        Some(kb.round() as u64)
+    } else {
+        let mb = kb / 1024.0;
+        if mb < 100.0 {
+            // 1.0..99.9 MB/s 按 0.1 MB 粒度编码
+            Some(10_000 + (mb * 10.0).round() as u64)
+        } else if mb < 1000.0 {
+            // 100..999 MB/s 按整 MB 粒度编码
+            Some(100_000 + mb.round() as u64)
+        } else {
+            // >= 1.0 GB/s 按 0.1 GB 粒度编码
+            let gb = mb / 1024.0;
+            Some(1_000_000 + (gb * 10.0).round() as u64)
+        }
+    }
+}
+
+/// 判定单个网速值所在的关键阈值分区（用于确保智能浮现 / 高速下载动效边界绝不漏推）。
+fn speed_threshold_band(bps: Option<u64>) -> u8 {
+    let v = bps.unwrap_or(0);
+    if v >= 1024 * 1024 {
+        3
+    } else if v >= 64 * 1024 {
+        2
+    } else if v >= 32 * 1024 {
+        1
+    } else {
+        0
+    }
+}
+
+/// 判断本拍遥测样本是否处于平静低负载区间（网速 < 32KB/s 且 CPU/GPU/温度/内存均低于智能浮现维持线）。
+pub fn is_snapshot_calm_idle(snap: &TelemetrySnapshot) -> bool {
+    let net_calm = snap.down_bps.unwrap_or(0) < 32 * 1024 && snap.up_bps.unwrap_or(0) < 32 * 1024;
+    let cpu_calm = snap.cpu_percent.unwrap_or(0) < 25;
+    let gpu_calm = snap.gpu_percent.unwrap_or(0) < 25 && snap.gpu_temp_c.unwrap_or(0) < 74;
+    let mem_calm = snap.memory_percent.unwrap_or(0) < 75;
+    net_calm && cpu_calm && gpu_calm && mem_calm
+}
+
+/// 判定两拍遥测快照在前端视觉展示与状态机阈值上是否完全等价。
+pub fn snapshots_display_equivalent(prev: &TelemetrySnapshot, next: &TelemetrySnapshot) -> bool {
+    prev.net_state == next.net_state
+        && speed_display_bucket(prev.down_bps) == speed_display_bucket(next.down_bps)
+        && speed_display_bucket(prev.up_bps) == speed_display_bucket(next.up_bps)
+        && speed_threshold_band(prev.down_bps) == speed_threshold_band(next.down_bps)
+        && speed_threshold_band(prev.up_bps) == speed_threshold_band(next.up_bps)
+        && prev.cpu_percent == next.cpu_percent
+        && prev.gpu_percent == next.gpu_percent
+        && prev.gpu_temp_c == next.gpu_temp_c
+        && prev.gpu_vram_used_mb == next.gpu_vram_used_mb
+        && prev.gpu_vram_total_mb == next.gpu_vram_total_mb
+        && prev.gpu_vram_percent == next.gpu_vram_percent
+        && prev.memory_percent == next.memory_percent
+}
+
+/// 判定本拍遥测样本是否需要向前端 `bar` 派发 `island-telemetry` 事件：
+/// - `wave` 波形样式需要持续推进时间轴，始终派发；
+/// - 首次采集或任意显示/阈值字段变化时立即派发；
+/// - `smart` 模式下仅当上一拍与当前拍均已回落至平静低负载区间且显示等价时才抑制，保证 3 拍回落倒计时不卡住；
+/// - `always` 模式下显示完全等价时直接跳过 IPC 与前端重绘。
+pub fn should_emit_telemetry_snapshot(
+    prev: Option<&TelemetrySnapshot>,
+    next: &TelemetrySnapshot,
+    mode: &str,
+    style: &str,
+) -> bool {
+    if style == "wave" {
+        return true;
+    }
+    let Some(old) = prev else {
+        return true;
+    };
+    if !snapshots_display_equivalent(old, next) {
+        return true;
+    }
+    if mode == "smart" && (!is_snapshot_calm_idle(old) || !is_snapshot_calm_idle(next)) {
+        return true;
+    }
+    false
+}
+
+/// 在基础分级轮询间隔之上叠加静息降频策略：
+/// 收起态连续平静低负载（非 `wave` 波形模式）时将间隔平滑放宽至 2000ms，
+/// 一旦负载上升或展开/切设置即刻回落至 1000ms，显著降低 WebView2 静息重绘与 GPU 合成唤醒频次。
+pub fn compute_adaptive_telemetry_poll_interval_ms(
+    active: bool,
+    expanded: bool,
+    tucked: bool,
+    calm_streak: u8,
+    wave_style: bool,
+) -> u64 {
+    let base = compute_telemetry_poll_interval_ms(active, expanded, tucked);
+    if active && !expanded && !tucked && !wave_style && calm_streak >= 2 {
+        2000
+    } else {
+        base
+    }
+}
+
 /// 全局最新有效遥测快照缓存与轻量唤醒信号，避免刚收起灵动岛时等待 1.8s 展开态轮询周期。
 static LATEST_SNAPSHOT: std::sync::Mutex<Option<TelemetrySnapshot>> = std::sync::Mutex::new(None);
 static TELEMETRY_WAKE: std::sync::OnceLock<(std::sync::Mutex<bool>, std::sync::Condvar)> =
@@ -1161,6 +1268,9 @@ pub fn start(app: tauri::AppHandle) {
             let mut overheat = GpuOverheatTracker::default();
             let started = Instant::now();
             let mut was_active = false;
+            let mut last_emitted: Option<TelemetrySnapshot> = None;
+            let mut last_mode_style: Option<(String, String)> = None;
+            let mut calm_streak: u8 = 0;
             while app.state::<AppState>().running.load(Ordering::Relaxed) {
                 let state = app.state::<AppState>();
                 let ui = state.ui.snapshot();
@@ -1206,11 +1316,26 @@ pub fn start(app: tauri::AppHandle) {
                 } else {
                     ui.island_expanded
                 };
+                let wave_style = appearance.telemetry_style == "wave";
                 let active = mode_enabled && bar_visible && !tucked;
 
                 if active {
                     was_active = true;
+                    let mode_style = (
+                        appearance.telemetry_mode.clone(),
+                        appearance.telemetry_style.clone(),
+                    );
+                    if last_mode_style.as_ref() != Some(&mode_style) {
+                        last_emitted = None;
+                        calm_streak = 0;
+                        last_mode_style = Some(mode_style);
+                    }
                     let snapshot = sampler.sample(want_net, want_cpu, want_gpu, want_memory);
+                    if is_snapshot_calm_idle(&snapshot) {
+                        calm_streak = calm_streak.saturating_add(1);
+                    } else {
+                        calm_streak = 0;
+                    }
                     if want_net {
                         crate::flclash::notify_telemetry_download_rate(
                             &app,
@@ -1245,19 +1370,38 @@ pub fn start(app: tauri::AppHandle) {
                         overheat.reset();
                     }
                     *LATEST_SNAPSHOT.lock().unwrap_or_else(|e| e.into_inner()) = Some(snapshot.clone());
-                    let _ = app.emit_to(windows::BAR, TELEMETRY_EVENT, &snapshot);
+                    if should_emit_telemetry_snapshot(
+                        last_emitted.as_ref(),
+                        &snapshot,
+                        &appearance.telemetry_mode,
+                        &appearance.telemetry_style,
+                    ) {
+                        let _ = app.emit_to(windows::BAR, TELEMETRY_EVENT, &snapshot);
+                        last_emitted = Some(snapshot);
+                    }
                 } else if was_active {
                     // 停采进入禁用态时仅向主胶囊发一次空态快照，清空前端残留的旧温度与占用率缓存。
                     was_active = false;
+                    last_emitted = None;
+                    last_mode_style = None;
+                    calm_streak = 0;
                     sampler.reset();
                     overheat.reset();
                     *LATEST_SNAPSHOT.lock().unwrap_or_else(|e| e.into_inner()) = None;
                     crate::flclash::notify_telemetry_idle(&app);
                     let disabled = TelemetrySnapshot::disabled();
                     let _ = app.emit_to(windows::BAR, TELEMETRY_EVENT, &disabled);
+                } else {
+                    calm_streak = 0;
                 }
 
-                let sleep_ms = compute_telemetry_poll_interval_ms(active, expanded, tucked);
+                let sleep_ms = compute_adaptive_telemetry_poll_interval_ms(
+                    active,
+                    expanded,
+                    tucked,
+                    calm_streak,
+                    wave_style,
+                );
                 wait_poll_interval(sleep_ms);
             }
         })
@@ -1418,6 +1562,63 @@ mod tests {
         assert_eq!(compute_telemetry_poll_interval_ms(true, true, false), 1800);
         assert_eq!(compute_telemetry_poll_interval_ms(true, false, true), 2500);
         assert_eq!(compute_telemetry_poll_interval_ms(false, false, false), 2500);
+
+        // 静息自适应降频：收起态连续 2 拍平静低负载且非 wave 样式时放宽至 2000ms
+        assert_eq!(compute_adaptive_telemetry_poll_interval_ms(true, false, false, 0, false), 1000);
+        assert_eq!(compute_adaptive_telemetry_poll_interval_ms(true, false, false, 1, false), 1000);
+        assert_eq!(compute_adaptive_telemetry_poll_interval_ms(true, false, false, 2, false), 2000);
+        // wave 样式或展开态不受静息降频影响
+        assert_eq!(compute_adaptive_telemetry_poll_interval_ms(true, false, false, 5, true), 1000);
+        assert_eq!(compute_adaptive_telemetry_poll_interval_ms(true, true, false, 5, false), 1800);
+    }
+
+    #[test]
+    fn telemetry_display_dedup_filters_sub_kb_jitter_and_preserves_meaningful_changes() {
+        let base = TelemetrySnapshot {
+            net_state: "ready".into(),
+            down_bps: Some(14_100),
+            up_bps: Some(1_100),
+            cpu_percent: Some(12),
+            gpu_percent: Some(4),
+            gpu_temp_c: Some(45),
+            gpu_vram_used_mb: Some(1200),
+            gpu_vram_total_mb: Some(8192),
+            gpu_vram_percent: Some(15),
+            memory_percent: Some(48),
+        };
+        // 首次采集必发
+        assert!(should_emit_telemetry_snapshot(None, &base, "always", "dots"));
+
+        // 亚 KB 抖动（14_100 vs 14_250 均渲染为 14K/s）：always 模式下应跳过重复 IPC
+        let jitter = TelemetrySnapshot {
+            down_bps: Some(14_250),
+            up_bps: Some(1_180),
+            ..base.clone()
+        };
+        assert!(!should_emit_telemetry_snapshot(Some(&base), &jitter, "always", "dots"));
+        // wave 样式必须每拍推送以推进折线时间轴
+        assert!(should_emit_telemetry_snapshot(Some(&base), &jitter, "always", "wave"));
+
+        // CPU 变化 1% 必须立即推送
+        let cpu_changed = TelemetrySnapshot {
+            cpu_percent: Some(13),
+            ..base.clone()
+        };
+        assert!(should_emit_telemetry_snapshot(Some(&base), &cpu_changed, "always", "dots"));
+
+        // 跨 32KB/s 智能阈值必须推送
+        let cross_smart = TelemetrySnapshot {
+            down_bps: Some(33 * 1024),
+            ..base.clone()
+        };
+        assert!(should_emit_telemetry_snapshot(Some(&base), &cross_smart, "smart", "dots"));
+
+        // smart 模式高负载保持期间即使数值不变也继续推送以维持倒计时节奏
+        let busy = TelemetrySnapshot {
+            cpu_percent: Some(50),
+            ..base.clone()
+        };
+        assert!(should_emit_telemetry_snapshot(Some(&busy), &busy, "smart", "dots"));
     }
 
     #[test]

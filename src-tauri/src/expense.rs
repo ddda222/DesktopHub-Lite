@@ -676,7 +676,7 @@ pub async fn expense_classify_ai(
     })
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn expense_update_category(
     app: AppHandle,
     state: State<'_, AppState>,
@@ -726,7 +726,7 @@ pub fn expense_update_category(
     Ok(snap)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn expense_delete_record(
     app: AppHandle,
     state: State<'_, AppState>,
@@ -1033,7 +1033,7 @@ fn calibrate_fx_in_doc(
 }
 
 #[allow(clippy::too_many_arguments)]
-#[tauri::command]
+#[tauri::command(async)]
 pub fn expense_add_manual(
     app: AppHandle,
     state: State<'_, AppState>,
@@ -1077,7 +1077,7 @@ pub fn expense_add_manual(
 }
 
 #[allow(clippy::too_many_arguments)]
-#[tauri::command]
+#[tauri::command(async)]
 pub fn expense_update_manual(
     app: AppHandle,
     state: State<'_, AppState>,
@@ -1121,7 +1121,7 @@ pub fn expense_update_manual(
     Ok(snap)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn expense_delete_manual(
     app: AppHandle,
     state: State<'_, AppState>,
@@ -1144,7 +1144,7 @@ pub fn expense_delete_manual(
     Ok(snap)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn expense_set_monthly_budget(
     app: AppHandle,
     state: State<'_, AppState>,
@@ -1208,7 +1208,7 @@ pub async fn expense_scan_subscriptions(
     })
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn expense_set_subscription_status(
     app: AppHandle,
     state: State<'_, AppState>,
@@ -1319,7 +1319,7 @@ pub async fn expense_export_csv(
     }
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn expense_calibrate_fx(
     app: AppHandle,
     state: State<'_, AppState>,

@@ -322,7 +322,7 @@ pub async fn update_audio_session(state: State<'_, AudioState>, id: String, volu
     let _guard = state.operations.lock().await;
     run(move || platform::update(&id, volume, muted)).await
 }
-#[tauri::command]
+#[tauri::command(async)]
 pub fn list_audio_profiles(app: AppHandle, audio: State<'_, AudioState>) -> Result<Vec<Profile>, String> {
     let _guard = audio.profiles.lock().map_err(|_| "声音配置暂时不可用")?;
     read_profiles(&app)
@@ -333,7 +333,7 @@ fn read_profiles(app: &AppHandle) -> Result<Vec<Profile>, String> {
     let value: Option<Vec<Profile>> = state.store.read(PROFILES_FILE);
     match value { Some(mut rows) => { if rows.len() > 16 { return Err("声音配置数量异常，原文件已保留".into()); } for row in &mut rows { validate_profile(row)?; } Ok(rows) }, None if exists => Err("声音配置无法读取，原文件已保留".into()), None => Ok(vec![]) }
 }
-#[tauri::command]
+#[tauri::command(async)]
 pub fn save_audio_profile(app: AppHandle, audio: State<'_, AudioState>, mut profile: Profile) -> Result<Vec<Profile>, String> {
     validate_profile(&mut profile)?;
     let _guard = audio.profiles.lock().map_err(|_| "声音配置暂时不可用")?;
@@ -343,7 +343,7 @@ pub fn save_audio_profile(app: AppHandle, audio: State<'_, AudioState>, mut prof
     app.state::<crate::AppState>().store.write(PROFILES_FILE, &profiles)?;
     Ok(profiles)
 }
-#[tauri::command]
+#[tauri::command(async)]
 pub fn delete_audio_profile(app: AppHandle, audio: State<'_, AudioState>, name: String) -> Result<Vec<Profile>, String> {
     let trimmed = name.trim();
     if trimmed.is_empty() { return Err("请指定要删除的声音配置".into()); }

@@ -410,7 +410,7 @@ pub async fn save_desktop_file_text(
 }
 
 /// 使用 Windows 系统默认程序打开桌面文件或文件夹。
-#[tauri::command]
+#[tauri::command(async)]
 pub fn open_desktop_file(window: tauri::WebviewWindow, path: String) -> Result<(), String> {
     crate::window_guard::ensure_window(&window, crate::window_guard::BAR_QUICK_LOOK, "用系统程序打开桌面文件")?;
     open_desktop_file_inner(path)
@@ -452,7 +452,7 @@ fn open_desktop_file_inner(path: String) -> Result<(), String> {
 }
 
 /// 使用 Windows 系统默认浏览器直接打开桌面 `.html` / `.htm` 文件（即使 `.html` 默认关联到编辑器也优先调起默认浏览器）。
-#[tauri::command]
+#[tauri::command(async)]
 pub fn open_desktop_html_in_browser(window: tauri::WebviewWindow, path: String) -> Result<(), String> {
     crate::window_guard::ensure_window(&window, crate::window_guard::BAR, "用浏览器打开桌面网页文件")?;
     let (canonical, clean_path) = validate_desktop_target(&path, true)?;
@@ -565,7 +565,7 @@ fn resolve_default_https_browser_exe() -> Option<String> {
 }
 
 /// 调用资源管理器定位并选中指定桌面文件/文件夹。
-#[tauri::command]
+#[tauri::command(async)]
 pub fn reveal_desktop_file(path: String) -> Result<(), String> {
     let (_canonical, clean_path) = validate_desktop_target(&path, false)?;
 

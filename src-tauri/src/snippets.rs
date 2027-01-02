@@ -860,33 +860,33 @@ pub fn list_snippets(state: State<'_, AppState>) -> SnippetPayload {
     SnippetPayload::from(&*guard)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn save_snippet(app: AppHandle, snippet: SnippetDraft) -> Result<SnippetPayload, String> {
     let timestamp = now_millis();
     mutate_snippets(&app, |index| index.upsert(snippet, timestamp))
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn delete_snippet(app: AppHandle, id: String) -> Result<SnippetPayload, String> {
     mutate_snippets(&app, |index| index.delete(&id))
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn reorder_snippets(app: AppHandle, ids: Vec<String>) -> Result<SnippetPayload, String> {
     mutate_snippets(&app, |index| index.reorder(&ids))
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn create_snippet_group(app: AppHandle, group: String) -> Result<SnippetPayload, String> {
     mutate_snippets(&app, |index| index.create_group(&group))
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn remove_snippet_group(app: AppHandle, group: String) -> Result<SnippetPayload, String> {
     mutate_snippets(&app, |index| index.remove_group(&group))
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn save_clip_as_snippet(
     app: AppHandle,
     state: State<'_, AppState>,
